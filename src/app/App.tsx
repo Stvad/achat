@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
-import {finishErasing, isErasing, losesKeys, otherLogins, signOut, wipe} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -34,10 +34,18 @@ import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
-import {useUpdateReady} from './updates'
+import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
+
+const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
+  'nothing-encrypted': '',
+  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
+  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, cancel.',
+  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
+  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
+}
 
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
 const Broken = () => (
@@ -108,9 +116,12 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   }, [runtime, chat])
   const ask = useQuestion()
   const askToSignOut = () => ask(async () => {
-    const [keys, others, unsent] = await Promise.all([losesKeys(engine, session.user_id), alsoOthers(engine, session), hasDrafts()])
-    const warnings = [others, keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
-    return `Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`
+    const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasDrafts()])
+    return [
+      `Sign out and delete this device’s messages and keys?${others}`,
+      BECOMES_OF_MESSAGES[messages],
+      unsent && 'What you started writing and haven’t sent is deleted too.',
+    ].filter(Boolean).join('\n\n')
   })
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
@@ -283,6 +294,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     run().catch(e => show({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
+
+  const hasStarted = 'engine' in phase
+  useEffect(() => { if (hasStarted) noteStarted() }, [hasStarted])
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())

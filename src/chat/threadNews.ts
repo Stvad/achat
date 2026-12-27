@@ -1,4 +1,4 @@
-import type {InboxItemView, TimelineItemView} from '@/engine/generated/protocol'
+import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
 import {isMessage, repliesTo} from './message'
@@ -20,6 +20,8 @@ interface Reply {
   at: number
   notifying: boolean
   mention: boolean
+  /** Said in passing by a program (`m.notice`), such as each step of what @Claude does. Nobody has to have read it, so it isn't new. */
+  inPassing: boolean
 }
 
 const SINCE_KEY = 'achat.threads'
@@ -67,14 +69,17 @@ const RECOUNT_MS = 10_000
 const LONGEST_WAIT = 30
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
-  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight}]
+  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
 const fromItem = (item: TimelineItemView): Reply[] => {
   const threadId = repliesTo(item)
-  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false}]
+  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
 }
 
+/** Until it can be decrypted, a message doesn't say which thread it's in. */
+const isLost = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
+
 const fromSummary = (me: string) => ({event_id: threadId, thread_summary: summary}: TimelineItemView): Reply[] =>
-  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false}]
+  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false, inPassing: false}] // it doesn't say
 
 type Known = Map<string, Reply>
 const byId = (replies: readonly Reply[]): Known => new Map(replies.map(reply => [reply.eventId, reply]))
@@ -84,8 +89,10 @@ const sameKeys = (one: Known, other: Known) => one.size === other.size && [...on
  * Counts what's new in threads, for the room list and for each thread. The engine's counts for a room leave
  * threads out, and it counts in a thread only once the server knows how far you've read there.
  */
-export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
+export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, changed}: {
   since: ThreadsSince
+  /** What a room has loaded at this moment, without gaps up to the newest message. Nothing if it isn't open. */
+  itemsIn: (roomId: string) => readonly TimelineItemView[]
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
   changed: (roomId: string) => void
 }) => {
@@ -105,6 +112,16 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
   const repliesIn = (roomId: string): Reply[] =>
     [...byId([listed, loaded, notified].flatMap(known => [...(known.get(roomId)?.values() ?? [])])).values()].filter(({eventId}) => !deleted.has(eventId))
 
+  /** How many are new after what was read last. The engine also counts what's said in passing, and after a gap in syncing
+   *  only the newest ones. So that can't be taken off its number: what's loaded is counted, if nothing is missing there. */
+  const unreadIn = (roomId: string, {root_event_id: threadId, receipt_event_id: receipt, unread, notifying}: ThreadReadDiagnostics, items: readonly TimelineItemView[]): number => {
+    const read = items.findLastIndex(({event_id}) => event_id === receipt)
+    const after = items.slice(read + 1)
+    const later = after.flatMap(fromItem).filter(reply => reply.threadId === threadId)
+    if (read < 0 || later.length < unread || after.some(isLost) || !later.some(({inPassing}) => inPassing)) return unread
+    return Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying)
+  }
+
   const count = async (roomId: string): Promise<ReadonlyMap<string, News>> => {
     const byThread = Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)
     if (!byThread.size) return new Map()
@@ -114,11 +131,15 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       const known = threads.find(({root_event_id}) => root_event_id === threadId)
       const receipt = known?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
+      const items = itemsIn(roomId)
       const tally = (after: number): News => {
-        const later = replies.filter(({at}) => at > after)
+        // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
+        const oldest = items.find(({event_id}) => event_id !== null)
+        const isAllLoaded = !!oldest && (oldest.timestamp <= after || items.some(({event_id}) => event_id === threadId)) && !items.some(item => isLost(item) && item.timestamp > after)
+        const later = replies.filter(({at, inPassing}) => at > after && !(isAllLoaded && inPassing))
         return {unread: later.length, notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
-      const counted: News = known && receipt !== null ? {unread: known.unread, notifying: known.notifying, mentions: known.highlight} : tally(beginning)
+      const counted: News = known && receipt !== null ? {unread: unreadIn(roomId, known, items), notifying: known.notifying, mentions: known.highlight} : tally(beginning)
       // The server's answer to what was read here takes a while. After that, only the engine knows the order: a time can be wrong.
       const isAnswered = here?.at == null || receipt === here.eventId || replies.some(({eventId, at}) => eventId === receipt && at > here.at!)
       const left = isAnswered ? counted : tally(here.at!)
@@ -182,12 +203,16 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
   const learnLoaded = (roomId: string, items: readonly TimelineItemView[]) => {
     const known = loaded.get(roomId) ?? new Map<string, Reply>()
     loaded.set(roomId, known)
-    const before = known.size + deleted.size
+    const before = deleted.size
+    let isOther = false
     items.forEach(item => {
       if (item.content.kind === 'redacted' && item.event_id !== null) deleted.add(item.event_id)
-      fromItem(item).forEach(reply => known.set(reply.eventId, reply))
+      fromItem(item).forEach(reply => {
+        isOther ||= known.get(reply.eventId)?.inPassing !== reply.inPassing // or an edit has made an answer of it
+        known.set(reply.eventId, reply)
+      })
     })
-    if (known.size + deleted.size !== before) learnt(roomId)
+    if (isOther || deleted.size !== before) learnt(roomId)
     const newest = items.findLast(({event_id}) => event_id !== null)?.event_id
     if (!newest) return
     // At first, and after missing too much to have it all, there can be replies further back that nothing here shows.
@@ -216,11 +241,15 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       tellIfSettled()
     })
   }
-  /** Another device may have read some. The engine knows, but doesn't say. And what didn't work is tried again. */
+  const hasSteps = (roomId: string) => [...(loaded.get(roomId)?.values() ?? [])].some(({inPassing}) => inPassing)
+  /** Another device may have read some. The engine knows, but doesn't say. Nor does anyone say what came in a room that isn't
+   *  drawn, if it doesn't notify. Rooms with something said in passing are always counted: a reply may have joined it.
+   *  And what didn't work is tried again. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
-    const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0)])
-    unsure.clear()
+    const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0), ...[...loaded.keys()].filter(hasSteps)])
+    unsure.clear() // before looking at what's loaded, which can make a room unsure again
+    loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
     again.forEach(refresh)
     unlisted.forEach((room, roomId) => {
       if (--room.wait > 0) return

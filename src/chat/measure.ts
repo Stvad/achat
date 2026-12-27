@@ -103,7 +103,7 @@ const played = async (file: Blob, kind: 'video' | 'audio', signal: AbortSignal):
   }
 }
 
-export const isHeic = ({type}: Blob) => /^image\/hei[cf]$/.test(type)
+const isHeic = ({type}: Blob) => /^image\/hei[cf]$/.test(type)
 const HEIC_PX = 4096
 
 /** iPhones store photos as HEIC, which Android and most browsers can't show. A device that can read
