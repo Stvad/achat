@@ -94,6 +94,10 @@ label input { color: var(--ink); font-size: 1rem; }
 .message { display: flex; flex-direction: column; align-items: flex-start; max-width: min(36rem, 85%); }
 .message.mine { align-self: flex-end; align-items: flex-end; }
 .message.starts { margin-top: .6rem; }
+/* What stands beside a message (`beside` of `messageExtrasFacet`) takes nothing from its bubble. */
+.message.has-beside { --beside: 38px; max-width: calc(min(36rem, 85%) + var(--beside)); padding-left: var(--beside); }
+/* No longer than its message, or it would stand beside somebody else's. */
+.message > .beside { position: absolute; left: 0; top: .55rem; bottom: 0; width: 30px; isolation: isolate; overflow: clip; overflow-clip-margin: 4px; }
 /* Mostly it's over before anyone needs to be told. */
 .toast.waiting { animation: appear .2s .4s backwards; }
 @keyframes appear { from { opacity: 0; } }
@@ -112,9 +116,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .message { position: relative; touch-action: pan-y; }
 .message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
 .message[data-swipe] > .bubble { transition: none; }
-.message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
+.message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: calc(var(--beside, 0px) + .4rem); top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
 .message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
-.sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
+.sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; text-decoration: none; }
 /* Only for screen readers. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
@@ -128,12 +132,13 @@ label input { color: var(--ink); font-size: 1rem; }
   .bubble[data-menu] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   /* An iPhone would otherwise select the nearest text it can, wherever that is. */
   .timeline, .bar, .composer { -webkit-user-select: none; user-select: none; }
+  .sender, .beside { -webkit-touch-callout: none; }
   .composer textarea, .bubble:not([data-menu]) { -webkit-user-select: text; user-select: text; }
 }
 .sheet { margin: auto auto 0; width: min(26rem, 100%); max-width: none; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--ink); }
 .sheet::backdrop { background: rgb(0 0 0 / .35); }
-.sheet button { width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
-.sheet .destructive { color: var(--error); }
+.sheet button, .actions button { width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
+.sheet .destructive, .actions .destructive { color: var(--error); }
 @media (min-width: 701px) {
   .sheet { margin: auto; border-radius: 16px; padding-bottom: .5rem; }
   .sheet[data-above] { inset: auto auto calc(var(--sheet-bottom) + .5rem) var(--sheet-left); width: auto; min-width: 14rem; margin: 0; border: 1px solid var(--line); box-shadow: 0 2px 10px rgb(0 0 0 / .15); }
@@ -143,8 +148,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .text { --line: color-mix(in srgb, var(--ink) 20%, transparent); overflow-wrap: anywhere; }
 .meta { display: block; width: fit-content; margin-left: auto; color: var(--quiet); font-size: .7rem; text-align: right; }
 /* Where a text says that it ends in words, the time stands in their last line, or under them if it doesn't fit:
-   a hidden copy of it at their end keeps its place. No `:has()` here: in a long chat it made typing slow. */
-.message:not([data-status=failed]) > .bubble > [data-ends-in-words] {
+   a hidden copy of it at their end keeps its place. Not where a warning stands between the two. No `:has()` here: in a long chat it made typing slow. */
+.message:not([data-status=failed], [data-trust=warning], [data-trust=note]) > .bubble > [data-ends-in-words] {
   &::after { content: var(--when); display: inline-block; height: 0; margin-left: .7rem; font-size: .7rem; white-space: nowrap; visibility: hidden; }
   & + .meta, & + .trust-sign + .meta { margin-top: -1lh; }
 }

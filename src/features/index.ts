@@ -4,6 +4,8 @@ import {changeThisFeature} from './changeThis'
 import {devicesFeature} from './devices'
 import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
+import {facesFeature} from './faces'
+import {groupingFeature} from './grouping'
 import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
@@ -12,6 +14,7 @@ import {messageLinksFeature} from './messageLinks'
 import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
+import {personFeature} from './person'
 import {placesFeature} from './places'
 import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
@@ -45,6 +48,8 @@ export const features: AppExtension[] = [
   devicesFeature,
   emojiNamesFeature,
   extensionsFeature,
+  facesFeature,
+  groupingFeature,
   keyboardFeature,
   mediaFeature,
   mentionsFeature,
@@ -54,6 +59,7 @@ export const features: AppExtension[] = [
   messageNotificationsFeature,
   ownProfileFeature,
   peopleFeature,
+  personFeature,
   placesFeature,
   pullRequestsFeature,
   pushTestFeature,

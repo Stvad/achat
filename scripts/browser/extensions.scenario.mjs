@@ -38,7 +38,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   const bobs = await openBobs({context, app, gate, bob})
   await bob.sendTextMessage(workshop, 'fixed in #12, see example.org/a#7')
   const message = page.locator('.message', {hasText: 'fixed in'})
-  const links = () => message.getByRole('link').evaluateAll(all => all.map(({textContent, href}) => `${textContent} ${href}`))
+  const links = () => message.locator('.bubble').getByRole('link').evaluateAll(all => all.map(({textContent, href}) => `${textContent} ${href}`))
   await message.waitFor()
   const ask = text => page.getByRole('link', {name: text})
   const turnOn = async () => {
@@ -80,7 +80,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Elsewhere/)
   await page.locator('.message', {hasText: 'the bus is #12'}).waitFor()
-  assert.equal(await page.locator('.message').getByRole('link').count(), 0)
+  assert.equal(await page.locator('.bubble').getByRole('link').count(), 0)
   step('the other one is asked, sees the code, turns it on, and has links there and nowhere else')
 
   await page.goto(`${app}/?safe`)

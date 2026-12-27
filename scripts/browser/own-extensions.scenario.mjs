@@ -28,7 +28,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await page.goto(app)
   await signIn()
   await unlock()
-  const linksOn = on => on.locator('.message', {hasText: 'fixed in'}).getByRole('link').count()
+  const linksOn = on => on.locator('.bubble', {hasText: 'fixed in'}).getByRole('link').count()
   /** From "Your extensions", which lies over the list. */
   const openWorkshop = async on => {
     await mine(on).getByRole('link', {name: 'Back to rooms'}).click()
@@ -90,7 +90,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
 
   const {room_id: party} = await alice.createRoom({name: 'Party'})
   await alice.sendTextMessage(party, 'bring cake')
-  const cakeOn = on => on.locator('.message', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())
+  const cakeOn = on => on.locator('.bubble', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())
   const panelOn = on => on.getByRole('region', {name: 'Extensions'})
   const openPanel = on => on.goto(`${app}/#/room/${encodeURIComponent(party)}/extensions`)
   await openPanel(page)

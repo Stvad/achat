@@ -18,6 +18,7 @@ import {createIdentities} from './identities'
 import {createJoining} from './joining'
 import {createLateReactions} from './lateReactions'
 import {toOutgoing} from '../../shared/markdown'
+import {mixedUpAmong} from './lookalike'
 import {isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
@@ -214,15 +215,24 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return summary ? [[id, summary]] : []
     }))
   }
+  const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
+  /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */
+  const withSendersApart = (items: readonly TimelineItemView[]) => {
+    const isMixedUp = mixedUpAmong(items.flatMap(({sender: id, sender_name: name}) => (id ? {id, name} : [])))
+    return (item: TimelineItemView) => (!item.sender_name_ambiguous && isMixedUp(item.sender_name) ? asAmbiguous(item) : item)
+  }
   const messagesIn = (roomId: string, threadId: string | null, around: string | null): readonly Message[] => {
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)
     const engineItems = withDeletedStart(roomId, threadId, openIn(roomId, threadId, around).items)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
-    const items = (around === null ? engineItems : engineItems.map(late.shown)).map(edits.shown)
+    const inRoom = (open.get(roomId)?.items ?? []).map(edits.shown)
+    const here = (around === null ? engineItems : engineItems.map(late.shown)).map(edits.shown)
+    const apart = withSendersApart([...inRoom, ...here])
+    const items = here.map(apart)
+    const usual = threadId === null && around === null ? items : inRoom.map(apart)
     const {own, deleted, assemble} = readerOf(roomId, threadId, around)
-    const usual = threadId === null && around === null ? items : (open.get(roomId)?.items ?? []).map(edits.shown)
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...usual, ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
@@ -246,6 +256,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       reading: readingAround(reading.inside(threadIn), aroundIn),
     }
   }
+  const withNews = (room: RoomListItemView) => news.addTo(summary(room), room.latest_event && !room.latest_event.own ? room.latest_event.event_id : null)
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
@@ -255,10 +266,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(room => news.addTo(summary(room)))),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(withNews)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? handOut(news.addTo(summary(room))) : null
+      return room && isShown(room) ? handOut(withNews(room)) : null
     },
     ...viewOf(NO_THREAD),
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn)),
