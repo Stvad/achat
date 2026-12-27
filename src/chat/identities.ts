@@ -1,4 +1,4 @@
-import type {ChatApi, Doubt, Identity, Person} from './api'
+import type {ChatApi, Doubt, Identity, Person, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {inDiffs} from './diffs'
 import {createEverVerified} from './everVerified'
@@ -18,7 +18,7 @@ const isSame = (a: Identity | undefined, b: Identity) => a?.trust === b.trust &&
 const isWatched = (identity: Identity | undefined) => identity?.trust === 'verified' || identity?.trust === 'changed'
 
 interface Watched {
-  people: readonly Person[]
+  people: readonly RoomPerson[]
   /** Null once that failed. The next round tries again. */
   members: Followed | null
   /** Whether achat hears by now when somebody comes or goes. */
@@ -27,6 +27,8 @@ interface Watched {
   isStale: boolean
   /** Counts those moments, so that an answer from before the last one isn't taken for the current one. */
   changes: number
+  /** `people` is an answer, if perhaps an old one. */
+  isRead: boolean
   /** Everyone here was looked at once. */
   isSettled: boolean
   watchers: number
@@ -77,7 +79,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     const identity = known.get(id)
     return everVerified.has(id) || (those.length <= MANY && (!identity || who === 'opening' || (who === 'all' && identity.trust === 'unverified')))
   })
-  const othersIn = async (roomId: string): Promise<readonly Person[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
+  const othersIn = async (roomId: string): Promise<readonly RoomPerson[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
   const readRoom = async (roomId: string) => {
     const room = watched.get(roomId)
     if (!room) return
@@ -86,6 +88,10 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     if (watched.get(roomId) !== room || room.changes !== changes) return
     room.isStale = !room.isFollowed
     room.people = others
+    if (!room.isRead) {
+      room.isRead = true
+      void changed()
+    }
     await lookAt(toLookAt(room.people, room.isSettled ? 'all' : 'opening'))
     room.isSettled = true
     void changed()
@@ -168,7 +174,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     watch: roomId => {
       let room = watched.get(roomId)
       if (!room) {
-        room = {people: [], members: null, isFollowed: false, isStale: true, changes: 0, isSettled: false, watchers: 0}
+        room = {people: [], members: null, isFollowed: false, isStale: true, changes: 0, isRead: false, isSettled: false, watchers: 0}
         watched.set(roomId, room)
         followRoom(roomId, room)
         void read(roomId)
@@ -182,6 +188,10 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
         room.members?.stop()
         watched.delete(roomId)
       }
+    },
+    others: roomId => {
+      const room = watched.get(roomId)
+      return room?.isRead ? room.people : null
     },
     isAloneWith: (roomId, personId) => {
       const room = watched.get(roomId)

@@ -261,6 +261,22 @@ it('knows whether someone is the only other one here', async () => {
   expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
 })
 
+it('says who else is there as soon as that’s known, and goes on saying it while it looks again', async () => {
+  const {identities, others, emit, userSecurity, list} = start({'@bea:x': VERIFIED})
+  const ids = () => identities.others(ROOM)?.map(({id}) => id) ?? null
+  userSecurity.mockReturnValue(new Promise(() => {})) // who they are can take much longer
+  expect(ids()).toBeNull()
+  identities.watch(ROOM)
+  expect(ids()).toBeNull()
+  await settle()
+  expect(ids()).toEqual(['@bea:x'])
+  list.mockRejectedValue(new Error('offline'))
+  others.push('@cat:x')
+  emit({type: 'sync_status', state: 'live'})
+  await settle()
+  expect(ids()).toEqual(['@bea:x'])
+})
+
 const seenVerified = async (options = {}) => {
   const world = start({'@bea:x': VERIFIED}, options)
   await world.identities.look('@bea:x')
