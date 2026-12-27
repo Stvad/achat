@@ -86,7 +86,7 @@ export const ACCESS = {
   roomExtensions: 'closed', ownExtensions: 'closed',
   search: {messages: 'open', index: 'open'},
   spaces: {list: 'open', invitations: 'open', roomsIn: 'open', allowed: 'open', create: 'tap', add: 'tap', remove: 'tap'},
-  notifications: 'closed',
+  notifications: 'closed', arrivals: 'closed',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
 
 type Act = (...given: unknown[]) => unknown
