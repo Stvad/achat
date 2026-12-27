@@ -17,7 +17,7 @@ const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string,
   const inThread = await runs.inThread(run.thread_id)
   const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own
   const picturesOf = picturesBy(await runs.pictures(run.thread_id))
-  const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(runs.conversation))
+  const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(each => runs.conversation(each, run.asker)))
   let left = MAX_SAID
   const latest = new Set(said.flat().reverse().filter(words => (left -= JSON.stringify(words).length) >= 0))
   const saidSince = (i: number) => said[i].filter(words => latest.has(words))
@@ -27,7 +27,7 @@ const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string,
     request: run.request,
     refers_to: referred.filter(Boolean),
     ...picturesOf(run.event_id),
-    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull, event_id: event}, i) => ({request, ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
+    earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request, asked_by: asker === run.asker ? 'they' : 'somebody else', ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
     ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   }, null, 2).replaceAll('<', '\\u003c')
 }
@@ -39,6 +39,9 @@ const start = async ({builder, runs}: Desk, run: Run, referred: string[]): Promi
   if (outcome.started === 'unknown') return runs.update(run, {state: 'working'})
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
 }
+
+/** Before what a request refers to, if somebody else wrote it. Its instructions explain that. */
+const BY_ANOTHER = '(by somebody else) '
 
 const QUOTED = 'What’s quoted here are the session’s own words, which I haven’t checked.'
 
@@ -70,7 +73,8 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
     const {type, sender, content} = message
     if (type !== 'm.room.message') return ''
     const text = sender === settings.claude ? textOf(content) : seenText(content, settings.claude)
-    return text && markSpoken(message, text)
+    // Whoever asks can point at anything, and must not pass for having said it.
+    return text && `${sender === event.sender || sender === settings.claude ? '' : BY_ANOTHER}${markSpoken(message, text)}`
   }
   const texts = messages.map(textIn).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And

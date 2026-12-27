@@ -17,6 +17,7 @@
 .extensions figure, .extensions figcaption { display: grid; gap: .4rem; min-width: 0; }
 /* What the author wrote looks like nothing achat says itself. */
 .extensions .claim { padding: .2rem 0 .2rem .8rem; border-left: 3px solid var(--line); }
+.extensions .claim small { display: block; overflow-wrap: anywhere; color: var(--quiet); }
 .extensions blockquote { margin: 0; font-style: italic; }
 .extensions .newer { display: grid; gap: .6rem; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
 .extensions textarea, .extensions pre { font: .8rem/1.5 ui-monospace, monospace; }
