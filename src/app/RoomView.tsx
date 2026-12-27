@@ -5,39 +5,28 @@ import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} 
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
+import {wayBack} from './leave'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, routeBefore, threadHref} from './route'
+import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {useKeyboardFocus} from './shortcuts/focus'
 
 /** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
-const Over = ({title, of, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => (
-  <section className={`panel ${className}`} aria-label={title}>
-    <header className="bar">
-      <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
-      <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
-    </header>
-    <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
-  </section>
-)
+const Over = ({title, of, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
+  const section = useKeyboardFocus()
+  return (
+    <section className={`panel ${className}`} aria-label={title} ref={section}>
+      <header className="bar">
+        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
+        <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
+      </header>
+      <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
+    </section>
+  )
+}
 
 const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: string; argument: string | null; onBack: () => void}) => {
   const found = useFacet(panelsFacet).find(({id}) => id === panel)
   return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
-}
-
-/** Goes back from a panel or a thread, or to what's under it if this is where someone came in. */
-const wayBack = (roomId: string, threadId: string | null) => {
-  const leaveTo = (to: string, isBefore: boolean) => (isBefore ? history.back() : goInstead(to))
-  return {
-    fromPanel: () => {
-      const before = routeBefore()
-      leaveTo(threadHref(roomId, threadId), before.roomId === roomId && before.threadId === threadId && before.panel === null)
-    },
-    /** To the room, or to a list of threads. Not to another thread that was open beside it. */
-    fromThread: () => {
-      const before = routeBefore()
-      leaveTo(threadHref(roomId, null), before.roomId === roomId && before.threadId === null)
-    },
-  }
 }
 
 export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
@@ -87,7 +76,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" of={isUnder && room.name} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && plainName(room.name)} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>

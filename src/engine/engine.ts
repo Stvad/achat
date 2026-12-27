@@ -1,3 +1,4 @@
+import type {EditAnswer} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
@@ -51,6 +52,8 @@ export interface Engine {
   /** Calls back when the engine has worked through an answer of the server about rooms, which the messages in it
    *  follow a moment later, and with false when there was none. At once if the last one was an answer. */
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
+  /** Calls back when the server has taken an edit of a message, or won't ever. */
+  onEditAnswered(listener: (answer: EditAnswer) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -83,6 +86,7 @@ export const startEngine = (): Engine => {
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
+  const editListeners = new Set<(answer: EditAnswer) => void>()
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
@@ -106,6 +110,7 @@ export const startEngine = (): Engine => {
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
+    if ('editAnswered' in data) return editListeners.forEach(listener => listener(data.editAnswered))
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
       return answerListeners.forEach(listener => listener(roomsAnswered))
@@ -146,6 +151,7 @@ export const startEngine = (): Engine => {
       if (roomsAnswered) listener(true)
       return listen(answerListeners, listener)
     },
+    onEditAnswered: listener => listen(editListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

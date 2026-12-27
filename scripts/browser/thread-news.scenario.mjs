@@ -220,7 +220,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await list.getByRole('link', {name: /who brings what\?/}).getByText('Not sent').waitFor()
   await list.getByRole('link', {name: /who brings what\?/}).click()
   await thread.getByRole('button', {name: 'Not sent'}).click()
-  await page.getByRole('button', {name: 'Try again'}).click()
+  await page.getByRole('dialog').getByRole('button', {name: 'Try again'}).click()
   assert.equal(threadOf(await said('I bring nothing')), rootId)
   await thread.locator('[data-status=failed]').waitFor({state: 'detached'})
   await back(thread)
