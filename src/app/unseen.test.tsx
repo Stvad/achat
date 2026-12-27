@@ -484,6 +484,25 @@ describe('what comes while achat finds out how far was read', () => {
     expect(shown()[0]).toBe('@')
   })
 
+  it('isn’t read before it’s drawn either when it comes into the middle', async () => {
+    const all = lines(100, [50])
+    await open(all.filter(({sentAt}) => sentAt !== 50))
+    told = []
+    messages = all
+    await pause()
+    expect(told).toEqual([])
+  })
+
+  it('is told once it’s drawn, though the last message and the count are the same', async () => {
+    await open(lines(100))
+    told = []
+    messages = lines(100).map(message => (message.sentAt === 98 ? {...message, body: 'changed'} : message))
+    await pause()
+    expect(told).toEqual([])
+    await load(messages)
+    expect(told).toEqual([true])
+  })
+
   it('has it asked again when the first unread message was deleted meanwhile', async () => {
     ;[unreadFrom, position] = ['$20', 'here']
     await open(lines(100, [60]))
