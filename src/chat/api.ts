@@ -237,13 +237,16 @@ export interface RoomExtension {
   addedBy: string
 }
 
-/** A small program that changes achat for one person, on all of their devices. Two devices can change it without
- *  knowing of each other, so it counts its changes (src/app/extensions/merge.ts). */
+/** A small program that changes achat for one person, on all of their devices: one of their own, or one that a room carries
+ *  and they decided about. Two devices can change it without knowing of each other, so it counts its changes
+ *  (src/app/extensions/merge.ts). */
 export interface OwnExtension {
   id: string
+  /** Which one of a room this is about. Null for the person's own. */
+  carried: {roomId: string; id: string; eventId: string} | null
   /** As its author calls it. */
   name: string
-  /** SHA-256 of exactly the code that the person agreed to. */
+  /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null

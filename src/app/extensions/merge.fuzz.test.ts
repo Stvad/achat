@@ -6,7 +6,7 @@ import {isSame, merge} from './merge'
 
 const count = fc.nat(2)
 const state: fc.Arbitrary<OwnExtension> = fc.record({
-  id: fc.constant('one'), name: fc.constantFrom('a', 'b'), hash: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, on: fc.boolean(), switches: count,
+  id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), hash: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, on: fc.boolean(), switches: count,
 })
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {

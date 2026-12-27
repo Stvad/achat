@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {shortcutsFacet, textLinksFacet, type ShortcutPlace} from '../extensionPoints'
-import {forgetExtensions} from './approvals'
+import {forgetExtensions} from './code'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER, ME] = ['!a:x', '!b:x', '@ann:x']

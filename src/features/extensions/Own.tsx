@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 import {useChatData, useExtensions, useKept} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
-import {screenHref} from '@/app/route'
+import {panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, OwnExtensionList} from '@/chat/api'
@@ -10,11 +10,19 @@ import {readClaims} from './code'
 import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
+/** Of a room, for those that it carries. */
+export const PANEL = 'extensions'
 
 /** Again whenever the account's list changes, too. */
 const useOwn = () => {
   const {own} = useExtensions()
   return useChatData(chat => ({own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff()}), [own, own.whole()])
+}
+
+export const Untold = () => {
+  const {readable, isUntold} = useOwn()
+  return isUntold && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
+    : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>
 }
 
 const EVERYWHERE = 'In all of achat'
@@ -34,6 +42,11 @@ const useRoomNames = () => {
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   const {nameOf} = useRoomNames()
   return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} /></> : EVERYWHERE}</p>
+}
+
+const OfRoom = ({roomId}: {roomId: string}) => {
+  const {nameOf} = useRoomNames()
+  return <p className="quiet">Everyone in <Theirs text={nameOf(roomId)} /> has the choice to turn it on</p>
 }
 
 /** Not inside a form, which would take a choice for sending it off. */
@@ -103,7 +116,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   const {busy, error, attempt} = useAttempt()
   const [codes, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
   const look = () => attempt(async () => {
-    const found = await Promise.all(list.items.map(({id, hash}) => own.codeAsked(hash).then(source => [[id, source] as const], () => [])))
+    const found = await Promise.all(list.items.map(extension => own.codeAsked(extension).then(source => [[extension.id, source] as const], () => [])))
     setCodes(new Map(found.flat()))
   })
   // Only the first time. Another list gets a component of its own.
@@ -112,10 +125,10 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(({id, name, rooms, on}) => (
+      {list.items.map(({id, carried, name, rooms, on}) => (
         <section key={id}>
-          <Named name={name} />
-          <Where rooms={rooms} />
+          <Named name={carried ? readClaims(codes?.get(id) ?? '').name ?? '' : name} />
+          {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
           {!on && <p>{WORDS.off}</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
@@ -183,20 +196,34 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   )
 }
 
+/** The way to those of conversations that are on. */
+const OnInRooms = () => {
+  const {own} = useOwn()
+  const {nameOf} = useRoomNames()
+  const rooms = [...new Set(own.ofRooms.on().map(({roomId}) => roomId))]
+  return rooms.length > 0 && (
+    <section>
+      <h3>From conversations</h3>
+      <p>You’ve turned on extensions of these conversations. They work only there.</p>
+      <div className="choices">{rooms.map(roomId => <a key={roomId} className="chip" href={panelHref(roomId, PANEL)}><Theirs text={nameOf(roomId)} /></a>)}</div>
+    </section>
+  )
+}
+
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
-  const {own, readable, asking, isUntold} = useOwn()
+  const {own, readable, asking} = useOwn()
   const [unsent, setUnsent] = useKept<Unsent>('extension', 'own', isWritten)
   const list = own.list()
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && !asking && readable && ' You have none.'}</p>
-      {isUntold && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
-        : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>}
+      <Untold />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent ? <Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
         : <button className="secondary" onClick={() => setUnsent({source: '', replacing: null, rooms: null})}>Add an extension</button>}
       {list.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
+      <OnInRooms />
       <p className="quiet"><SafeStart safe={safe} /></p>
     </div>
   )

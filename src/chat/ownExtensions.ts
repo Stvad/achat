@@ -17,12 +17,19 @@ export const checkLength = (content: string | readonly OwnExtension[]): void => 
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+const parseCarried = (value: unknown): OwnExtension['carried'] | undefined => {
+  if (value === null) return null
+  const {roomId, id, eventId} = (value ?? {}) as Record<string, unknown>
+  return isText(roomId) && isText(id) && isText(eventId) ? {roomId, id, eventId} : undefined
+}
 const parseItem = (value: unknown): OwnExtension | null => {
-  const {id, name, hash, rooms, removed, changes, on, switches} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
+  const {id, carried: about, name, hash, rooms, removed, changes, on, switches} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
   if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof on !== 'boolean' || typeof removed !== 'boolean' || !isCount(changes) || !isCount(switches)) return null
   // Which rooms it was for decides what it may reach, so one that says something else doesn't run everywhere instead.
   if (rooms !== null && !(Array.isArray(rooms) && rooms.every(isText))) return null
-  return {id, name, hash, rooms, removed, changes, on, switches}
+  const carried = parseCarried(about)
+  if (carried === undefined) return null // or one of a room could run as the person's own
+  return {id, carried, name, hash, rooms, removed, changes, on, switches}
 }
 
 /** In the account's data, encrypted like reminders. The server can neither read nor make them, so what is in the list

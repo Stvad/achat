@@ -1,6 +1,5 @@
 import type {ChatApi, RoomExtension} from '@/chat/api'
 import type {FacetRuntime} from '@/facets/facet.js'
-import {createApprovals} from './approvals'
 import {createOwn} from './own'
 import {createRunner, type Load, type RunState} from './runner'
 import {takeStuck} from './watch'
@@ -9,7 +8,7 @@ export {hasRunExtensions} from './runner'
 
 export type ExtensionState =
   /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without
-   *  extensions. The code of a person's own one can still be `missing` on this device. */
+   *  extensions. The code of one that was turned on elsewhere can still be `missing` on this device. */
   | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'missing'}
   | RunState
 
@@ -22,61 +21,29 @@ const isSafeStart = () => new URLSearchParams(location.search).has('safe')
  */
 export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: {runtime: FacetRuntime; userId: string; safe?: boolean; load?: Load}) => {
   let disposed = false
-  const isOver = () => disposed
-  const approvals = createApprovals(userId, isOver)
   const runner = createRunner(runtime, load)
-  const own = createOwn({userId, runner, safe, isOver})
-  const stuck = takeStuck()
-  stuck.forEach(approvals.stop)
-  own.stop(stuck)
-
   const carriedBy = new Map<string, readonly RoomExtension[]>()
-  /** Starts and stops what has to be, after the room or the person decided something. */
-  const follow = (roomId: string) => {
-    if (disposed) return
-    runner.run(roomId, new Map(safe ? [] : (carriedBy.get(roomId) ?? []).flatMap(({id, eventId}) => {
-      const decision = approvals.read(roomId, id)
-      return decision?.address && decision.eventId === eventId ? [[approvals.keyOf(roomId, id), {address: decision.address, reach: {kind: 'room', rooms: [roomId]}}] as const] : []
-    })))
-  }
+  /** Starts and stops what has to be, after a room or the person decided something. */
+  const follow = (roomId: string) => { if (!disposed) own.ofRooms.run(roomId, carriedBy.get(roomId) ?? []) }
+  const own = createOwn({userId, runner, safe, isOver: () => disposed, onChange: () => [...carriedBy.keys()].forEach(follow)})
+  own.stop(takeStuck())
+  const {state, hasRun, turnOn, turnOff, approved, isSwapped} = own.ofRooms
 
   return {
     safe,
     layers: runner.layers,
     subscribe: runner.subscribe,
     version: runner.version,
-    /** The person's own. */
+    /** The person's own, and what they decided about those of rooms. */
     own,
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
-    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'subscribe'>) => own.connect(chat),
+    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>) => own.connect(chat),
     /** Call when a room opens, and whenever what it carries changes. */
     follow: (roomId: string, carried: readonly RoomExtension[]) => {
       carriedBy.set(roomId, carried)
       follow(roomId)
     },
-    state: (roomId: string, {id, eventId}: RoomExtension): ExtensionState => {
-      const decision = approvals.read(roomId, id)
-      if (!decision) return {kind: 'new'}
-      if (decision.eventId !== eventId) return {kind: 'changed'}
-      if (!decision.address) return {kind: decision.stuck ? 'stuck' : 'off'}
-      return safe ? {kind: 'safe'} : runner.state(approvals.keyOf(roomId, id))
-    },
-    hasRun: (roomId: string, {id}: RoomExtension) => runner.hasRun(approvals.keyOf(roomId, id)),
-    /** `source` is what the person was shown. */
-    turnOn: async (roomId: string, extension: RoomExtension, source: string): Promise<void> => {
-      await approvals.approve(roomId, extension, source)
-      follow(roomId)
-    },
-    turnOff: (roomId: string, extension: RoomExtension) => {
-      approvals.decline(roomId, extension)
-      follow(roomId)
-    },
-    /** The code that this person approved, for as long as it's on. */
-    approved: async (roomId: string, {id, eventId}: RoomExtension): Promise<string | null> => {
-      const decision = approvals.read(roomId, id)
-      return decision?.address && decision.eventId === eventId ? approvals.copy(decision.address) : null
-    },
-    isSwapped: approvals.isSwapped,
+    state, hasRun, turnOn, turnOff, approved, isSwapped,
     dispose: () => {
       disposed = true
       runner.dispose()

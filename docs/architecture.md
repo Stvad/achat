@@ -87,7 +87,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it c
 An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that returns contributions, as a feature does. `extensions/example.js` shows each way. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
 
 1. **In the room** (`src/chat/roomExtensions.ts`). Someone who may change the room's settings pastes the code on the page "Extensions", which the room's own page links to. The code goes into the room as a message, encrypted where the room is, of at most 45 KB. A state event `dev.achat.room.extension` names that message. A new version is another message.
-2. **The decision** (`src/app/extensions/approvals.ts`). Each person sees the code and turns it on, on each device. That keeps their own copy, and only the copy ever runs. When the room names another message, the old code stops and the new one asks.
+2. **The decision** (`src/app/extensions/own.ts`). Each person sees the code and turns it on, once for all of their devices. Their yes or no is kept with their own extensions (see below), with the message and the hash of the code. Each device keeps its own copy of the code, and only the copy ever runs. One that gets it from the room later takes it only if it has that hash. When the room names another message, the old code stops and the new one asks.
 3. **Running** (`src/app/extensions/running.ts`). The copy is in the browser's cache storage. The service worker answers `/extension/<random>/<hash>.js` from there and nowhere else, if the code matches the hash. So the Content-Security-Policy stays as it is. `pnpm dev` has no service worker, so there they don't run.
 4. **Only there.** One starts when its room opens, never before. What it contributes counts in its room (`src/app/extensions/layers.ts`), and the chat it's given has only that room (`src/chat/oneRoom.ts`).
 
@@ -125,7 +125,7 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
 3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. The one that switched more often counts, and after as many on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
 4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
-5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even an empty one.
+5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
 6. **It can use more points** than one of a room, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.

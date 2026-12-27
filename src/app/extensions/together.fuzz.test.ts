@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {OwnExtension} from '@/chat/api'
+import type {ChatApi, OwnExtension} from '@/chat/api'
 import type {ChatCore} from '@/chat/core'
 import {fakeEngine} from '@/chat/engine.testing'
 import {createOwnExtensions} from '@/chat/ownExtensions'
@@ -49,7 +49,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect({ownExtensions, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))})
+    const disconnect = extensions.connect({ownExtensions, roomExtensions: {} as ChatApi['roomExtensions'], subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))})
     return {
       own: extensions.own,
       hear: (count = Infinity) => {
@@ -91,10 +91,14 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     }
     refuses = false
     dispatchEvent(new Event('online'))
-    for (let i = 0; i < 8; i++) await hearAll()
-    const before = saved.length
-    for (let i = 0; i < 4; i++) await hearAll()
-    expect(saved.length, 'quiet at last').toBe(before)
+    let quiet = 0
+    for (let round = 0; round < 60 && quiet < 4; round++) {
+      const before = saved.length
+      await hearAll()
+      for (const {own} of devices) await own.settled()
+      quiet = saved.length === before ? quiet + 1 : 0
+    }
+    expect(quiet, 'quiet at last').toBe(4)
     for (const {own} of devices) {
       for (const [id, extension] of decided) expect(isSame(own.whole().find(each => each.id === id), extension), id).toBe(true)
       expect(own.isUntold()).toBe(false)
