@@ -5,6 +5,10 @@ export type SyncState = 'stuck' | 'failing' | 'fine'
 /** An engine that got on asks from a new position. One that waited for news in vain asks from the same,
  *  but only after half a minute. */
 const AT_ONCE_MS = 5000
+/** No server takes that long to say that there's no news. The engine gives up a connection that died after 90 seconds. */
+const NO_ANSWER_MS = 60_000
+/** What was open for longer and got no answer broke off because the device was asleep. */
+const ASLEEP_MS = 120_000
 /** Now and then one fails. */
 const FREE_TRIES = 2
 const FIRST_WAIT_MS = 250
@@ -17,7 +21,8 @@ interface Asked {
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
-  tookMs: number
+  /** The server accepted it and waited for news, so asking the same again is what comes next. */
+  waited: boolean
   /** How many answers in a row the server gave from this position. */
   answers: number
   /** Whether there was one that `hear` hasn't been told of. */
@@ -50,10 +55,16 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   const last = new Map<string, Asked>()
   const failing = new Set<string>()
   let sending = 0
+  /** When either connection last got on. */
+  let gotOnAt = -Infinity
+  const isFine = (connection: string) => {
+    if (failing.delete(connection) && !failing.size) report('fine')
+  }
   /** Proof that syncing works, which an answer alone isn't. Then the other connection needn't wait either. */
   const getsOn = (connection: string) => {
+    gotOnAt = Date.now()
     waiting.forEach(end => end())
-    if (failing.delete(connection) && !failing.size) report('fine')
+    isFine(connection)
   }
   const waiting = new Set<() => void>()
   const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -80,8 +91,8 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
     const before = last.get(connection)
     const isRepeated = before?.position === position && before.ended !== null
-      && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0, unheard: false}
+      && !before.waited && Date.now() - before.ended < AT_ONCE_MS
+    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, waited: false, answers: isRepeated ? before.answers : 0, unheard: false}
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
     if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
@@ -96,14 +107,17 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()
-    // One that the server keeps open until there's news has been accepted.
-    const heldOpen = setTimeout(getsOn, AT_ONCE_MS, connection)
+    let accepted = false
+    // One that will fail can be open for as long. But if the other got on since the last failure, the server works again.
+    const heldOpen = setTimeout(() => { if (gotOnAt >= (before?.ended ?? Infinity)) isFine(connection) }, AT_ONCE_MS)
     try {
       const response = await send(request)
+      const isLate = Date.now() - began >= AT_ONCE_MS // here, because a large answer takes a while itself
       if (connection === ROOMS) await response.clone().arrayBuffer() // it can still break off
-      now.answers = response.ok ? now.answers + 1 : 0
-      now.unheard = response.ok
-      if (connection === ROOMS && !response.ok) hear(false)
+      accepted = now.unheard = response.ok
+      now.waited = accepted && isLate
+      if (now.waited) getsOn(connection)
+      if (connection === ROOMS && !accepted) hear(false)
       return response
     } catch (error) {
       if (connection === ROOMS && !request.signal.aborted) hear(false)
@@ -111,11 +125,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     } finally {
       clearTimeout(heldOpen)
       now.ended = Date.now()
-      now.tookMs = now.ended - began
+      now.answers = accepted ? now.answers + 1 : 0
+      const tookMs = now.ended - began
       // One that the engine gave up says nothing: it does so to ask for another room too, and when the
-      // other connection failed.
-      if (request.signal.aborted) {
-        if (before) last.set(connection, {...before, ended: before.ended && now.ended})
+      // other connection failed. Nor does one that broke off while the device was asleep.
+      if ((request.signal.aborted && tookMs < NO_ANSWER_MS) || (!accepted && tookMs > ASLEEP_MS)) {
+        if (isRepeated) last.set(connection, {...before, ended: now.ended})
+        // Without its answers, or a new position would count as getting on each time that it's asked for.
+        else if (before) last.set(connection, {...before, answers: 0})
         else last.delete(connection)
       }
     }
