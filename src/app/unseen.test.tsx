@@ -357,6 +357,21 @@ it('asks again before it gives up on what a list that started over lacks', async
   expect([shown(), told.at(-1)]).toEqual([['@'], '$49'])
 })
 
+it('asks for the whole time again once another device has marked it as unread', async () => {
+  await open(lines(100))
+  isOffline = true
+  await load(lines(101))
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  told = []
+  markedUnread = true
+  await load(messages)
+  await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+  await pause()
+  expect(told).toEqual([])
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  expect(told).toContain(true)
+})
+
 it('doesn’t give up as long as there’s no connection, also if more comes meanwhile', async () => {
   await open(lines(20))
   const before = told.length
