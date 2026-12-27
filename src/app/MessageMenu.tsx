@@ -1,19 +1,20 @@
 import type {Message} from '@/chat/api'
-import {runAction} from './actions'
+import {applicable, runAction} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {Contributions} from './Boundary'
-import {useChat, useComposers} from './context'
-import type {Action, MessageMenuTop} from './extensionPoints'
+import {useChat, useComposers, useFacet} from './context'
+import {actionsFacet, type MessageMenuTop} from './extensionPoints'
+import {inOrder} from './inOrder'
 import {showCombination, useKeysOf} from './shortcuts'
 
-export const MessageMenu = ({message, tops, actions, onClose}: {
+export const MessageMenu = ({message, tops, onClose}: {
   message: Message
   tops: readonly MessageMenuTop[]
-  actions: readonly Action[]
   onClose: () => void
 }) => {
   const chat = useChat()
   const composers = useComposers()
+  const actions = applicable(inOrder(useFacet(actionsFacet)), {message, chat})
   const keysOf = useKeysOf()
   const shownKeysOf = (id: string) => {
     const keys = keysOf(id)

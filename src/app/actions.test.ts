@@ -1,12 +1,12 @@
 import {expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {applicable, runAction} from './actions'
-import {actionsFacet, type Action, type MessagePlace} from './extensionPoints'
+import type {Action, MessagePlace} from './extensionPoints'
+import {inOrder} from './inOrder'
 
 const at: MessagePlace = {message: {id: '1'} as Message, chat: {} as ChatApi, compose: () => {}}
 const action = (id: string, more: Partial<Action> = {}): Action => ({id, about: 'message', label: id, run: () => {}, ...more})
-const orderOf = (...actions: Action[]) => resolveFacetRuntimeSync(actions.map(each => actionsFacet.of(each))).read(actionsFacet).map(({id}) => id).join(' ')
+const orderOf = (...actions: Action[]) => inOrder(actions).map(({id}) => id).join(' ')
 
 it('keeps the order they came in, unless one says where it goes', () => {
   expect(orderOf(action('a'), action('b'), action('c'))).toBe('a b c')

@@ -28,7 +28,7 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
-  const swipe = useSwipe(swiped ? () => void runAction(swiped, at).catch(error => console.warn('Swiping didn’t work', error)) : null)
+  const swipe = useSwipe(swiped ? () => void runAction(swiped, at) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className={isNamed ? 'sender' : 'sender unseen'}>{message.senderName}</span>}
@@ -46,7 +46,7 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
         </span>
         {hasMenu && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>
-      {menu && <MessageMenu message={message} tops={tops} actions={actions} onClose={() => setMenu(false)} />}
+      {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
       <Extras message={message} place="below" />
     </li>
   )

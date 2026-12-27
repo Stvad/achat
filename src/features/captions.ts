@@ -1,7 +1,7 @@
-import {actionsFacet, composerModesFacet, type MessagePlace} from '@/app/extensionPoints'
+import {actionsFacet, composerModesFacet, type OnMessage} from '@/app/extensionPoints'
 import {EDIT_CAPTION, rewrite} from './messageActions'
 
-const applies = ({message, chat}: MessagePlace) => message.caption !== null && chat.changes.canCaption(message)
+const applies = ({message, chat}: OnMessage) => message.caption !== null && chat.changes.canCaption(message)
 
 /** Changing the text that went with a file, your own transcripts included. */
 export const captionsFeature = [

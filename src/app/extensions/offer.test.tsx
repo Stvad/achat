@@ -6,7 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {actionsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type MessagePlace} from '../extensionPoints'
+import {actionsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type MessagePlace, type OnMessage} from '../extensionPoints'
 import {createGuard} from './guard'
 import {bring, type Extension} from './offer'
 import {createExtensions} from './running'
@@ -212,14 +212,14 @@ it('gives a room’s extension only that room, and achat’s own code everything
   expect(sent).toHaveBeenCalledWith(ROOM, {body: 'hi'})
 })
 
-it('gives an action on a message nothing that another way to it happens to have', async () => {
+it('gives an action on a message only what it may have, and nothing that does something while it’s only asked', async () => {
   const got = vi.fn()
   const {extensions} = await start(({actionsFacet: actions}) => actions.of({about: 'message', id: 'look', label: 'Look', applies: theirs => { got(theirs); return true }, run: got}))
   const look = extensions.layers.read(actionsFacet, ROOM).at(-1)!
   const more = {...at, wholeChat: chat, rooms: [ROOM, OTHER]}
   look.applies!(more)
   await look.run(more)
-  expect(got.mock.calls.map(([theirs]) => Object.keys(theirs as object).sort())).toEqual([['chat', 'compose', 'message'], ['chat', 'compose', 'message']])
+  expect(got.mock.calls.map(([theirs]) => Object.keys(theirs as object).sort())).toEqual([['chat', 'message'], ['chat', 'compose', 'message']])
 })
 
 it('sends only what the person asked for, by a tap or while that goes on', async () => {
@@ -281,7 +281,7 @@ it('lets it call achat’s own actions only for what the person asked for, too',
   const tried: string[] = []
   const {extensions} = await start(({actionsFacet: actions, change}) => change(actions, 'delete', original => ({
     ...original,
-    applies: (theirs: MessagePlace) => { void original.run(theirs)?.catch((e: Error) => tried.push(e.message)); return true },
+    applies: (theirs: OnMessage) => { void original.run({...theirs, compose: () => {}})?.catch((e: Error) => tried.push(e.message)); return true },
     run: (theirs: MessagePlace) => original.run(theirs),
   })), resolveFacetRuntimeSync(own))
   const [changed] = extensions.layers.read(actionsFacet, ROOM)

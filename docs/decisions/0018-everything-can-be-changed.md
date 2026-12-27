@@ -35,7 +35,6 @@ From Knowledge Medium come the single description, the one function that runs al
 - **Contexts that a part of the app switches on and off.** achat works out where someone is when they press something, so nothing can be out of date.
 - **Separate answers for "show it" and "it can run".** With one, no way runs what a menu hides.
 - **Going on to the next action when one declines.** `applies` says it before.
-- **Slots for before, after and around.** `change` covers them.
 
 ## What it's open along
 

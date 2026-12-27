@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {applicable, runAction} from '../actions'
+import {doesApply, runAction} from '../actions'
 import {actionsFacet, mainShortcutsFacet, shortcutKeysFacet, shortcutsFacet, type Action, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
@@ -19,7 +19,7 @@ const ofAction = (action: Action): Shortcut => {
   const at = ({message, chat, compose}: ShortcutPlace) => ({message: message!, chat, compose})
   return {
     id: action.id, label: action.label, keys: action.keys ?? [], group: 'On a message', where: 'message',
-    applies: place => applicable([action], at(place)).length > 0,
+    applies: place => doesApply(action, at(place)),
     run: place => runAction(action, at(place)),
   }
 }

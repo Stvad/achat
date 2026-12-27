@@ -82,7 +82,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 ### Actions
 
-What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). Menus, swiping and keys are ways to reach it, so whoever adds or changes one says nothing about them. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). Menus, swiping and keys are ways to reach it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -99,7 +99,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 
 | | |
 |---|---|
-| The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
+| The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
