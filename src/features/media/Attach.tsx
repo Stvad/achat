@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
-import {useAnswering, useChat, useComposers} from '@/app/context'
+import {useAnswering, useChat} from '@/app/context'
 import {formatSize} from '../format'
+import {addHere, takeBack} from './addHere'
 import {stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
@@ -10,24 +11,45 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   return <span className="staged-file"><b>{file.name}</b><small className="quiet">{formatSize(file.size)}</small></span>
 }
 
-const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
-  const {location} = useChat().attachments
+/** What to do with files that say where they were taken, or may do so. */
+const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Staged[]; disabled: boolean}) => {
+  const chat = useChat()
+  const {location} = chat.attachments
   /** Null until it's known. */
   const [kept, setKept] = useState<boolean | null>(null)
+  /** It kept places at some time while this was open, so the box stays for changing it back. */
+  const [wasKept, setWasKept] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   useEffect(() => {
     let left = false
-    void location.isKept(roomId).then(keep => !left && setKept(keep))
+    void location.isKept(roomId).then(keep => {
+      if (left) return
+      setKept(keep)
+      setWasKept(was => was || keep)
+    })
     return () => { left = true }
-  }, [location, roomId])
+  }, [location, roomId, disabled]) // after sending failed too, because another device may have changed it
+  const unclear = items.filter(({place}) => place === 'unclear')
+  const several = unclear.length > 1
   return (
-    <label className="keep-place">
-      <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
-        setKept(checked)
-        location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
-      }} />
-      <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
-    </label>
+    <>
+      {(wasKept || items.some(({place}) => place === 'known')) && (
+        <label className="keep-place">
+          <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
+            setKept(checked)
+            setWasKept(was => was || checked)
+            location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
+          }} />
+          <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
+        </label>
+      )}
+      {kept === false && unclear.length > 0 && (
+        <label className="keep-place">
+          <input type="checkbox" checked={unclear.every(({evenWithPlace}) => evenWithPlace)} disabled={disabled} onChange={({target: {checked}}) => stagingOf(chat).setEvenWithPlace(roomId, checked)} />
+          <span>Send anyway<small className="quiet">{unclear.map(({file}) => file.name).join(', ')} may say where {several ? 'they were' : 'it was'} taken, and achat can’t take that out.</small></span>
+        </label>
+      )}
+    </>
   )
 }
 
@@ -48,28 +70,29 @@ const CONVERSATIONS = '.conversation, .thread'
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
-  const staging = stagingOf(useChat())
+  const chat = useChat()
+  const staging = stagingOf(chat)
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
+  const captionBox = useRef<HTMLTextAreaElement>(null)
   const open = items.length > 0
   useEffect(() => {
     if (!open) dialog.current?.close()
     // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
     else if (!dialog.current?.open) {
       dialog.current?.showModal()
-      sendButton.current?.focus() // or it would be on the button that removes the first file
+      // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
+      if (touch.matches) return sendButton.current?.focus()
+      const box = captionBox.current!
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
     }
   }, [open, sending])
 
-  const composers = useComposers()
-  useEffect(() => {
-    if (open || !caption) return
-    composers.restore(roomId, {body: caption}, null)
-    staging.setCaption(roomId, '')
-  }, [composers, staging, roomId, open, caption])
+  useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
   useEffect(() => {
     /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
@@ -84,7 +107,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       const files = filesIn(event.clipboardData)
       if (!files.length) return
       event.preventDefault()
-      void staging.add(roomId, files)
+      addHere(chat, roomId, files)
     }
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
@@ -96,7 +119,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
       setDropping(null)
-      if (isHere(event)) void staging.add(roomId, filesIn(event.dataTransfer))
+      if (isHere(event)) addHere(chat, roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -108,7 +131,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       document.removeEventListener('dragleave', onDragLeave)
       document.removeEventListener('drop', onDrop)
     }
-  }, [staging, roomId])
+  }, [chat, roomId])
 
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
@@ -123,8 +146,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        // On a phone it's the back button, which is easily pressed by mistake.
-        if (!sending && (!caption.trim() || confirm('Throw away what you wrote here?'))) staging.clear(roomId)
+        if (!sending) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
@@ -139,8 +161,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
         </ul>
         <NotKept items={items} />
         {error && <p className="error" role="alert">{error}</p>}
-        <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
-        {items.some(({hasPlace}) => hasPlace) && <KeepPlace roomId={roomId} disabled={sending} />}
+        <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>
           <button className="primary" ref={sendButton} disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>

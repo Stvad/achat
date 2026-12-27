@@ -30,7 +30,7 @@ const SendTo = ({argument}: {argument: string | null}) => {
     if (files.length) {
       setAside(one)
       // Only now, or it could be on neither side if achat closes. That's also why there's no hurry on a full device.
-      void stagingOf(chat).add(roomId, files, text).then(() => forget(one))
+      void stagingOf(chat).add(roomId, files, {body: text}).then(() => forget(one))
     } else {
       composers.restore(roomId, {body: text}, null)
       forget(one)

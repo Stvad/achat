@@ -124,7 +124,9 @@ The engine misses changes to this kind of state in a gap in syncing, for example
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
-The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured on a phone.
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
+
+So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
 ### Threads
 
@@ -200,6 +202,13 @@ Picking doesn't send, for two reasons: the wrong conversation is one slip away, 
 
 A share opens achat anew. What was half written is still there afterwards ([decision 12](decisions/0012-keeping-what-isnt-sent.md)). Only the newest share waits.
 
+## Without a connection
+
+achat opens, and shows what's on the device: messages, photos that were seen, and search. What's written goes out later, if achat is open by then. Files can't be sent, but stay in their dialog.
+
+- **Opening.** The service worker opens the last version that's complete on the device. A new one takes its place only with every part that a start needs, which the page names (`startParts` in `vite.config.ts`, `keepWhole` in `public/sw.js`). On the very first visit the service worker isn't there yet when achat is loaded, so achat tells it once it runs. Then it also deletes what only older versions used (`settle`). If the version that runs has another engine than the one that's kept, that one goes first: its engine might not get along with what the new one has stored. Until the new version is kept, achat then doesn't open without a connection. What's loaded only when somebody needs it, such as the emoji, works without a connection only if that has happened with this version.
+- **Saying so.** A line over the app says when there has been no connection for five seconds, by the word of the browser and the engine (`src/app/connection.ts`). When syncing fails although the browser has a connection, there's another line instead, after five seconds too (see "When syncing fails again and again").
+
 ## Searching messages
 
 The engine keeps an index of message text on the device, because no server can search encrypted messages.
@@ -241,7 +250,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
-- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. The engine has two syncs, one for rooms and one for keys. When the network was gone, one that gets on is enough: the other is kept open by the server and couldn't prove it for five seconds. When the server refuses, each has to get on by itself.
 
 The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 
