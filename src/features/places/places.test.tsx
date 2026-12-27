@@ -186,7 +186,7 @@ it('goes on saying that it isn’t allowed to look', async () => {
 })
 
 it('answers a message with a place, and is done answering then', async () => {
-  const question = {id: 'q'} as Message
+  const question = {id: 'q', roomId: '!r:x'} as Message
   const Answering = () => {
     const composers = useComposers()
     const {mode} = useDraft('!r:x')

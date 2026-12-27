@@ -1,15 +1,17 @@
-import {memo, useLayoutEffect, useMemo, useState} from 'react'
+import {memo, useLayoutEffect, useMemo, useState, type MouseEvent} from 'react'
 import type {RoomSummary} from '@/chat/api'
 import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
-import {arrangeRooms} from './arrangeRooms'
+import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
+import {hasListBeside} from './beside'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
+import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useRoomsWithDrafts, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {roomFiltersFacet, roomListButtonsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
-import {roomHref} from './route'
+import {readRoute, roomHref} from './route'
+import {focusAt} from './shortcuts/focus'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
@@ -117,10 +119,25 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const filter = filters.find(({id}) => id === filterId)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
-  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query, filter?.isLast), [rooms, filter, query])
+  const chat = useChat()
+  const drafts = useRoomsWithDrafts()
+  const {main, low} = useMemo(() => {
+    if (query.trim()) return arrangeRooms(rooms, query)
+    const listed = withoutLeftBehind(rooms, ({id}) => id === selected || drafts.has(id) || chat.outbox.failed(id).length > 0)
+    return arrangeRooms(filter ? listed.filter(filter.matches) : listed, '', filter?.isLast)
+  }, [chat, rooms, filter, query, drafts, selected])
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])
+  /** Where the list goes away, one often comes back to it for the next result. Where it stays, it's there for all conversations again. */
+  const endSearch = ({target, currentTarget, detail, defaultPrevented, metaKey, ctrlKey, shiftKey, altKey}: MouseEvent) => {
+    const link = (target as Element).closest('a[href^="#"]')
+    if (!link || defaultPrevented || metaKey || ctrlKey || shiftKey || altKey || !query || !hasListBeside()) return
+    setQuery('')
+    currentTarget.scrollTop = 0
+    // By keyboard. The link that has the focus can go away with the results.
+    if (detail === 0) focusAt(readRoute(link.getAttribute('href')!), readRoute(location.hash))
+  }
   return (
     <>
       <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
@@ -133,7 +150,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       )}
       {filter?.about && !query.trim() && <a className="about-filter" href={filter.about.href}>{filter.about.label} ›</a>}
       <div className="rooms-area">
-        <div className="rooms-scroller">
+        <div className="rooms-scroller" onClick={endSearch}>
           <ul className="rooms">
             {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
             {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={setMenuFor} />}

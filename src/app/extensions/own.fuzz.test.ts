@@ -46,9 +46,9 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     /** At what came in an older list and waits for that. */
     const look = async () => {
       for (const extension of page.own.whole()) {
-        const {id, carried, hash, removed} = extension
+        const {carried, hash, removed} = extension
         if (!isOn(extension) || removed || !hash) continue
-        if (!carried) page.own.turnOn(id, hash)
+        if (!carried) page.own.turnOn(extension, hash)
         else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, new Map<string, string>(VERSIONS).get(carried.eventId)!)
       }
       await settle()
@@ -80,7 +80,10 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         await own.put({name: source, source, rooms: null}, id)
         record.say(now, id, {isOn: true, hash: await hashOf(source)})
       } else if (act !== 'wait' && isThere) {
-        if (act === 'on') own.turnOn(id, own.list().find(each => each.id === id)!.hash)
+        if (act === 'on') {
+          const shown = own.list().find(each => each.id === id)!
+          own.turnOn(shown, shown.hash)
+        }
         else if (act === 'off') own.turnOff(id)
         else if (act === 'remove') own.remove(id)
         else own.setRooms(id, ['!a:x'])

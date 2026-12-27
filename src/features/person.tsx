@@ -64,5 +64,5 @@ const PersonPage = ({roomId, argument: id}: {roomId: string; argument: string | 
 }
 
 export const personFeature = [
-  panelsFacet.of({fixed: true, id: PERSON, title: 'Person', Component: PersonPage}),
+  panelsFacet.of({fixed: true, id: PERSON, title: 'Person', beside: true, Component: PersonPage}),
 ]

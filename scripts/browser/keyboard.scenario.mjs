@@ -5,10 +5,10 @@ import {inConversation, PASSWORD, until} from './fixture.mjs'
 
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
-export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
+export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].map(by => actionsFacet.of({about: 'openRoom', id: 'late/' + by, label: 'On my way by ' + by, run: () => {}})), actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
   while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   write('soon ')
-}})`
+}})]`
 const WEATHER = `/** @name Weather */
 export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
   while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
@@ -81,6 +81,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('ArrowUp')
   await keyboard.press('Enter')
   await isIn('Anchor')
+  await page.locator('.rooms li:not(.unread)', {hasText: 'Anchor'}).waitFor() // or it would be the next one with something new, further down
   await keyboard.press(`${mod}+k`)
   await keyboard.type('welcome to boat')
   await jump.getByRole('region', {name: 'Messages'}).getByRole('link', {name: /Boat/}).waitFor()
@@ -334,6 +335,24 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
   assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
   step('words that an extension writes late don’t take the focus from where somebody writes')
+
+  const size = page.viewportSize()
+  await page.setViewportSize({width: size.width, height: 600}) // as on a small laptop, where six entries fill the list
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('on my way')
+  await inJump(/On my way by bus/).waitFor()
+  const taken = jump.getByRole('link', {name: /on my way/}).first()
+  await taken.waitFor()
+  await shot('jump-few', page)
+  assert.ok(await taken.evaluate(link => {
+    const [{top, bottom}, seen] = [link.getBoundingClientRect(), link.closest('.jump-results').getBoundingClientRect()]
+    return top >= seen.top && bottom <= seen.bottom
+  }), 'what Enter takes has to be in sight, whatever extensions add')
+  await inJump('More').click()
+  await inJump(/On my way by boat/).waitFor()
+  await keyboard.press('Escape')
+  await page.setViewportSize(size)
+  step('many entries of an extension leave in sight what Enter takes')
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Add an extension'}).click()
@@ -363,6 +382,25 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
   assert.equal(await weather.count(), 0)
   assert.equal(await box.inputValue(), 'hm')
+  const offer = page.getByRole('status').locator('.missed', {hasText: '“Sunny” is ready.'})
+  await offer.waitFor()
+  const long = 'a long message '.repeat(20)
+  await keyboard.insertText(long)
+  assert.equal(await box.inputValue(), `hm${long}`, 'the line leaves the focus where it is')
+  await shot('offered-late', page)
+  const {width, height} = page.viewportSize()
+  await page.setViewportSize({width: 390, height: 780})
+  await shot('offered-late-phone', page)
+  const [line, written] = await Promise.all([offer.boundingBox(), box.boundingBox()])
+  assert.ok(line.y + line.height < written.y, 'nor does it cover what they write')
+  await page.setViewportSize({width, height})
+  await offer.getByRole('button', {name: 'Show'}).click()
+  await weather.waitFor()
+  await offer.waitFor({state: 'detached'})
+  await keyboard.press('Escape')
+  await weather.waitFor({state: 'detached'})
+  await keyboard.type('!')
+  assert.equal(await box.inputValue(), `hm${long}!`, 'and they go on writing after that')
   step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
   await page.context().close()
 }

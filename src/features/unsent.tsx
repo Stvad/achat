@@ -1,9 +1,10 @@
 import {useState} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
-import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
+import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message} from '@/chat/api'
+import {mentionsOf} from './text/Formatted'
 import './unsent.css'
 
 /** Longer than it takes to send something that nothing holds up. */
@@ -20,17 +21,24 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   const [retry, drop] = [useAction('message', 'retry', at), useAction('message', 'drop', at)]
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
   const [error, setError] = useState('')
-  const {body, threadId, eventId, notSentBecause: why} = message
+  const {body, kind, content: {html}, threadId, eventId, notSentBecause: why} = message
   const whole = useWholeChat()
   const jump = useJump()
   /** A change to a message that has been sent. */
   const refused = outbox.refusedText(message)
+  /** In a room that was closed meanwhile it can't be sent again, but the words can go along to the new one. */
+  const canKeep = useChatData(chat => chat.room(roomId)?.replaced === true, [roomId]) && kind === 'm.text' && !refused
+  const composers = useComposers()
+  const keep = () => {
+    composers.restore(roomId, {body, mentions: typeof html === 'string' ? mentionsOf(html) : []}, null) // first, or it could be on neither side
+    run(() => outbox.drop(message))
+  }
   const goOn = () => {
-    const composers = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
+    const itsOwn = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
     // Its own text is none, so the words count as typed, and starting something else keeps them.
-    composers.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
-    composers.setText(roomId, refused!.body)
-    refused!.mentions?.forEach(mention => composers.mention(roomId, mention))
+    itsOwn.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
+    itsOwn.setText(roomId, refused!.body)
+    refused!.mentions?.forEach(mention => itsOwn.mention(roomId, mention))
     run(() => outbox.drop(message))
     if (threadId !== here) void jump(roomId, eventId!)
   }
@@ -43,6 +51,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
       <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
       {retry && <button className="chip" onClick={() => run(retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
+      {canKeep && <button className="chip" onClick={keep}>Keep as a draft</button>}
       {drop && <button className="chip" onClick={() => run(drop)}>Don’t send</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </aside>

@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
+import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
@@ -103,6 +103,21 @@ export interface MessageGroups {
   begins(previous: Message, message: Message): boolean
 }
 export const messageGroupsFacet = listFacet<MessageGroups>('message-groups', 'room', {begins: asks(yes, false)})
+
+/** A stretch of a line that achat says. What others chose, such as a name, has to be `theirs`: it's shown in quotes, so that
+ *  nobody takes it for achat's own words. */
+export type LinePart = string | {theirs: string}
+/** What the quiet line between messages says of one kind of thing that happened. Without any for it, that kind isn't shown. */
+export interface HappeningWords {
+  id: Happening['kind']
+  /** Gets several if they were in a row and one sentence can say them: people who joined, or whom the same person removed. */
+  say(happened: readonly Happening[]): readonly LinePart[]
+}
+const linePart: Check<LinePart> = (value, guard) => (typeof value === 'string' ? value : shape<{theirs: string}>({theirs: text})(value, guard))
+const KINDS = {joined: 1, unclear: 1, left: 1, removed: 1, banned: 1, named: 1, encrypted: 1} satisfies Record<Happening['kind'], 1>
+export const happeningWordsFacet = point<HappeningWords & Fixed>('happening-words', 'room', exactly<HappeningWords & Fixed>({
+  id: word(...Object.keys(KINDS) as Happening['kind'][]), say: asks(list(linePart), []), fixed: onlyOurs,
+}))
 
 /** One or several, copied, so that they stay what they were. */
 const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {
@@ -211,6 +226,9 @@ export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
+  /** Puts it into the bar at a message under a mouse, too, as this character. Only for what people do all the time: the bar lies
+   *  over what's around the message. The order is that of the menu. */
+  inBar?: string
 }
 export interface WritingAction extends Named<'writing'>, WithKeys {}
 export interface OpenRoomAction extends Named<'openRoom'>, WithKeys {}
@@ -249,7 +267,7 @@ const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
 /** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
  *  same in every conversation, so no extension can take its place or its keys. */
 const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Action, {about: Of}> & Fixed>}} = {
-  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text)})},
+  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text), inBar: maybe(text)})},
   writing: {openTo: 'room', check: exactly<WritingAction & Fixed>({...actionOn('writing', ['writing', 'roomId', 'threadId', 'chat'], [...IN_CONVERSATION, 'rewrite']), ...withKeys, label: sameWords})},
   openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords})},
   room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},
@@ -291,6 +309,14 @@ export interface ComposerModeSender {
 }
 export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes', 'room', {send: acts})
 
+/** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
+ *  action can't be: buttons that depend on the message. Return null when there's nothing. */
+export interface MessageBarStart {
+  id: string
+  Component: ComponentType<{message: Message}>
+}
+export const messageBarFacet = listFacet<MessageBarStart>('message-bar', 'room', {Component: component})
+
 /** Something above the actions in the menu a message opens. */
 export interface MessageMenuTop {
   id: string
@@ -330,10 +356,12 @@ export interface Panel {
   aboutRoom?: boolean
   /** The page about the room links to it, by its title. */
   fromAbout?: boolean
+  /** On a wide screen it's beside the conversation, which can be read and written in meanwhile. Otherwise it covers that. */
+  beside?: boolean
   /** `onClose` goes back to the conversation, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
-export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), Component: component})
+export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), beside: maybe(flag), Component: component})
 
 /** A control beside the text box. */
 export interface ComposerAction {
@@ -341,6 +369,18 @@ export interface ComposerAction {
   Component: ComponentType<{roomId: string}>
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions', 'room', {Component: component})
+
+/** Where someone writes: in a room, or in a thread, whose `chat` has only that. */
+export interface TextBox {
+  roomId: string
+  chat: ChatApi
+}
+/** What waits unsent beside the text, such as files. When a chat goes on in a new room, this takes it to the text box there. */
+export interface Carrier {
+  id: string
+  carry(from: TextBox, to: TextBox): Promise<void>
+}
+export const carriersFacet = listFacet<Carrier>('carriers', 'none', {carry: acts})
 
 /** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
  *  device for files, or opens something in place of the menu, or does an action. */

@@ -1,7 +1,7 @@
 import {isNotWaiting} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
-import type {ChatCore} from './core'
+import {isClosed, type ChatCore} from './core'
 import {didFail, type OwnMessage} from './message'
 import type {NewestEdits} from './newestEdits'
 
@@ -46,7 +46,7 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
       return items.some(holdsUp) && items.some(isPending)
     },
     // Not a change: the message can say something newer by now, which people see when they edit it again.
-    canRetry: message => message.status === 'failed' && !edits.refusedOf(message),
+    canRetry: message => !isClosed(core, message.roomId) && message.status === 'failed' && !edits.refusedOf(message),
     retry: async message => { await act(messages.retrySend, message) },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
