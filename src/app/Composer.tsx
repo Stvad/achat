@@ -10,6 +10,7 @@ import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
+import {Instead} from './Instead'
 import {useSuggestions, type Cursor} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
@@ -20,7 +21,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode} = useDraft(roomId)
+  const {text, mode, mentions} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const controls = useRef<HTMLElement>(null)
@@ -60,17 +61,17 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const typed = text.trim()
   const threadId = chat.threads.here
   const [isAnswer, isChange] = [!!mode?.replyTo, !!mode && !mode.replyTo]
-  /** What will be sent, if that isn't what was typed. */
+  /** What will be sent, if that isn't what was typed. It's above the text box, and then in the message. */
   const instead = useMemo(() => {
     if (!typed || isChange || !changes.length) return null
-    const words = wordsToSend(changes, typed, {roomId, threadId, isAnswer}, body => chat.roomSettings.mentionsEveryone({body}))
+    const words = wordsToSend(changes, {typed, mentions, roomId, threadId, isAnswer})
     return words === typed ? null : words
-  }, [changes, typed, isAnswer, isChange, roomId, threadId, chat])
+  }, [changes, typed, mentions, isAnswer, isChange, roomId, threadId])
   const insteadId = useId()
   const send = (asTyped = false) => {
     setError('')
     composers.send(roomId, (now, about) => {
-      // Only what was on the screen.
+      // Nothing that didn't come from these words.
       const outgoing = instead !== null && !asTyped && now.body === typed ? {...now, body: instead} : now
       return about ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat) : chat.sendText(roomId, outgoing)
     }).catch(error => {
@@ -81,6 +82,11 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const sendByTap = ({timeStamp: time, currentTarget}: MouseEvent, asTyped?: boolean) => {
     sent.current = {time, spot: currentTarget.getBoundingClientRect()}
     send(asTyped)
+  }
+  /** What goes with a tap in here leaves the conversation under the finger, and the second half of a double tap would be for that. */
+  const settleConversation = () => {
+    const conversation = controls.current?.parentElement?.querySelector('.timeline-frame')
+    if (conversation) settle(conversation)
   }
   /** Once the text is gone, another control stands where Send was, such as the microphone, or another text has
    *  come into the box. A finger that taps twice must not use the one or send the other. What was typed
@@ -110,11 +116,18 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     send()
   }
   return (
-    <footer className="composer" ref={controls} data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
+    <footer className="composer" ref={controls} data-editing={isChange || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
-      {instead !== null && <p className="mode instead"><span id={insteadId}>Will be sent as<q>{instead}</q></span><button className="chip" onMouseDown={event => event.preventDefault()} onClick={event => sendByTap(event, true)}>Send as typed</button></p>}
-      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {changes.length > 0 && <span className="unseen" role="status">{instead !== null && 'Will be sent changed'}</span>}
+      {instead !== null && <Instead id={insteadId} typed={typed} words={instead} cursorAt={cursor.at - text.indexOf(typed)} onSendAsTyped={event => {
+        settleConversation()
+        sendByTap(event, true)
+      }} />}
+      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => {
+        settleConversation()
+        composers.finish(roomId)
+      }}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
@@ -127,7 +140,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
           setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
         }}
         onSelect={({currentTarget: {selectionStart: at}}) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null}))}
-        placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
+        placeholder={placeholder} aria-label={placeholder} aria-describedby={instead === null ? undefined : insteadId} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
       <button className="primary" onMouseDown={event => event.preventDefault()} onClick={event => sendByTap(event)} aria-describedby={instead === null ? undefined : insteadId} disabled={!typed}>Send</button>
     </footer>

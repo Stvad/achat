@@ -1,8 +1,11 @@
 import {expect, it, vi} from 'vitest'
-import {wordsToSend} from './beforeSending'
+import type {Mention} from '@/chat/api'
+import {piecesOf, wordsToSend} from './beforeSending'
 
 const at = {roomId: '!a:x', threadId: null, isAnswer: false}
-const sent = (typed: string, ...all: ((typed: string) => string)[]) => wordsToSend(all.map((words, i) => ({id: `${i}`, words})), typed, at, words => words.includes('@room'))
+const [ANN, ZED]: Mention[] = [{userId: '@ann:x', text: '@Ann'}, {userId: '@zed:x', text: '@Zed...'}]
+const sentWith = (mentions: readonly Mention[]) => (typed: string, ...all: ((typed: string) => string)[]) => wordsToSend(all.map((words, i) => ({id: `${i}`, words})), {...at, typed, mentions})
+const sent = sentWith([])
 
 it('changes what’s typed with one after the other', () => {
   expect(sent('a -> b', words => words.replace('->', '→'), words => `${words}!`)).toBe('a → b!')
@@ -16,7 +19,23 @@ it('keeps the words from before one that fails or leaves nothing', () => {
   warn.mockRestore()
 })
 
-it('tells everyone only if that was typed', () => {
-  expect(sent('dinner?', words => `@room ${words}`)).toBe('dinner?')
-  expect(sent('@room dinner?', words => `${words}!`)).toBe('@room dinner?!')
+it('tells exactly those of the message whom the typed words tell, and does without what would change that', () => {
+  const dotted = (words: string) => words.replaceAll('...', '…')
+  expect(sent('dinner?', words => `@room ${words}`, words => `${words}!`), 'and with the rest').toBe('dinner?!')
+  expect(sent('@room dinner?', words => words.replace('@', ''))).toBe('@room dinner?')
+  expect(sentWith([ZED])('hi @Zed...', dotted), 'who wouldn’t hear of it any more').toBe('hi @Zed...')
+  expect(sentWith([ZED])('hi @Zed... so...', words => words.replace(/\.\.\.$/, '…'))).toBe('hi @Zed... so…')
+  expect(sentWith([ANN])('hi', words => `${words} @Ann`), 'who was picked and then deleted').toBe('hi')
+  expect(sentWith([ANN])('hi @Ann', words => `${words}@room`), 'which only counts beside a mention').toBe('hi @Ann')
+})
+
+const marked = (typed: string, words: string) => piecesOf(typed, words).map(({words: piece, typedTo}) => (typedTo === null ? piece : `[${piece}]${typedTo}`)).join('')
+it('marks whole words where they differ, in each line, with where that was typed', () => {
+  expect(marked('so -> there', 'so → there')).toBe('so [→]5 there')
+  expect(marked('one\ntwo...\nthree\nfour...', 'one\ntwo…\nthree\nfour…')).toBe('one\n[two…]10\nthree\n[four…]24')
+  expect(marked('a 👍🏽b', 'a 👍🏿b'), 'no half of a sign').toBe('a [👍🏿b]7')
+  expect(marked('a b', 'a')).toBe('[a]3')
+  expect(marked('a\nb', 'a\n')).toBe('a\n[]3')
+  expect(marked('one\ntwo', 'one, two, three')).toBe('[one, two, three]7')
+  expect(marked('same', 'same')).toBe('same')
 })

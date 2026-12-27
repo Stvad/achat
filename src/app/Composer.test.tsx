@@ -124,8 +124,7 @@ describe('words that something changes before they’re sent', () => {
   const show = async (words = (typed: string) => typed.replace('->', '→')) => {
     const changes = beforeSendingFacet.of({id: 'arrows', words: (typed, about) => { asked(about); return words(typed) }})
     const modes = ['reply', 'edit'].map(id => composerModesFacet.of({id, send: async ({body}) => void went.push(`${id} ${body}`)}))
-    Object.assign(chat, {roomSettings: {mentionsEveryone: ({body}: {body: string}) => body.includes('@room')}})
-    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([changes, ...modes])}><Tap /><Composer roomId="b" /></AppProvider>))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([changes, ...modes])}><Tap /><div className="timeline-frame" /><Composer roomId="b" /></AppProvider>))
     asked.mockClear()
   }
   const type = (text: string) => act(async () => composers.setText('b', text))
@@ -153,6 +152,19 @@ describe('words that something changes before they’re sent', () => {
     const asTyped = [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send as typed')!
     await act(async () => void asTyped.dispatchEvent(at(time += 5000, new MouseEvent('click', {bubbles: true}))))
     expect([went, box().value]).toEqual([['a -> b'], ''])
+    expect(page.querySelector('.timeline-frame')!.hasAttribute('data-settling'), 'for the second half of a double tap').toBe(true)
+  })
+
+  it('are never others for whoever is mentioned, picked or not', async () => {
+    await show(typed => `${typed.replace('...', '…')} @room`)
+    await type('a...')
+    expect(shown()).toBeNull()
+    await show(typed => typed.replace('...', '…'))
+    await act(async () => {
+      composers.setText('b', 'hi @Zed...')
+      composers.mention('b', {userId: '@zed:x', text: '@Zed...'})
+    })
+    expect(shown()).toBeNull()
   })
 
   it('come back as they were typed if they don’t send', async () => {

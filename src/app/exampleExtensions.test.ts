@@ -35,4 +35,5 @@ it('arrows.js leaves code, addresses and longer signs alone', () => {
   const {words} = extension({beforeSendingFacet: {of: (one: object) => one}})
   expect(words('a -> b <- c... `x -> y` https://x.org/a...b --> <-> .... ')).toBe('a → b ← c… `x -> y` https://x.org/a...b --> <-> .... ')
   expect(words('```\na -> b\n``` -> c ```\n...')).toBe('```\na -> b\n``` → c ```\n...')
+  expect(words('````\n```\na -> b\n```\n```` -> ``c -> d`` www.x.org/a...b HTTPS://x.org/...')).toBe('````\n```\na -> b\n```\n```` → ``c -> d`` www.x.org/a...b HTTPS://x.org/...')
 })

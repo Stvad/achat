@@ -1,7 +1,7 @@
 // An extension of one's own that changes what's sent: it's shown before, and what was typed can go instead.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {inConversation, openRoom} from './fixture.mjs'
+import {inConversation, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await page.goto(app)
@@ -40,12 +40,29 @@ export const run = async ({page, app, signIn, unlock, step, shot}) => {
   assert.equal(await box.inputValue(), '')
   step('or it goes as typed')
 
+  // As somebody types at the end of a long text.
+  await box.fill(Array.from({length: 12}, (_, i) => `line ${i}${i === 1 ? ' ->' : ''}`).join('\n'))
+  await box.press('End')
+  await page.keyboard.type(' and then..')
+  const isInSight = text => instead.locator('mark', {hasText: text}).evaluate(mark => {
+    const [box, own] = [mark.closest('q'), mark].map(each => each.getBoundingClientRect())
+    return own.top >= box.top && own.bottom <= box.bottom
+  })
+  await instead.locator('mark', {hasText: '→'}).waitFor()
+  await page.keyboard.type('.')
+  await instead.locator('mark', {hasText: 'then…'}).waitFor()
+  await page.getByText('with 2 changes').waitFor()
+  assert.deepEqual([await isInSight('then…'), await isInSight('→')], [true, false])
+  await shot('many-lines')
+  for (let i = 0; i < 10; i++) await box.press('ArrowUp')
+  await until('the one where the cursor is', () => isInSight('→'))
+  step('of a long text it shows the change that’s being made')
+
   await box.fill('-> '.repeat(400))
   await instead.waitFor()
   await shot('long')
-  assert.ok((await page.locator('.timeline').boundingBox()).height > 200, 'a long one leaves room for the conversation')
-  await instead.evaluate(words => { words.scrollTop = words.scrollHeight })
+  assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   await box.fill('')
   await instead.waitFor({state: 'detached'})
-  step('a long one can be read whole, and scrolls')
+  step('and leaves room for the conversation')
 }

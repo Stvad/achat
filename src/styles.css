@@ -191,10 +191,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .composer .error, .mode { flex: 1 1 100%; min-width: 0; }
 .mode { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--quiet); font-size: .85rem; }
 .mode > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-/* All of it, because nobody may send what they couldn't see. */
-.instead q { max-height: 5lh; overflow-y: auto; white-space: pre-wrap; }
-.mode:not(.instead) q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mode q { display: block; color: var(--ink); quotes: none; }
+.mode q { display: block; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; quotes: none; }
+.mode.instead q { position: relative; max-height: 5lh; overflow-y: auto; white-space: pre-wrap; }
+.instead mark { border-radius: 4px; background: var(--mine); color: inherit; }
+/* Words that are gone, and nothing instead. */
+.instead mark:empty::before { content: '…'; }
 
 .shell > nav, .shell > main { position: relative; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
