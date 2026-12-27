@@ -56,7 +56,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await messageOf('the old map').getByRole('button', {name: '🎉 1'}).hover()
   await page.getByRole('tooltip').waitFor()
   assert.equal(await bar.count(), 0, 'it would lie over who reacted')
-  await page.waitForTimeout(500) // the names wait a moment, only for the picture
+  await page.getByRole('tooltip').evaluate(tip => Promise.all(tip.getAnimations().map(({finished}) => finished)).then(() => {}))
   await shot('who')
   await inConversation(page, 'the old map').hover()
   await bar.getByRole('button', {name: 'Reply'}).click()

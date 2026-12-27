@@ -125,7 +125,7 @@ label input { color: var(--ink); font-size: 1rem; }
 /* From near the bubble's right end on, so that it covers few of its words, but not past the conversation's. */
 .message-bar { --bar: 12.5rem; position: absolute; z-index: 2; top: -1.55rem; left: min(100% - 2.5rem, 100cqw - 2rem - var(--beside, 0px) - var(--bar)); display: flex; align-items: center; width: max-content; padding: 1px 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .15); -webkit-user-select: none; user-select: none; }
 .mine .message-bar { right: .3rem; left: auto; }
-.message-bar button, .message-bar .more { position: static; min-width: 32px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 1.1rem; line-height: 1; opacity: 1; }
+.message-bar button { position: static; min-width: 32px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 1.1rem; line-height: 1; opacity: 1; }
 /* Also with a mouse at a tablet, where it otherwise takes no taps. */
 .message .message-bar .more { pointer-events: auto; }
 .message-bar button:hover { background: var(--line); }

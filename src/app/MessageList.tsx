@@ -5,7 +5,7 @@ import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
 import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
-import {useHold, useSwipe} from './gestures'
+import {useHold, usePointedAt, useSwipe} from './gestures'
 import {MessageBar} from './MessageBar'
 import {MessageMenu} from './MessageMenu'
 import {personHref, useRoute} from './route'
@@ -22,19 +22,8 @@ const Sender = ({roomId, senderId, senderName}: Pick<Message, 'roomId' | 'sender
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[isChanging ? 'sending' : status] ?? formatTime(sentAt)}`
 
-let mouse = {x: -1, y: -1}
-/** By a hand on a mouse that isn't selecting text. When messages move under one that's still, the bar of another would come
- *  up there, and take the second half of a double click. */
-const isMoved = ({pointerType, buttons, screenX, screenY}: PointerEvent) => {
-  const isElsewhere = screenX !== mouse.x || screenY !== mouse.y
-  mouse = {x: screenX, y: screenY}
-  return pointerType === 'mouse' && buttons === 0 && isElsewhere
-}
-/** What's below a message, such as reactions, has things of its own to show. Nor is a sheet that was opened from it part of it. */
-const isAt = ({currentTarget, target}: PointerEvent) => {
-  const bubble = currentTarget.querySelector('.bubble')!
-  return bubble.contains(target as Node) || !(bubble.compareDocumentPosition(target as Node) & Node.DOCUMENT_POSITION_FOLLOWING)
-}
+/** The rest around a message has things of its own to show and to tap, which the bar would lie over: the name, a face, reactions. */
+const isAtMessage = ({currentTarget: row, target}: PointerEvent) => target === row || row.querySelector('.bubble')!.contains(target as Node)
 
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
@@ -44,13 +33,12 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
-  const [isPointedAt, setPointedAt] = useState(false)
+  const [isPointedAt, pointed] = usePointedAt(isAtMessage)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}
-      onPointerMoveCapture={event => { if (isMoved(event)) setPointedAt(isAt(event)) }} onPointerLeave={() => setPointedAt(false)}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe} {...pointed}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>

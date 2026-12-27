@@ -1,4 +1,4 @@
-import {useEffect, useRef, type PointerEvent} from 'react'
+import {useEffect, useRef, useState, type PointerEvent} from 'react'
 
 const HOLD_MS = 450
 const MOVED_PX = 10
@@ -103,4 +103,21 @@ export const useSwipe = (onSwipe: (() => void) | null) => {
     },
     onPointerCancel: ({currentTarget}: PointerEvent<HTMLElement>) => end(currentTarget),
   }
+}
+
+let mouse = {x: -1, y: -1}
+/** By a hand on a mouse that isn't selecting text. When messages move under one that's still, the browser says that it moved, too. */
+const isMoved = ({pointerType, buttons, screenX, screenY}: PointerEvent) => {
+  const isElsewhere = screenX !== mouse.x || screenY !== mouse.y
+  mouse = {x: screenX, y: screenY}
+  return pointerType === 'mouse' && buttons === 0 && isElsewhere
+}
+/** Whether someone points at something with a mouse, and the props that find out. What only comes to be under the mouse doesn't count:
+ *  buttons that show up for it would take the second half of a double click that was for something else. `isPart` leaves out some of what's in it. */
+export const usePointedAt = (isPart: (event: PointerEvent) => boolean) => {
+  const [isPointedAt, setPointedAt] = useState(false)
+  return [isPointedAt, {
+    onPointerMoveCapture: (event: PointerEvent) => { if (isMoved(event)) setPointedAt(isPart(event)) },
+    onPointerLeave: () => setPointedAt(false),
+  }] as const
 }

@@ -65,12 +65,14 @@ it('comes only when a hand moves the mouse there, or a double click could be for
   expect(inBar()[0]).toBe('two')
 })
 
-it('isn’t for a finger, nor while text is being selected, nor over what’s below the message', async () => {
+it('isn’t for a finger, nor while text is being selected, nor over the name and what else is around the message', async () => {
   await point('[data-id=one] .bubble', {pointerType: 'touch'})
   expect(inBar()).toEqual([])
   await point('[data-id=one] .bubble', {buttons: 1})
   expect(inBar()).toEqual([])
   await point('[data-id=one] .reaction')
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .sender')
   expect(inBar()).toEqual([])
   await point('[data-id=one]')
   expect(inBar()[0], 'beside it is fine').toBe('one')
