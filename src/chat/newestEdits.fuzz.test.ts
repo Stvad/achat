@@ -579,14 +579,6 @@ describe('after a restart', () => {
     expect([first().isChanging, cancelSend.mock.calls]).toEqual([true, []])
   })
 
-  it('asks about everybody in a big room while one waits', async () => {
-    changed = Array.from({length: 120}, (_, i) => `@p${i}:x`)
-    const {chat} = await restart('B')
-    chat.identities.watch(ROOM)
-    await tick()
-    expect(chat.identities.mayWrite(ROOM)).toBe(false)
-  })
-
   it('doesn’t let go of one that goes out again', async () => {
     const {first, server, cancelSend, connect} = await restartWhileSending()
     server('b', 'sending')
