@@ -584,21 +584,19 @@ describe('starting in a browser whose process for the storage ends meanwhile, so
     const {App} = await import('./App')
     await act(async () => root.render(<App key={Math.random()} callback={null} />))
   }
-  /** By then it knows whether the page can draw. */
-  const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 1200)))
+  const until = (isSo: () => void) => act(() => vi.waitFor(isSo, {timeout: 10_000}))
 
   it.each([null, 'The engine didn’t start'])('goes on in a new page, by itself only once, because that could go on forever: %s', async reason => {
     broken.reason = reason
     vi.stubGlobal('MessageChannel', class { port1 = {}; port2 = {postMessage: () => {}} })
     await start()
-    await wait()
+    await until(() => expect(reload).toHaveBeenCalled())
     expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([1, 0])
     expect(engines.at(-1)!.ended, 'a login that’s being saved isn’t cut off').toBe(true)
     for (const [wanted, times] of [[false, 1], [true, 2]] as const) {
       confirm.mockReset().mockReturnValue(wanted)
       await start()
-      await wait()
-      expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([times, 1])
+      await until(() => expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([times, 1]))
     }
   })
 
@@ -606,9 +604,9 @@ describe('starting in a browser whose process for the storage ends meanwhile, so
     broken.reason = reason
     window.name = 'achat.could-not-draw'
     await start()
-    await wait()
+    await until(() => expect(window.name).toBe(''))
     expect(reason ? page.textContent!.includes(reason) : !!page.querySelector('.shell')).toBe(true)
-    expect([reload.mock.calls.length, window.name]).toEqual([0, ''])
+    expect(reload).not.toHaveBeenCalled()
   })
 })
 
