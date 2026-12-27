@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {startTapping} from '@/app/settled.testing'
-import type {ChatApi, RoomExtension, RoomSummary} from '@/chat/api'
+import type {RoomExtension, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Offer} from './Offer'
 
@@ -26,8 +27,8 @@ beforeEach(async () => {
   vi.clearAllMocks()
   clock = startTapping()
   let known: Promise<readonly RoomExtension[]> | undefined
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, room: () => rooms[0], 
+  const chat = standIn({
+    rooms: () => rooms, room: () => rooms[0], 
     roomExtensions: {
       mayChange: async () => true, current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
       load: async (_: string, {id}: RoomExtension) => {
@@ -35,7 +36,7 @@ beforeEach(async () => {
         return {source: `${CODE}\n// older`, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
       },
     },
-  } as unknown as ChatApi
+  })
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Offer name="Quiet" load={async () => CODE} onClose={closed} /></AppProvider>))

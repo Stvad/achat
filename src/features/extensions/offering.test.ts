@@ -1,5 +1,6 @@
 import {expect, it, vi} from 'vitest'
-import type {ChatApi, RoomExtension} from '@/chat/api'
+import type {RoomExtension} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {lookIn, offer} from './offering'
 
 const ROOM = {id: '!a:x', name: 'Lunch'}
@@ -7,7 +8,7 @@ const code = (name: string, more = '') => `/** @name ${name} */${more}`
 /** A conversation with these, by id. Null for one whose code can't be read. */
 const setUp = (sources: Record<string, string | null>, {change = true, mine = false} = {}) => {
   const put = vi.fn(async () => {})
-  const chat = {
+  const chat = standIn({
     roomExtensions: {
       mayChange: async () => change,
       current: vi.fn(async () => Object.keys(sources).map((id): RoomExtension => ({id, eventId: `$${id}`, addedBy: '@bob:x'}))),
@@ -17,7 +18,7 @@ const setUp = (sources: Record<string, string | null>, {change = true, mine = fa
       },
       put,
     },
-  } as unknown as Pick<ChatApi, 'roomExtensions'>
+  })
   return {put, chat, sources, look: (source: string) => lookIn(chat, ROOM, {name: 'Links', source})}
 }
 
