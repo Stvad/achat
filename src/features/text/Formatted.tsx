@@ -1,6 +1,7 @@
 import {createElement, Fragment, useMemo, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import type {Mention} from '@/chat/api'
+import {parseFormatted} from '@/chat/words'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */
@@ -36,17 +37,7 @@ const SAME = new Set([
   'b', 'strong', 'i', 'em', 'u', 'del', 's', 'sub', 'sup', 'code', 'pre', 'blockquote', 'p', 'ul', 'li',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'thead', 'tbody', 'tr', 'th', 'td',
 ])
-const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
 const DEEPEST = 40
-
-/** Leaves in the document only words that will be shown, so that its text is what the reader sees. */
-const parse = (html: string) => {
-  const {body} = new DOMParser().parseFromString(html, 'text/html')
-  body.querySelectorAll(DROPPED).forEach(element => element.remove())
-  // Pictures in the text are custom emoji, which would have to be loaded. Their names will do.
-  body.querySelectorAll('img').forEach(image => image.replaceWith(image.getAttribute('alt') || image.getAttribute('title') || ''))
-  return body
-}
 
 export const safeLink = (href: string): URL | null => {
   try {
@@ -255,7 +246,7 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 export const Formatted = ({html, find = NONE, isLoud = false}: {html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
-    const body = parse(html)
+    const body = parseFormatted(html)
     return drawAll(body, {me, isLoud, ...lookAt(body, find)}, 0)
   }, [html, me, find, isLoud])
 }
@@ -266,7 +257,7 @@ export const Plain = ({text, find}: {text: string; find: FindLinks}) =>
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>
-  [...parse(html).querySelectorAll('a:not([data-bare-user-id])')].flatMap(link => {
+  [...parseFormatted(html).querySelectorAll('a:not([data-bare-user-id])')].flatMap(link => {
     const userId = mentionedUser(link.getAttribute('href') ?? '')
     return userId && link.textContent ? {userId, text: link.textContent} : []
   })
