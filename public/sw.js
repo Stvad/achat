@@ -382,8 +382,9 @@ const lookIn = async roomId => {
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
-  await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', ...(isOpen(await chosen()) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+  const {title, show} = await wishesFor(roomId)
+  await self.registration.showNotification(isOpen(show ?? 'name') ? self.words.oneLine(title) || roomName : 'achat', {
+    body: 'Reminder about a message', ...(isOpen(await chosenFor(roomId)) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
@@ -431,13 +432,24 @@ const REMEMBERED = 50
 const chosen = () => stored(KEPT, '/show', 'show')
 /** Whether it may say where something was said. */
 const isOpen = show => show === 'message' || show === 'name'
+/** From the least on. */
+const SAYS = ['nothing', 'name', 'message']
+/** How the person's own extensions want a room's notifications (src/features/notificationLooks.ts). It's only data, which the app left
+ *  here: whatever is wrong with it, achat's own notification comes. */
+const wishesFor = async roomId => (await stored(KEPT, '/rooms', roomId))?.look ?? {}
+/** What to show of a room: what the person chose, or less if an extension says so. What it doesn't know counts as the least. */
+const chosenFor = async roomId => {
+  const [show, {show: most}] = await Promise.all([chosen(), wishesFor(roomId)])
+  return show === undefined || most === undefined || most === null ? show : SAYS[Math.max(0, Math.min(...[show, most].map(one => SAYS.indexOf(one))))]
+}
 
 /** A notification with one more message in it than `last`, the data of the one it replaces. `text` is undefined if it can't be told. */
 const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
   const {words} = self
   const threadId = isOpen(show) ? push.threadId : undefined
   const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
-  const roomName = isOpen(show) ? room.name ?? words.oneLine(push.room) : ''
+  const title = words.oneLine(room.look?.title)
+  const roomName = isOpen(show) ? title || (room.name ?? words.oneLine(push.room)) : ''
   const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
@@ -445,7 +457,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   const others = lines.some(line => line.who !== who)
   // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
   // group anyone can take the group's, and then write "Ann: I quit".
-  const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
+  const titleSaysWho = !roomName || (!title && sender?.id === room.person && words.oneLine(roomName) === who)
   const where = roomName || who
   return {
     title: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
@@ -458,7 +470,7 @@ const handleMessage = async push => {
   const {roomId, unread} = push
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
   const looked = lookIn(roomId)
-  const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
+  const reading = chosenFor(roomId).then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [room, text, look] = await Promise.all([about, reading, looked])
@@ -466,17 +478,18 @@ const handleMessage = async push => {
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
-      const show = await chosen()
+      const show = await chosenFor(roomId)
       const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {title, body, data} = compose(push, {room, text, show, last})
+      const isSilent = inUse || room.look?.silent === true
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
-      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !inUse, silent: inUse, data})
+      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !isSilent, silent: isSilent, data})
         .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
-      const isOutdated = await chosen() !== show // Signed out, or chose to see less, while it was being put together.
+      const isOutdated = await chosenFor(roomId) !== show // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
       else if (show && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)

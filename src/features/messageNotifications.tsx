@@ -1,22 +1,24 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useChat, useStill} from '@/app/context'
-import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  clearReadNotifications, closeWhatSaysTooMuch, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {createLooks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
-/** Names the rooms for the service worker and leaves their pictures, and takes down notifications for what has been read. */
-const followRooms = (chat: ChatApi): (() => void) => {
+/** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
+const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
   const pictures = createPictureKeeper(openKept, picture => chat.pictures.url(picture))
+  const looksOf = createLooks(points)
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
@@ -27,8 +29,10 @@ const followRooms = (chat: ChatApi): (() => void) => {
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
     done = chat.rooms()
     wasLive = isLive
-    rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
-    void pictures.follow(done)
+    const looks = looksOf(done)
+    const known = done.map(room => ({...room, look: looks.get(room.id) ?? null}))
+    rememberRooms(known).then(() => closeWhatSaysTooMuch(known)).catch(e => console.warn('Rooms not saved for notifications', e))
+    void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})))
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
@@ -37,16 +41,19 @@ const followRooms = (chat: ChatApi): (() => void) => {
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
+  const followAnew = () => {
+    done = null
+    follow()
+  }
   const onReturn = () => {
     if (!isLookedAt()) return
-    done = null
     pictures.retry()
-    follow()
+    followAnew()
   }
   follow()
   document.addEventListener('visibilitychange', onReturn)
   addEventListener('online', onReturn)
-  const endings = [chat.subscribe(follow), subscribeToState(follow)]
+  const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(followAnew)]
   return () => {
     document.removeEventListener('visibilitychange', onReturn)
     removeEventListener('online', onReturn)

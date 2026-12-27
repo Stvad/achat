@@ -3,6 +3,7 @@ import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, Roo
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
+import type {Layers} from './extensions/layers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, orNothing, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
@@ -562,10 +563,39 @@ export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string
-  /** Returns what ends it. */
-  start(chat: ChatApi): () => void
+  /** Returns what ends it. `points` is for work that has to do with what's contributed for each room. Extensions don't get that. */
+  start(chat: ChatApi, points: Pick<Layers, 'read' | 'subscribe'>): () => void
 }
-export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: asks(asks<[], void>(ignored, undefined), () => {})})
+const starts: Check<BackgroundWork['start']> = (value, guard, before) => {
+  const start = asks<[ChatApi], () => void>(asks<[], void>(ignored, undefined), () => {})(value, guard, before)
+  return chat => start(chat)
+}
+export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: starts})
+
+/** How notifications about a room look. The service worker shows them (public/sw.js), and can't run extensions: it gets these words. */
+export interface NotificationLook {
+  /** Only who and where, or only that something came. Never more than what the person chose for all. */
+  show?: 'name' | 'nothing'
+  /** Without a sound. It still shows. */
+  silent?: boolean
+  /** An emoji or up to two letters, in place of the room's picture. */
+  sign?: string
+  /** In place of the room's name. What's below it then says who wrote. */
+  title?: string
+}
+/** Asked for each room, again when something about the room changes, and only while achat is open. Of several, the one that shows least
+ *  counts, it's silent if one says so, and otherwise the last one counts. */
+export interface NotificationLooks {
+  id: string
+  look(room: RoomSummary): NotificationLook | null
+}
+const sign: Check<string> = (value, guard) => {
+  const letters = text(value, guard).trim()
+  if (!letters || [...new Intl.Segmenter().segment(letters)].length > 2) throw new Error('should be an emoji, or one or two letters')
+  return letters
+}
+const notificationLook = shape<NotificationLook>({show: maybe(word('name', 'nothing')), silent: maybe(flag), sign: maybe(sign), title: maybe(text)})
+export const notificationLooksFacet = Object.assign(listFacet<NotificationLooks>('notification-looks', 'person', {look: asks(orNothing(notificationLook), null)}), {isReadPerRoom: true} as const)
 
 /** Other keys for an action, by its id. None if the list is empty. An extension of a room can't change those of one that's `fixed`,
  *  or that it couldn't change itself. */

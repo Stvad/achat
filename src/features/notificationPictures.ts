@@ -12,7 +12,12 @@ const HUE_DEGREES = [10, 45, 90, 150, 190, 225, 270, 325]
 /** How round the corners are. */
 const [PERSON, GROUP] = [0.5, 0.3]
 
-type Room = Pick<RoomSummary, 'id' | 'name' | 'direct' | 'personId' | 'picture' | 'lastActivity'>
+type Room = Pick<RoomSummary, 'id' | 'name' | 'direct' | 'personId' | 'picture' | 'lastActivity'> & {
+  /** What one's own extension wants there instead: an emoji, or letters. */
+  sign?: string
+}
+const lettersOf = ({sign, name}: Room) => sign ?? initialsOf(name)
+const pictureOf = ({sign, picture}: Room) => (sign === undefined ? picture : null)
 /** `address` is of the room's picture. Rejects if it can't be drawn. */
 export type Draw = (room: Room, address: string | null) => Promise<string>
 
@@ -28,7 +33,7 @@ export const drawPicture: Draw = async (room, address) => {
     context.fillStyle = `hsl(${hue} 38% 84%)`
     context.fillRect(0, 0, SIZE_PX, SIZE_PX)
     Object.assign(context, {fillStyle: `hsl(${hue} 45% 26%)`, font: `600 ${SIZE_PX * 0.4}px system-ui, sans-serif`, textAlign: 'center', textBaseline: 'middle'})
-    context.fillText(initialsOf(room.name), SIZE_PX / 2, SIZE_PX * 0.53)
+    context.fillText(lettersOf(room), SIZE_PX / 2, SIZE_PX * 0.53)
   } else {
     const image = new Image()
     image.src = address
@@ -48,7 +53,7 @@ interface Kept {
   /** Letters, because the picture couldn't be had. */
   isStandIn: boolean
 }
-const sourceOf = (room: Room, picture = room.picture) => JSON.stringify([room.direct, picture ?? [initialsOf(room.name), hueOf(room.personId ?? room.id)]])
+const sourceOf = (room: Room, picture = pictureOf(room)) => JSON.stringify([room.direct, picture ?? [lettersOf(room), hueOf(room.personId ?? room.id)]])
 const newest = (rooms: readonly Room[]) => rooms.toSorted((a, b) => b.lastActivity - a.lastActivity).slice(0, MOST)
 
 const inTime = <T>(work: Promise<T>): Promise<T> => {
@@ -59,7 +64,7 @@ const inTime = <T>(work: Promise<T>): Promise<T> => {
 /** Says whether it has all of them. */
 const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
   // Without a picture or letters, achat's icon says more.
-  const wanted = new Map(rooms.filter(({picture, name}) => picture ?? initialsOf(name)).map(room => [PLACE + encodeURIComponent(room.id), room]))
+  const wanted = new Map(rooms.filter(room => pictureOf(room) ?? lettersOf(room)).map(room => [PLACE + encodeURIComponent(room.id), room]))
   for (const {url} of await cache.keys()) {
     const {pathname} = new URL(url)
     if (pathname.startsWith(PLACE) && !wanted.has(pathname)) await cache.delete(pathname)
@@ -71,12 +76,13 @@ const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: st
     const put = async (address: string | null, source: string, isStandIn: boolean) =>
       cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn} satisfies Kept))
     try {
-      await put(room.picture && await inTime(urlOf(room.picture)), sourceOf(room), false)
+      const picture = pictureOf(room)
+      await put(picture && await inTime(urlOf(picture)), sourceOf(room), false)
     } catch {
       isComplete = false
       // Perhaps offline, or a picture the browser can't read. An old one says more than letters.
       const letters = sourceOf(room, null)
-      if (initialsOf(room.name) && (!kept || (kept.isStandIn && kept.source !== letters))) await put(null, letters, true)
+      if (lettersOf(room) && (!kept || (kept.isStandIn && kept.source !== letters))) await put(null, letters, true)
     }
   }
   return isComplete

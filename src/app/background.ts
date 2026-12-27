@@ -24,7 +24,7 @@ export const followBackground = (layers: Pick<Layers, 'read' | 'subscribe'>, cha
     for (const work of wanted) {
       if (running.has(work)) continue
       running.set(work, () => {})
-      attempt(() => running.set(work, work.start(chat)))
+      attempt(() => running.set(work, work.start(chat, layers)))
     }
   }
   follow()

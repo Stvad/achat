@@ -1,7 +1,7 @@
 // The pictures that achat leaves on the device for notifications, which can't get any themselves.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {pretendPush, signOut, until} from './fixture.mjs'
+import {addExtension, pretendPush, signOut, until} from './fixture.mjs'
 
 export const prepare = async (context, about) => {
   await pretendPush(context, about)
@@ -10,6 +10,10 @@ export const prepare = async (context, about) => {
     localStorage.setItem('test.begun', 'yes')
   })
 }
+
+/** One of a person's own: the group is a surprise, and its name isn't for everybody who sees the phone. */
+const SURPRISE = `/** @name Surprise */
+export default ({notificationLooksFacet}) => notificationLooksFacet.of({id: 'surprise', look: ({name}) => name === 'Holiday plans' ? {show: 'name', silent: true, sign: '🎁', title: 'Dentist'} : null})`
 
 export const run = async ({page, app, browserName, alice, bob, signIn, unlock, step, shot}) => {
   if (browserName !== 'chromium') return step('only where notifications can be pretended')
@@ -55,6 +59,28 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   await shot('pictures')
   await page.evaluate(() => document.getElementById('shelf').remove())
   step('a room’s picture, or its letters, are there for the service worker')
+
+  /** What else it's told about a room (scripts/message-notification.test.mjs has what it makes of that). */
+  const lookOf = roomId => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match('/rooms')).json())[id].look ?? null, roomId)
+  assert.equal(await lookOf(group), null)
+  await addExtension(page, app, SURPRISE)
+  const sign = await until('the sign in place of the picture', async () => {
+    const icon = await iconOf(group)
+    return icon !== icons[0] && icon
+  })
+  assert.deepEqual([await lookOf(group), await lookOf(plain)], [{show: 'name', silent: true, title: 'Dentist'}, null])
+  assert.equal(await iconOf(plain), icons[1])
+  await page.evaluate(src => document.body.prepend(Object.assign(new Image(), {id: 'shelf', src})), sign)
+  await shot('sign')
+  await page.evaluate(() => document.getElementById('shelf').remove())
+  step('an extension of one’s own decides how those of a conversation look, and only of that')
+
+  await page.goto(`${app}/#/screen/extensions`)
+  await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Turn off'}).click()
+  await until('the picture to be back', async () => await iconOf(group) === icons[0])
+  assert.equal(await lookOf(group), null)
+  await page.goto(app)
+  step('and they’re as before once it’s off')
 
   await signOut(page)
   assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)

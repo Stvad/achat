@@ -105,3 +105,14 @@ it('has enough with the rooms that are used', async () => {
   expect(kept.size).toBe(30)
   expect(kept.has('/picture/!39%3Ax')).toBe(true)
 })
+
+it('draws the sign that an extension wants there, whatever picture there is, and the picture again without one', async () => {
+  draw.mockImplementation(async ({name, sign}, address) => `data:${address ?? sign ?? name}`)
+  const [a, b] = [room('!a:x', {picture: 'mxc://a'}), room('!b:x', {name: '!!!'})]
+  await keeper.follow([a, b])
+  await keeper.follow([{...a, sign: '🎉'}, {...b, sign: 'B'}])
+  expect(icons()).toEqual({'!a:x': 'data:🎉', '!b:x': 'data:B'})
+  expect(urlOf).toHaveBeenCalledTimes(1)
+  await keeper.follow([a, b])
+  expect(icons()).toEqual({'!a:x': 'data:blob:mxc://a'})
+})
