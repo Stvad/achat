@@ -8,7 +8,7 @@ import {createLayers} from './extensions/layers'
 import {POINTS} from './extensions/offer'
 
 const message = (over: Partial<Message>): Message => ({
-  id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
+  id: '1', eventId: '$1', transactionId: null, roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
   caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>

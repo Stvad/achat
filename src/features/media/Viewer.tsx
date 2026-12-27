@@ -94,16 +94,25 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
   )
 }
 
-/** Lasts longer than `Message.id`, which starts over when the room is opened anew. */
-export const pictureId = ({eventId, id}: Message) => eventId ?? id
+/** Not `Message.id`: the address outlives the list, and in the next one that can be another picture's. */
+export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
   const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
-  const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
+  /** Which row it was, for the moment in which the picture is sent and gets another name. Only as long as this list. */
+  const last = useRef<{argument: string; id: string} | null>(null)
+  const named = pictures.findIndex(({eventId, transactionId}) => argument !== null && [eventId, transactionId].includes(argument))
+  const at = named >= 0 ? named : pictures.findIndex(({id}) => argument === last.current?.argument && id === last.current.id)
   const message = pictures[at] as Message | undefined
+  const [id, eventId] = [message?.id, message?.eventId]
+  useEffect(() => {
+    if (id === undefined || argument === null) return
+    last.current = {argument, id}
+    if (eventId && eventId !== argument) goInstead(panelHref(roomId, 'photo', eventId, chat.threads.here))
+  }, [chat, roomId, argument, id, eventId])
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!), {online: true})
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */

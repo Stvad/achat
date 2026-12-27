@@ -156,6 +156,24 @@ it('tries again or gives up exactly the message it names, although a room and it
   expect(outgoing.retrySend.mock.calls).toEqual([[refusedOne], [refusedOne]])
 })
 
+it('acts on the message somebody saw, also when its row has become another one’s meanwhile', async () => {
+  const echo = (id: string, transaction_id: string, send_state: object = refused) => item(id, {event_id: null, transaction_id, ...mine, send_state})
+  const {chat, outgoing, emit} = await setUp({room: [root, echo('7', 'seen')], thread: [root]})
+  const [seen] = chat.outbox.failed(ROOM)
+  // As when the room was closed and opened again: the engine counts from the start.
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'reset', values: [root, echo('7', 'another'), echo('8', 'seen')]}]})
+  await vi.waitFor(() => expect(chat.outbox.failed(ROOM).length).toBe(2))
+  await chat.outbox.drop(seen)
+  await chat.outbox.retry(seen)
+  const it = {room_id: ROOM, transaction_id: 'seen'}
+  expect([outgoing.cancelSend.mock.calls, outgoing.retrySend.mock.calls]).toEqual([[[it]], [[it]]])
+  // By now it's sent, or was given up elsewhere.
+  outgoing.retrySend.mockRejectedValue(new EngineError('messages.retry_send', JSON.stringify({code: 'unknown_local_echo'})) as never)
+  await expect(chat.outbox.retry(seen)).rejects.toThrow('This message isn’t waiting to be sent any more.')
+  outgoing.cancelSend.mockResolvedValue(false)
+  await expect(chat.outbox.drop(seen)).rejects.toThrow('Too late, it has just been sent.')
+})
+
 it('knows whether something that failed holds up what was written after it, threads included', async () => {
   const echo = (id: string, send_state: object, over: object = {}) => item(id, {event_id: null, transaction_id: id, ...mine, send_state, ...over})
   const forbidden = {...refused, error: 'the server returned an error: [403 / M_FORBIDDEN] no'}
