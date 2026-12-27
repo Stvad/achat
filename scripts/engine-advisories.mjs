@@ -70,25 +70,21 @@ export const readAdvisories = answer => answer.flatMap(({ghsa_id: ghsa, cve_id: 
 const MARK = '<!-- advisory: '
 export const idOfIssue = body => new RegExp(`^${MARK}(GHSA[-0-9a-z]+) -->`, 'i').exec(body ?? '')?.[1] ?? null
 
-export const describe = (advisory, ours) => {
-  const {id, title, severity, day, parts} = advisory
-  const isAffected = judge(advisory, ours) === 'affected'
-  const WORDS = {fixed: 'has the fix', affected: 'doesn’t have the fix', unclear: 'can’t be compared'}
-  return {
-    title: isAffected ? `matrix-rust-sdk: the engine needs the fix of ${id}` : `matrix-rust-sdk: it can’t be told whether the engine has the fix of ${id}`,
-    body: `${MARK}${id} -->
+/** Without how it compares with ours: whoever reads this may be looking for that. */
+export const describe = ({id, title, severity, day, parts}) => ({
+  title: `matrix-rust-sdk published ${id}: compare it with the engine`,
+  body: `${MARK}${id} -->
 matrix-rust-sdk published [${id}](https://github.com/${SDK}/security/advisories/${id}) on ${day}, with the severity ${quote(severity)}:
 
 > ${quote(title, 300)}
 
-${parts.map(part => `- ${quote(part.crate)}: affected ${quote(part.range)}, fixed in ${quote(part.fixed)}. Ours calls itself ${quote(ours.versions[part.crate] ?? 'nothing known')}, which ${WORDS[compareFix(part, ours.versions[part.crate])]}.`).join('\n') || 'It doesn’t say which versions.'}
+${parts.map(({crate, range, fixed}) => `- ${quote(crate)}: affected ${quote(range)}, fixed in ${quote(fixed)}`).join('\n') || 'It doesn’t say which versions.'}
 
-Sable’s newest version doesn’t have the fix either, or it can’t be told, so the daily update of the engine doesn’t bring it. Only version numbers, and the ids in the changelogs and in our patches, were compared. Whether it matters for achat, nobody has looked at yet.
+The daily update of the engine may not settle this by itself, so somebody has to look. Only version numbers and the ids in changelogs and in our patches were compared. That says nothing about whether it matters for achat. If it does, say so to the owner and not here.
 
 What to do is under “Moving to a newer upstream” in [engine/README.md](https://github.com/${RELEASES}/blob/main/engine/README.md#moving-to-a-newer-upstream). This was opened by \`scripts/engine-advisories.mjs\`, and doesn’t come back once it’s closed.
 `,
-  }
-}
+})
 
 // ——— Asking ———
 
@@ -123,12 +119,12 @@ if (import.meta.main) await main(() => {
   const [ours, newest] = commits.map((commit, i) => ({versions: versions[i], named: readNamed(library, commit)}))
   ours.named.push(...patchFiles(LIBRARY_PATCHES).flatMap(path => idsInPatch(readFileSync(path, 'utf8'))))
   const open = findOpen(advisories, ours, newest)
-  console.log(`engine: ${advisories.length} advisories, and ${open.length} without a fix in our version and Sable’s newest`)
+  console.log(`engine: ${advisories.length} advisories, and ${open.length} to look at`)
   if (!open.length) return
-  if (process.argv.includes('--dry-run')) return open.forEach(advisory => console.log(describe(advisory, ours)))
+  if (process.argv.includes('--dry-run')) return open.forEach(advisory => console.log(describe(advisory)))
   gh(['label', 'create', LABEL, '--repo', RELEASES, '--color', 'b60205', '--description', 'A published security fix to take into the engine', '--force'])
   const known = pages(`repos/${RELEASES}/issues?state=all&per_page=100&labels=${encodeURIComponent(LABEL)}`).filter(({user}) => user?.login === 'github-actions[bot]').map(({body}) => idOfIssue(body))
   for (const advisory of open.filter(({id}) => !known.includes(id))) {
-    gh(['api', '--silent', '--method', 'POST', `repos/${RELEASES}/issues`, '--input', '-'], JSON.stringify({...describe(advisory, ours), labels: [LABEL]}))
+    gh(['api', '--silent', '--method', 'POST', `repos/${RELEASES}/issues`, '--input', '-'], JSON.stringify({...describe(advisory), labels: [LABEL]}))
   }
 })

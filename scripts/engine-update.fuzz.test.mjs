@@ -19,8 +19,8 @@ const advisory = fc.record({
 })
 fuzz('any advisory can be said, with what’s theirs only as code', 300, fc.property(fc.array(advisory, {maxLength: 3}), answer => {
   for (const each of readAdvisories(answer)) {
-    const {title, body} = describe(each, {versions: {}, named: []})
-    expect(title).toMatch(/GHSA-pmx6-3xfv-mh87$/)
+    const {title, body} = describe(each)
+    expect(title).toMatch(/GHSA-pmx6-3xfv-mh87: compare it with the engine$/)
     expect(body.replace(/`[^`\n]*`/g, '').replace(/^<!-- advisory: \S+ -->/, '')).not.toMatch(/@a|#1\b|<!--/)
   }
 }))

@@ -54,8 +54,8 @@ it('leaves out what was taken back, and what isn’t one', () => {
 it('writes what others wrote only as code, and finds its issue again', () => {
   const odd = '`@somebody` <!-- \n# [x](https://example.org) #12'
   const [advisory] = readAdvisories([published(['GHSA-pmx6-3xfv-mh87', null, odd, odd, odd, odd], {summary: odd})])
-  const {title, body} = describe(advisory, at('0.20.0'))
-  expect(title).toBe('matrix-rust-sdk: it can’t be told whether the engine has the fix of GHSA-pmx6-3xfv-mh87')
+  const {title, body} = describe(advisory)
+  expect(title).toBe('matrix-rust-sdk published GHSA-pmx6-3xfv-mh87: compare it with the engine')
   expect(body.replace(/`[^`\n]*`/g, '')).not.toMatch(/@|example|#12/)
   expect(body.split('\n').filter(line => line.startsWith('#'))).toEqual([])
   expect(idOfIssue(body)).toBe('GHSA-pmx6-3xfv-mh87')
