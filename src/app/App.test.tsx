@@ -127,20 +127,40 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('offers to start without extensions before any of them starts, where there are some', async () => {
-  const waysOut = async () => {
+describe('after achat was stopped while extensions ran', () => {
+  const [OPEN, NOTE, OWN] = ['achat.extensions-open', 'achat.extensions-running', 'achat.extension own @me:x']
+  const start = async () => {
     vi.resetModules()
     const {App} = await import('./App')
-    act(() => root.render(<App callback={null} />)) // no further than the first thing that shows
-    const found = [page.textContent, page.querySelector('a')?.getAttribute('href')]
+    await act(async () => root.render(<App callback={null} />))
     await settle()
+    return page.querySelector('.shell') ? 'started' : [page.querySelector('.gate a')?.getAttribute('href'), page.querySelector('.gate button')?.textContent]
+  }
+  const again = async () => {
     await act(async () => root.unmount())
     root = createRoot(page)
-    return found
+    return start()
   }
-  expect(await waysOut()).toEqual(['Starting…', undefined])
-  localStorage.setItem('achat.extension own @me:x', JSON.stringify({device: 'a', extensions: [], code: {hash: '/extension/a/hash.js'}}))
-  expect(await waysOut()).toEqual(['Starting…Without extensions', '/?safe'])
+  const kept = () => localStorage.setItem(OWN, JSON.stringify({device: 'a', extensions: [], code: {hash: '/extension/a/hash.js'}}))
+
+  it('asks before it starts any again, once', async () => {
+    kept()
+    localStorage.setItem(OPEN, '1')
+    expect(await start()).toEqual(['/?safe', 'Start as usual'])
+    await press('Start as usual')
+    await settle()
+    expect(page.querySelector('.shell')).not.toBeNull()
+    expect(await again()).toBe('started')
+  })
+
+  it('doesn’t ask where there are none, or where it’s known which one got it stuck', async () => {
+    localStorage.setItem(OPEN, '1')
+    expect(await start()).toBe('started')
+    kept()
+    localStorage.setItem(OPEN, '1')
+    localStorage.setItem(NOTE, JSON.stringify({running: ['own one'], started: []}))
+    expect(await again()).toBe('started')
+  })
 })
 
 describe('when syncing gets into trouble', () => {

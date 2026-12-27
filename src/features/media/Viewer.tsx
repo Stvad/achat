@@ -94,15 +94,16 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
   )
 }
 
-/** Lasts longer than `Message.id`, which starts over when the room is opened anew. */
-export const pictureId = ({eventId, id}: Message) => eventId ?? id
+/** Not `Message.id`: the address outlives the list, and in the next one that can be another picture's. One that isn't sent yet
+ *  is found by the same address afterwards too, until achat is opened anew. */
+export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
   const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
-  const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
+  const at = pictures.findIndex(({eventId, transactionId}) => argument !== null && [eventId, transactionId].includes(argument))
   const message = pictures[at] as Message | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!), {online: true})
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})

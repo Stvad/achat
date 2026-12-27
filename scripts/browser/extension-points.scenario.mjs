@@ -5,13 +5,19 @@ import {menuOf, openRoom} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
 const SENDS = `/** @name Sends */
-export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h, useEffect}, useChatData}) => {
+export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
   const later = () => new Promise(resolve => setTimeout(resolve, 1000))
   return [
     roomStatusFacet.of({id: 'sends/status', Component: ({roomId}) => {
       const chat = useChatData(c => c, [])
       useEffect(() => { later().then(() => chat.sendText(roomId, {body: 'nobody asked'})).catch(() => {}) }, [])
-      return h('button', {onClick: () => later().then(() => chat.sendText(roomId, {body: 'a button, and then a wait'}))}, 'Say it')
+      const button = useRef(null)
+      const form = useRef(null)
+      useEffect(() => { later().then(() => { button.current.click(); form.current.requestSubmit() }) }, [])
+      return h('span', null,
+        h('button', {onClick: () => later().then(() => chat.sendText(roomId, {body: 'a button, and then a wait'}))}, 'Say it'),
+        h('button', {ref: button, onClick: () => { chat.sendText(roomId, {body: 'nobody asked, code pressed'}).catch(() => {}) }}, 'Pressed by code'),
+        h('form', {ref: form, onSubmit: event => { event.preventDefault(); chat.sendText(roomId, {body: 'nobody asked, code submitted'}).catch(() => {}) }}))
     }}),
     messageActionsFacet.of({id: 'sends/slowly', label: 'Say it slowly', run: async ({roomId}, {chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
   ]

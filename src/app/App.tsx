@@ -25,6 +25,7 @@ import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
+import {takeBadEnding} from './extensions/watch'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
@@ -60,6 +61,20 @@ const Broken = () => (
   <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
     {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
 )
+
+/** An extension can hang long after it started, and an installed achat has no address to add `?safe` to. Asked only once this
+ *  page is the one that runs, because another one that's fine takes its note away when it hands over. */
+const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
+  const [asks, setAsks] = useState(() => takeBadEnding() && mayAnyStart())
+  if (!asks) return children
+  return (
+    <main className="gate">
+      <p>achat was stopped last time while it was open. One of your extensions may have got it stuck.</p>
+      <a className="chip" href="/?safe">Start without extensions</a>
+      <button className="primary" onClick={() => setAsks(false)}>Start as usual</button>
+    </main>
+  )
+}
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
 const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
@@ -170,7 +185,7 @@ const SLOW_MS = 15_000
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
-const Waiting = ({what, more}: {what: string; more?: ReactNode}) => {
+const Waiting = ({what}: {what: string}) => {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SLOW_MS)
@@ -179,7 +194,6 @@ const Waiting = ({what, more}: {what: string; more?: ReactNode}) => {
   return (
     <main className="gate">
       <p className="quiet">{what}</p>
-      {more}
       {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
     </main>
   )
@@ -337,7 +351,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <Waiting key="starting" what="Starting…" more={mayAnyStart() && <a className="chip" href="/?safe">Without extensions</a>} />
+      return <Waiting key="starting" what="Starting…" />
     case 'erasing':
       return <Waiting key="erasing" what="Erasing this device’s messages and keys…" />
     case 'elsewhere':
@@ -359,6 +373,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
         onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))} />
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
+      return <AskAfterBadEnding><Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} /></AskAfterBadEnding>
   }
 }
