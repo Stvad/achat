@@ -64,12 +64,12 @@ const editOf = (original: Source): string | null => {
 }
 
 /** The message that an event edits or deletes. */
-const changedBy = ({content}: TimelineItemView): string | null => {
+const changedBy = ({content}: TimelineItemView): unknown => {
   if (content.kind !== 'hidden_event') return null
   const raw = content.content as Unknown<'redacts' | 'm.relates_to'>
   const about = raw?.['m.relates_to'] as Relation
-  const id = content.event_type === 'm.room.redaction' ? content.redacts ?? raw?.redacts : about?.rel_type === 'm.replace' ? about.event_id : null
-  return typeof id === 'string' ? id : null
+  if (content.event_type === 'm.room.redaction') return content.redacts ?? raw?.redacts
+  return about?.rel_type === 'm.replace' ? about.event_id : null
 }
 
 const ANSWER_MS = 30_000
@@ -137,28 +137,19 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   /** The latest edit of each. Deleting that brings the words before it back. */
   const editIds = new Map<string, string | null>()
-  /** One at a time for each. `again` if it has changed meanwhile, which the answer may not know yet. */
-  const looking = new Map<string, {again: boolean; done: Promise<void>}>()
+  /** One at a time for each. */
+  const looking = new Map<string, Promise<void>>()
   const look = (roomId: string, eventId: string): Promise<void> => {
     const key = keyOf(roomId, eventId)
-    const underWay = looking.get(key)
-    if (underWay) return underWay.done
-    const now = {again: false, done: Promise.resolve()}
     const work = async () => {
-      do {
-        now.again = false
-        try {
-          const {original, editId} = await inTime(lookUp(roomId, eventId))
-          lookedUp.set(key, original)
-          editIds.set(key, editId)
-          await core.changed(roomId)
-        } catch (error) {
-          if (!now.again) throw error
-        }
-      } while (now.again)
+      const {original, editId} = await inTime(lookUp(roomId, eventId))
+      lookedUp.set(key, original)
+      editIds.set(key, editId)
+      await core.changed(roomId)
     }
-    looking.set(key, now)
-    return now.done = work().finally(() => looking.delete(key))
+    const done = looking.get(key) ?? work().finally(() => looking.delete(key))
+    looking.set(key, done)
+    return done
   }
   /** Of a message that isn't loaded, the engine passes on only the event that changes it. Also for those that are loaded, because
    *  that can end. */
@@ -168,9 +159,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
       if (!changed.has(eventId) && !changed.has(editIds.get(key) ?? '')) continue
-      const now = looking.get(key)
-      if (now) now.again = true
-      else look(roomId, eventId).catch(error => console.warn('A quote may be out of date', error))
+      // An answer under way may not know of it yet.
+      Promise.resolve(looking.get(key)).catch(() => {}).then(() => look(roomId, eventId)).catch(error => console.warn('A quote may be out of date', error))
     }
   }))
 

@@ -140,8 +140,8 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     emit(hidden('m.room.redaction', {redacts: '$q'}))
     answers[0].reject(new Error('offline'))
     answers[1].resolve({source: JSON.stringify({sender: '@b:x', content: {}}), encrypted: false, encryption: null})
-    await loading
-    expect(quote()?.state).toBe('gone')
+    await expect(loading).rejects.toThrow('offline')
+    await vi.waitFor(() => expect(quote()?.state).toBe('gone'))
   })
 
   it('is asked for anew after a request that never ends', async () => {
@@ -165,7 +165,7 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     emit(edits('$q'))
     answers.forEach(({resolve}, i) => resolve({source: JSON.stringify({sender: '@b:x', content: {body: `at ${7 + i}`}}), encrypted: false, encryption: null}))
     await loading
-    expect(quote()?.text).toBe('at 8')
+    await vi.waitFor(() => expect(quote()?.text).toBe('at 8'))
     expect(eventSource).toHaveBeenCalledTimes(2)
   })
 
@@ -178,7 +178,7 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     for (let i = 0; i < 5; i++) emit(edits('$q'))
     letGo()
     await loading
-    expect(quote()?.text).toBe('at 9')
+    await vi.waitFor(() => expect(quote()?.text).toBe('at 9'))
     expect(eventSource).toHaveBeenCalledTimes(3)
   })
 
