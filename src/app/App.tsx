@@ -202,6 +202,15 @@ const sayErasingFailed = async (show: (phase: Phase) => void) => {
   if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
 }
 
+const LOADED_AGAIN = 'achat.could-not-draw'
+/** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
+ *  because Safari keeps `sessionStorage` in the process that has ended. */
+const loadAgain = () => {
+  if (window.name === LOADED_AGAIN && !confirm('achat can’t show anything any more. Load it again?')) return
+  window.name = LOADED_AGAIN
+  location.reload()
+}
+
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
@@ -258,11 +267,23 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let mine: Claim | null = null
     let erased: Promise<unknown> | null = null
     let stopped = false
+    let isDead = false
     const show = (next: Phase) => {
       // Whatever else happens to the engine: who signed in now, or tried again, would do so in the middle of erasing.
       if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
+    }
+    /** Where the start has led. The process that React needs for drawing can end while the engine is read from the
+     *  device, and then it would say “Starting…” forever. */
+    const arrive = async (next: Phase) => {
+      const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
+      show(next)
+      if (await draws) window.name = ''
+      else if (!stopped && !isDead) {
+        isDead = true // a crash comes here twice, also as the call that failed
+        loadAgain()
+      }
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -294,7 +315,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       }
       const started = engine = startEngine()
       started.onLoaded(setLoaded)
-      started.onCrash(message => show({kind: 'failed', message}))
+      started.onCrash(message => void arrive({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
       started.onSyncState(state => {
         if (state !== 'stuck' || stopped || isErasing() || !mayInterrupt() || Date.now() - restartedAt.current < RESTART_AGAIN_MS) return
@@ -312,9 +333,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) show(await findSession(started, error ?? undefined))
+      if (!stopped) await arrive(await findSession(started, error ?? undefined))
     }
-    run().catch(e => show({kind: 'failed', message: (e as Error).message}))
+    run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
 
