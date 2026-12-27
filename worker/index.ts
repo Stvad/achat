@@ -25,7 +25,7 @@ const HEADERS = {
 }
 /** Not kept, or a browser that asks for a file in the seconds of a deploy, when a server can still have the version
  *  before, would never ask again. By itself it would get the headers of files that never change (public/_headers). */
-const missing = () => new Response('There’s nothing here.', {status: 404, headers: {'Content-Type': 'text/plain; charset=utf-8'}})
+const missing = (words = 'There’s nothing here.') => new Response(words, {status: 404, headers: {'Content-Type': 'text/plain; charset=utf-8'}})
 const lower = (headers: Record<string, string>) => Object.fromEntries(new Headers(headers))
 /** Every answer goes through here. What has rules of its own keeps them: files (public/_headers), and the page for merging. */
 const withHeaders = (response: Response): Response => response.headers.has('Permissions-Policy') ? response
@@ -94,7 +94,9 @@ const respond = async (request: Request, env: Env, context: Context): Promise<Re
   }
   if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
     const file = await env.ASSETS.fetch(request)
-    return file.status === 404 ? missing() : file
+    if (file.status !== 404) return file
+    // The service worker takes what another app shares (public/sw.js). It's gone if somebody has deleted the site's data.
+    return url.pathname === '/share' ? missing('Open achat once, and share it again.') : missing()
   }
   const {status, body} = await answer(request, env, context, url)
   const isFile = body instanceof ReadableStream
