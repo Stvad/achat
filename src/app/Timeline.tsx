@@ -1,13 +1,16 @@
-import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {Jump} from './jumps'
 import {rowOf, useKeepPlace, type Scroller} from './keepPlace'
 import {MessageList} from './MessageList'
+import {roomHref} from './route'
 import {LANDING_MS, useOpening} from './opening'
+import {SECOND_TAP_MS} from './settled'
 import {Undrawn} from './Undrawn'
 import {rowsAt, useSteadyScroll} from './steadyScroll'
+import {useWaysBack} from './waysBack'
 
 const RETRY_MS = 5000
 const AHEAD_PX = 600
@@ -48,7 +51,7 @@ export const useOlderPages = (scroller: RefObject<Element | null>, marker: RefOb
       removeEventListener('online', retry)
     }
   }, [error])
-  return {failed: !!error, retry: () => setError('')}
+  return {failed: more && !!error, retry: () => setError('')}
 }
 
 type Steady = ReturnType<typeof useSteadyScroll>
@@ -116,7 +119,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
 const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 'transparent']}, {duration: 1600, easing: 'ease-in'})
 
 /** Goes to the message someone asked to see. */
-const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], drawBackTo: (id: string) => void) => {
+const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], leaveFor: (row: HTMLElement) => void, drawBackTo: (id: string) => void) => {
   const chat = useChat()
   const {jump, done, ask} = useJumpTarget(roomId)
   const goElsewhere = useJump()
@@ -147,10 +150,11 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)
     if (!row) return
-    goTo(row, 'middle')
+    if (landing.jump.fromHere) leaveFor(row)
+    else goTo(row, 'middle')
     flash(row)
     done(landing.jump)
-  }, [scroller, landing, messages, goTo, done])
+  }, [scroller, landing, messages, goTo, leaveFor, done])
   useEffect(() => {
     if (!landing) return
     const timer = setTimeout(() => setFailed(landing.jump), LANDING_MS)
@@ -174,6 +178,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const messages = useChatData(c => c.messages(roomId), [roomId])
   const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
   const isCutOff = useChatData(c => c.history.isCutOff(roomId), [roomId])
+  const before = useChatData(c => c.replaced.before(roomId), [roomId])
   const scroller = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLLIElement>(null)
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
@@ -184,7 +189,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (rest.length === 0) await chat.history.loadOlder(roomId)
   })
 
-  const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, drawBackTo)
+  const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
+  const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, leaveFor, drawBackTo)
   const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
@@ -194,9 +200,20 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const onScroll = () => {
     steady.onScroll()
+    forgetReached()
     readSoon()
   }
-  const showNewest = () => {
+  const wentBack = useRef(-Infinity)
+  /** `useSettled` would also drop a tap right after somebody scrolled up, when the button has just come. */
+  const isSecondTap = ({timeStamp}: MouseEvent) => timeStamp - wentBack.current < SECOND_TAP_MS
+  const showPlaceBefore = (tap: MouseEvent) => {
+    if (isSecondTap(tap)) return
+    wentBack.current = tap.timeStamp
+    vouch()
+    goBack()
+  }
+  const showNewest = (tap: MouseEvent) => {
+    if (isSecondTap(tap)) return
     vouch()
     goToBottom()
   }
@@ -215,14 +232,16 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
         <ol>
           <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
+            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
           </li>
           <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
           <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
         </ol>
       </div>
+      {settled && away && canGoBack && <button className="way-back" aria-label="Back to where you were" onClick={showPlaceBefore}>↓ Back</button>}
+      {/* There also while it's hidden, because `mark-read` presses it. */}
+      {settled && away && <button className="to-newest" hidden={canGoBack} aria-label="Go to the newest message" onClick={showNewest}>↓</button>}
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
-      {settled && away && <button className="to-newest" aria-label="Go to the newest message" onClick={showNewest}>↓</button>}
     </div>
   )
 }

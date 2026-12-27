@@ -1,4 +1,4 @@
-import {placeOf} from '@/chat/timeline'
+import {placeOf, roomOf} from '@/chat/timeline'
 import type {Drafts, Mention, Message, OutgoingText} from '@/chat/api'
 
 /** What the text box is for right now, when that isn't a new message: a reply, an edit. Only data,
@@ -60,10 +60,17 @@ export interface Composers {
   /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too.
    *  If that's for another message, this one waits until it's sent or cancelled. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
+  /** All the words that wait there, whatever they're for. A change that nobody has made anything of isn't one of them. */
+  unsent(roomId: string): string
+  /** Takes those along to the text box of another room, for no message, because those of this room aren't there. They go
+   *  above what's written there. */
+  carry(roomId: string, to: string): void
   /** The same for a thread in the room. */
   in(threadId: string): Composers
   /** The text in a room's threads, by thread. The same object until it changes. */
   inThreads(roomId: string): ReadonlyMap<string, string>
+  /** The rooms where words wait, also in their threads. The same object until it changes. */
+  rooms(): ReadonlySet<string>
 }
 
 const NOTHING: Text = {text: '', mentions: []}
@@ -83,6 +90,9 @@ const next = (words: Text, {aside, waiting: [first, ...waiting]}: Entry): Omit<E
   const draft = join(words, aside)
   return first ? {...first, aside: draft, waiting} : {...draft, mode: null, aside: NOTHING, waiting: []}
 }
+
+const wordsIn = ({text, mentions, mode, aside, waiting}: Entry): Text =>
+  [...(hasOwnText(mode) && text === mode!.text ? [] : [{text, mentions}]), aside, ...waiting].reduce(join, NOTHING)
 
 const PART = 'text'
 
@@ -152,6 +162,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
 
   /** What `inThreads` gave, and after how many changes. Every message in a room asks on each key press. */
   const threads = new Map<string, {at: number; texts: ReadonlyMap<string, string>}>()
+  let rooms: {at: number; ids: ReadonlySet<string>} = {at: -1, ids: new Set()}
   const all: Composers = {
     subscribe: listener => {
       listeners.add(listener)
@@ -162,6 +173,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
     clear: roomId => set(roomId, NOTHING),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
+      // Or what's written here would go there. `roomId` can be a thread's place, which begins with its room.
+      if ([mode.message, mode.replyTo].some(message => message && message.roomId !== roomId.split(' ')[0])) throw new Error('That’s about a message in another conversation.')
       const {text, mentions, mode: before, aside, waiting} = get(roomId)
       const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
       if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: waiting.filter(one => !isForThis(one))})
@@ -198,6 +211,13 @@ export const createComposers = (drafts?: Drafts): Composers => {
         set(roomId, {leaving: get(roomId).leaving.filter(one => one !== gone)})
       }
     },
+    unsent: roomId => wordsIn(get(roomId)).text.trim(),
+    carry: (roomId, to) => {
+      const {text, mentions} = wordsIn(get(roomId))
+      // First there, or it could be on neither side if achat closes.
+      if (text.trim()) restore(to, {body: text, mentions}, null)
+      set(roomId, {...EMPTY, leaving: get(roomId).leaving})
+    },
     in: threadId => {
       const at = (roomId: string) => placeOf(roomId, threadId)
       return {
@@ -210,6 +230,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
         finish: roomId => all.finish(at(roomId)),
         send: (roomId, act) => all.send(at(roomId), act),
         restore: (roomId, text, mode) => all.restore(at(roomId), text, mode),
+        unsent: roomId => all.unsent(at(roomId)),
+        carry: (roomId, to) => all.carry(at(roomId), to),
       }
     },
     inThreads: roomId => {
@@ -221,6 +243,13 @@ export const createComposers = (drafts?: Drafts): Composers => {
       const texts = isSame ? before.texts : now
       threads.set(roomId, {at: changes, texts})
       return texts
+    },
+    rooms: () => {
+      if (rooms.at === changes) return rooms.ids
+      const now = new Set([...entries].flatMap(([place, entry]) => (wordsIn(entry).text.trim() ? [roomOf(place)] : [])))
+      const isSame = rooms.ids.size === now.size && [...now].every(id => rooms.ids.has(id))
+      rooms = {at: changes, ids: isSame ? rooms.ids : now}
+      return rooms.ids
     },
   }
   return all

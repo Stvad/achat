@@ -67,6 +67,9 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'attachment':
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
       return {value: null}
+    case 'online': // Chromium says it only to the page
+      self.dispatchEvent(new Event('online'))
+      return {value: null}
     case 'shutdown':
       await core.shutdown()
       await (await session).settled()
