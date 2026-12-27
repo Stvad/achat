@@ -67,6 +67,12 @@ it('it can’t take the ways out of its room: not by name, not by keys, and not 
   expect(all.filter(({action}) => action.fixed).map(({action}) => action.id)).toEqual(['jump'])
 })
 
+it('it can’t take the keys of a way out that’s about a message or the text box, either', () => {
+  const back = {...shortcut('back', 'Escape', about('message')), fixed: true} as Own
+  const {pressed} = setUp([back], {roomKeys: [{id: 'back', keys: []}]})
+  expect(pressed('Escape', ON_MESSAGE)).toBe('back')
+})
+
 it('the person’s own keys for those hold in every room', () => {
   const {pressed} = setUp([], {main: [shortcut('jump', 'Mod+k')], keys: [{id: 'jump', keys: 'Mod+t'}], room: [shortcut('mine', 'Mod+t')]})
   expect([pressed('Mod+t'), pressed('Mod+k')]).toEqual(['jump', null])

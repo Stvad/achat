@@ -124,6 +124,13 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Enter')
   await page.locator('.rooms li', {hasText: 'Canoe'}).getByLabel('Notifications off').waitFor()
   await isIn('Canoe')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('mark conversation read')
+  await inJump(/^Mark the conversation as read/).waitFor() // it applies only while nothing else is being written in
+  await keyboard.press('ArrowDown')
+  await keyboard.press('Enter')
+  await isIn('Canoe')
+  assert.equal(await page.locator('.shortcut-said').count(), 0)
   await keyboard.press('Shift+F6')
   await keyboard.press(`${mod}+k`)
   await keyboard.type('e')

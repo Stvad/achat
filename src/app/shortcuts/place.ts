@@ -28,6 +28,14 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
   box.setSelectionRange(start, end)
 }
 
+/** Puts words where the cursor is in a text box. Someone can have gone elsewhere since: then they wait in the draft of its conversation. */
+export const writeIn = (box: HTMLTextAreaElement | null, words: string, composers: Composers | null, roomId: string | null) => {
+  if (!box?.isConnected) return composers?.restore(roomId!, {body: words}, null)
+  const {value, selectionStart: start, selectionEnd: end} = box
+  const cursor = start + words.length
+  change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
+}
+
 interface Around {
   target: Element | null
   route: Route
@@ -67,51 +75,44 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
     means: {
       open: goTo,
       compose: mode => {
-        composers?.start(mode.message.roomId, mode)
+        composers?.start(roomId!, mode) // not where the message says it's from, which an extension can write
         box?.focus()
       },
-      write: words => {
-        // Someone can have gone elsewhere since. Then it waits in this conversation's draft.
-        if (!box?.isConnected) return composers?.restore(roomId!, {body: words}, null)
-        const {value, selectionStart: start, selectionEnd: end} = box
-        const cursor = start + words.length
-        change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
-      },
+      write: words => writeIn(box, words, composers, roomId),
       // What was written meanwhile, or in another conversation, isn't what this is about.
       rewrite: next => { if (writing && box?.isConnected && box.value === text) change(box, next) },
     },
   }
 }
 
-/** What an action about this is about here, or null if there's nothing like it, for example any more: it can be asked again later. */
-export const subjectIn = (about: About, {chat, wholeChat, roomId, threadId, messageId, writing, rooms}: Here): Subjects[About] | null => {
-  const room = roomId === null ? null : wholeChat.room(roomId)
-  switch (about) {
-    case 'message': {
-      const message = roomId !== null && messageId !== null && chat.messages(roomId).find(({id}) => id === messageId)
-      return message ? {message, chat} : null
-    }
-    case 'writing': return writing && {writing, roomId: roomId!, threadId, chat}
-    case 'openRoom': return room?.invited === false ? {roomId: roomId!, threadId, chat} : null
-    case 'room': return room && {room, chat: wholeChat}
-    case 'person': return null
-    case 'app': return {roomId, threadId, rooms, chat: wholeChat}
-  }
+/** What an action is about here, or null if there's nothing like it, for example any more: it can be asked again later. */
+const SUBJECTS: {readonly [Of in About]: (here: Here) => Subjects[Of] | null} = {
+  message: ({chat, roomId, messageId}) => {
+    const message = roomId !== null && messageId !== null && chat.messages(roomId).find(({id}) => id === messageId)
+    return message ? {message, chat} : null
+  },
+  writing: ({chat, roomId, threadId, writing}) => writing && {writing, roomId: roomId!, threadId, chat},
+  openRoom: ({chat, wholeChat, roomId, threadId}) => (roomId !== null && wholeChat.room(roomId)?.invited === false ? {roomId, threadId, chat} : null),
+  room: ({wholeChat: chat, roomId}) => {
+    const room = roomId === null ? null : chat.room(roomId)
+    return room && {room, chat}
+  },
+  person: () => null,
+  app: ({wholeChat: chat, roomId, threadId, rooms}) => ({roomId, threadId, rooms, chat}),
 }
-
 /** By what it's about, an action fits what's found for it. The types can't follow that. */
 const asAny = (action: Action) => action as ActionOn<About>
 export const appliesHere = (action: Action, here: Here): boolean => {
-  const subject = subjectIn(action.about, here)
+  const subject = SUBJECTS[action.about](here)
   return subject !== null && doesApply(asAny(action), subject)
 }
 /** Its words there, or null if it doesn't apply. */
 export const labelHere = (action: Action, here: Here): string | null => {
-  const subject = subjectIn(action.about, here)
+  const subject = SUBJECTS[action.about](here)
   return subject && doesApply(asAny(action), subject) ? labelOf(asAny(action), subject) : null
 }
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
-  const subject = subjectIn(action.about, here)
+  const subject = SUBJECTS[action.about](here)
   if (!subject) throw new Error('That isn’t possible any more.')
   await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(action.id, here)})
 }

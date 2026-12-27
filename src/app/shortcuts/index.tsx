@@ -1,6 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
-import {useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {actionsFacet, shortcutKeysFacet, type Point} from '../extensionPoints'
+import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {actionsFacet, shortcutKeysFacet} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -15,17 +15,11 @@ export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
 export {labelHere} from './place'
 
-/** What there is without the room, and what its extensions bring. What they take away is in neither. */
-const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
-  const [usual, here] = [useRoomFacet(point, null) as readonly Item[], useRoomFacet(point, roomId) as readonly Item[]]
-  return useMemo(() => ({usual, own: here.filter(each => usual.includes(each)), ofRoom: here.filter(each => !usual.includes(each))}), [usual, here])
-}
-
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
   const [actions, keys] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
-  return useMemo(() => bind({actions: actions.own, keys: keys.usual}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
+  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
 }
 
 /** The first keys of an action of achat's own, by its id. */
@@ -48,7 +42,7 @@ interface Reached {
 const ReachedContext = createContext<Reached | null>(null)
 export const useReached = (): Reached | null => useContext(ReachedContext)
 
-/** Listens to the keys, for as long as someone is signed in. */
+/** Listens to the keys, and shows what actions open and why one didn't work, however they were reached. It's there for as long as someone is signed in. */
 export const Shortcuts = () => {
   const shortcuts = useShortcuts()
   const route = useRoute()

@@ -119,6 +119,12 @@ it('changes, moves and takes away what achat has, in its room and nowhere else',
     return all
   }
   expect(await listIn(ROOM)).toEqual(['Jump: F2', 'Mute: ', 'edit: ', 'fat: F3 (room)', 'files: F9', 'thank: W (room)'])
+  const mine = bring(({actionsFacet: actions, shortcutKeysFacet: keys, change}) => [
+    actions.of({...wave, id: 'mine', label: 'mine', keys: 'F7'}), keys.of({id: 'mute', keys: 'F8'}), keys.of({id: 'jump', keys: 'F6'}),
+    change(actions, 'thank', thank => ({...thank, label: 'thank you'})),
+  ], 'person', createGuard({onlyIn: null, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), () => {})
+  extensions.layers.set('mine', {kind: 'person', rooms: [ROOM]}, mine)
+  expect(await listIn(ROOM), 'a person’s own counts as theirs, also if it’s only for this room').toEqual(['Jump: F6', 'Mute: F8', 'edit: ', 'fat: F3 (room)', 'files: F9', 'mine: F7', 'thank you: W (room)'])
   expect(await listIn('!b:x')).toEqual(['Jump: F2', 'Mute: ', 'bold: F3', 'copy: C', 'edit: E', 'files: F5', 'italic: F4'])
   await act(async () => root.unmount())
   extensions.dispose()

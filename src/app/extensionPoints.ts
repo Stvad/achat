@@ -226,6 +226,7 @@ const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Ac
   openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: text})},
   room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},
   person: {openTo: 'person', check: exactly<PersonAction & Fixed>(actionOn('person', ['person', 'room', 'allowed', 'chat']))},
+  // Not `rooms`: what the list shows right now, filters and all, is only for going up and down in it.
   app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, label: text})},
 }
 const isAbout = word(...Object.keys(ACTIONS) as About[])

@@ -76,6 +76,24 @@ it('with a swipe', async () => {
   expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
 })
 
+it('with a swipe also if the menu doesn’t have it', async () => {
+  const quiet = change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, notIn: ['menu'] as const}))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, quiet])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
+  expect(row().dataset.swipeIcon).toBe('♥')
+  expect(document.querySelector('[aria-label="Message options"]')).toBeNull()
+})
+
+it('writes where the cursor is, also from a menu', async () => {
+  const writes = actionsFacet.of({about: 'message', id: 'say', label: 'Say', run: ({write}) => write('and ')})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, writes])}>
+    <section className="conversation"><ol><MessageList roomId={ROOM} messages={[message]} /></ol><footer className="composer"><textarea defaultValue="you me" /></footer></section>
+  </AppProvider>))
+  document.querySelector('textarea')!.setSelectionRange(4, 4)
+  await press('Message options')
+  await press('Say')
+  expect(document.querySelector('textarea')!.value).toBe('you and me')
+})
+
 it('with keys', async () => {
   await showMessages()
   focusRow(row())
@@ -100,6 +118,12 @@ it('shows what it opens also from a menu, once that’s closed', async () => {
   await press('Message options')
   await press('More')
   expect([...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))).toEqual(['More of it'])
+})
+
+it('without a menu where nothing would be in it', async () => {
+  const only = actionsFacet.of({about: 'room', id: 'count', label: 'Count', notIn: ['menu'], keys: 'F8', run: () => {}})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(only)}><RoomList selected={null} /></AppProvider>))
+  expect(document.querySelector('[aria-label="Options for Lake"]')).toBeNull()
 })
 
 it('from the menu of a conversation', async () => {
