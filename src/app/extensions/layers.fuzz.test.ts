@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {fuzz} from '@/fuzz.testing'
-import {messageActionsFacet, roomFiltersFacet, textLinksFacet, type MessageAction, type RoomFilters, type TextLinks} from '../extensionPoints'
+import {actionsFacet, roomFiltersFacet, textLinksFacet, type Action, type RoomFilters, type TextLinks} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers} from './layers'
 import {bring} from './offer'
@@ -15,11 +15,11 @@ const EVERYTHING = {withNullPrototype: false, values: [fc.string(), fc.integer()
 const doing = fc.oneof(fc.anything(EVERYTHING).map(answer => () => answer), fc.constant(() => { throw new Error('no') }), fc.constant(() => new Proxy({}, {get: () => { throw new Error('trap') }})))
 const part = fc.oneof(fc.anything(EVERYTHING), doing, fc.constantFrom('copy', 'warn', 'late'))
 const id = fc.constantFrom('copy', 'warn', 'late', 'new')
-const item = fc.dictionary(fc.constantFrom('label', 'run', 'applies', 'find', 'choices', 'fixed', 'destructive', 'swipeIcon'), part)
+const item = fc.dictionary(fc.constantFrom('about', 'before', 'after', 'label', 'run', 'applies', 'find', 'choices', 'fixed', 'destructive', 'swipeIcon'), part)
 const answering = <T,>(answer: fc.Arbitrary<T>) => fc.oneof(answer.map(value => () => value), doing)
 /** Mostly right, so that it gets past the first look. */
 const good = {
-  messageActionsFacet: fc.record({label: fc.string(), run: doing, applies: doing}),
+  actionsFacet: fc.record({about: fc.constant('message'), label: fc.string(), run: doing, applies: doing}),
   textLinksFacet: fc.record({find: answering(fc.array(fc.oneof(fc.record({start: fc.nat(3), end: fc.nat(3), href: fc.string()}), fc.anything(EVERYTHING)), {maxLength: 3}))}),
   roomFiltersFacet: fc.record({choices: answering(fc.array(fc.record({id: fc.string(), label: fc.string(), matches: doing}), {maxLength: 3}))}),
 }
@@ -29,18 +29,18 @@ const brings = fc.array(fc.constantFrom(...Object.keys(good) as (keyof typeof go
 })), {minLength: 1, maxLength: 5})
 
 const own = [
-  messageActionsFacet.of({id: 'copy', label: 'copy', run: () => {}}),
-  messageActionsFacet.of({id: 'warn', label: 'warn', run: () => {}, fixed: true}),
-  messageActionsFacet.of({id: 'late', label: 'late', run: () => {}}, {precedence: 1}),
+  actionsFacet.of({about: 'message', id: 'copy', label: 'copy', run: () => {}}),
+  actionsFacet.of({about: 'message', id: 'warn', label: 'warn', run: () => {}, fixed: true}),
+  actionsFacet.of({about: 'message', id: 'late', label: 'late', run: () => {}}, {precedence: 1}),
   textLinksFacet.of({id: 'copy', find: () => [{start: 0, end: 1, href: 'x'}]}),
   roomFiltersFacet.of({id: 'copy', choices: () => [{id: 'a', label: 'a', matches: () => true}]}),
 ]
 
-const tryAll = async (actions: readonly MessageAction[], links: readonly TextLinks[], filters: readonly RoomFilters[]) => {
+const tryAll = async (actions: readonly Action[], links: readonly TextLinks[], filters: readonly RoomFilters[]) => {
   for (const {id, label, applies, run} of actions) {
     expect([typeof id, typeof label]).toEqual(['string', 'string'])
-    expect([true, false, undefined]).toContain(applies?.({} as never, {} as never))
-    await Promise.resolve(run({} as never, {} as never)).catch((error: unknown) => expect(error).toBeInstanceOf(Error))
+    expect([true, false, undefined]).toContain(applies?.({} as never))
+    await Promise.resolve(run({} as never)).catch((error: unknown) => expect(error).toBeInstanceOf(Error))
   }
   for (const {find} of links) for (const {href, start, end} of find('text')) expect([typeof href, typeof start, typeof end]).toEqual(['string', 'number', 'number'])
   for (const {choices} of filters) for (const {label, matches} of choices({} as never)) expect([typeof label, typeof matches({} as never)]).toEqual(['string', 'boolean'])
@@ -62,7 +62,7 @@ fuzz('gives achat only what it can use, whatever an extension brings', 200, fc.a
       }
     })
     for (const roomId of [ROOM, null]) {
-      const actions = layers.read(messageActionsFacet, roomId)
+      const actions = layers.read(actionsFacet, roomId)
       expect(actions.find(action => action.id === 'warn')).toBe(own[1].value)
       expect(new Set(actions.map(action => action.id)).size).toBe(actions.length)
       await tryAll(actions, layers.read(textLinksFacet, roomId), layers.read(roomFiltersFacet, roomId))

@@ -28,3 +28,7 @@
 /* The page over the conversation says the same. */
 .room-banners:has(~ .panel) .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.extensions fieldset { display: grid; padding: 0; border: 0; }
+.extensions legend { padding: 0 0 .2rem; color: var(--quiet); font-size: .9rem; }
+.extensions fieldset label { display: flex; align-items: center; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
+.extensions input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }

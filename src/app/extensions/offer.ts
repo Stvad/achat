@@ -19,6 +19,11 @@ export const isOpen = ({openTo}: Point, kind: Kind) => openTo === 'room' || open
 type Points = typeof extensionPoints
 type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: OpenTo} ? Name : never]: Points[Name]}
 
+/** Points that became another one, by their old names, with what to write instead. */
+const MOVED: Readonly<Record<string, string>> = {
+  messageActionsFacet: 'actionsFacet, with about: \'message\'. Its functions get one object: ({message, chat, compose})',
+}
+
 type Wish = Pick<Change, 'id' | 'how'> & {point: Point}
 const wishesFacet = defineFacet<Wish>({id: 'changes'})
 
@@ -50,7 +55,12 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
   const closed = (name: string) => () => {
     throw new Error(POINTS[name].openTo === 'person' ? `Only your own extensions can use ${name}, not those of a conversation.` : `No extension can use ${name}.`)
   }
+  const moved = (name: string, instead: string) => {
+    const tell = () => { throw new Error(`${name} is now ${instead}.`) }
+    return {get id() { return tell() }, of: tell}
+  }
   return {
+    ...Object.fromEntries(Object.entries(MOVED).map(([name, instead]) => [name, moved(name, instead)])),
     ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isOpen(point, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
     /** Changes what's there under this id. `how` gets it and returns what should be there instead, or null for nothing. */
     change: <Item extends {id: string}>(point: Point<Item>, id: string, how: (original: Item) => unknown) => {

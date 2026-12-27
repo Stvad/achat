@@ -47,7 +47,7 @@ export const obtainAll = async (files, urlsOf, use = () => {}) => {
   }))
 }
 
-/** What's missing from the live app, or null. An unknown address gets the app's page, not an error. */
+/** What's missing from the live app, or null. */
 export const findMissing = async (app, version, downloads) => {
   if ((await get(`${app}/version.txt?${Date.now()}`)).toString().trim() !== version) return 'the new version'
   for (const {path} of downloads) {

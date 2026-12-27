@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When` and `useLasting` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -53,7 +53,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
+| `actionsFacet` | Something people can do with a message ([below](#actions)): an entry in the menu it opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
@@ -74,12 +74,17 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
+| `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutsFacet` | Something that keys do in a conversation ([below](#the-keyboard)) |
 | `mainShortcutsFacet` | The same for getting around, and for all conversations. No extension can add, change or outdo one |
 | `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
 
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+
+### Actions
+
+What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). Menus, swiping and keys are ways to reach it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -96,7 +101,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 
 | | |
 |---|---|
-| The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
+| The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
@@ -287,7 +292,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
-- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. The engine has two syncs, one for rooms and one for keys. When the network was gone, one that gets on is enough: the other is kept open by the server and couldn't prove it for five seconds. When the server refuses, each has to get on by itself.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. It goes by one number (`src/engine/arrival.ts`): how long there was no answer about rooms that the engine could use, while the device was awake. It's said after 30 seconds when the server refuses, and after 65 when it's silent, because with no news a server holds the request for 30 itself, and a slow connection adds to that. How and how often something failed doesn't count, nor whether the server can be reached at all. Going from room to room ends the held request each time, so the server is asked not to hold the next one.
 
 The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 

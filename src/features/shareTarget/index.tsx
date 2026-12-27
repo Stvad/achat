@@ -69,9 +69,9 @@ const nameOf = ({files, text}: Shared) => files.length ? files.map(({name}) => n
 const Waiting = () => {
   const [one, ...others] = useShared() ?? []
   if (!one) return null
-  if (one.isUnreadable) return <aside className="banner"><span>{UNREADABLE}</span><button className="chip" onClick={() => forget(one)}>OK</button></aside>
+  if (one.isUnreadable) return <aside className="banner" key={one.key}><span>{UNREADABLE}</span><button className="chip" onClick={() => forget(one)}>OK</button></aside>
   return (
-    <aside className="banner">
+    <aside className="banner" key={one.key}>
       <span>Something you shared hasn’t been sent yet: <span className="shared-name">{nameOf(one)}</span>{others.length > 0 && ` (and ${others.length} more)`}</span>
       <span className="choices">
         <button className="chip" onClick={() => forget(one)}>Discard</button>

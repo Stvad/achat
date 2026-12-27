@@ -1,8 +1,9 @@
-import {EngineError} from '@/engine/engine'
+import {isNotWaiting} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
 import {didFail, type OwnMessage} from './message'
+import type {NewestEdits} from './newestEdits'
 
 /** Why a message won't be sent, in words for the person. Null when there's nothing useful to say. */
 export const reasonNotSent = ({send_state: state}: TimelineItemView): string | null => {
@@ -20,9 +21,10 @@ const holdsUp = ({send_state: state}: TimelineItemView) => state?.status === 'fa
 const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
 
 /** `itemsIn` gives what a room has loaded, threads included, and `read` what one of those says. */
-export const createOutbox = (core: ChatCore, {itemsIn, read}: {
+export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
+  edits: NewestEdits
 }): ChatApi['outbox'] => {
   const {messages} = core.engine.rpc
   const GONE = 'This message isn’t waiting to be sent any more.'
@@ -30,22 +32,26 @@ export const createOutbox = (core: ChatCore, {itemsIn, read}: {
   const act = async <T>(call: (target: {room_id: string; transaction_id: string}) => Promise<T>, {roomId, transactionId}: Message): Promise<T> => {
     if (transactionId === null) throw new Error(GONE)
     return call({room_id: roomId, transaction_id: transactionId}).catch((error: unknown) => {
-      throw error instanceof EngineError && error.code === 'unknown_local_echo' ? new Error(GONE) : error
+      throw isNotWaiting(error) ? new Error(GONE) : error
     })
   }
   return {
-    failed: roomId => itemsIn(roomId).filter(didFail).flatMap(item => {
+    failed: roomId => [...itemsIn(roomId).filter(didFail).flatMap(item => {
       const own = read(roomId, item)
-      return own ? [{...own, replyTo: null, thread: null, seenBy: []}] : []
-    }),
+      return own ? [{...own, replyTo: null, thread: null, seenBy: [], isChanging: false}] : []
+    }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],
+    refusedText: message => edits.refusedOf(message)?.text ?? null,
     isHeldUp: roomId => {
       const items = itemsIn(roomId)
       return items.some(holdsUp) && items.some(isPending)
     },
-    canRetry: message => message.status === 'failed',
+    // Not a change: the message can say something newer by now, which people see when they edit it again.
+    canRetry: message => message.status === 'failed' && !edits.refusedOf(message),
     retry: async message => { await act(messages.retrySend, message) },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
+      const change = edits.refusedOf(message)
+      if (change?.text.body === message.body) return edits.decide(change)
       if (!(await act(messages.cancelSend, message))) throw new Error('Too late, it has just been sent.')
     },
   }

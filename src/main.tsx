@@ -4,6 +4,8 @@ import {App} from '@/app/App'
 import {followMatrixLinks, followNotificationTaps} from '@/app/route'
 import {parseOAuthCallback} from '@/engine/oauth'
 
+document.getElementById('root')!.dataset.runs = '' // for public/start.js
+
 const callback = parseOAuthCallback(location.hash)
 // Take the one-time code out of the address bar and history before anything else runs.
 if (callback) history.replaceState({}, '', '/')

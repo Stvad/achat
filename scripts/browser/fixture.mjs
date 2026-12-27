@@ -6,6 +6,7 @@ import {text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+import {notePageErrors} from './problems.mjs'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -13,6 +14,13 @@ RustBackupManager.maxBackupLoopStartDelayMillis = 0
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
 export const PATIENCE = process.env.CI ? 4 : 1
+/** An extension as they were before all actions were in one list. */
+export const OLD_EXTENSION = `/** @name From before */
+export default ({messageActionsFacet, roomStatusFacet, change, React: {createElement: h}}) => [
+  roomStatusFacet.of({id: 'before/status', Component: () => h('p', null, 'Still here')}),
+  messageActionsFacet.of({id: 'before/thanks', label: 'Say thanks', applies: message => !message.mine, run: ({roomId}, {chat}) => chat.sendText(roomId, {body: 'Thanks!'})}),
+  change(messageActionsFacet, 'copy', () => null),
+]`
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
@@ -28,9 +36,9 @@ export const until = async (what, check, ms = 10_000) => {
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
-// `answers` has what to send for an address, or for a file of which it has part of the name. Null is what a
-// deploy leaves of a file: the app's page. Our Worker isn't here: `answerPush` stands in for it, and gets
-// each path below /push/ with its body.
+// `answers` has what to send for an address, or for a file of which it has part of the name: text, or a
+// function that gets the response to write to. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
+// `answerPush` stands in for it, and gets each path below /push/ with its body.
 export const serveApp = async homeserver => {
   let [refused, answerPush] = [null, null]
   const answers = new Map()
@@ -53,9 +61,11 @@ export const serveApp = async homeserver => {
       return response.writeHead(503).end()
     }
     const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
-    const wanted = join('dist', answer === null ? '/' : pathname)
-    const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
-    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
+    if (typeof answer === 'function') return answer(response)
+    const file = pathname === '/' ? 'dist/index.html' : join('dist', pathname)
+    const isThere = existsSync(file) && statSync(file).isFile()
+    if (answer === null || (!isThere && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
+    response.writeHead(200, {'content-type': types[isThere ? extname(file) : '.html'] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
@@ -243,15 +253,6 @@ const setUpPeople = async (homeserver, name) => {
 }
 
 /**
- * WebKit reports a request cut off by going offline, which scenarios do on purpose, as a page error, even
- * when the page catches it. If the service worker made the request, that's two errors, and Playwright takes
- * all up to a colon for the name. The list of emoji is the one file that's loaded without anyone asking.
- */
-const cutOff = ({name, message}) => /access control checks/.test(message)
-  || (name === 'FetchEvent.respondWith received an error' && message === 'TypeError: Load failed')
-  || (name === 'Cannot load http' && /\/assets\/EmojiPicker-[^/]+\.js\.$/.test(message))
-
-/**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
@@ -278,9 +279,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const page = await context.newPage()
   const problems = []
   const logged = []
-  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
-  const isLogged = ({name}) => name === 'Cache API operation failed'
-  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
+  notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())

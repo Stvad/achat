@@ -6,7 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
-import {messageActionsFacet, shortcutsFacet} from '../extensionPoints'
+import {actionsFacet, shortcutsFacet} from '../extensionPoints'
 import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
@@ -27,7 +27,7 @@ let ready: PromiseWithResolvers<void>
 const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
-  messageActionsFacet.of({id: 'edit', label: 'Edit', keys: 'e', run: ({id}) => done(`edit ${id}`)}),
+  actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: ({message: {id}}) => done(`edit ${id}`)}),
   shortcutsFacet.of({id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
   shortcutsFacet.of({id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
   shortcutsFacet.of({id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {

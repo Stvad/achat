@@ -22,6 +22,20 @@ Our features are lists of contributions to extension points, which works well fo
 - **Order:** achat's own, then the room's, then yours. The later one wins.
 - **Extensions get React** (`createElement` and the hooks), and what they need of `src/app`, as an argument. No JSX, still nothing to compile.
 
+## One list of actions
+
+Asked for by the owner, 2026-12-27: extensibility should be built along with the app, with an "action system for shortcuts, things like that". Whether to build the missing points now, starting with one shared list of actions: "Yes, start now and migrate the existing code to use things."
+
+Until then, what people can do was in a list for each place it's reached from: the menus of a message, a conversation and a person, and two of shortcuts. Each had its own form, so "Mute" couldn't simply get keys. Now an action is described once, in `actionsFacet`, and says what it's about. A menu, a swipe and keys are ways to reach it.
+
+They move there one kind after the other, and the old list goes with each: messages first, then conversations and people, then shortcuts. ⌘K finds actions after that.
+
+From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
+
+- **Contexts that a part of the app switches on and off.** achat works out where someone is when they press something, so nothing can be out of date.
+- **Separate answers for "show it" and "it can run".** With one, no way runs what a menu hides.
+- **Going on to the next action when one declines.** `applies` says it before.
+
 ## What it's open along
 
 | | Today, for our own features | To add |
@@ -72,6 +86,10 @@ Given 2026-12-27.
 - **Does turning on a conversation's extension on one device count for all?** "3 once", where the choices were once for all devices or each device by itself. Built as above.
 - **May an extension send messages in your name without a tap?** "4 yes", where the choices were "no" and "yes, if I allow it". Not built yet. It gets a permission of its own: off at first, asked for in plain words, for one extension in one conversation, and shown where extensions are switched off. What's sent like that is marked. It covers only words. Reactions, deleting, inviting, roles, verifying people and marking as read still need a tap.
 - **May friends see a request for a change that's only for you?** "Eventually I want to have a way to do it privately as well, but we can have yes for now." So requests go through the group chat, and achat says before sending who can read it there. The private way is [346](https://github.com/Stvad/achat/issues/346).
+- **May extensions of one's own go live, before there's a sandbox?** "Are you asking if we should put infrastructure for this? Then yes. Are you asking if we should allow sharing extensions between people? Sure, but I guess by default we should be enabling it for one person if they are asking to build it for themselves." So:
+  - Everybody can have some.
+  - What somebody asks for themselves is on only for them, never for a conversation or for friends.
+  - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
 
 ## "Change this"
 
@@ -81,7 +99,7 @@ The smallest version uses what's there: the request goes into the group chat, a 
 
 ## Sandbox
 
-An extension can reach what achat can, keys included. Until that changes, only code by the owner's own sessions goes to other people.
+An extension can reach what achat can, keys included. Until that changes, everyone who turns one on trusts whoever wrote it with all of that, and only the code and the warning tell them so.
 
 A sandbox is a frame with an address of its own and no network, which gets one room's messages and answers with data. Functions that take and return data fit in there as they are: links, themes, shortcuts, hearing of new messages. Components don't: they would need a frame of their own for each place, or a way to describe an interface as data, as Slack does. So where a point can work with data, it should.
 

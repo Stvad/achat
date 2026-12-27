@@ -43,9 +43,23 @@ What a change does is read from a merge into today's `main`, not from comparing 
 - **One at a time.** A run that checks isn't cancelled for a newer one, which waits. Of several that wait, GitHub keeps the newest.
 - **To stop a bad merge, cancel its deploy, then merge the revert.** Be quick: without a second check it's live in about a minute and a half. The revert alone waits until the bad one has been checked, and that one goes live in between.
 - **The files of earlier versions aren't kept** (decided 2026-12-26). An achat that stays open can then miss a part that it hasn't loaded yet. The service worker notices that whoever asks for the part, unless the page was loaded without it, and achat offers to reload. Of the parts loaded late, only the list of emoji changed its name in the last 30 versions, and that one is loaded early. Keeping files would add 1.1 MB per version: five versions cover some hours of a busy day. Two weeks at 18 deploys a day would be about 270 MB, which every deploy would have to fetch first.
+- **A new engine comes one start later** (decided 2026-12-26), because people would wait for it, 40 seconds at 1.6 Mbit/s. The version before runs on meanwhile, for ten days at most, or not at all if it's urgent ([engine/README.md](../../engine/README.md#how-a-new-engine-reaches-a-device)). An older version already had to work beside a newer server, because an open achat can be weeks old.
 - **From the Mac, `pnpm merge <number>` does all of it** (`scripts/merge.mjs`): waits for the pull request's check, merges, and watches until it's live. If `main` has moved since that check, GitHub checks both together first, on a branch that's removed again. It runs none of the change on the Mac and touches no checkout, whatever is open there. `--dry-run` only says what it would do.
 - **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
+
+## What the service worker must keep to
+
+`public/sw.js` decides which version opens. It's short, but nearly every line is there because of an order of events that nobody had thought of. Whoever changes it keeps to these rules, and changes them here first if one has to give way. `scripts/sw-shell.fuzz.test.mjs` runs the real file through random orders.
+
+1. **With a connection, achat opens at the second start at the latest**, whatever the browser has lost of what was kept. Nobody should ever have to delete the site's data, because the keys go with it.
+2. **With a connection, the newest version opens.** The one before only does if the server is in trouble or slow, or while a new engine is on its way.
+3. **How long an older engine may go on, only the page from the server says.** It also brings the security policy. Extensions can write into what's kept, so nothing there may decide this.
+4. **A version is kept only when every part that it needs to start is here**, and while it's kept, none of them is deleted. A file counts as here if it can be read to its end.
+5. **No older engine opens once the service worker has heard that a newer one runs** ([what that leaves open](../../engine/README.md#moving-to-a-newer-upstream)). Where the service worker can't tell which of two is newer, achat rather doesn't open without a connection. That's accepted in two rare cases, until it was online once: an engine was taken back and the note of what was replaced (`/before`) is lost, or two versions came while another tab was starting.
+6. **What's kept can fail at any time.** Reading that fails, or brings nothing, means that it isn't there. Writing that fails never keeps achat from opening.
+7. **A file that has no room isn't loaded again just to be kept** for a day. One that's here but broken is.
+8. **Keeping versions touches only its own cache**, `achat-shell-v1`: never the login, the keys or what's written but not sent.
 
 ## What this trusts
 

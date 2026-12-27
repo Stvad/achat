@@ -1,5 +1,6 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
 import {fillSignIn, openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
+import {notePageErrors} from './problems.mjs'
 
 export const register = async (homeserver, user) => {
   const {user_id: id} = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
@@ -24,7 +25,7 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
   })
   own.setDefaultTimeout(10_000 * PATIENCE)
   const page = await own.newPage()
-  page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
+  notePageErrors(page, problems)
   page.on('console', message => kept.logged.push(message.text()))
   await page.goto(app)
   await fillSignIn(page, gate.url, user)

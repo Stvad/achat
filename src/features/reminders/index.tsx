@@ -1,10 +1,11 @@
 import {useState} from 'react'
 import {useChat, useChatData, useStill} from '@/app/context'
-import {backgroundFacet, messageActionsFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {actionsFacet, backgroundFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useToday} from '@/app/When'
+import {useSettled} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -61,10 +62,11 @@ const Due = () => {
 
 const AllReminders = () => {
   const {all, now} = useReminders()
+  const settled = useSettled<HTMLUListElement>()
   if (!all) return <p className="quiet pad">Your reminders can’t be read yet. They need your recovery key, and a connection the first time.</p>
   if (!all.length) return <p className="quiet pad">No reminders. Hold a message and choose “Remind me”.</p>
   return (
-    <ul className="reminders">
+    <ul className="reminders" {...settled}>
       {all.map(reminder => (
         <li key={reminder.id}>
           <Reminded reminder={reminder} />
@@ -107,9 +109,9 @@ const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
 }
 
 export const remindersFeature = [
-  messageActionsFacet.of({
-    id: 'remind', label: 'Remind me', keys: 'm', applies: (message, chat) => chat.reminders.canRemind(message),
-    run: ({roomId, eventId, threadId}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
+  actionsFacet.of({
+    about: 'message', id: 'remind', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
+    run: ({message: {roomId, eventId, threadId}}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),
