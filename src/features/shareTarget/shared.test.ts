@@ -92,3 +92,10 @@ it('says that something waits when the browser can’t tell, or takes too long t
   expect(answered).toHaveBeenCalledWith(true)
   vi.useRealTimers()
 })
+
+it('says nothing of one that another tab has finished with meanwhile', async () => {
+  const {shared, subscribeToShared} = await start()
+  vi.stubGlobal('caches', {open: async () => ({keys: async () => [{url: '/share/1'}], match: async () => undefined})})
+  subscribeToShared(() => {})
+  await vi.waitFor(() => expect(shared()).toEqual([]))
+})

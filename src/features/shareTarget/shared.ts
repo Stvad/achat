@@ -33,7 +33,9 @@ const load = async (): Promise<readonly Shared[]> => {
   const cache = await caches.open(CACHE)
   const all = await Promise.all((await cache.keys()).map(async (key): Promise<Shared | null> => {
     try {
-      const found = readShared(await (await cache.match(key))!.formData())
+      const kept = await cache.match(key)
+      if (!kept) return null // another tab is done with it
+      const found = readShared(await kept.formData())
       if (found) return {...found, key: key.url}
       await cache.delete(key)
       return null

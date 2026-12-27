@@ -13,7 +13,7 @@ export interface KeptFile {
  * where it is, such as a room.
  */
 export interface Drafts {
-  /** By place. Another version of achat may have written it, so check it before use. */
+  /** By place, with what `texts` says isn't on the device. Another version of achat may have written it, so check it before use. */
   saved(part: string): ReadonlyMap<string, unknown>
   /** Done when this returns, so nothing is lost if the phone closes achat right then. Null forgets it. */
   save(part: string, place: string, value: unknown): void
@@ -180,9 +180,10 @@ export const createDrafts = (userId: string): Drafts => {
   return {
     saved: part => {
       const start = `${TEXT}${userId} ${part} `
-      return new Map(keysWith(start).flatMap(key => {
+      const here = [...unkept.keys()].filter(key => key.startsWith(start))
+      return new Map([...new Set([...keysWith(start), ...here])].flatMap(key => {
         try {
-          return [[key.slice(start.length), JSON.parse(localStorage.getItem(key)!) as unknown] as const]
+          return [[key.slice(start.length), JSON.parse(unkept.get(key) ?? localStorage.getItem(key)!) as unknown] as const]
         } catch {
           return []
         }
@@ -192,7 +193,7 @@ export const createDrafts = (userId: string): Drafts => {
       const wereKept = unkept.size === 0
       const key = `${TEXT}${userId} ${part} ${place}`
       write(key, value === null ? null : JSON.stringify(value))
-      if (!unkept.has(key)) unkept.forEach((text, other) => write(other, text)) // there may be room now
+      unkept.forEach((text, other) => write(other, text)) // there may be room now
       if (wereKept !== (unkept.size === 0)) textListeners.forEach(listener => listener())
     },
     texts: {

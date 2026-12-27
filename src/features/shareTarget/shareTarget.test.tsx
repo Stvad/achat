@@ -146,7 +146,23 @@ it('says so when something shared can’t be read any more, and offers an earlie
   expect(page.querySelector('section')!.textContent).not.toContain('an earlier one')
   expect(page.querySelector('aside')!.textContent).toContain('can’t be read')
   expect(page.querySelector('aside')!.textContent).not.toContain('Choose a conversation')
-  await press('OK', 'aside')
+  await press('OK')
+  expect(location.hash).toBe('#/')
   expect([...kept.keys()]).toEqual(['/share/2'])
   expect(page.querySelector('aside')!.textContent).toContain('an earlier one')
+})
+
+it.each(['text', 'files'])('offers it again after achat closed if its words had no room on the device (%s)', async what => {
+  newest.set('text', 'long words')
+  if (what === 'files') newest.append('files', new File(['1'], 'one.jpg'))
+  let areKept = false
+  Object.assign(chat.drafts.texts, {areKept: () => areKept})
+  await open()
+  await press('Room a')
+  await vi.waitFor(() => expect(page.querySelector('aside')!.textContent).toBe(''))
+  expect([...kept.keys()]).toEqual(['/share/2'])
+  areKept = true
+  await open()
+  await press('Room a')
+  await vi.waitFor(() => expect(kept.size).toBe(0))
 })

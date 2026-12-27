@@ -9,14 +9,14 @@ import {WAIT_MS} from './connection'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, live: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
-    drafts: createDevice().reopen(),
+    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}},
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
@@ -229,6 +229,13 @@ describe('when syncing gets into trouble', () => {
       await settle()
       expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
     })
+
+  it('says so over everything else when text isn’t kept', async () => {
+    chat.textsAreKept = false
+    await open()
+    expect(page.querySelector('.shell > [role=alert]')!.textContent).toContain('isn’t kept on this device')
+    chat.textsAreKept = true
+  })
 
   it('names whose messages go too', async () => {
     account.backedUp = true

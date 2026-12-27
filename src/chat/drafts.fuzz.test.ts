@@ -57,6 +57,7 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
     }
   }))
 
+const START = 'achat.draft @me:x text '
 fuzz('says that text isn’t kept exactly while some of it isn’t', 300, fc.property(
   fc.array(fc.oneof(
     {weight: 4, arbitrary: fc.record({place: fc.constantFrom('!a', '!b', '!c'), length: fc.option(fc.nat(60))})},
@@ -64,6 +65,7 @@ fuzz('says that text isn’t kept exactly while some of it isn’t', 300, fc.pro
   ), {size: 'max', maxLength: 20}), steps => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     localStorage.clear()
+    const real = localStorage
     const space = storageOf(200)
     vi.stubGlobal('indexedDB', {open: () => ({})}) // never answers, and isn't what this is about
     try {
@@ -80,7 +82,8 @@ fuzz('says that text isn’t kept exactly while some of it isn’t', 300, fc.pro
         if (text === null) written.delete(each.place)
         else written.set(each.place, text)
         save('text', each.place, text)
-        const there = saved('text')
+        expect(saved('text')).toEqual(written)
+        const there = new Map(Object.keys(real).flatMap(key => (key.startsWith(START) ? [[key.slice(START.length), JSON.parse(real.getItem(key)!) as string]] : [])))
         expect(areKept).toBe([...written].every(([place, one]) => there.get(place) === one))
         expect([...there.keys()].filter(place => !written.has(place))).toEqual([])
       }

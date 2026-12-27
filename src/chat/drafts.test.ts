@@ -188,6 +188,7 @@ it('says when text isn’t on the device, and keeps it once there’s room', () 
   expect(drafts.texts.areKept()).toBe(true)
   drafts.save('text', '!b', 'b'.repeat(150))
   drafts.save('text', '!b', 'b'.repeat(151))
+  expect(drafts.saved('text').get('!b'), 'a form that opens again still has it').toBe('b'.repeat(151))
   expect(heard.mock.results.map(({value}) => value as boolean)).toEqual([false])
   drafts.save('caption', '!c', 'short')
   expect(drafts.texts.areKept(), 'another one fits, but not all do').toBe(false)
@@ -207,8 +208,11 @@ it('doesn’t call text unkept that was sent meanwhile', () => {
 
 it('keeps text although the device was full when achat opened', () => {
   createDrafts('@me:x') // the last time
+  const [name] = Object.values(localStorage) as string[]
   const space = storageOf(0)
   const drafts = createDrafts('@me:x')
+  expect(Object.values(localStorage)).toEqual([expect.not.stringMatching(name)])
+  expect(name).toHaveLength(36) // as long each time, or it wouldn't fit
   drafts.save('text', '!a', 'half')
   expect(drafts.texts.areKept()).toBe(false)
   space.room = 1000
@@ -223,6 +227,8 @@ it('says so when it may not keep anything, because there was no room for its nam
   space.room = 1000
   drafts.save('text', '!a', 'half')
   expect(drafts.texts.areKept()).toBe(false)
+  drafts.save('text', '!a', null)
+  expect(drafts.texts.areKept()).toBe(true)
   await forgetDrafts()
   drafts.save('text', '!a', 'it didn’t send')
   expect(Object.keys(localStorage), 'nothing comes back after signing out').toEqual([])

@@ -24,17 +24,18 @@ const SendTo = ({argument}: {argument: string | null}) => {
   if (waiting === undefined || done) return null
   const [one] = waiting
   if (!one) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
-  if (one.isUnreadable) return <p className="error pad" role="alert">{UNREADABLE}</p>
   const {text, files} = one
+  /** Once it's in the chat. On a full device its words may be only in this page, and then it's offered again after achat closed. */
+  const finish = () => (chat.drafts.texts.areKept() ? forget(one) : setAside(one))
   const pick = (roomId: string) => {
     setDone(true)
     if (files.length) {
       setAside(one)
       // Only now, or it could be on neither side if achat closes. That's also why there's no hurry on a full device.
-      void stagingOf(chat).add(roomId, files, {body: text}).then(() => forget(one))
+      void stagingOf(chat).add(roomId, files, {body: text}).then(finish)
     } else {
       composers.restore(roomId, {body: text}, null)
-      forget(one)
+      finish()
     }
     // The list comes first in the history. What's before this screen is an earlier page, and going back
     // to that would start achat once more.
@@ -46,6 +47,7 @@ const SendTo = ({argument}: {argument: string | null}) => {
     forget(one)
     goInstead(roomListHref)
   }
+  if (one.isUnreadable) return <div className="shared"><p className="error" role="alert">{UNREADABLE}</p><button className="chip" onClick={discard}>OK</button></div>
   return (
     <div>
       <div className="shared">
