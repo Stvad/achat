@@ -24,7 +24,7 @@ Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
    git -C .local/engine/source diff > engine/patches/0002-what-it-does.patch
    ```
 
-4. `pnpm engine:build`, commit the patch and `lock.json`, then `pnpm engine:publish`. CI fails until it's published.
+4. `pnpm engine:build`, then `pnpm engine:publish`, and commit the patch and `lock.json`. CI fails until it's published.
 
 To change the last patch instead, write `git diff HEAD~1` over it.
 
@@ -63,7 +63,7 @@ An older engine can also meet what a newer one has stored. Without a connection,
 
 It's 7 to 9 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). A file that has arrived is kept, so the next visit goes on from there. The engine itself is one file, and one that broke off begins anew. Updates without a new engine are there at the next start, as always.
 
-**For something urgent**, set `olderUntil` in `lock.json` to a day that has passed. From then on nobody's older engine opens any more when there's a connection, and people wait for the download. Leave it like that until the next engine. `pnpm engine:build` sets it to ten days later, so that nobody stays behind for good. Only the page from the server counts for this: an extension could forge what's on the device.
+**For something urgent**, set `olderUntil` in `lock.json` to a day that has passed. From then on nobody's older engine opens any more when there's a connection, and people wait for the download. Leave it like that until the next engine. `pnpm engine:publish` sets it to ten days later, so that nobody stays behind for good. Only the page from the server counts for this: an extension could forge what's on the device.
 
 ## Going back to the version before
 

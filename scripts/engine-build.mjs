@@ -14,8 +14,6 @@ import {
   readJson, sha256,
 } from './engine-bundle.mjs'
 
-/** Devices go on using the version before while a new engine loads, for so long after it was built (engine/README.md). */
-const OLDER_FOR_DAYS = 10
 const dev = process.argv.includes('--dev')
 const upstream = readJson('engine/upstream.json')
 const target = 'wasm32-unknown-unknown'
@@ -320,8 +318,7 @@ await main(async () => {
   }
   const hash = inputsHash()
   packArchive(cachedArchive(hash))
-  const olderUntil = new Date(Date.now() + OLDER_FOR_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10)
-  const lock = {hash, sha256: sha256(cachedArchive(hash)), olderUntil}
+  const lock = {hash, sha256: sha256(cachedArchive(hash))}
   writeFileSync(LOCK, `${JSON.stringify(lock, null, 2)}\n`)
   putArchiveInPlace(lock)
   console.log(`engine: built ${hash}. Commit engine/lock.json, and run \`pnpm engine:publish\` for CI and other machines.`)

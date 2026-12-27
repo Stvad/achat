@@ -3,7 +3,7 @@ import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, expect, test} from 'vitest'
-import {cachedArchive, sha256} from './engine-bundle.mjs'
+import {cachedArchive, currentLock, sha256} from './engine-bundle.mjs'
 
 let root
 const at = (...path) => join(root, ...path)
@@ -87,4 +87,9 @@ test.each(['engine/patches', 'engine/patches/matrix-rust-sdk'])('refuses a lock 
   mkdirSync(at(dir), {recursive: true})
   writeFileSync(at(dir, '0001-change.patch'), 'a change')
   expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('pnpm engine:build')})
+})
+
+// Here, not only when it's fetched: that does nothing where the engine is in place already.
+test('the locked engine is the one that this checkout describes, and it says until when the one before may open', () => {
+  expect(currentLock().olderUntil, 'run `pnpm engine:publish`, which notes it, and commit engine/lock.json').toMatch(/^\d{4}-\d\d-\d\d$/)
 })
