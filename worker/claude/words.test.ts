@@ -32,12 +32,13 @@ it.each([
 ])('lets nobody else’s words do more than show themselves: %s', (_, words, html) => expect(quoted(words)).toBe(html))
 
 it('says the same in both versions, also in a block of code', () => {
-  expect(inWords(quote(readable('```delete-everything\nx\n```')))).toMatchObject({body: '│ ```\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>x\n</code></pre></blockquote>'})
+  expect(inWords(quote(readable('```delete-everything\nx\n```')))).toMatchObject({body: '│ ```\n│ delete-everything\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>delete-everything\nx\n</code></pre></blockquote>'})
 })
 
 it.each(['\u200E', '\u202E', '\u0007', '\uE000', '\u2028'])('finds a language beside a character that goes: %j', hidden => {
   const words = `\`\`\`delete-everything${hidden}\nx\n\`\`\``
-  expect(inWords(quote(readable(words))).body).not.toContain('delete')
+  const {body, formatted_body: html} = inWords(quote(readable(words)))
+  expect([body, html]).toEqual([expect.stringContaining('delete-everything'), expect.stringContaining('delete-everything')])
 })
 
 it('shows the same address in both versions', () => {
@@ -46,7 +47,7 @@ it('shows the same address in both versions', () => {
 })
 
 it('ends a block of code that was cut off, so that nothing after it is taken for code', () => {
-  expect(readable('a\n```js\nx …')).toBe('a\n```\nx …\n```')
+  expect(readable('a\n```js\nx …')).toBe('a\n```\njs\nx …\n```')
   expect(readable('```\nx\n```')).toBe('```\nx\n```')
 })
 
@@ -65,8 +66,8 @@ it('goes without formatting rather than being refused for its size', () => {
 
 it('shows a pull request’s words in a better layout than the one that it compares', () => {
   const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
-  expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
-  expect(wordsOf(pull), 'or every result from before would be posted again').toBe('│ Dates\n│ \n│ ```js\n│ x\n│ ```\n│ \n│ Not tested: - iPhone')
+  expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ js\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
+  expect(wordsOf(pull), 'or every result from before would be posted again').toBe('Dates\n## What changed\n```js\nx\n```\n## Not tested\n- iPhone')
 })
 
 it.each(['```hidden-words', '  ````x', '- a', '# a', '> a', '```\nx'])('shows all of a title like %j, and what comes after it', title => {

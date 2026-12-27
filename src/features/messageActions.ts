@@ -7,8 +7,9 @@ const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(
 
 /** Puts what a message says in the text box, to change it. `id` is the `composerModesFacet` contribution that sends it. Asks first if that would lose something. */
 export const rewrite = (id: string, message: Message, label: string, {chat, compose}: Parameters<MessageAction['run']>[1]) => {
-  if (chat.changes.losesFormatting(message) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
-  compose({id, message, label, text: textOf(message), mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []})
+  const mentions = typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []
+  if (chat.changes.losesFormatting(message, mentions) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
+  compose({id, message, label, text: textOf(message), mentions})
 }
 
 export const messageActionsFeature = [
