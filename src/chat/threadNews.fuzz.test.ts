@@ -82,7 +82,11 @@ const play = async ({before, read, commands, beginning, notifies}: Story, stepsA
     engine.knows = all.length
     emit({type: 'inbox_changed'})
   }
-  const wait = () => void vi.advanceTimersByTime(10_000)
+  /** The list gets everything from the engine, so by then that has counted what the list shows. */
+  const wait = () => {
+    engine.knows = Math.max(engine.knows, list.to)
+    vi.advanceTimersByTime(10_000)
+  }
 
   const act = (command: Command): unknown => {
     switch (command.do) {

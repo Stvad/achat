@@ -7,12 +7,16 @@ import {fuzz} from '@/fuzz.testing'
 import {formatDistance, mapsHref} from './maps'
 
 const number = fc.oneof(fc.double(), fc.integer(), fc.constantFrom(0, -0, NaN, Infinity, 90, -180, 1e-7), fc.anything())
-const uri = fc.oneof(fc.anything(), fc.array(fc.constantFrom('geo:', '1', '-2.5', ',', ';', 'u=', 'U=', 'crs=', 'wgs84', 'mars', '35', '1e9', '&', '%', '%zz', '\u202E'), {maxLength: 12}).map(all => all.join('')))
-const content = fc.record({kind: fc.constantFrom('location', 'live_location'), latitude: number, longitude: number, geo_uri: uri, live: fc.boolean(), expires_at: fc.maxSafeNat(), updated_at: fc.option(fc.maxSafeNat())})
+const parameters = fc.array(fc.constantFrom('u=35', 'U=12.5', 'u=-1', 'u=1e99', 'u=x', 'crs=wgs84', 'crs=mars', 'x=1'), {maxLength: 3})
+const uri = fc.oneof(fc.anything(), parameters.map(all => ['geo:1,2', ...all].join(';')), fc.array(fc.constantFrom('geo:', '1', '-2.5', ',', ';', 'u=', 'U=', 'crs=', 'wgs84', 'mars', '35', '1e9', '&', '%', '%zz', '\u202E'), {maxLength: 12}).map(all => all.join('')))
+const degrees = fc.double({min: -90, max: 90, noNaN: true})
+const content = fc.record({kind: fc.constantFrom('location', 'live_location'), latitude: fc.oneof(degrees, number), longitude: fc.oneof(degrees, number), geo_uri: uri, live: fc.boolean(), expires_at: fc.maxSafeNat(), updated_at: fc.option(fc.maxSafeNat())})
 
 fuzz('makes a link to Google Maps, and nowhere else, of whatever someone calls a place', 500, fc.property(content, given => {
   const {place, live} = toSharedPlace(given as unknown as TimelineItemContentView)!
   if (live) for (const at of [live.until, live.updatedAt ?? 0]) expect(new Date(at).getTime()).not.toBeNaN()
+  // On Mars the same numbers are somewhere else.
+  if (typeof given.geo_uri === 'string' && given.geo_uri.startsWith('geo:1,2;crs=mars')) expect(place).toBeNull()
   if (!place) return
   const url = new URL(mapsHref(place))
   expect(url.origin + url.pathname).toBe('https://www.google.com/maps/search/')

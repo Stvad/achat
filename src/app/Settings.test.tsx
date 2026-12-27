@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, DeviceList} from '@/chat/api'
+import type {ChatApi, DeviceList, Person} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import type {Me} from '@/engine/recovery'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
@@ -28,27 +28,37 @@ afterEach(async () => {
   page.remove()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 // A click goes to nobody when what was pressed isn't under the finger any more as it lifts.
 it('stays as it is while someone presses “Sign out”, whatever becomes known meanwhile', async () => {
-  const [status, devices] = [Promise.withResolvers<object>(), Promise.withResolvers<DeviceList>()]
+  const [status, devices, profile] = [Promise.withResolvers<object>(), Promise.withResolvers<DeviceList>(), Promise.withResolvers<void>()]
   const engineListeners = new Set<(event: object) => void>()
-  let changed = () => {}
-  let [version, reminders] = [0, null as object[] | null]
+  const crashed = vi.spyOn(console, 'error')
+  const chatListeners = new Set<() => void>()
+  const changed = () => {
+    version++
+    chatListeners.forEach(listener => listener())
+  }
+  let [version, reminders, you] = [0, null as object[] | null, null as Person | null]
+  let saving = {now: false, error: ''}
   const me = {
     engine: {onEvent: (listener: (event: object) => void) => (engineListeners.add(listener), () => engineListeners.delete(listener)), rpc: {encryption: {status: () => status.promise}}},
     session: {user_id: '@me:x', device_id: 'HERE'},
   } as unknown as Me
   const chat = {
-    subscribe: (listener: () => void) => (changed = listener, () => {}), version: () => version,
+    subscribe: (listener: () => void) => (chatListeners.add(listener), () => chatListeners.delete(listener)), version: () => version,
     drafts: createDevice().reopen(), reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
     verification: {current: () => null},
     devices: {list: () => devices.promise, watch: () => () => {}},
+    ownProfile: {current: () => you, saving: () => saving, load: () => profile.promise},
   } as unknown as ChatApi
   const encryption = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
   await act(async () => root.render(
     <AppProvider chat={chat} runtime={resolveAppRuntimeSync(features, {overrides: new Map()})}><Settings me={me} onSignOut={() => {}} /></AppProvider>))
+
+  expect(crashed, 'a section that needs more from `chat` than there is above').not.toHaveBeenCalled()
 
   const button = [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Sign out')!
   const happen = (type: string) => act(async () => void button.dispatchEvent(new Event(type, {bubbles: true})))
@@ -71,11 +81,14 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     devices.resolve({hasKeys: true, page: null, devices: []})
     speech.whyNot.resolve(null)
     reminders = [{id: '1', at: 1}]
-    version++
+    you = {id: '@me:x', name: 'Me', picture: null, me: true}
+    profile.resolve()
     changed()
-  }, ['Recovery is on.', 'Your devices', '1 reminder', 'Voice messages as text'])
+  }, ['Recovery is on.', 'Your name', 'Your devices', '1 reminder', 'Voice messages as text'])
   await pressWhile(() => {
     engineListeners.forEach(listener => listener({type: 'encryption_status', status: {...encryption, account_data_key: false}}))
     speech.downloaded.resolve('all')
-  }, ['For reminders, this device needs your recovery key once.', 'Remove the download'])
+    saving = {now: true, error: ''}
+    changed()
+  }, ['Saving…', 'For reminders, this device needs your recovery key once.', 'Remove the download'])
 })
