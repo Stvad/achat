@@ -1,0 +1,75 @@
+// Where “Reply” in a notification leads: to the text box of the room or thread that the message is in.
+import assert from 'node:assert/strict'
+import {plainText, sendInThread, until} from './fixture.mjs'
+
+export const run = async ({page, context, browserName, app, alice, bob, signIn, step, shot}) => {
+  const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
+  await bob.joinRoom(id)
+  const {event_id: root} = await (await plainText(bob, id, 'who brings the boat?')).json()
+  const {event_id: answer} = await sendInThread(bob, id, root, 'I do')
+  await page.goto(app)
+  await signIn()
+  await page.getByRole('link', {name: /Lake house/}).waitFor()
+
+  const room = page.locator('.conversation')
+  const thread = page.getByRole('region', {name: 'Thread', exact: true})
+  const inRoom = room.getByLabel('Message', {exact: true})
+  const inThread = thread.getByLabel('Reply in the thread', {exact: true})
+  const hasCursor = box => until('the cursor in the text box', () => box.evaluateAll(([found]) => !!found && found === document.activeElement))
+  const address = (...parts) => `#/room/${[id, ...parts].map(encodeURIComponent).join('/')}`
+  const isAt = async (...parts) => assert.equal(await page.evaluate(() => location.hash), address(...parts), 'the one that led here is gone')
+  /** As the service worker opens it while achat is closed. */
+  const start = async (...parts) => {
+    await page.goto('about:blank')
+    await page.goto(`${app}/${address(...parts)}`)
+  }
+
+  await start('write', root)
+  await hasCursor(inRoom)
+  await isAt()
+  await page.keyboard.type('Me too')
+  await shot('room')
+  await inRoom.press('Enter')
+  step('“Reply” starts achat in the room, ready for typing')
+
+  for (const [parts, how] of [[['write', answer], 'without knowing it'], [['thread', root, 'write', answer], 'that it knows']]) {
+    for (const [width, height] of [[1280, 800], [390, 844]]) {
+      await page.setViewportSize({width, height})
+      await start(...parts)
+      await hasCursor(inThread)
+      await isAt('thread', root)
+    }
+    step(`and in the thread ${how}, also with the room beside it`)
+  }
+  await thread.locator('.message', {hasText: 'I do'}).waitFor()
+  await shot('thread')
+
+  if (browserName !== 'chromium') return
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  const [worker] = context.serviceWorkers()
+  const tap = (action, data) => worker.evaluate(async given => {
+    let done
+    self.dispatchEvent(Object.assign(new Event('notificationclick'), {action: given.action, notification: {close: () => {}, data: given.data}, waitUntil: promise => { done = promise }}))
+    await done.catch(() => {}) // only a real tap may bring the window to the front
+  }, {action, data: {roomId: id, ...data}})
+  await tap('reply', {threadId: null, arrived: root})
+  await hasCursor(inRoom)
+  await isAt()
+  await inRoom.fill('half a sen')
+  await tap('reply', {threadId: root, arrived: answer})
+  await hasCursor(inThread)
+  await isAt('thread', root)
+  await inThread.evaluate(box => box.blur())
+  await tap('reply', {threadId: root, arrived: answer})
+  await hasCursor(inThread)
+  await tap('reply', {threadId: null, arrived: root})
+  await hasCursor(inRoom)
+  assert.equal(await inRoom.inputValue(), 'half a sen')
+  step('while achat is open it leads there too, and what was being written stays')
+
+  await inRoom.evaluate(box => box.blur())
+  await tap('', {threadId: root, arrived: answer})
+  await inThread.waitFor()
+  assert.equal(await inThread.evaluate(box => box === document.activeElement), false, 'or a phone would show its keyboard')
+  step('a tap on the notification itself doesn’t ask for the keyboard')
+}

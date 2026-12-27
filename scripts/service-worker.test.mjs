@@ -167,6 +167,24 @@ it('opens the thread whose notification was tapped, without having to look for i
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e'})
 })
 
+it('leads to the text box with “Reply”, in the thread if it knows that', async () => {
+  for (const [data, address] of [
+    [{roomId: '!a:x', arrived: '$e/1'}, '/#/room/!a%3Ax/write/%24e%2F1'],
+    [{roomId: '!a:x', threadId: null, arrived: '$e/1'}, '/#/room/!a%3Ax/write/%24e%2F1'],
+    [{roomId: '!a:x', threadId: '$t/1', arrived: '$e/1'}, '/#/room/!a%3Ax/thread/%24t%2F1/write/%24e%2F1'],
+  ]) {
+    const click = {action: 'reply', notification: {close: vi.fn(), data}}
+    const closed = start()
+    await closed.fire('notificationclick', click)
+    expect(closed.openWindow).toHaveBeenCalledWith(address)
+    expect(click.notification.close).toHaveBeenCalledOnce()
+    const open = {focus: vi.fn(), postMessage: vi.fn()}
+    await start({windows: [open]}).fire('notificationclick', click)
+    expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: data.threadId ?? undefined, arrived: '$e/1', toWrite: true})
+    expect(open.focus).toHaveBeenCalledOnce()
+  }
+})
+
 it('opens the room whose notification was tapped', async () => {
   const notification = {close: vi.fn(), data: {roomId: '!a:x'}}
   const closed = start()

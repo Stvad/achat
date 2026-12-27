@@ -45,9 +45,13 @@ export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) 
 const ARRIVED = 'arrived'
 export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
+/** The same with the cursor in the text box there, for answering. `threadId` is the thread it's in, if that's known already. */
+const WRITE = 'write'
+export const writeHref = (roomId: string, eventId: string, threadId: string | null = null) => panelHref(roomId, WRITE, eventId, threadId)
+export const writeIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === WRITE ? argument : null)
 
-/** Whether an address goes on to another one by itself, as the two above do. */
-export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null
+/** Whether an address goes on to another one by itself, as those above do. */
+export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => [messageIn, arrivedIn, writeIn].some(within => within(route) !== null)
 
 export interface Route {
   /** Set only when there's no room. */
@@ -90,7 +94,7 @@ export const aroundHref = (href: string, around: string | null): string => {
 /** What opens over an older place stays over it, though no link says so. A link to the room itself leads to the newest. */
 const keepAround = (from: string, to: string): string => {
   const [before, next] = [readRoute(from), readRoute(to)]
-  const isOver = next.threadId !== null || (next.panel !== null && messageIn(next) === null && arrivedIn(next) === null)
+  const isOver = next.threadId !== null || (next.panel !== null && !leadsOn(next))
   return before.around !== null && before.roomId === next.roomId && next.around === null && isOver ? aroundHref(to, before.around) : to
 }
 
@@ -126,10 +130,11 @@ const subscribe = (listener: () => void) => {
 }
 /** Tapping a notification while the app is open (public/sw.js). */
 export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown} | null>) => {
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown} | null>) => {
     if (typeof data?.openRoom !== 'string') return
-    const {openRoom: roomId, atMessage, inThread, arrived} = data
-    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
+    const {openRoom: roomId, atMessage, inThread, arrived, toWrite} = data
+    location.hash = toWrite === true && typeof arrived === 'string' ? writeHref(roomId, arrived, typeof inThread === 'string' ? inThread : null)
+      : typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */

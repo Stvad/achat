@@ -355,6 +355,9 @@ const REPORTS = 'achat-push-reports-v1'
  *  shows a bell for an installed app without it. */
 const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
 
+/** The service worker can't send anything, because it mustn't use the login. So this opens the app. iPhones and iPads show no buttons. */
+const REPLY = {action: 'reply', title: 'Reply'}
+
 const readJson = data => {
   try {
     return data.json() ?? {}
@@ -511,6 +514,7 @@ const handleMessage = async push => {
   await inTurn(async () => {
     const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
+    const actions = push.event?.type === 'm.room.member' ? [] : [REPLY]
     let sounded = 0
     for (;;) {
       const before = given
@@ -531,7 +535,7 @@ const handleMessage = async push => {
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
-      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !isSilent, silent: isSilent, data})
+      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !isSilent, silent: isSilent, actions, data})
         .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
@@ -560,16 +564,16 @@ self.addEventListener('message', event => {
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })
 
-const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
+const openApp = async ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   const [open] = await openWindows()
-  // As `messageHref`, `threadHref` and `arrivedHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
-  const place = [roomId, ...(eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
+  // As `messageHref`, `threadHref`, `arrivedHref` and `writeHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
+  const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', arrived] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived})
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite})})
   return open.focus()
 }
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  event.waitUntil(openApp(event.notification.data ?? undefined))
+  event.waitUntil(openApp(event.notification.data ?? undefined, event.action === REPLY.action))
 })

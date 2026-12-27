@@ -263,6 +263,8 @@ Several quick messages in one conversation, its threads included, make one sound
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 
+"Reply" in a notification opens achat with the cursor in the text box of that room or thread (`writeHref` in `src/app/route.ts`). It can't send anything itself, because the service worker must not use the login. iPhones and iPads show no buttons in a web app's notifications, so nothing depends on it.
+
 People choose in Settings what notifications show. With "Only that something came", the homeserver leaves everything out but the ids and the count (`event_id_only`). Then nobody can tell the threads apart, so the room has one notification, until all of it is read. "Only who and where" is up to the service worker.
 
 | | Learns |

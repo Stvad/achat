@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref, writeIn} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
@@ -26,6 +26,8 @@ it('tells a link to a message from one to where a message arrived', () => {
   const [message, arrived] = [messageHref, arrivedHref].map(href => readRoute(href('!a:x.org', '$e/1')))
   expect([messageIn(message), arrivedIn(message)]).toEqual(['$e/1', null])
   expect([messageIn(arrived), arrivedIn(arrived)]).toEqual([null, '$e/1'])
+  const answers = [null, '$t/1'].map(threadId => readRoute(writeHref('!a:x.org', '$e/1', threadId)))
+  expect(answers.map(route => [messageIn(route), arrivedIn(route), writeIn(route), route.threadId, leadsOn(route)])).toEqual([[null, null, '$e/1', null, true], [null, null, '$e/1', '$t/1', true]])
 })
 
 /** As a browser does it for a link. The test's own keeps the state of the place before. */
@@ -45,7 +47,7 @@ describe('an older place', () => {
     const [thread, photo] = [threadHref('!a:x', '$t'), panelHref('!a:x', 'photo', '$e', '$t')]
     expect(from(old, thread)).toBe(aroundHref(thread, '$o'))
     expect(from(aroundHref(thread, '$o'), photo)).toBe(aroundHref(photo, '$o'))
-    for (const elsewhere of [room, messageHref('!a:x', '$e'), arrivedHref('!a:x', '$e'), threadHref('!b:x', '$t'), aroundHref(thread, '$p'), '#/']) expect(from(old, elsewhere)).toBe(elsewhere)
+    for (const elsewhere of [room, messageHref('!a:x', '$e'), arrivedHref('!a:x', '$e'), writeHref('!a:x', '$e'), threadHref('!b:x', '$t'), aroundHref(thread, '$p'), '#/']) expect(from(old, elsewhere)).toBe(elsewhere)
     expect(from(room, thread)).toBe(thread)
     open(aroundHref(photo, '$o'))
     goInstead(panelHref('!a:x', 'photo', '$next', '$t'))
@@ -103,7 +105,7 @@ it('knows where going back leads, also from a place that was visited before', ()
   shown(second, first, goInstead)
 })
 
-it('goes where a tapped notification says: to a message, into a thread, or to wherever a message arrived', () => {
+it('goes where a tapped notification says: to a message, into a thread, or to wherever a message arrived, and to the text box there', () => {
   const worker = new EventTarget()
   vi.stubGlobal('navigator', {serviceWorker: worker})
   followNotificationTaps()
@@ -116,6 +118,9 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   expect(after({openRoom, inThread, arrived})).toBe(threadHref(openRoom, inThread))
   expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
   expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
+  expect(after({openRoom, inThread, arrived, toWrite: true})).toBe(writeHref(openRoom, arrived, inThread))
+  expect(after({openRoom, arrived, toWrite: true})).toBe(writeHref(openRoom, arrived))
+  expect(after({openRoom, inThread, toWrite: true}), 'without what arrived').toBe(threadHref(openRoom, inThread))
   vi.unstubAllGlobals()
 })
 

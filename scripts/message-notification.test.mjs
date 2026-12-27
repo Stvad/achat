@@ -26,9 +26,9 @@ const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], d
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
-      showNotification: async (title, {body, icon, tag, data, silent, renotify}) => {
+      showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
         await before(tag)
-        history.push({title, body, icon, silent, renotify})
+        history.push({title, body, icon, silent, renotify, actions})
         const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
         shown.set(tag, one)
         await after()
@@ -265,6 +265,17 @@ it('shows the picture the app left for the room, unless nothing may be said', as
   await push({roomId: CHAT, ...encrypted()})
   await push({roomId: SECRET, ...encrypted()})
   expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual(['/icon-192.png', '/icon-192.png'])
+})
+
+it('has a button for answering, but not an invitation', async () => {
+  for (const show of ['message', 'name', 'nothing']) {
+    const {push, history} = device({show})
+    await push(text('Are you coming?'))
+    await push({roomId: SECRET, ...encrypted()})
+    await push({roomId: CHAT, event: null})
+    await push(event({membership: 'invite'}, 'm.room.member'))
+    expect(history.map(({actions}) => actions?.map(({action, title}) => [action, title])), show).toEqual([...Array(3).fill([['reply', 'Reply']]), []])
+  }
 })
 
 it('says who invited you, in an encrypted room too', async () => {

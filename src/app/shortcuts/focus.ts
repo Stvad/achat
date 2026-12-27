@@ -1,13 +1,13 @@
 import {useEffect, useRef} from 'react'
 import {readRoute, type Route} from '../route'
 
-/** Keys just led somewhere, so what opens there takes the focus. After a tap it doesn't: a phone would show its keyboard. */
-let byKeyboard = false
-export const expectFocus = () => { byKeyboard = true }
+/** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
+let isExpected = false
+export const expectFocus = () => { isExpected = true }
 /** True once. */
 export const takeFocus = () => {
-  const taken = byKeyboard
-  byKeyboard = false
+  const taken = isExpected
+  isExpected = false
   return taken
 }
 

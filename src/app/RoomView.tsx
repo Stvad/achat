@@ -9,9 +9,9 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, leadsOn, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {arrivedIn, goInstead, leadsOn, messageIn, panelHref, readRoute, roomListHref, threadHref, writeIn} from './route'
 import {useSettled} from './settled'
-import {useKeyboardFocus} from './shortcuts/focus'
+import {focusAt, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
@@ -52,14 +52,21 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   useEffect(() => (isIn ? chat.identities.watch(roomId) : undefined), [chat, roomId, isIn])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
-  const [asked, arrived] = [messageIn({panel, argument}), arrivedIn({panel, argument})]
+  const [asked, arrived, toAnswer] = [messageIn, arrivedIn, writeIn].map(within => within({panel, argument}))
   useEffect(() => {
     if (asked) return void jump(roomId, asked, {replace: true})
-    if (!arrived) return
+    const eventId = arrived ?? toAnswer
+    if (!eventId) return
     let left = false
-    void chat.threads.of(roomId, arrived).then(thread => left || goInstead(threadHref(roomId, thread)))
+    const goOn = (thread: string | null) => {
+      if (left) return
+      const [from, to] = [location.hash, threadHref(roomId, thread)]
+      goInstead(to)
+      if (toAnswer) focusAt(readRoute(to), readRoute(from))
+    }
+    void (threadId === null ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
-  }, [chat, jump, roomId, asked, arrived])
+  }, [chat, jump, roomId, threadId, asked, arrived, toAnswer])
   const isPassing = leadsOn({panel, argument})
   const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
