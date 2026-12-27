@@ -62,11 +62,12 @@ const useSearch = (query: string, roomId?: string) => {
 /** The chat's name stands over the first of those from it, unless there's only one chat. */
 const Found = ({message, inRoom, before}: {message: FoundMessage; inRoom: boolean; before: FoundMessage | undefined}) => {
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
+  const chatName = message.roomName || 'A chat that isn’t in the list'
   return (
     <li>
-      {!inRoom && message.roomName && before?.roomId !== message.roomId && <h4>{message.roomName}</h4>}
+      {!inRoom && before?.roomId !== message.roomId && <h4>{chatName}</h4>}
       <a href={messageHref(message.roomId, message.id)}>
-        {!inRoom && <span className="unseen">{message.roomName}</span>}
+        {!inRoom && <span className="unseen">{chatName}</span>}
         <span className="words">{message.from !== null && <><span className="from">{message.from}:</span> </>}{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
         <When at={message.sentAt} />
       </a>
