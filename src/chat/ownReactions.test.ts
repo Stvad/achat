@@ -294,8 +294,8 @@ it('stops asking when every other look-up says something else', async () => {
   for (const isFirst of [true, false]) {
     const {own, reactionEventIds} = start({isInUsual: false})
     await own.toggle(message, '👍')
-    let isSaid = !isFirst
-    reactionEventIds.mockImplementation(async () => ((isSaid = !isSaid) ? ['$r'] : []))
+    let nr = 0
+    reactionEventIds.mockImplementation(async () => ((nr++ % 2 === 0) === isFirst ? ['$r'] : []))
     own.toggle(mine, '👍').catch(() => {})
     await vi.advanceTimersByTimeAsync(60_000)
     const asked = reactionEventIds.mock.calls.length
