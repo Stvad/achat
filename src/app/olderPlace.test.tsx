@@ -49,7 +49,7 @@ const chatAt = (here: string | null): ChatApi => {
       loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
     reading: {firstUnread: async () => firstUnread, missed: () => null, markRead},
     threads: {here: null, of: async () => threadId(), in: () => thread},
-    identities: {mayWrite: () => true},
+    identities: {mayWrite: () => true, others: () => []},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
     drafts: createDevice().reopen(),
   } as unknown as ChatApi
