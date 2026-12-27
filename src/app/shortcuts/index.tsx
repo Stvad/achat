@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {mainShortcutsFacet, messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {doesApply, runAction} from '../actions'
+import {actionsFacet, mainShortcutsFacet, shortcutKeysFacet, shortcutsFacet, type Action, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -14,11 +15,14 @@ export type {Bound} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
 
-const ofAction = ({id, label, keys = [], applies, run}: MessageAction): Shortcut => ({
-  id, label, keys, group: 'On a message', where: 'message',
-  applies: ({message, chat}) => applies?.(message!, chat) ?? true,
-  run: ({message, chat, compose}) => run(message!, {chat, compose}),
-})
+const ofAction = (action: Action): Shortcut => {
+  const at = ({message, chat, compose}: ShortcutPlace) => ({message: message!, chat, compose})
+  return {
+    id: action.id, label: action.label, keys: action.keys ?? [], group: 'On a message', where: 'message',
+    applies: place => doesApply(action, at(place)),
+    run: place => runAction(action, at(place)),
+  }
+}
 
 /** What there is without the room, and what its extensions bring. What they take away is in neither. */
 const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
@@ -30,7 +34,7 @@ const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string 
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
   const main = useRoomFacet(mainShortcutsFacet, null)
-  const [actions, shortcuts, keys] = [useApart(messageActionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
+  const [actions, shortcuts, keys] = [useApart(actionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
   return useMemo(() => bind(
     main,
     {shortcuts: [...actions.own.map(ofAction), ...shortcuts.own], keys: keys.usual},

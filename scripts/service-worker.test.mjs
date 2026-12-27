@@ -7,7 +7,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
-/** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
+/** Runs the real file. `fire` resolves when everything passed to waitUntil has settled, also what comes with the answer. */
 const start = ({windows = [], shown = [], reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
@@ -26,8 +26,14 @@ const start = ({windows = [], shown = [], reminders, status = 204, showNotificat
   load('/sw.js')
   const fire = async (type, event) => {
     const waits = []
-    listeners[type]({...event, waitUntil: promise => waits.push(promise)})
-    await Promise.all(waits)
+    listeners[type]({
+      ...event, waitUntil: promise => waits.push(promise),
+      respondWith: answer => {
+        waits.push(answer)
+        event.respondWith(answer)
+      },
+    })
+    for (const each of waits) await each // more can be added meanwhile
   }
   return {fire, stored, server, openWindow, showNotification, setAppBadge}
 }

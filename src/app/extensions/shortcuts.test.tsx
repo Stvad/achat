@@ -5,7 +5,7 @@ import type {ChatApi} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
-import {mainShortcutsFacet, messageActionsFacet, shortcutsFacet, type MainShortcutPlace, type Shortcut} from '../extensionPoints'
+import {mainShortcutsFacet, actionsFacet, shortcutsFacet, type MainShortcutPlace, type Shortcut} from '../extensionPoints'
 import {roomHref} from '../route'
 import {showCombination, useShortcuts} from '../shortcuts'
 import {createGuard} from './guard'
@@ -91,11 +91,11 @@ it('changes, moves and takes away what achat has, in its room and nowhere else',
   const runtime = resolveFacetRuntimeSync([
     mainShortcutsFacet.of({...wave, id: 'jump', label: 'Jump', keys: 'F2'}),
     ...['bold', 'italic', 'files'].map((id, i) => shortcutsFacet.of({...wave, id, label: id, keys: `F${i + 3}`})),
-    ...['edit', 'copy'].map(id => messageActionsFacet.of({id, label: id, keys: id[0], run: () => {}})),
+    ...['edit', 'copy'].map(id => actionsFacet.of({about: 'message', id, label: id, keys: id[0], run: () => {}})),
   ])
-  const extension: Extension = ({shortcutsFacet, messageActionsFacet, shortcutKeysFacet, change}) => [
-    messageActionsFacet.of({id: 'thank', label: 'thank', keys: 'w', run: () => {}}),
-    change(shortcutsFacet, 'bold', bold => ({...bold, label: 'fat'})), change(shortcutsFacet, 'italic', () => null), change(messageActionsFacet, 'copy', () => null),
+  const extension: Extension = ({shortcutsFacet, actionsFacet, shortcutKeysFacet, change}) => [
+    actionsFacet.of({about: 'message', id: 'thank', label: 'thank', keys: 'w', run: () => {}}),
+    change(shortcutsFacet, 'bold', bold => ({...bold, label: 'fat'})), change(shortcutsFacet, 'italic', () => null), change(actionsFacet, 'copy', () => null),
     shortcutKeysFacet.of({id: 'files', keys: 'F9'}), shortcutKeysFacet.of({id: 'jump', keys: []}), shortcutKeysFacet.of({id: 'edit', keys: []}),
   ]
   const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: extension})})

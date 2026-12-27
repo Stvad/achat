@@ -1,5 +1,6 @@
 // App shell cache. Hand-written so it stays easy to reason about: updates must reach
-// phones on the next launch, and the app must still open with no network.
+// phones on the next launch, and the app must still open with no network. The rules it keeps to, to read before changing
+// anything here, are in docs/decisions/0008-deploying.md.
 //
 // Page loads try the network first, so a deploy shows up at once. Only when it brings another engine, which is large, does
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
@@ -181,7 +182,9 @@ const load = path => {
   })
   const kept = answer.then(async response => {
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
-    await (await caches.open(CACHE)).delete(path)
+    // Unless an earlier download has ended after all: this one can still break off.
+    sound.delete(path)
+    if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || response.status === 404) void tell('part-missing')
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
@@ -212,7 +215,8 @@ const isSound = path => {
 }
 const keepPart = async path => {
   if (await isSound(path)) return
-  if (await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  // One that's there but broken did fit.
+  if (!await keptPart(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
   await load(path).kept
 }
 

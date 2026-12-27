@@ -48,6 +48,19 @@ What a change does is read from a merge into today's `main`, not from comparing 
 - **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
 
+## What the service worker must keep to
+
+`public/sw.js` decides which version opens. It's short, but nearly every line is there because of an order of events that nobody had thought of. Whoever changes it keeps to these rules, and changes them here first if one has to give way. `scripts/sw-shell.fuzz.test.mjs` runs the real file through random orders.
+
+1. **With a connection, achat opens at the second start at the latest**, whatever the browser has lost of what was kept. Nobody should ever have to delete the site's data, because the keys go with it.
+2. **With a connection, the newest version opens.** The one before only does if the server is in trouble or slow, or while a new engine is on its way.
+3. **How long an older engine may go on, only the page from the server says.** It also brings the security policy. Extensions can write into what's kept, so nothing there may decide this.
+4. **A version is kept only when every part that it needs to start is here**, and while it's kept, none of them is deleted. A file counts as here if it can be read to its end.
+5. **No older engine opens once the service worker has heard that a newer one runs** ([what that leaves open](../../engine/README.md#moving-to-a-newer-upstream)). Where the service worker can't tell which of two is newer, achat rather doesn't open without a connection. That's accepted in two rare cases, until it was online once: an engine was taken back and the note of what was replaced (`/before`) is lost, or two versions came while another tab was starting.
+6. **What's kept can fail at any time.** Reading that fails, or brings nothing, means that it isn't there. Writing that fails never keeps achat from opening.
+7. **A file that has no room isn't loaded again just to be kept** for a day. One that's here but broken is.
+8. **Keeping versions touches only its own cache**, `achat-shell-v1`: never the login, the keys or what's written but not sent.
+
 ## What this trusts
 
 - **What merges by itself, once that's on, nobody has read.** The rules above keep out mistakes in the places where those cost most, not malice: code in any part of the app can read what the app can, messages included. So this trusts that a session isn't led astray by something it reads, such as a package or a web page.

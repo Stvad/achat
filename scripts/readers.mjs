@@ -1,0 +1,16 @@
+// Tests that read a file instead of importing it. Vitest doesn't know that they belong to it, so `pnpm quick` runs them when
+// it changed. readers.test.mjs notices one that's missing here.
+import {execFileSync} from 'node:child_process'
+
+const READERS = [
+  [/^public\//, ['service-worker', 'message-notification', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^src\/.*\.css$/, ['scripts/styles.test.mjs']],
+  [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'worker/claude/touched.test.ts']],
+  [/^scripts\/cloud-/, ['scripts/cloud-hook.test.mjs']],
+  [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts']],
+]
+export const readersOf = files => [...new Set(READERS.flatMap(([which, tests]) => (files.some(file => which.test(file)) ? tests : [])))]
+
+const git = (...args) => execFileSync('git', args, {encoding: 'utf8'}).split('\n').filter(Boolean)
+/** As Vitest's `--changed`: what this branch changes, committed or not. */
+export const changedSince = base => [...git('diff', '--name-only', '--merge-base', base), ...git('ls-files', '--others', '--exclude-standard')]
