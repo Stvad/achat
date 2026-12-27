@@ -23,6 +23,7 @@ import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
 import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
+import {createAnswerLimit} from './extensions/answering'
 import {forgetExtensions} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
 import {OldVersionBanner} from './OldVersionBanner'
@@ -116,13 +117,13 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat)]
+    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat, createAnswerLimit(session.user_id))]
     return () => {
       endings.forEach(end => end())
       chat.dispose()
       forgetUnsentHere()
     }
-  }, [extensions, chat])
+  }, [extensions, chat, session])
   const ask = useQuestion()
   const askToSignOut = () => ask(async () => {
     const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasUnsentHere() || hasDrafts().then(has => has || hasShared())])

@@ -712,6 +712,15 @@ export interface ChatApi {
      *  elsewhere, or of what was sent more than a minute ago, such as while there was no connection. Returns how to stop. */
     watch(listener: (arrival: Arrival) => void): () => void
   }
+  /** What an extension answers by itself (src/chat/answers.ts). Everyone's achat can tell it from what a person sent. */
+  answers: {
+    /** `by` is the extension's name. In the thread, if the message is in one. Rejects if a program sent that message. */
+    send(to: Arrival, text: string, by: string): Promise<void>
+    /** The name of the extension that sent a message by itself, as its sender's achat says. Null if a person sent it. */
+    sentBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId'>): Promise<string | null>
+    /** Whether anyone can come in without an invitation. Also if that isn't known. */
+    isOpenToAll(roomId: string): boolean
+  }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */

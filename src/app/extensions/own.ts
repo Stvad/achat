@@ -2,6 +2,7 @@ import type {ChatApi, OwnExtension, OwnExtensionList, RoomExtension} from '@/cha
 import {hashOf} from '@/chat/hash'
 import {checkLength} from '@/chat/ownExtensions'
 import {dropCode, keepCode, PREFIX, readCode} from './code'
+import {newMessagesFacet} from '../extensionPoints'
 import {isOn, isSame, merge, switchedOff, switchedOn} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
 import type {Runner, Wanted} from './runner'
@@ -16,6 +17,9 @@ interface Kept extends OwnExtension {
   stuck: boolean
   /** Its code wasn't there to look at when the person agreed to the others. */
   unseen: boolean
+  /** Where it may answer by itself, on this device only: with several, each would answer. Null once it's off or its code
+   *  is another. `name` is what the person was asked about. */
+  answers: {hash: string; name: string; rooms: readonly string[]} | null
 }
 interface Copy {
   /** This device's name among the person's devices, for what's switched off here. */
@@ -31,6 +35,8 @@ interface Copy {
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
 }
+const timesOff = ({offs}: OwnExtension) => Object.values(offs).reduce((all, [times]) => all + times, 0)
+const NOWHERE: readonly string[] = []
 const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, leftOver: []}
 
 const read = (key: string): Copy => {
@@ -50,7 +56,7 @@ const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
 const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen
 /** One of a room that's off leaves no copy here. The room has the code. */
 const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
-const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', hash: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false}
+const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', hash: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false, answers: null}
 /** The id of what the person decided about a room's extension. Their own have a random one without a space. */
 const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${id}`
 
@@ -87,7 +93,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Counts at once. Throws if it couldn't be kept for the next start, and then `keepFirst` changes nothing. */
   const set = (change: Partial<Copy>, keepFirst = false) => {
     if (isOver()) throw new Error('achat was closed meanwhile.') // and someone may have signed out
-    const next = {...copy, ...change}
+    const merged = {...copy, ...change}
+    const next = {...merged, extensions: merged.extensions.map(each => (each.answers && !(mayRunHere(each) && each.answers.hash === each.hash) ? {...each, answers: null} : each))}
     const used = new Set(next.extensions.filter(keepsCopy).map(({hash}) => hash))
     const after: Copy = {...next, code: Object.fromEntries(Object.entries(next.code).filter(([hash]) => used.has(hash)))}
     let failed: {why: unknown} | null = null
@@ -126,11 +133,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const theirs = list.items.find(({id}) => id === mine.id)
       const both = theirs ? merge(mine, theirs) : mine
       const isNew = both.hash !== mine.hash
-      return {...both, stuck: mine.stuck && !isNew, unseen: isNew ? isUnseen(both) : mine.unseen}
+      return {...both, stuck: mine.stuck && !isNew, unseen: isNew ? isUnseen(both) : mine.unseen, answers: timesOff(both) > timesOff(mine) ? null : mine.answers}
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
-    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs))}))
+    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null}))
     const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: [...known, ...more]}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
@@ -357,8 +364,31 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     turnOff: (id: string) => decide(id, switchTo(false)),
     setRooms: (id: string, rooms: readonly string[] | null) => decide(id, ({changes}) => ({rooms, changes: changes + 1})),
     remove: (id: string) => decide(id, now => ({name: '', hash: '', rooms: null, removed: true, changes: now.changes + 1, ...switchTo(false)(now)})),
+    /** By the id of the person's own, or `ofRooms.idOf`. */
+    answers: {
+      /** The name of one that may answer by itself in that room, by its key in the runner. */
+      by: (key: string, roomId: string): string | null => {
+        const answers = copy.extensions.find(({id}) => keyOf(id) === key)?.answers
+        return answers?.rooms.includes(roomId) ? answers.name : null
+      },
+      /** Whether it runs and hears of messages, so that it could answer. */
+      isPossible: (id: string) => runner.layers.brings(keyOf(id), newMessagesFacet),
+      rooms: (id: string): readonly string[] => copy.extensions.find(each => each.id === id)?.answers?.rooms ?? NOWHERE,
+      /** `hash` and `name` are what the person was shown. */
+      allow: (id: string, roomId: string, {hash, name}: {hash: string; name: string}) => {
+        const now = copy.extensions.find(each => each.id === id)
+        if (!now || now.hash !== hash || !mayRunHere(now)) throw new Error('This has changed meanwhile. Look at it again.')
+        const rooms = [...now.answers?.rooms.filter(other => other !== roomId) ?? [], roomId]
+        set({extensions: copy.extensions.map(each => (each === now ? {...now, answers: {hash, name, rooms}} : each))}, true)
+      },
+      stop: (id: string, roomId: string) => set({extensions: copy.extensions.map(each => {
+        const rooms = each.answers?.rooms.filter(other => other !== roomId) ?? []
+        return each.id === id ? {...each, answers: each.answers && rooms.length ? {...each.answers, rooms} : null} : each
+      })}),
+    },
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
+      idOf,
       /** Those that are on, in which room. */
       on: (): readonly NonNullable<OwnExtension['carried']>[] => copy.extensions.flatMap(extension => (extension.carried && isOn(extension) && hasAgreedCode(extension) ? [extension.carried] : [])),
       state: (roomId: string, extension: RoomExtension): ExtensionState => {

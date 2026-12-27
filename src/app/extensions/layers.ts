@@ -121,6 +121,8 @@ export const createLayers = (base: FacetRuntime) => {
       }
       return byRoom.get(roomId) as Output
     },
+    /** Whether `key` brings something to this point. */
+    brings: (key: string, point: {id: string}) => !!layers.get(key)?.contributions.some(({facet}) => facet.id === point.id),
     /** Replaces what `key` brought before. */
     set: (key: string, reach: Reach, brought: Brought) => {
       const before = layers.get(key)

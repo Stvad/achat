@@ -1,4 +1,6 @@
 import type {ComponentType} from 'react'
+import type {Arrival} from '@/chat/api'
+import type {Send} from './answering'
 
 /** What an extension did wrong, in words for the person. */
 export class ExtensionError extends Error {}
@@ -14,6 +16,8 @@ export interface Guard {
   onlyIn: string | null
   /** What it's called with: only what it may have. `more` takes away more, for what only one point gives. */
   limit(given: readonly unknown[], more?: (each: unknown) => unknown): unknown[]
+  /** What it can answer a message with that it heard of, if the person allowed that. */
+  answer(to: Arrival, send: Send): (text: string) => Promise<void>
   /** A copy of what's there, for the extension to change. Its functions can be called with what the extension got. */
   hand<Item extends object>(original: Item): Item
 }

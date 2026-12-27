@@ -55,7 +55,7 @@ export const SEEN_BY_OTHERS = {
   attachments: ['send'], places: ['send'], reactions: ['toggle'], outbox: ['retry'], reading: ['markRead', 'setTyping', 'share'], threads: ['markAllRead'], changes: ['edit', 'setCaption', 'addCaption', 'delete'], people: ['invite', 'remove', 'ban', 'unban'],
   joining: ['direct', 'group', 'join', 'leave'], roomSettings: ['rename', 'setTopic', 'setPicture', 'setRole'], roomExtensions: ['put', 'remove'],
   spaces: ['create', 'add', 'remove'], ownProfile: ['rename', 'setPicture'],
-  verification: ['start', 'join', 'match', 'differ'], verifyPerson: ['start', 'match', 'differ'], identities: ['acceptChange'],
+  verification: ['start', 'join', 'match', 'differ'], verifyPerson: ['start', 'match', 'differ'], identities: ['acceptChange'], answers: ['send'],
 } satisfies {[Part in keyof ChatApi]?: readonly (keyof ChatApi[Part])[]}
 
 type Act = (...given: unknown[]) => Promise<unknown>

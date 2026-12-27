@@ -73,7 +73,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
-| `newMessagesFacet` | Hears of messages as they come in, except those that the person's settings keep quiet |
+| `newMessagesFacet` | Hears of messages as they come in, except those that the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutsFacet` | Something that keys do in a conversation ([below](#the-keyboard)) |
 | `mainShortcutsFacet` | The same for getting around, and for all conversations. No extension can add, change or outdo one |
@@ -101,7 +101,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
-It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. The one exception is an answer to a new message, where the person allowed that (`src/app/extensions/answering.ts`). Like the limit to one room, that's a rule for honest code.
 
 Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 

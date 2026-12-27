@@ -297,9 +297,15 @@ export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {labe
  *  nobody asked for anything to be sent. One of a room hears of that room, from when the room was first opened. */
 export interface NewMessages {
   id: string
-  hear(arrival: Arrival): void
+  /** `answer` sends words in the same place, marked as sent by an extension: once for each message, within a minute, and
+   *  only if the person allowed that for this conversation. Otherwise it rejects. */
+  hear(arrival: Arrival, app: {answer(text: string): Promise<void>}): void
 }
-export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: asks(ignored, undefined)})
+const hears: Check<NewMessages['hear']> = (value, guard, before) => {
+  const hear = asks<Parameters<NewMessages['hear']>, void>(ignored, undefined)(value, guard, before)
+  return (arrival, {answer}) => hear(arrival, {answer: guard.answer(arrival, answer)})
+}
+export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: hears})
 
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {

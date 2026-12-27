@@ -1,6 +1,7 @@
 import type {Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary, ThreadSummary} from './api'
+import {createAnswers} from './answers'
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
@@ -231,6 +232,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     ownExtensions: createOwnExtensions(core),
     arrivals: createArrivals(core),
+    answers: createAnswers(core),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),

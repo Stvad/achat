@@ -3,6 +3,7 @@ import type {ChatApi} from '@/chat/api'
 import {onlyByTap, onlyRoom, wholeOf, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode} from '../extensionPoints'
+import {answerOnce} from './answering'
 import {ExtensionError, type Guard} from './shapes'
 
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
@@ -28,10 +29,12 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, watched, tell, onSlow, onBroken}: {
   onlyIn: string | null
   /** Once it's off, what it started can go on, but it can't send any more. */
   isOn?: () => boolean
+  /** Its name if it may answer by itself in that room, or null. */
+  mayAnswer?: (roomId: string) => string | null
   watched: <Answer>(act: () => Answer) => Answer
   /** Says what it did that has no effect, for the person and the author. */
   tell: (problem: string) => void
@@ -138,6 +141,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       // Without a place to wait of its own, one that waits for something would hold up all of achat.
       return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
     },
+    answer: (to, send) => answerOnce(to, send, {mayAnswer: roomId => (isOn() ? mayAnswer(roomId) : null), tell}),
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
       return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), wholeOf)) : value]

@@ -1,9 +1,10 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
-import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
+import {Answering, SentBy} from './Answering'
 import {readClaims} from './code'
 import {OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
@@ -69,6 +70,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
+      {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} />}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : <Code source={source} />}
       {hasNewer ? (
@@ -176,6 +178,7 @@ const Active = ({roomId}: {roomId: string}) => {
 }
 
 export const extensionsFeature = [
+  messageExtrasFacet.of({fixed: true, id: 'sent-by-extension', place: 'bottom', Component: SentBy}),
   roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
   screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', Component: OwnExtensions}),

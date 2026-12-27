@@ -73,7 +73,7 @@ describe('a chat where others see something only if that’s allowed', () => {
       history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread', 'missed'], threads: ['of', 'list'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
       reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'met', 'find', 'profile', 'banned'], devices: ['list'],
       identities: ['look'], ownProfile: ['load'], spaces: ['roomsIn', 'allowed'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'powers', 'mayMentionEveryone', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
-      search: ['messages'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
+      search: ['messages'], answers: ['sentBy'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
     }
     const seen: Record<string, readonly string[]> = SEEN_BY_OTHERS
     const all = partsOf()

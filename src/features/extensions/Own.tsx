@@ -6,6 +6,7 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, OwnExtensionList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
+import {Answering} from './Answering'
 import {readClaims} from './code'
 import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
@@ -97,6 +98,7 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
       <Notes state={state} />
       {!isOn && own.hasRun(id) && <StillRuns />}
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
+      <Answering key={hash} id={id} name={name} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
@@ -210,7 +212,7 @@ const OnInRooms = () => {
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="in-rooms">{on.map(one => (
         <li key={`${one.roomId} ${one.id}`} className="where">
-          <a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>
+          <span><a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>{own.answers.rooms(own.ofRooms.idOf(one.roomId, one)).length > 0 && <small className="quiet"> Answers by itself</small>}</span>
           <button className="chip" aria-label={`Turn off the extension of ${nameOf(one.roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(one.roomId, {...one, addedBy: ''}))}>Turn off</button>
         </li>
       ))}</ul>
