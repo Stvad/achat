@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
-import {messageActionsFacet, roomStatusFacet} from '@/app/extensionPoints'
+import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
 import type {Message} from '@/chat/api'
 import './unsent.css'
@@ -53,12 +53,12 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
 
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
-  messageActionsFacet.of({
-    id: 'retry', label: 'Try again', applies: (message, chat) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
-    run: (message, {chat}) => chat.outbox.retry(message),
+  actionsFacet.of({
+    about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
+    run: ({message, chat}) => chat.outbox.retry(message),
   }),
-  messageActionsFacet.of({
-    id: 'drop', label: 'Don’t send', destructive: true, applies: (message, chat) => chat.outbox.canDrop(message),
-    run: (message, {chat}) => chat.outbox.drop(message),
+  actionsFacet.of({
+    about: 'message', id: 'drop', label: 'Don’t send', destructive: true, applies: ({message, chat}) => chat.outbox.canDrop(message),
+    run: ({message, chat}) => chat.outbox.drop(message),
   }),
 ]

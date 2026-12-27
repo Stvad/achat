@@ -2,7 +2,7 @@
 // to a conversation's extension, which counts on both.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {encryption, openRoom, PASSWORD, until} from './fixture.mjs'
+import {encryption, OLD_EXTENSION, openRoom, PASSWORD, until} from './fixture.mjs'
 
 const CODE = readFileSync('extensions/github-issues.js', 'utf8')
 const partyCode = link => `/** @name Party */
@@ -134,4 +134,15 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   assert.equal(await linksOn(page), 0)
   step('and ?safe starts without it')
   await tablet.context().close()
+
+  await page.goto(`${app}/#/screen/extensions`)
+  await mine(page).getByRole('button', {name: 'Add an extension'}).click()
+  await mine(page).getByLabel('Its code').fill(OLD_EXTENSION)
+  await mine(page).getByRole('button', {name: 'Next'}).click()
+  await mine(page).getByRole('button', {name: 'Turn on'}).click()
+  await mine(page).getByText('messageActionsFacet is now actionsFacet').waitFor()
+  await shot('old-name')
+  await openWorkshop(page)
+  await until('the other one to work', async () => await linksOn(page) === 1)
+  step('one that uses an old name says what to write instead, and the other one goes on')
 }
