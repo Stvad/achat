@@ -3,7 +3,7 @@ import type {Address} from './api'
 const PERSON = /^@[^\s:]+:[^\s/]+$/
 const ALIAS = /^#[^\s:]+:[^\s/]+$/
 /** Newer rooms have ids without a server. */
-const ROOM_ID = /^![^\s/]+$/
+export const ROOM_ID = /^![^\s/]+$/
 
 const read = (id: string, messageId: string | null, via: string[]): Address | null => {
   if (PERSON.test(id)) return {kind: 'person', id}

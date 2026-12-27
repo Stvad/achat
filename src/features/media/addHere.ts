@@ -1,4 +1,5 @@
 import {composersOf} from '@/app/context'
+import type {TextBox} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {stagingOf} from './staging'
 
@@ -18,4 +19,21 @@ export const takeBack = (chat: ChatApi, roomId: string): void => {
   if (items.length > 0 || !caption) return
   composersOf(chat).restore(roomId, {body: caption, mentions}, null)
   staging.setCaption(roomId, '')
+}
+
+/** Those that are on their way there. */
+const carried = new Set<number>()
+/** Takes the files that wait at one text box to another, with what's written under them. Here they stay until they're kept
+ *  there, so that nothing is lost if achat closes meanwhile. */
+export const carryFiles = async (from: TextBox, to: TextBox): Promise<void> => {
+  const here = stagingOf(from.chat)
+  await here.loaded
+  const {items, caption, mentions, sending} = here.of(from.roomId)
+  const files = items.filter(({id}) => !carried.has(id))
+  if (sending || !files.length) return takeBack(from.chat, from.roomId)
+  files.forEach(({id}) => carried.add(id))
+  const kept = stagingOf(to.chat).add(to.roomId, files.map(({file}) => file), {body: caption, mentions})
+  here.setCaption(from.roomId, '')
+  await kept
+  files.forEach(({id}) => here.remove(from.roomId, id))
 }

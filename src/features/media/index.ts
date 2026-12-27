@@ -1,8 +1,8 @@
-import {actionsFacet, composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, type PlusItem} from '@/app/extensionPoints'
+import {actionsFacet, carriersFacet, composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, type PlusItem} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
 import {FileIcon, PhotoIcon} from './icons'
-import {addHere} from './addHere'
+import {addHere, carryFiles} from './addHere'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
@@ -32,6 +32,7 @@ export const mediaFeature = [
   actionsFacet.of({
     about: 'openRoom', id: 'attach', label: 'Send files', group: 'Writing', keys: 'Mod+O',
     run: ({chat, roomId}) => {
+      if (chat.room(roomId)?.replaced) throw new Error('This chat goes on in a new room, so nothing can be sent here.')
       if (!chat.identities.mayWrite(roomId)) throw new Error('Files can’t be sent from here until you answer that warning.')
       const input = document.createElement('input')
       input.type = 'file'
@@ -41,4 +42,5 @@ export const mediaFeature = [
     },
   }),
   composerActionsFacet.of({id: 'attach-file', Component: Attach}),
+  carriersFacet.of({id: 'files', carry: carryFiles}),
 ]

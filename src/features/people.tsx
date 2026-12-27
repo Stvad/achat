@@ -172,6 +172,7 @@ const whoCanRead = ({encrypted}: RoomSummary) => {
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
+  const before = useChatData(c => c.replaced.before(roomId), [roomId])
   const panels = useFacet(panelsFacet)
   const leaving = useActions('room').find(({id}) => id === LEAVE)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
@@ -194,6 +195,7 @@ const About = ({roomId}: {roomId: string}) => {
           <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
+            {before && <a className="chip" href={roomHref(before)}>Older messages</a>}
             {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>

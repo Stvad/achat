@@ -11,6 +11,12 @@ export interface Recorded {
   file: File
   durationMs: number
   waveform: readonly number[]
+  /** What it was made of, for `carry`. */
+  raw: Raw
+}
+interface Raw {
+  webm: ArrayBuffer
+  levels: readonly number[]
 }
 
 export type Recording =
@@ -32,6 +38,10 @@ export interface Recorder {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
   /** Not what is being sent already. `because` is shown to the person. */
   discard(roomId: string, because?: string): void
+  /** Takes what's recorded there to another room, unless that has a recording already. */
+  carry(roomId: string, to: Recorder, toRoomId: string): Promise<void>
+  /** The other half of that. False if there is one already. */
+  take(roomId: string, raw: Raw): Promise<boolean>
 }
 
 /** What a microphone gives, cut down to what's needed here. */
@@ -188,10 +198,10 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
   }
 
   const review = (webm: ArrayBuffer, levels: readonly number[], kept: number, error?: string): Recording => ({phase: 'review', error, unkept: onlyHere.has(kept), recorded: {
-    id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))),
+    id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))), raw: {webm, levels},
   }})
 
-  drafts.files.all(PART).then(async all => {
+  const loaded = drafts.files.all(PART).then(async all => {
     for (const {place: roomId, id: kept, pieces} of all) {
       const whole = pieces.filter(isPiece)
       const levels = whole.flatMap(piece => piece.levels)
@@ -285,6 +295,26 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       takeActive(roomId)?.capture.cancel()
       if (kept !== null) forget(roomId, kept)
       set(roomId, because ? {phase: 'none', error: because} : NONE)
+    },
+    carry: async (roomId, to, toRoomId) => {
+      await loaded
+      await finish(roomId)
+      const state = of(roomId)
+      if (state.phase !== 'review' || !(await to.take(toRoomId, state.recorded.raw)) || of(roomId) !== state) return
+      forget(roomId, state.recorded.kept)
+      set(roomId, NONE)
+    },
+    take: async (roomId, {webm, levels}) => {
+      await loaded
+      if (of(roomId).phase !== 'none') return false
+      const kept = drafts.files.newId()
+      wanted.add(kept)
+      set(roomId, review(webm, levels, kept))
+      if (await drafts.files.keep(PART, roomId, kept, {sound: webm, levels} satisfies Piece) || !wanted.has(kept)) return true
+      onlyHere.set(kept, stayOpen({unsent: true}))
+      const state = of(roomId)
+      if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
+      return true
     },
   }
 }

@@ -410,3 +410,25 @@ it('leaves on the device what it couldn’t finish', async () => {
   expect(recorder.of('!a')).toEqual({phase: 'none', error: 'the disk is gone'})
   expect((await reopened(device)).recorder.of('!a').phase).toBe('review')
 })
+
+it('takes a recording along to another room, where it’s kept too, unless there is one', async () => {
+  vi.useRealTimers()
+  const {recorder, device, hear, sent} = setUp()
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.waitFor(() => expect([...device.reopen().files.places()]).toEqual(['!a']))
+  await recorder.carry('!a', recorder, '!new')
+  expect([recorder.of('!a').phase, recorder.of('!new').phase]).toEqual(['none', 'review'])
+  await vi.waitFor(() => expect([...device.reopen().files.places()]).toEqual(['!new']))
+
+  await recorder.start('!a')
+  hear(chrome)
+  await recorder.carry('!a', recorder, '!new')
+  expect([recorder.of('!a').phase, recorder.of('!new').phase], 'it has one already').toEqual(['review', 'review'])
+
+  const later = setUp({device})
+  await vi.waitFor(() => expect(later.recorder.of('!new').phase).toBe('review'))
+  await later.recorder.send('!new')
+  expect(later.sent).toHaveBeenCalledOnce()
+  expect(sent).not.toHaveBeenCalled()
+})

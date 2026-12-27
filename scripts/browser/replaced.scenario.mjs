@@ -1,0 +1,146 @@
+// Rooms that were closed for a newer one: where they go on, what was half written, and the way back.
+import assert from 'node:assert/strict'
+import {chooseFiles, encryption, inConversation, openRoom, until} from './fixture.mjs'
+
+export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
+  const messageBox = page.getByRole('main').getByLabel('Message', {exact: true})
+  const notice = page.getByRole('main').locator('.replaced')
+  const row = name => page.getByRole('navigation').getByRole('link', {name})
+  const toList = () => page.goto(`${app}/#/`)
+  const roomFor = async (before, {name = 'Secret plans', ...over} = {}) => (await bob.createRoom({
+    name, initial_state: [encryption], ...(before && {creation_content: {predecessor: {room_id: before, event_id: '$the-last-one'}}}), ...over,
+  })).room_id
+  const close = (who, id, next) => who.sendStateEvent(id, 'm.room.tombstone', {body: 'This room has been replaced', replacement_room: next}, '')
+  const both = async name => {
+    const id = await roomFor(null, {name, invite: [aliceId]})
+    await alice.joinRoom(id)
+    return id
+  }
+  const pictures = async label => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme})
+      for (const [width, height] of [[390, 844], [1280, 800]]) {
+        await page.setViewportSize({width, height})
+        await shot(`${label}-${width}-${colorScheme}`)
+      }
+    }
+    await page.emulateMedia({colorScheme: 'light'})
+    await page.setViewportSize({width: 390, height: 844})
+  }
+
+  await page.goto(app)
+  await signIn()
+  await unlock()
+
+  // Alice made this room, so the server would take whatever she writes there.
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'written before achat existed').waitFor()
+  await messageBox.fill('half a thought')
+  const next = await roomFor(roomId, {topic: 'The same people, a newer room'})
+  await close(alice, roomId, next)
+  await notice.getByText('This chat goes on in a new room.').waitFor()
+  await notice.getByText('You closed this one.').waitFor()
+  assert.equal(await messageBox.count(), 0, 'no text box in a room that nobody reads any more')
+  await notice.getByText('half a thought').waitFor()
+  await notice.getByText('The server says nothing about this room.').waitFor()
+  await notice.getByText('You may need an invitation.').waitFor()
+  await notice.getByText(next).waitFor()
+  await notice.getByRole('button', {name: 'Join'}).click()
+  await notice.getByText('That room doesn’t let you in.').waitFor()
+  await notice.getByText('half a thought').waitFor()
+  await shot('not-invited')
+  step('while someone writes, the room closes, says where it goes on, and keeps what was written')
+
+  await bob.invite(next, aliceId)
+  await notice.getByText('Secret plans').waitFor()
+  await notice.getByText('You may need an invitation.').waitFor({state: 'detached'})
+  await notice.getByText('1 person').waitFor()
+  await notice.getByRole('alert').waitFor({state: 'detached'})
+  await pictures('invited')
+  await notice.getByRole('button', {name: 'Join'}).click()
+  await until('the new room', () => page.url().endsWith(encodeURIComponent(next)))
+  await messageBox.waitFor()
+  assert.equal(await messageBox.inputValue(), 'half a thought')
+  await page.getByRole('button', {name: 'Send'}).click()
+  await until('Bob to read it in the new room', () => bob.getRoom(next).getLiveTimeline().getEvents().some(event => event.getContent().body === 'half a thought'))
+  step('joining takes the draft along, and it goes to the new room')
+
+  await toList()
+  await until('only the new room in the list', async () => await row(/Secret plans/).count() === 1)
+  await page.getByLabel('Search', {exact: true}).fill('secret')
+  await until('the old one in a search', async () => await row(/Secret plans/).count() === 2)
+  await row(/Goes on in a new room/).waitFor()
+  await shot('search')
+  await page.getByLabel('Search', {exact: true}).fill('')
+  await row(/Secret plans/).click()
+  await page.getByRole('link', {name: 'Older messages are in the room before this one'}).waitFor()
+  await shot('way-back')
+  await page.getByRole('link', {name: 'Older messages are in the room before this one'}).click()
+  await inConversation(page, 'written before achat existed').waitFor()
+  await notice.getByRole('button', {name: 'Open'}).waitFor()
+  await pictures('joined')
+  await notice.getByRole('button', {name: 'Open'}).click()
+  await page.getByRole('heading', {name: 'Secret plans'}).getByRole('link').click()
+  await page.getByRole('region', {name: 'About'}).getByRole('link', {name: 'Older messages'}).click()
+  await inConversation(page, 'written before achat existed').waitFor()
+  step('the old room leaves the list, and is found from the new one and by searching')
+
+  // The new one says that it replaces another room, so either of the two can be wrong.
+  const garden = await both('Garden')
+  await toList()
+  await row(/Garden/).click()
+  await messageBox.waitFor()
+  await chooseFiles(page, 'public/icon-192.png', 'Photos and videos')
+  const sheet = page.getByRole('dialog', {name: 'Send files'})
+  await sheet.getByLabel('Caption').fill('look at this')
+  const party = await roomFor(roomId, {name: 'Garden party', invite: [aliceId]})
+  await alice.joinRoom(party)
+  await close(bob, garden, party)
+  await notice.getByText('The new room doesn’t say that it belongs to this one.').waitFor()
+  await notice.getByText(bobId).waitFor()
+  await notice.getByText('Files or a recording of yours wait here').waitFor()
+  await sheet.waitFor({state: 'detached'})
+  await shot('unconfirmed')
+  await toList()
+  await row(/Garden party/).waitFor()
+  await row(/Garden.*Draft/s).click()
+  await notice.getByRole('button', {name: 'Open'}).click()
+  await sheet.waitFor()
+  assert.equal(await sheet.getByLabel('Caption').inputValue(), 'look at this')
+  await sheet.getByRole('button', {name: 'Send', exact: true}).click()
+  await until('Bob to get it', () => bob.getRoom(party).getLiveTimeline().getEvents().some(event => event.getContent().body === 'look at this'))
+  await toList()
+  await row(/Garden.*Goes on in a new room/s).waitFor()
+  step('files that were picked go along, and a room that only one side speaks of stays in the list')
+
+  // Without the old room's people in it, the server says who is let in only when asked to join.
+  const lake = await both('Lake house')
+  const {event_id: start} = await bob.sendTextMessage(lake, 'who brings the boat?')
+  await toList()
+  await row(/Lake house/).click()
+  await inConversation(page, 'who brings the boat?').waitFor()
+  await page.goto(`${app}/#/room/${encodeURIComponent(lake)}/thread/${encodeURIComponent(start)}`)
+  const thread = page.getByRole('region', {name: 'Thread'})
+  await thread.getByLabel('Reply in the thread').fill('mine leaks')
+  const pier = await roomFor(lake, {name: 'Lake house', preset: 'public_chat', initial_state: []})
+  await close(bob, lake, pier)
+  await thread.getByText('This chat goes on in a new room.').waitFor()
+  await thread.getByText('mine leaks').waitFor()
+  await shot('thread')
+  await thread.getByRole('link', {name: 'See where'}).click()
+  await notice.getByText('Not encrypted').waitFor()
+  await notice.getByText(`${bobId.slice(1).split(':')[0]}`).first().waitFor()
+  await pictures('not-encrypted')
+  await notice.getByRole('button', {name: 'Join'}).click()
+  await messageBox.waitFor()
+  await toList()
+  await row(/Lake house.*Draft in a thread/s).waitFor()
+  await page.goto(`${app}/#/room/${encodeURIComponent(lake)}/thread/${encodeURIComponent(start)}`)
+  await thread.getByRole('button', {name: 'Open'}).click()
+  await until('what was written in the thread', async () => await messageBox.inputValue().catch(() => '') === 'mine leaks')
+  await messageBox.fill('')
+  await toList()
+  await until('only the new one in the list', async () => await row(/Lake house/).count() === 1)
+  step('in a thread too, and the old room stays until nothing of hers waits there')
+}

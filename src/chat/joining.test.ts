@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
+import {refusal} from './engine.testing'
 import {createJoining} from './joining'
 
 const BEA = '@b:x'
@@ -220,4 +221,10 @@ it('makes another group when somebody was left out after the first try, because 
   const {group} = createJoining({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')
+})
+
+it('says in plain words that a room doesn’t let someone in, and passes on what else went wrong', async () => {
+  const joinWith = (error: Error) => createJoining({engine: {rpc: {rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).join({address: '!r:x', via: []})
+  await expect(joinWith(refusal(403))).rejects.toThrow('You may need an invitation')
+  await expect(joinWith(new Error('offline'))).rejects.toThrow('offline')
 })

@@ -1,8 +1,9 @@
 import {Contributions} from './Boundary'
 import {Composer} from './Composer'
-import {CoveredProvider, useFacet} from './context'
+import {CoveredProvider, useChatData, useFacet} from './context'
 import {Doubts, useMayWrite} from './Doubts'
 import {roomStatusFacet} from './extensionPoints'
+import {Replaced} from './Replaced'
 import {Settled} from './settled'
 import {Timeline} from './Timeline'
 
@@ -11,16 +12,17 @@ import {Timeline} from './Timeline'
 export const Conversation = ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => {
   const statuses = useFacet(roomStatusFacet)
   const mayWrite = useMayWrite(roomId)
+  const isClosed = useChatData(chat => chat.room(roomId)?.replaced === true, [roomId])
   return (
     <>
       <CoveredProvider value={covered}><Timeline roomId={roomId} covered={covered} /></CoveredProvider>
       {textBox && (
         <Settled>
-          <Doubts roomId={roomId} />
-          {mayWrite && <Contributions items={statuses} props={{roomId}} />}
+          {isClosed ? <Replaced roomId={roomId} /> : <Doubts roomId={roomId} />}
+          {(isClosed || mayWrite) && <Contributions items={statuses} props={{roomId}} />}
         </Settled>
       )}
-      {textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}
+      {textBox && mayWrite && !isClosed && <Composer roomId={roomId} covered={covered} />}
     </>
   )
 }

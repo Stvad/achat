@@ -2,9 +2,9 @@ import {memo, useLayoutEffect, useMemo, useState} from 'react'
 import type {RoomSummary} from '@/chat/api'
 import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
-import {arrangeRooms} from './arrangeRooms'
+import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
+import {useChat, useChatData, useDraft, useFacet, useRoomsWithDrafts, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
@@ -46,7 +46,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.replaced ? 'Goes on in a new room' : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
@@ -106,7 +106,13 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const filter = filters.find(({id}) => id === filterId)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
-  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
+  const chat = useChat()
+  const drafts = useRoomsWithDrafts()
+  const {main, low} = useMemo(() => {
+    if (query.trim()) return arrangeRooms(rooms, query)
+    const listed = withoutLeftBehind(rooms, ({id}) => id === selected || drafts.has(id) || chat.outbox.failed(id).length > 0)
+    return arrangeRooms(filter ? listed.filter(filter.matches) : listed, '')
+  }, [chat, rooms, filter, query, drafts, selected])
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])

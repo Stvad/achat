@@ -31,6 +31,7 @@ const chat = {
   version: () => version,
   messages: () => messages,
   room: () => null,
+  replaced: {before: () => null},
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: () => place.promise},
   reading: {firstUnread: async () => '$200', missed: () => missed && missed.promise, markRead: async () => {}},
   threads: {here: null},

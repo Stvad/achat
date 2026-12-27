@@ -37,6 +37,7 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
     roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null},
     threads: {here: null, of: async () => null, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
+    replaced: {by: () => null, before: () => null},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))

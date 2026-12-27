@@ -18,8 +18,7 @@ const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => 
   return who && what ? `${who}: ${what}` : what
 }
 
-/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
- *  the old one could hide its history for good. */
+/** Rooms that were replaced are among them: the old messages are only there. `leftBehind` says which the list can do without. */
 export const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
 /** The other person in a direct chat of two. */
@@ -49,6 +48,8 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
   preview: room.latest_event ? toPreview(room.latest_event) : '',
   unsent: room.latest_event?.sending === true,
+  replaced: room.is_tombstoned === true,
+  leftBehind: false, // src/chat/replaced.ts knows
 })
 
 export const createMarks = ({engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({

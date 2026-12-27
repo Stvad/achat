@@ -20,6 +20,9 @@ export interface ChatCore {
   onDispose(act: () => void): void
 }
 
+/** Whether a room was closed for a newer one (src/chat/replaced.ts), so that nobody reads what's written there. */
+export const isClosed = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string): boolean => rooms().some(room => room.room_id === roomId && room.is_tombstoned)
+
 /** When an event was sent, also one that isn't loaded. 0 if it doesn't say. */
 export const sentAt = async (engine: Engine, roomId: string, eventId: string): Promise<number> => {
   const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})

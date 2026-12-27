@@ -319,6 +319,18 @@ export interface ComposerAction {
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions', 'room', {Component: component})
 
+/** Where someone writes: in a room, or in a thread, whose `chat` has only that. */
+export interface TextBox {
+  roomId: string
+  chat: ChatApi
+}
+/** What waits unsent beside the text, such as files. When a chat goes on in a new room, this takes it to the text box there. */
+export interface Carrier {
+  id: string
+  carry(from: TextBox, to: TextBox): Promise<void>
+}
+export const carriersFacet = listFacet<Carrier>('carriers', 'none', {carry: acts})
+
 /** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
  *  device for files, or opens something in place of the menu. */
 export type PlusItem = {id: string; label: string; Icon: ComponentType} & (

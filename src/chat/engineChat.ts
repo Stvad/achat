@@ -29,6 +29,7 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createSentAs} from './sentAs'
+import {createReplaced} from './replaced'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
@@ -143,7 +144,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
   }
   const {checkBeforeSending, ...identities} = createIdentities(unguarded)
-  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, () => {
+    shownRooms = null
+    void changed()
+  })
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
+    checkIsOpen(roomId)
+    await checkBeforeSending(roomId)
+  })}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
@@ -209,6 +217,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
+  const summaryOf = (room: RoomListItemView) => addTo(room, news.addTo(summary(room)))
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
@@ -218,10 +227,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(room => news.addTo(summary(room)))),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? handOut(news.addTo(summary(room))) : null
+      return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
@@ -246,6 +255,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     identities,
     verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
+    replaced,
     ownExtensions: createOwnExtensions(core),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),

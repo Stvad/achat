@@ -210,7 +210,7 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
 
 /* Whether to trust something, and what's decided about keys, devices and extensions, has to be readable whatever colours an
    extension brings. So there all colours are achat's own again. */
-[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .extensions, .undecided-extension, .active-extensions, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .error) {
+[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .replaced, .extensions, .undecided-extension, .active-extensions, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .error) {
   --bg: var(--own-bg);
   --panel: var(--own-panel);
   --ink: var(--own-ink);
