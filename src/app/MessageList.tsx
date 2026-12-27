@@ -90,7 +90,7 @@ export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {r
   const one = (messages.find(({mine}) => !mine) ?? rest.find(({mine}) => !mine))?.senderId
   const isAnother = ({mine, senderId}: Message) => !mine && senderId !== one
   /** A chat with one person needn't be marked as one. Until it's known who is there, nothing moves aside for a face. */
-  const others = useChatData(chat => (isNamed ? chat.identities.others(roomId)?.length ?? 0 : 0), [roomId, isNamed])
+  const others = useChatData(chat => (isNamed ? chat.identities.others(roomId)?.filter(({invited}) => !invited).length ?? 0 : 0), [roomId, isNamed])
   const isInGroup = isNamed && (others > 1 || messages.some(isAnother) || rest.some(isAnother))
   const hasBeside = useFacet(messageExtrasFacet).some(({place}) => place === 'beside') && isInGroup
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older

@@ -15,6 +15,7 @@ import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {personFeature} from './person'
 import {placesFeature} from './places'
+import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
@@ -30,6 +31,7 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadElsewhereFeature} from './unreadElsewhere'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -56,6 +58,7 @@ export const features: AppExtension[] = [
   peopleFeature,
   personFeature,
   placesFeature,
+  pullRequestsFeature,
   pushTestFeature,
   reactionsFeature,
   readingFeature,
@@ -69,6 +72,7 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadElsewhereFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,

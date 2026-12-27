@@ -552,6 +552,8 @@ export interface ChatApi {
     me: string
     /** Those with the most say first, then those who haven't joined yet. */
     inRoom(roomId: string): Promise<RoomPerson[]>
+    /** Somebody who was there and isn't any more, by the name they had. Null for anyone else. */
+    former(roomId: string, personId: string): Promise<Person | null>
     /** Calls back when someone joins, leaves or changes. Returns how to stop. */
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
@@ -604,8 +606,9 @@ export interface ChatApi {
     look(personId: string): Promise<Identity>
     /** Keeps `of` up to date for the people in a room, until the returned function is called. */
     watch(roomId: string): () => void
-    /** Who else is in a watched room, as far as that was heard. Null until it's known. Nothing about trust can go by this. */
-    others(roomId: string): readonly Person[] | null
+    /** Who else is in a watched room or invited to it, as far as that was heard. Null until it's known. Nothing about
+     *  trust can go by this. */
+    others(roomId: string): readonly RoomPerson[] | null
     /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
      *  alone doesn't say who is there. */
     isAloneWith(roomId: string, personId: string): boolean
