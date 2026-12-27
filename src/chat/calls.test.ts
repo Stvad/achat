@@ -15,6 +15,7 @@ it('puts calls where they belong by their time, and none from before what’s lo
   expect(ids(withCalls(items, calls, false))).toEqual(['day', '1', 'a', '2', 'b'])
   expect(ids(withCalls(items, calls, true))).toEqual(['old', 'day', '1', 'a', '2', 'b'])
   expect(withCalls(items, [], true), 'nothing is made anew without any').toBe(items)
+  expect(ids(withCalls(items, calls, false, false)), 'nor after them, around an old message').toEqual(['day', '1', 'a', '2'])
 })
 
 it('lets nobody’s wrong clock move the calls of others', () => {

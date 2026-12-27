@@ -36,9 +36,10 @@ const chat = {
   happenings: () => [],
   room: () => ({unread: 0, markedUnread}),
   replaced: {before: () => null},
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: () => place.promise},
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
   threads: {here: null},
+  around: {here: null},
   drafts: createDevice().reopen(),
 } as unknown as ChatApi
 

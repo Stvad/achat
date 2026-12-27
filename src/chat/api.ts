@@ -460,7 +460,8 @@ export interface ChatApi {
   shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
   places: Places
-  /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */
+  /** `messages` returns what's loaded, up to the newest, or only some around an old one (`around`). This loads
+   *  more (src/chat/history.ts). */
   history: {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
@@ -473,9 +474,23 @@ export interface ChatApi {
     isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
+    /** Whether there may be messages after the ones loaded. Only around an old message. */
+    hasNewer(roomId: string): boolean
+    loadNewer(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
-     *  Rejects when it was deleted, isn't there, or is thousands of messages back. */
+     *  Rejects when it was deleted, isn't there, or is thousands of messages back. Around an old message it loads nothing. */
     loadBackTo(roomId: string, eventId: string): Promise<string>
+    /** Gets to a message however old it is, and says where it is: here or in the usual chat, with its own id there, or in
+     *  the chat around a message (`around.in`). Rejects when it was deleted or isn't there. */
+    find(roomId: string, eventId: string): Promise<{id: string; around: string | null}>
+  }
+  /** src/chat/around.ts */
+  around: {
+    /** The message around which this object shows a room. Null for the usual one, which goes up to the newest. */
+    here: string | null
+    /** The same chat, where the room has only messages around an old one: `messages`, `history` and `reading` are about
+     *  those. New messages don't come there, and nothing counts as read. Always the same object for the same message. */
+    in(roomId: string, eventId: string): ChatApi
   }
   /** src/chat/reading.ts */
   reading: {
