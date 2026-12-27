@@ -39,7 +39,7 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
