@@ -129,8 +129,9 @@ export interface ThreadSummary {
   /** The last message there, its words cut short. Null in the same case. */
   last: ThreadEnd | null
 }
-export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
-  voice: boolean
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'trustIssue'> {
+  /** What it says, or what it is. */
+  words: string
 }
 
 export interface Message {
@@ -467,8 +468,6 @@ export interface ChatApi {
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
-    /** What a quote of it says: its words, or for a photo that it's one. */
-    inWords(message: Message): string
     /** Fetches what a message replies to and links to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
     load(message: Message): Promise<void>

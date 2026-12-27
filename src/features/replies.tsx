@@ -1,13 +1,9 @@
 import {useEffect, useEffectEvent} from 'react'
 import {useChat, useChatData, useJump} from '@/app/context'
 import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extensionPoints'
-import type {Message, Quote, TrustIssue} from '@/chat/api'
-import './replies.css'
-
-/** For words shown away from their message. The sign can't explain itself here: tapping leads to the original, where it does. */
-export const QuoteWarning = ({issue: {level, text}}: {issue: TrustIssue}) => (level === 'sign'
-  ? <svg className="quote-sign" viewBox="0 0 16 16" role="img" aria-label={text}><title>{text}</title><circle cx="8" cy="8" r="6.2" /><path d="M8 7.2v3.6M8 5v.1" /></svg>
-  : <span className={`trust ${level}`}>{text}</span>)
+import {QuoteWarning} from '@/app/QuoteWarning'
+import type {Message, Quote} from '@/chat/api'
+import {inWords} from '@/chat/words'
 
 /** The beginning of a message, shown with another. Leads to it. */
 export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
@@ -51,9 +47,9 @@ export const repliesFeature = [
   messageExtrasFacet.of({fixed: true, id: 'quoted-message', place: 'top', Component: QuotedMessage}),
   actionsFacet.of({
     about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: '↩', applies: ({message, chat}) => chat.replies.canReply(message),
-    run: ({message, chat, compose}) => compose({
+    run: ({message, compose}) => compose({
       id: 'reply', message,
-      label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: chat.replies.inWords(message),
+      label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),
       replyTo: message,
     }),
   }),

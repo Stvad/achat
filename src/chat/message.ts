@@ -38,6 +38,9 @@ export const didFail = (item: TimelineItemView) => statusOf(item) === 'failed'
 /** The thread a message is a reply in. The one a thread is about can name itself as its root, but isn't. */
 export const repliesTo = ({thread_root, event_id}: TimelineItemView) => (thread_root !== event_id && thread_root) || null
 
+/** Said in passing by a program in a thread (`m.notice`), such as each step of what @Claude does. Nobody has to have read it. */
+export const isInPassing = (item: TimelineItemView) => !item.is_own && item.content.kind === 'message' && item.content.msgtype === 'notice' && repliesTo(item) !== null
+
 /** It can't be decrypted, and the engine doesn't say whether it's in a thread. */
 export const isLocked = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
 

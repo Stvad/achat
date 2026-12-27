@@ -24,6 +24,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
@@ -171,6 +172,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const lastSaid = createLastSaid(core, () => {
+    shownRooms = null
+    void changed()
+  })
+  const summaryOf = (room: RoomListItemView) => news.addTo(lastSaid.addTo(room, summary(room)))
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
@@ -218,10 +224,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(room => news.addTo(summary(room)))),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? handOut(news.addTo(summary(room))) : null
+      return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
@@ -261,6 +267,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       roomList.stop()
       reading.stop()
       news.stop()
+      lastSaid.stop()
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()

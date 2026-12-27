@@ -12,6 +12,7 @@ import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {placesFeature} from './places'
+import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
@@ -19,6 +20,7 @@ import {remindersFeature} from './reminders'
 import {repliesFeature} from './replies'
 import {rolesFeature} from './roles'
 import {roomMarksFeature} from './roomMarks'
+import {roomWordsFeature} from './roomWords'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
 import {shareTargetFeature} from './shareTarget'
@@ -27,6 +29,7 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadElsewhereFeature} from './unreadElsewhere'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -50,12 +53,14 @@ export const features: AppExtension[] = [
   ownProfileFeature,
   peopleFeature,
   placesFeature,
+  pullRequestsFeature,
   pushTestFeature,
   reactionsFeature,
   readingFeature,
   remindersFeature,
   rolesFeature,
   roomMarksFeature,
+  roomWordsFeature,
   searchPeopleFeature,
   searchMessagesFeature,
   shareTargetFeature,
@@ -63,6 +68,7 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadElsewhereFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,

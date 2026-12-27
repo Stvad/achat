@@ -65,10 +65,10 @@ const VOICE = {'org.matrix.msc3245.voice': {}}
 it.each([
   ['Photo', {kind: 'image'}, {msgtype: 'm.image'}],
   ['Video', {kind: 'video'}, {msgtype: 'm.video'}],
-  ['Audio', {kind: 'audio'}, {msgtype: 'm.audio'}],
+  ['Sound', {kind: 'audio'}, {msgtype: 'm.audio'}],
   ['Voice message', {kind: 'audio', voice: true}, {msgtype: 'm.audio', ...VOICE}],
-  ['File', {kind: 'file'}, {msgtype: 'm.file'}],
-])('calls it “%s” instead of by its file name, whether it’s loaded or not, and says the words sent with it', async (what, content, raw) => {
+  [NAME, {kind: 'file'}, {msgtype: 'm.file'}],
+])('calls one without words “%s”, whether it’s loaded or not, and otherwise says those', async (what, content, raw) => {
   const loaded = (caption: string | null) => setUp().quote([item('q', {content: {filename: NAME, caption, ...content}})])?.text
   const lookedUp = async (words: object) => {
     const {quote, load} = setUp({source: {type: 'm.room.message', sender: '@b:x', content: {...raw, ...words}}})
@@ -76,23 +76,23 @@ it.each([
     return quote()?.text
   }
   expect([loaded(null), await lookedUp({body: NAME}), await lookedUp({body: NAME, filename: NAME}), await lookedUp({body: NAME, filename: 3})]).toEqual([what, what, what, what])
-  const both = `${what}: look at this`
-  expect([loaded('look at this'), await lookedUp({body: 'look at this', filename: NAME})]).toEqual([both, both])
+  const words = 'look at this'
+  expect([loaded(words), await lookedUp({body: words, filename: NAME})]).toEqual([words, words])
   const [quoting, answering] = ['> really?\n\nyes', {'m.relates_to': {'m.in_reply_to': {event_id: '$z'}}}]
-  expect([loaded(quoting), await lookedUp({body: quoting, filename: NAME, ...answering})]).toEqual([`${what}: ${quoting}`, `${what}: ${quoting}`])
+  expect([loaded(quoting), await lookedUp({body: quoting, filename: NAME, ...answering})]).toEqual([quoting, quoting])
 })
 
 it('calls no sound a voice message only because it says that it isn’t one', async () => {
   const {quote, load} = setUp({source: {sender: '@b:x', content: {msgtype: 'm.audio', body: 'song.mp3', 'org.matrix.msc3245.voice': null}}})
   await load()
-  expect(quote()?.text).toBe('Audio')
+  expect(quote()?.text).toBe('Sound')
 })
 
-it('calls a sticker one, with what it shows', async () => {
+it('calls a sticker one', async () => {
   const {quote, load} = setUp({source: {type: 'm.sticker', sender: '@b:x', content: {body: 'A cat waving'}}})
   await load()
   const loaded = setUp().quote([item('q', {content: {kind: 'sticker', body: 'A cat waving'}})])
-  expect([quote()?.text, loaded?.text]).toEqual(['Sticker: A cat waving', 'Sticker: A cat waving'])
+  expect([quote()?.text, loaded?.text]).toEqual(['Sticker', 'Sticker'])
 })
 
 it('leaves out what the original answered itself, and copes with deleted or odd ones', async () => {
@@ -375,6 +375,13 @@ it('doesn’t quote words that the sender hid, loaded or not', async () => {
   expect(shouted.quote()?.text).toBe('who: …!')
   const photo = setUp({source: {sender: '@b:x', content: {msgtype: 'm.image', filename: NAME, body: 'who: the butler!', formatted_body: html}}})
   await photo.load()
-  expect(photo.quote()?.text).toBe('Photo: who: …!')
-  expect(quote([item('q', {content: {kind: 'image', filename: NAME, caption: 'who: the butler!', html}})])?.text).toBe('Photo: who: …!')
+  expect(photo.quote()?.text).toBe('who: …!')
+  expect(quote([item('q', {content: {kind: 'image', filename: NAME, caption: 'who: the butler!', html}})])?.text).toBe('who: …!')
+  const all = {body: 'the butler', formatted_body: '<span data-mx-spoiler>the butler</span>'}
+  const file = setUp({source: {sender: '@b:x', content: {msgtype: 'm.file', filename: 'plan.pdf', ...all}}})
+  await file.load()
+  expect(file.quote()?.text).toBe('plan.pdf')
+  const beside = setUp({source: {sender: '@b:x', content: {body: 'see you at eight', formatted_body: 'send the <b>money</b>'}}})
+  await beside.load()
+  expect(beside.quote()?.text, 'as the chat shows it, not what stands beside it').toBe('send the money')
 })

@@ -2,11 +2,11 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
 import {eventIdOf, remembered, type ChatCore} from './core'
-import {fileKind, inWords, named, withoutHidden} from './kinds'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
+import {inWords} from './words'
 
 type Original = Omit<Quote, 'id'>
 
@@ -47,16 +47,17 @@ const parse = (source: string) => JSON.parse(source) as Source
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
 const relationOf = ({content}: Pick<Source, 'content'>) => content?.['m.relates_to'] as Relation
 
+const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 const wordsOf = ({type, content}: Source): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
   const {msgtype, body, filename} = content
-  if (type === 'm.sticker') return named('sticker', body)
   if (msgtype === 'm.location') return placeName(body)
-  const file = fileKind(msgtype, content['org.matrix.msc3245.voice'] != null)
+  const said = {kind: type === 'm.sticker' ? type : String(msgtype), content: {html: content.formatted_body}}
+  if (!FILES.includes(said.kind)) return inWords({...said, body: relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body, caption: null, attachment: null})
+  const attachment = {voice: said.kind === 'm.audio' && content['org.matrix.msc3245.voice'] != null}
   // Without a `filename`, the body is that.
-  if (file) return named(file, typeof filename === 'string' && filename !== body ? withoutHidden(body, content.formatted_body) : null)
-  return withoutHidden(relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body, content.formatted_body)
+  return inWords({...said, ...(typeof filename === 'string' && filename !== body ? {body: filename, caption: body} : {body, caption: null}), attachment})
 }
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
@@ -203,7 +204,6 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent' && message.kind !== 'deleted',
-    inWords,
     load: async ({roomId, replyTo, linked}) => {
       const quotes = replyTo ? [replyTo, ...linked] : linked
       await Promise.all(quotes.filter(({id}) => !isLoaded(roomId, id)).map(({id}) => look(roomId, id)))
