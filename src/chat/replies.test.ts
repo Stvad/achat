@@ -323,10 +323,20 @@ describe('messages that one links to', () => {
   })
 })
 
-it('doesn’t quote words that the sender hid, loaded or not', async () => {
-  const html = 'who: <span data-mx-spoiler><b>the butler</b></span>!'
-  const {quote, load} = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html}}})
+const HTML = 'org.matrix.custom.html'
+const secret = '<SPAN DATA-MX-SPOILER><b>the butler</b></SPAN>'
+it.each<[string, object, object, string]>([
+  ['words that the sender hid', {msgtype: 'm.text', body: 'who: the butler!', format: HTML, formatted_body: `who: ${secret}!`}, {kind: 'message', msgtype: 'text', body: 'who: the butler!', html: `who: ${secret}!`}, 'who: …!'],
+  ['nothing but such words', {msgtype: 'm.text', body: 'the butler', format: HTML, formatted_body: secret}, {kind: 'message', msgtype: 'text', body: 'the butler', html: secret}, 'Hidden words'],
+  ['HTML that isn’t said to be some', {msgtype: 'm.text', body: 'at 8', formatted_body: 'at <b>9</b>'}, {kind: 'message', msgtype: 'text', body: 'at 8', html: null}, 'at 8'],
+  ['a photo', {msgtype: 'm.image', body: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: null, html: null}, 'Photo'],
+  ['a photo with its name in both places', {msgtype: 'm.image', body: 'IMG_1.jpg', filename: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: null, html: null}, 'Photo'],
+  ['what was written with a photo', {msgtype: 'm.image', body: 'the lake', filename: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: 'the lake', html: null}, 'the lake'],
+  ['a file whose words are hidden', {msgtype: 'm.file', body: 'the butler', filename: 'plan.pdf', format: HTML, formatted_body: secret}, {kind: 'file', filename: 'plan.pdf', caption: 'the butler', html: secret}, 'plan.pdf'],
+  ['a voice message', {msgtype: 'm.audio', body: 'voice.ogg', 'org.matrix.msc3245.voice': {}}, {kind: 'audio', filename: 'voice.ogg', voice: true, caption: null, html: null}, 'Voice message'],
+])('quotes %s in the same words, loaded or not', async (_, content, loaded, words) => {
+  const {quote, load} = setUp({source: {type: 'm.room.message', sender: '@b:x', content}})
   await load()
-  expect(quote()?.text).toBe('who: …!')
-  expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
+  expect(quote()?.text, 'looked up').toBe(words)
+  expect(quote([item('q', {content: loaded})])?.text, 'loaded').toBe(words)
 })

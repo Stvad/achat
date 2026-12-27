@@ -19,7 +19,7 @@ it.each<[string, Partial<Message>, string]>([
   ['the name of a picture in the text, as an emoji of one’s own', {body: ':wave:', content: {html: '<img data-mx-emoticon alt=":wave:">'}}, ':wave:'],
   ['a file by its name, if all that was written with it hides', {kind: 'm.file', body: 'plan.pdf', caption: 'the thief', content: {html: '<span data-mx-spoiler>the thief</span>'}}, 'plan.pdf'],
   ['what a photo is, if all that was written with it hides', {kind: 'm.image', body: 'IMG_1.jpg', caption: 'the thief', content: {html: '<span data-mx-spoiler>the thief</span>'}}, 'Photo'],
-  ['nothing that hides behind a spoiler', {body: 'she is the thief', content: {html: 'she is <span data-mx-spoiler>the thief</span>'}}, 'she is'],
+  ['nothing that hides behind a spoiler', {body: 'she is the thief', content: {html: 'she is <span data-mx-spoiler>the thief</span>'}}, 'she is …'],
   ['that there’s only a spoiler', {body: 'the thief', content: {html: '<span data-mx-spoiler>the thief</span>'}}, 'Hidden words'],
 ])('says %s', (_, of, words) => {
   expect(say(of)).toBe(words)

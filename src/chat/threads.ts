@@ -70,7 +70,7 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
 
 /** Enough for a line on a wide screen. */
 const END_CHARS = 200
-const toEnd = ({senderName, mine, trustIssue, ...said}: OwnMessage): ThreadEnd => ({senderName, mine, trustIssue, words: inWords(said).slice(0, END_CHARS)})
+const toEnd = (last: OwnMessage): ThreadEnd => ({senderName: last.senderName, mine: last.mine, trustIssue: last.trustIssue, words: inWords(last).slice(0, END_CHARS)})
 
 /** The threads in what a room has loaded, by their first message. Counted here, because the engine's own count is
  *  missing for threads from further back. What's loaded goes up to the newest message, so with a thread's first one

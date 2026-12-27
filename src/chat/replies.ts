@@ -6,6 +6,7 @@ import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
+import {inWords, wordsFor} from './words'
 
 type Original = Omit<Quote, 'id'>
 
@@ -30,7 +31,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'formatted_body' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -42,29 +43,30 @@ interface Source {
 }
 const parse = (source: string) => JSON.parse(source) as Source
 
-/** The plain text of a message says what its sender hid, and a quote has nothing to tap to see that. */
-const withoutHidden = (text: string, html: unknown): string => {
-  if (typeof html !== 'string' || !html.includes('data-mx-spoiler')) return text
-  const {body} = new DOMParser().parseFromString(html, 'text/html')
-  body.querySelectorAll('mx-reply').forEach(each => each.remove())
-  const hidden = body.querySelectorAll('[data-mx-spoiler]')
-  hidden.forEach(each => each.replaceWith('…'))
-  return hidden.length ? body.textContent : text
-}
-
-const wordsOf = ({type, content}: Source): string | null => {
+const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
+const text = (value: unknown) => (typeof value === 'string' ? value : null)
+/** The same words as `inWords` has for it once it's loaded. So these are the engine's rules for what's a caption, and what's formatted. */
+const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
-  if (typeof content?.body !== 'string') return null
-  return content.msgtype === 'm.location' ? placeName(content.body) : withoutHidden(content.body, content.formatted_body)
+  const [body, filename, msgtype] = [text(content?.body), text(content?.filename), text(content?.msgtype) ?? '']
+  if (body === null) return null
+  if (type === 'm.sticker') return wordsFor({kind: type, body, caption: null, voice: false, html: null})
+  if (msgtype === 'm.location') return placeName(body)
+  const isFile = FILES.includes(msgtype)
+  const caption = isFile && filename !== null && filename !== body ? body : null
+  const html = content?.format === 'org.matrix.custom.html' && (!isFile || caption !== null) ? content.formatted_body : null
+  return wordsFor({
+    kind: isFile ? msgtype : 'm.text', body: isFile ? filename ?? body : isAnswer ? withoutFallback(body) : body, caption, html,
+    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'],
+  })
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
 const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
   const event = parse(source)
-  const text = wordsOf(event)
-  if (typeof event.sender !== 'string' || text === null) return null
-  return {sender: event.sender, text: relationOf(event)?.['m.in_reply_to'] ? withoutFallback(text) : text}
+  const words = wordsOf(event, !!relationOf(event)?.['m.in_reply_to'])
+  return typeof event.sender === 'string' && words !== null ? {sender: event.sender, text: words} : null
 }
 
 /** Its latest edit, as the server says. Null without one. */
@@ -139,7 +141,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
     const message = read(roomId, item)
     if (!message || message.kind === 'undecryptable' || message.kind === 'unsupported') return GONE
-    return {state: 'known', senderName: message.senderName, text: withoutHidden(message.caption ?? message.body, message.content.html), trustIssue: toTrustIssue(item.shield)}
+    return {state: 'known', senderName: message.senderName, text: inWords(message), trustIssue: toTrustIssue(item.shield)}
   }
 
   const nameIn = async (roomId: string, id: string): Promise<string> => {
