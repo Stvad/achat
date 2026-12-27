@@ -229,32 +229,30 @@ export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' 
 /** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */
 const isAboutMessages = (tag: string) => tag.startsWith('!')
 
-/** The beginning of the tag of one about reactions (`reactionTag` in public/sw.js). Each message has its own, but only how many are unread in the whole room is known. */
-const REACTIONS = /^\S+ reactions(?= |$)/
+/** The tag of one about reactions (`reactionTag` in public/sw.js), with the room. */
+const REACTIONS = /^(\S+) reactions( |$)/
 
 export interface ReadRoom {
   id: string
   unread: number
   unreadInRoom: number
-  unreadReactions: number
+  unreadReactions: readonly string[] | null
   /** Those with something to be told about. */
   threads: readonly string[]
 }
 /** Where something is unread, by the tag of its notification. */
 export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
-  [...(unreadReactions > 0 ? [`${id} reactions`] : []), ...(unread > 0 || unreadReactions > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+  [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
 /** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
-  await closeNotifications(tag => {
-    const place = REACTIONS.exec(tag)?.[0] ?? tag
-    return isAboutMessages(tag) && !unread.has(place) && (!before || before.has(place))
-  })
+  const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
+  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(REACTIONS.exec(tag)?.[1] ?? ''))
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
-export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[0] === `${roomId} reactions`)
+export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
 /** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
  *  achat, for all that's on the screen. Only where a browser can change a notification without showing it to everyone again. */
 export const countAgain = async (isSure: boolean): Promise<void> => {

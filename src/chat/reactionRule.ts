@@ -34,7 +34,7 @@ const isOnIn = (rules: readonly Raw[]): boolean | null => {
   return ours?.enabled === false ? false : isSame(ours?.actions, NOTIFY) ? true : null
 }
 
-type Step = {put: Raw} | {actions: unknown[]} | {enabled: boolean}
+type Step = {put: Raw; isOff?: boolean} | {actions: unknown[]} | {enabled: boolean}
 /** What to do next, so that in the end reactions to `me` notify, but none in a muted room. A new rule comes before all others, and so does
  *  one that's written again. So ours says nothing until the person's others have been written after it: all of them, or one that mutes a room
  *  would come before one that makes an exception to it. */
@@ -44,8 +44,8 @@ const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | nu
   if ((ours.enabled !== false) !== wanted) return {enabled: wanted}
   if (!wanted) return null
   // The last one first, so they keep their order.
-  const below = rules.slice(rules.indexOf(ours) + 1).findLast(rule => rule.default !== true && rule.enabled !== false)
-  if (below) return {put: {rule_id: below.rule_id, conditions: below.conditions ?? [], actions: below.actions ?? []}}
+  const below = rules.slice(rules.indexOf(ours) + 1).findLast(rule => rule.default !== true)
+  if (below) return {put: {rule_id: below.rule_id, conditions: below.conditions ?? [], actions: below.actions ?? []}, isOff: below.enabled === false}
   return isSame(ours.actions, NOTIFY) ? null : {actions: NOTIFY}
 }
 
@@ -68,8 +68,11 @@ export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCor
     return rules
   }
   const take = async (step: Step) => {
-    if ('put' in step) await notifications.addPushRule({kind: 'override', rule: step.put})
-    else if ('actions' in step) await notifications.setPushRuleActions({kind: 'override', rule_id: RULE, actions: step.actions})
+    if ('put' in step) {
+      await notifications.addPushRule({kind: 'override', rule: step.put})
+      // Synapse keeps that by itself, but it's written nowhere that a server has to.
+      if (step.isOff) await notifications.setPushRuleEnabled({kind: 'override', rule_id: String(step.put.rule_id), enabled: false})
+    } else if ('actions' in step) await notifications.setPushRuleActions({kind: 'override', rule_id: RULE, actions: step.actions})
     else await notifications.setPushRuleEnabled({kind: 'override', rule_id: RULE, enabled: step.enabled})
   }
   /** `wanted` is left out by who only puts right what's there. */

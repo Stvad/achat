@@ -6,7 +6,7 @@ import {possibleTime} from './time'
 
 /** How Element Call says that somebody calls, under the name it has now and the one it will get. The engine leaves both out
  *  of a room's list, whatever is asked for. The calls between two people, `m.call.invite`, are in there. */
-const NOTICES = ['org.matrix.msc4075.rtc.notification', 'm.rtc.notification']
+export const NOTICES = ['org.matrix.msc4075.rtc.notification', 'm.rtc.notification']
 /** The newest of each. */
 const MOST = 100
 

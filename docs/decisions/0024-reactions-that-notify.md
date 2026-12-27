@@ -21,6 +21,6 @@ It decides what a device hears of while achat is closed, and its rules can't loo
 
 ## They aren't unread messages
 
-The server and the engine count such a reaction as one. A room with a number and nothing new in it would only confuse people, and the engine counts one in a thread for the room itself, where reading never takes it away. So achat takes them out of its numbers (`src/chat/unreadReactions.ts`), but only those that the engine noted as notifying, and never more than can be there beside messages: a number too high is harmless, one too low hides a message. Other apps show the server's. So does achat's icon while achat is closed, after a message.
+The server and the engine count such a reaction as one. A room with a number and nothing new in it would only confuse people, and the engine counts one in a thread for the room itself, where reading never takes it away. So achat takes them out of its numbers (`src/chat/unreadReactions.ts`), but only those that the engine noted as notifying, and never more than can be there beside messages and calls: a number too high is harmless, one too low hides a message. Other apps show the server's. So does achat's icon while achat is closed, after a message.
 
 With "Only that something came", the server doesn't say what it was. Then a reaction counts and sounds like a message.

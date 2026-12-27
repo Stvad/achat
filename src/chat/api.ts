@@ -33,8 +33,8 @@ export interface RoomSummary {
   unread: number
   /** Of those, the ones that aren't in a thread. */
   unreadInRoom: number
-  /** Reactions to your messages that notified and that you haven't seen. They're in no other number. */
-  unreadReactions: number
+  /** The server's ids of your messages with reactions that notified and that you haven't seen. No number has them. Null until it's known. */
+  unreadReactions: readonly string[] | null
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean

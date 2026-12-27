@@ -26,6 +26,8 @@ export const personIn = ({is_direct, direct_targets: [id, ...others]}: RoomListI
 const STAND_IN = /^(Empty Room$|!)/
 const nameOf = ({display_name: name, encrypted, state}: RoomListItemView): string => (state === 'joined' && encrypted === null && STAND_IN.test(name) ? 'Loading…' : name)
 
+const NONE: readonly never[] = []
+
 export const toRoom = (room: RoomListItemView): RoomSummary => ({
   id: room.room_id,
   name: nameOf(room),
@@ -37,7 +39,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   topic: room.topic_preview ?? '',
   unread: room.counts.notifying,
   unreadInRoom: room.counts.notifying, // src/chat/threadNews.ts adds the others to `unread`
-  unreadReactions: 0, // src/chat/unreadReactions.ts takes them out of both
+  unreadReactions: NONE, // src/chat/unreadReactions.ts takes them out of both
   mentions: room.counts.highlight,
   quietNews: room.unread > 0, // `counts` leaves out what the room's setting silences
   newOnlyInThreads: 0, // src/chat/threadNews.ts knows them

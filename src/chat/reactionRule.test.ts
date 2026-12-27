@@ -102,10 +102,13 @@ it('leaves every other rule as it was, in the same order: one can be an exceptio
   await server.device().keep()
   expect(server.own.slice(0, 3)).toEqual(others)
   expect(ids(server)[3]).toBe(RULE)
-  const off = {...muted('!off:x'), enabled: false}
-  const another = createServer([off])
-  await another.device().keep()
-  expect(another.own.find(({rule_id: id}) => id === '!off:x'), 'which does nothing, so it isn’t written').toEqual(off)
+  // One that's off can be turned on again later.
+  const withOff = [{...boss, enabled: false}, muted(QUIET)]
+  for (const keepsSwitch of [true, false]) {
+    const another = createServer(withOff, {keepsSwitch})
+    await another.device().keep()
+    expect(another.own.slice(0, 2)).toEqual(withOff)
+  }
 })
 
 it('doesn’t write anything if the server’s answer makes no sense', async () => {

@@ -8,8 +8,8 @@ export interface Rule {rule_id: string; enabled?: boolean; default?: boolean; ac
 export const muted = (roomId: string): Rule => ({rule_id: roomId, enabled: true, default: false, actions: [], conditions: [{kind: 'event_match', key: 'room_id', pattern: roomId}]})
 const DEFAULTS: Rule[] = [{rule_id: '.m.rule.master', enabled: false, default: true, actions: []}, {rule_id: '.m.rule.reaction', enabled: true, default: true, actions: [], conditions: [{kind: 'event_match', key: 'type', pattern: 'm.reaction'}]}]
 
-/** The part of a server that keeps push rules, as Synapse does it: what's written comes first, and keeps its switch. */
-export const createServer = (own: Rule[] = []) => {
+/** The part of a server that keeps push rules, as Synapse does it: what's written comes first, and keeps its switch, which others may turn on. */
+export const createServer = (own: Rule[] = [], {keepsSwitch = true} = {}) => {
   const server = {
     own: structuredClone(own),
     /** What a device waits for before a request is done, and before it hears of it. */
@@ -17,7 +17,7 @@ export const createServer = (own: Rule[] = []) => {
     writes: 0,
     content: () => ({global: {override: [DEFAULTS[0], ...server.own, DEFAULTS[1]], underride: []}}),
     put: (rule: Rule) => {
-      const enabled = server.own.find(({rule_id: id}) => id === rule.rule_id)?.enabled ?? true
+      const enabled = keepsSwitch ? server.own.find(({rule_id: id}) => id === rule.rule_id)?.enabled ?? true : true
       server.own = [{default: false, ...rule, enabled}, ...server.own.filter(({rule_id: id}) => id !== rule.rule_id)]
     },
     /** Another device or app of the same person. */

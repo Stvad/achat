@@ -259,6 +259,7 @@ it('goes away once achat is on the screen', async () => {
 })
 
 it('is taken down once it was seen, here or elsewhere, or taken back, and a message’s stays', async () => {
+  /** `to` which messages, or null if that isn't known. */
   const room = (unreadReactions, unread = 1) => [{id: GROUP, unread, unreadInRoom: unread, unreadReactions, threads: []}]
   const start = async () => {
     const all = await device()
@@ -267,12 +268,17 @@ it('is taken down once it was seen, here or elsewhere, or taken back, and a mess
     return all
   }
   const seen = await start()
-  await seen.act(() => clearReadNotifications(room(1), unreadPlaces(room(1))))
+  await seen.act(() => clearReadNotifications(room(['$mine']), unreadPlaces(room(['$mine']))))
   expect(seen.now()).toHaveLength(2)
-  await seen.act(() => clearReadNotifications(room(0)))
+  await seen.react('👏', {to: '$other'})
+  await seen.act(() => clearReadNotifications(room(null)))
+  expect(seen.now()).toHaveLength(3)
+  await seen.act(() => clearReadNotifications(room(['$other'])))
+  expect(seen.now().map(([, body]) => body), 'only the one that was taken back').toEqual(['New message from Ann', 'Ann reacted 👏'])
+  await seen.act(() => clearReadNotifications(room([])))
   expect(seen.now().map(([, body]) => body)).toEqual(['New message from Ann'])
   const early = await start()
-  await early.act(() => clearReadNotifications(room(0), new Set()))
+  await early.act(() => clearReadNotifications(room([]), new Set()))
   expect(early.now(), 'achat may not have heard of it yet').toHaveLength(2)
   await early.act(() => clearReactions('!other:x'))
   expect(early.now()).toHaveLength(2)
