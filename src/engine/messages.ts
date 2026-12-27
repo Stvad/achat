@@ -21,5 +21,6 @@ export type EngineReply =
   | {sync: SyncState}
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
+  | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

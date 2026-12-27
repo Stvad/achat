@@ -8,13 +8,15 @@ import {createSavedSession} from './savedSession'
 import {attachSearchIndex} from './searchIndex'
 import {replaceWorker} from './soleTab'
 import {brakeSyncs} from './syncBrake'
+import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
 
 const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editNews => send({editNews})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
+const watched = watchDeletions(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+self.fetch = brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {

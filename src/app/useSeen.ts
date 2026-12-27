@@ -89,10 +89,13 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   const answeredFor = useRef<string | null>(null)
   /** What was here when it was asked for the first time. */
   const atFirst = useRef<readonly Message[] | null>(null)
-  // Something can have come above what was unread before, or have been marked as unread there.
-  useLayoutEffect(() => tracker.set({...tracker.get(), read: null}), [tracker, search])
   /** Since when nobody can say, though there's a connection. Without one, nothing that's held back could be told either. */
   const refusedSince = useRef<number | null>(null)
+  // Something can have come above what was unread before, or have been marked as unread there.
+  useLayoutEffect(() => {
+    refusedSince.current = null
+    tracker.set({...tracker.get(), read: null})
+  }, [tracker, search])
   useEffect(() => {
     if (!ready) return
     let stale = false
