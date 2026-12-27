@@ -2,7 +2,7 @@
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
-import {text} from 'node:stream/consumers'
+import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
@@ -112,9 +112,9 @@ export const startGate = async homeserver => {
       if (++gate.pagesAsked > 1) await gate.held
     }
     const gone = Symbol('the page closed meanwhile')
-    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token: gate.token})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
@@ -388,7 +388,8 @@ const isAllSent = async () => {
   throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
 }
 /** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
- *  server's answer, and then it's there twice for a moment after a start (#442). */
+ *  server's answer, and then it's there twice for a moment after a start (#442). Only once the message is on screen: before
+ *  that the engine doesn't have it either. */
 export const untilAllSent = page => until('everything to be sent', () => page.evaluate(isAllSent))
 
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
