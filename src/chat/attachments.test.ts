@@ -25,6 +25,15 @@ it('doesn’t take the sender’s word for what makes no sense', () => {
   expect(read({kind: 'audio', filename: 'v', waveform: Array(5000).fill(1)})?.waveform.length).toBe(1024)
 })
 
+it('says whether its sender hid it, and why', () => {
+  const spoiler = (given: unknown) => read({kind: 'image', filename: 'a.png', spoiler: given})?.spoiler
+  expect(spoiler('the end of the film')).toBe('the end of the film')
+  expect(spoiler(''), 'without a reason').toBe('')
+  expect(spoiler(' \n ')).toBe('')
+  expect(spoiler(null)).toBeNull()
+  expect(read({kind: 'sticker', body: 'wave'})?.spoiler).toBeNull()
+})
+
 it('says how far an upload is', () => {
   const upload = (state: object | null) => toAttachment({kind: 'file', filename: 'a'} as TimelineItemContentView, state as never)?.upload
   expect(upload({status: 'sending', progress: {index: 0, current: 3, total: 10}})).toEqual({sent: 3, total: 10})
@@ -48,6 +57,13 @@ it('refuses a file the server won’t take before reading it', async () => {
   expect(engine.sendAttachment).not.toHaveBeenCalled()
   await attachments.send('!r:x', {file: file(5_000_000)})
   expect(engine.sendAttachment).toHaveBeenCalled()
+})
+
+it('hides a file from others until they tap it, if that’s wanted', async () => {
+  const {attachments, engine} = setUp()
+  await attachments.send('!r:x', {file: file(1), spoiler: true})
+  await attachments.send('!r:x', {file: file(1)})
+  expect((engine.sendAttachment.mock.calls as unknown as [{spoiler: boolean}][]).map(([{spoiler}]) => spoiler)).toEqual([true, false])
 })
 
 /** Counts how much is read of a file in all. */
