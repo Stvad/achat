@@ -19,6 +19,8 @@ interface Watched {
   people: readonly Person[]
   /** Who is here isn't known, or may have changed unseen. */
   isStale: boolean
+  /** Counts those moments, so that an answer from before the last one isn't taken for the current one. */
+  changes: number
   /** Everyone here was looked at once. */
   isSettled: boolean
   watchers: number
@@ -71,9 +73,11 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   })
   const othersIn = async (roomId: string): Promise<readonly Person[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
   const readRoom = async (roomId: string) => {
-    const others = await othersIn(roomId)
     const room = watched.get(roomId)
     if (!room) return
+    const {changes} = room
+    const others = await othersIn(roomId)
+    if (watched.get(roomId) !== room || room.changes !== changes) return
     room.isStale = false
     room.people = others
     await lookAt(toLookAt(room.people, 'all'))
@@ -82,6 +86,11 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   }
   /** What fails is read again in the next round. */
   const read = (roomId: string) => readRoom(roomId).catch(error => console.warn('Who is in the room isn’t known', error))
+
+  const markStale = (room: Watched) => {
+    room.isStale = true
+    room.changes++
+  }
 
   /** One round at a time, and one more if something happened meanwhile. */
   let isOn = false
@@ -107,7 +116,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   // After a while without a connection, a lot can be different. New keys come with their first message.
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state === 'live') {
-      watched.forEach(room => { room.isStale = true })
+      watched.forEach(markStale)
       void lookAgain('all')
     } else if (event.type === 'timeline_diff' && watched.size > 0) void lookAgain('verified')
   }))
@@ -128,8 +137,12 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     watch: roomId => {
       let room = watched.get(roomId)
       if (!room) {
-        room = {people: [], isStale: true, isSettled: false, watchers: 0, stop: people.watch(roomId, () => void read(roomId))}
-        watched.set(roomId, room)
+        const opened: Watched = {people: [], isStale: true, changes: 0, isSettled: false, watchers: 0, stop: () => {}}
+        opened.stop = people.watch(roomId, () => {
+          markStale(opened)
+          void read(roomId)
+        })
+        watched.set(roomId, room = opened)
         void read(roomId)
       }
       room.watchers++

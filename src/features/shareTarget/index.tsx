@@ -11,7 +11,7 @@ import './shareTarget.css'
 const SCREEN = 'share'
 
 const useShared = () => useSyncExternalStore(subscribeToShared, shared)
-const forget = () => void forgetShared().catch(error => console.warn('What was shared is still on this device', error))
+const forget = (isSafe?: Promise<void>) => void forgetShared(isSafe).catch(error => console.warn('What was shared is still on this device', error))
 
 /** Picking a conversation only puts it there, ready to send, as with a file that was chosen or pasted. */
 const SendTo = () => {
@@ -24,7 +24,7 @@ const SendTo = () => {
   const {text, files} = waiting
   const pick = (roomId: string) => {
     setDone(true)
-    if (files.length) void stagingOf(chat).add(roomId, files, text).then(forget) // or it could be on neither side if achat closes
+    if (files.length) forget(stagingOf(chat).add(roomId, files, text))
     else {
       composers.restore(roomId, {body: text}, null)
       forget()
@@ -58,7 +58,7 @@ const Waiting = () => useShared() ? (
   <aside className="banner">
     <span>Something you shared hasn’t been sent yet.</span>
     <span className="choices">
-      <button className="chip" onClick={forget}>Discard</button>
+      <button className="chip" onClick={() => forget()}>Discard</button>
       <button className="primary" onClick={() => { location.hash = screenHref(SCREEN) }}>Choose a conversation</button>
     </span>
   </aside>
