@@ -1,4 +1,5 @@
 // What Claude says about a pull request in the chat.
+import {notToTurnOn} from '../../shared/extension'
 import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
@@ -62,10 +63,11 @@ export const partsOf = ({title, body}: Pull): Parts => {
 const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
 /** A title is only a title: it can't begin a block that takes in what comes after it. */
 const titleOf = ({title}: Pull) => (BLOCK.test(readable(title).trimStart()) ? `Title: ${title.replace(/\s+/g, ' ')}` : readable(title))
-/** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
+/** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. Anybody can have
+ *  written it, so achat has to offer no extension from it: only an answer says who is behind one (`behindIt`). */
 const shownWordsOf = (pull: Pull): string => {
   const {changed, untested} = partsOf(pull)
-  return quote([titleOf(pull), readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
+  return notToTurnOn(quote([titleOf(pull), readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n')))
 }
 /** All that it says about itself, shown or not, to compare with what an earlier message was about. If any of it
  *  changes, all of those are outdated. */

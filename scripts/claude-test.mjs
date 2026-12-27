@@ -17,7 +17,7 @@ import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {chromium} from 'playwright'
 import {invite, list, remove, runIn} from './merge-device.mjs'
-import {startWorker, until} from './local-worker.mjs'
+import {startMergeHost, startWorker, until} from './local-worker.mjs'
 
 const LIMIT_S = 240
 const PASSWORD = 'test-password'
@@ -129,8 +129,10 @@ const run = async () => {
   const idea = await write(owner, 'before the edit')
   await send(owner, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
+  const mergePort = await freePort()
+  const page = `http://merge.localhost:${mergePort}/`
   const worker = await startWorker(port, {
-    VAPID_PRIVATE_KEY: JSON.stringify(vapid), MERGE_PAGE: `http://localhost:${port}/merge/`, CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
+    VAPID_PRIVATE_KEY: JSON.stringify(vapid), MERGE_PAGE: page, CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
     CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', ownerSkipsApproval: true}),
     GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url, CLAUDE_READ_KEY: READ_KEY,
   })
@@ -172,8 +174,8 @@ const run = async () => {
   assert.equal(fires.length, 1)
   step('what’s written in the thread reaches the session at work, and what it does and asks shows there')
 
+  cleanups.push(await startMergeHost(mergePort, worker.dir))
   // The owner's phone, with achat open first, and its service worker.
-  const page = `http://localhost:${port}/merge/`
   const browser = await chromium.launch()
   cleanups.push(() => browser.close())
   const context = await browser.newContext()
@@ -190,12 +192,17 @@ const run = async () => {
   await tab.getByRole('button', {name: 'Make a passkey'}).click()
   await tab.getByText('This device can merge now').waitFor()
   await until('the chat to hear of the device', async () => (await said()).some(({content}) => content.body.startsWith('A new device can merge now')))
+  const statuses = paths => tab.evaluate(all => Promise.all(all.map(async path => (await fetch(path)).status)), paths)
+  const files = ['/', '/index.html', '/sw.js', '/start.js', '/version.txt', '/push/key', '/merge/7', '/.well-known/webauthn']
+  assert.deepEqual(await statuses(['/7', '/page.js', ...files]), [200, 200, ...files.map(() => 404)])
+  assert.deepEqual(await Promise.all(['7', 'page.js', 'page.txt', 'devices', ''].map(async path => (await context.request.get(`http://localhost:${port}/merge/${path}`)).status())), Array(5).fill(404))
   /** The owner reads it on the page, and presses the button. */
   const approve = async (number, button = `Merge #${number}`) => {
     await tab.goto(`${page}${number}`)
+    await tab.getByRole('button', {name: button, exact: true}).scrollIntoViewIfNeeded() // it works only once it can be seen
     await tab.getByRole('button', {name: button, exact: true}).click()
   }
-  step('a link from the Mac lets the owner’s device in, and the chat hears of it')
+  step('a link from the Mac lets the owner’s device in, at an address where nothing of achat is, and the chat hears of it')
 
   const webhook = async (event, payload) => {
     const body = JSON.stringify(payload)
@@ -341,7 +348,6 @@ const run = async () => {
   assert.ok(report(read, {since: 0, pictures}).includes(`(a picture: ${path})\n│ @Claude move this button`))
   step('who has the key can read the room, as people see it, with its pictures')
 
-  // The app is open in the same browser, with its service worker.
   github.number = 10
   github.touches = 'worker/reminders.ts'
   Object.assign(github.pull, {state: 'open', merged_at: null, title: 'Remind later', head: {...github.pull.head, ref: 'claude/remind-later', sha: 'eee'}})
@@ -352,45 +358,30 @@ const run = async () => {
   })
   assert.match(asking.content.body, /needs the owner’s approval, because it didn’t start with a request here[^\n]*it changes the server part/)
   const response = await tab.goto(`${page}10`)
-  assert.deepEqual([response.fromServiceWorker(), response.headers()['cross-origin-opener-policy']], [false, 'same-origin'])
-  await tab.getByRole('heading', {name: 'Remind later'}).waitFor()
+  assert.equal(response.headers()['cross-origin-opener-policy'], 'same-origin')
+  await tab.getByRole('heading', {level: 1, name: 'Remind later'}).waitFor()
   const merges = github.merges.length
+  await tab.getByRole('button', {name: 'Merge #10'}).scrollIntoViewIfNeeded()
   await tab.getByRole('button', {name: 'Merge #10'}).click()
   await tab.getByText('This is merged.').waitFor()
   assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])
   await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
   // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
-  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).delete('/'))
   await tab.goto(`http://localhost:${port}/`)
-  await until('the service worker to keep achat, so that it doesn’t do so later', () => tab.evaluate(async () => !!await (await caches.open('achat-shell-v1')).match('/')))
-  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
   await context.setOffline(true)
-  await tab.goto(`http://localhost:${port}/`)
-  assert.equal(await tab.title(), 'false')
+  // Again if the service worker was still keeping achat's own.
+  await until('the extension’s page to open', async () => {
+    await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
+    await tab.goto(`http://localhost:${port}/`)
+    return await tab.title() === 'false'
+  })
   const refused = await tab.evaluate(() => navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost'}}).then(() => 'signed', error => error.message))
   assert.match(refused, /not enabled in this document/)
-  // Nor may it get hold of the page for merging, by claiming to be as strict about its windows.
-  await context.setOffline(false)
-  await until('the network', () => tab.evaluate(url => fetch(url).then(({ok}) => ok, () => false), `${page}10`))
-  const opening = context.waitForEvent('page')
-  await tab.evaluate(url => { window.opened = open(url) }, `${page}10`)
-  const merging = await opening
-  await merging.getByText('This is merged.').waitFor() // it's really that page, and not the browser's own about an error
-  const reached = await tab.evaluate(() => {
-    try {
-      return window.opened.closed ? 'out of reach' : window.opened.document.title
-    } catch (error) {
-      return error.name
-    }
-  })
-  assert.equal(reached, 'out of reach')
-  await context.setOffline(true)
-  await assert.rejects(tab.goto(`${page}10`), /ERR_INTERNET_DISCONNECTED/) // and not what the app kept
   const [device, ...others] = list(run)
   assert.deepEqual(others, [])
   remove(run, device.id)
   assert.deepEqual(list(run), [])
-  step('the owner merges with a passkey, on a page of its own that the app’s service worker leaves alone')
+  step('the owner merges what nobody asked for here, and a page kept in achat’s place can’t ask for a passkey')
 
   assert.deepEqual(github.odd, [])
 }

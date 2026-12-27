@@ -10,6 +10,8 @@ export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms'
 
 const limited = new WeakMap<ChatApi, Map<string, RoomChat>>()
 const wholes = new WeakMap<object, ChatApi>()
+/** What was limited by `onlyByTap`, and with what. */
+const limits = new WeakMap<object, {chat: ChatApi | RoomChat; pass: Pass}>()
 
 /**
  * The chat with only one room in it. Code that runs in the page can get around this, so it's no protection.
@@ -82,7 +84,7 @@ export const ACCESS = {
   people: {me: 'open', inRoom: 'open', watch: 'open', known: 'open', met: 'open', banned: 'open', profile: 'tap', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
   identities: {of: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
-  joining: {addressIn: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
+  joining: {addressIn: 'open', linkTo: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open',
@@ -95,7 +97,7 @@ export const ACCESS = {
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
 
 type Act = (...given: unknown[]) => unknown
-type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
+export type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
 interface Accesses {
   readonly [name: string]: Access | Accesses
 }
@@ -113,10 +115,16 @@ const refusing = (isKnown: (value: unknown) => boolean, act: Act): Act => async 
 const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, path = 'chat'): Record<string, unknown> => {
   const allowed: Record<string, unknown> = {}
   for (const [name, how] of Object.entries(access)) {
-    const [value, where] = [given[name], `${path}.${name}`]
+    const where = `${path}.${name}`
+    if (!(name in given)) continue
+    // Before it's read: what's given can be limited already, for another extension.
+    if (how === 'closed') {
+      Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
+      continue
+    }
+    const value = given[name]
     if (value === undefined) continue
-    if (how === 'closed') Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
-    else if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
+    if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
     else if (how === 'picture') allowed[name] = refusing(isKnownPicture, value as Act)
     else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent)))
     else allowed[name] = how === 'open' ? typeof value === 'function' ? asGiven(value as Act) : value : allowedOf(value as Record<string, unknown>, how, pass, where)
@@ -133,9 +141,14 @@ export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pas
     return send(roomId, text)
   }
   if ('threads' in limited) limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
-  wholes.set(limited, wholeOf(chat))
+  limits.set(limited, {chat, pass})
   return limited
 }
 
-/** For achat's own code that an extension calls with what it got. */
-export const wholeOf = (chat: ChatApi | RoomChat): ChatApi => wholes.get(chat) ?? chat as ChatApi
+/** Undoes what one extension's `pass` and its room took away, for what it calls with the chat it got. What another one's took away
+ *  stays: the one in between can be busy with something else that the person asked for. */
+export const takeOff = (chat: ChatApi | RoomChat, pass: Pass): ChatApi => {
+  const limit = limits.get(chat)
+  if (limit?.pass !== pass) return chat as ChatApi
+  return wholes.get(limit.chat) ?? limit.chat as ChatApi
+}

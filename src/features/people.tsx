@@ -1,7 +1,8 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
+import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, shortcutsFacet, type PersonPlace} from '@/app/extensionPoints'
+import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
@@ -12,7 +13,7 @@ import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
 import './people.css'
 
-type Allowed = PersonPlace['allowed']
+type Allowed = Subjects['person']['allowed']
 
 /** Whether others stay behind in a group where nobody could change roles any more, or give anyone the right to. */
 const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<boolean> => {
@@ -23,8 +24,9 @@ const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<bo
   return others.length > 0 && people.some(person => person.me && isAdmin(person)) && !others.some(isAdmin)
 }
 
+const LEAVE = 'leave'
 /** Leaving can't be undone in a private room, so it says what's lost. */
-export const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
+export const leave = async ({room, chat}: Subjects['room']) => {
   const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
     ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
   if (!confirm(`${warning}Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
@@ -134,12 +136,12 @@ const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
 const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
-  const actions = useFacet(personActionsFacet)
+  const actions = useActions('person')
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
-  const place: PersonPlace = {chat, room, allowed}
-  const actionsFor = (person: RoomPerson) => pickActions(actions, person, place).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive)).map(({id, label, destructive, run}) => ({
-    id, destructive, label: label(person, place), run: () => run(person, place),
-  }))
+  const actionsFor = (person: RoomPerson) => {
+    const at = {person, room, allowed, chat}
+    return menuOf(actions, at, () => at)
+  }
   const rowOf = (person: RoomPerson) => (
     <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
       <span className="role"><TrustSign personId={person.id} />{person.banned ? 'Banned' : person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
@@ -164,6 +166,7 @@ const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
+  const leaving = useActions('room').find(({id}) => id === LEAVE)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
   const {editing, edit} = useEditing(roomId)
@@ -191,7 +194,7 @@ const About = ({roomId}: {roomId: string}) => {
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
       {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
-      <button className="leave" onClick={() => void leave(room, {chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>
+      {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>}
     </div>
   )
 }
@@ -222,19 +225,19 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
 }
 
 export const peopleFeature = [
-  shortcutsFacet.of({id: 'about', label: 'About the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'about', undefined, threadId))}),
+  actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
-  personActionsFacet.of({
-    id: 'message', label: () => 'Send a message', applies: person => !person.me, run: (person, {chat}) => openDirect(chat, person.id),
+  actionsFacet.of({
+    about: 'person', id: 'message', label: 'Send a message', applies: ({person}) => !person.me, run: ({person, chat}) => openDirect(chat, person.id),
   }),
-  personActionsFacet.of({id: 'copy', label: () => 'Copy Matrix id', run: person => navigator.clipboard.writeText(person.id)}),
-  personActionsFacet.of({
-    id: 'remove', label: ({invited}) => (invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: (person, {allowed}) => allowed.remove(person),
-    run: async (person, {chat, room}) => {
+  actionsFacet.of({about: 'person', id: 'copy-person-id', label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
+  actionsFacet.of({
+    about: 'person', id: 'remove', label: ({person}) => (person.invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
+    run: async ({person, chat, room}) => {
       if (!person.invited && !confirm(`Remove ${person.name} (${person.id}) from “${room.name}”?`)) return
       await chat.people.remove(room.id, person.id)
     },
   }),
-  roomMenuFacet.of({id: 'leave', label: () => 'Leave', destructive: true, applies: room => !room.invited, run: leave}),
+  actionsFacet.of({about: 'room', id: LEAVE, label: 'Leave', destructive: true, applies: ({room}) => !room.invited, run: leave}),
 ]

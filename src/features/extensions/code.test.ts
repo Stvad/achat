@@ -1,6 +1,8 @@
 import fc from 'fast-check'
-import {expect, it} from 'vitest'
-import {countLines, readClaims, seen} from './code'
+import {describe, expect, it} from 'vitest'
+import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {countLines, seen} from './code'
+import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
   ['a\u202eb', ['a', {unseen: 'U+202E'}, 'b']], ['\u200bx', [{unseen: 'U+200B'}, 'x']], ['a\u00a0b', ['a', {unseen: 'U+00A0'}, 'b']],
@@ -29,4 +31,54 @@ it('reads the name and description from the first comment only', () => {
 it('keeps claims short and plain', () => {
   expect(readClaims(`/** @name ${'a'.repeat(61)}\n@description \u202e\u2066evil\u200b */`)).toEqual({name: `${'a'.repeat(60)}…`, description: 'evil'})
   expect(readClaims('/** @name \u202e */').name).toBeNull()
+})
+
+/** The only one, if there's just one. */
+const findExtension = (text: string) => { const all = extensionsIn(text); return all.length === 1 ? all[0] : null }
+
+describe('finding an extension in a message', () => {
+  const code = '/**\n * @name Big\n */\nexport default ({change}) =>\n  change(1)\n// End'
+  const block = (text: string, language = '', fence = '```') => `${fence}${language}\n${text}\n${fence}`
+
+  it('finds it in a block of code, whatever is around it, also the way Claude quotes a session', () => {
+    expect(findExtension(`Here it is:\n${block(code, 'js')}\nI didn’t try it.`)).toBe(`${code}\n`)
+    expect(findExtension(`${block('const a = 1')}\nand\n${block(code)}`)).toBe(`${code}\n`)
+    expect(findExtension(quote(readable(`Here it is:\n\n${block(code, 'js')}`)))).toBe(`${code}\n`)
+    const inside = code.replace('change(1)', '`\n```\n`')
+    for (const fence of ['````', '~~~']) expect(findExtension(block(inside, '', fence))).toBe(`${inside}\n`)
+    expect(findExtension(block(code).replace(/^/gm, '  ').replaceAll('\n', '\r\n'))).toBe(`${code}\n`)
+  })
+
+  it('finds none that was cut off on the way, which ends in a block as well', () => {
+    const answer = `Here it is:\n\n${block(code)}`
+    for (let end = 0; end < answer.length - 7; end++) expect(findExtension(quote(readable(answer.slice(0, end)))), answer.slice(0, end)).toBeNull()
+  })
+
+  it('takes no time for a long message that was made to be slow', () => {
+    const started = performance.now()
+    for (const line of ['```a', '~~~', '│ ```', '@name ```']) findExtension(`@name\n${`${line}\n`.repeat(12_000)}`)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('leaves the code’s own marks alone, quoted or not', () => {
+    const marked = code.replace('change(1)', 'change(`\n> a\n│ b\n> │ c\n`)')
+    expect(findExtension(block(marked))).toBe(`${marked}\n`)
+    expect(findExtension(quote(readable(block(marked))))).toBe(`${marked}\n`)
+    expect(findExtension(block(marked).replace(/^/gm, '> '))).toBe(`${marked}\n`)
+  })
+
+  it('finds each of several, and none that goes on after the quotation it began in', () => {
+    const other = code.replace('Big', 'Small')
+    expect(extensionsIn(`${block(code)}\n${quote(block(other))}\n${block(code)}`)).toEqual([`${code}\n`, `${other}\n`, `${code}\n`])
+    expect(extensionsIn(`${quote(`\`\`\`\n${code.slice(0, -6)}`)}\n// End\n\`\`\``)).toEqual([])
+  })
+
+  it('tells what a message says itself from what it quotes', () => {
+    expect(besidesQuotes(`${quote('Here it is')}\n@ann:x asked for this.`)).toBe('@ann:x asked for this.')
+    expect([besidesQuotes('Just words'), besidesQuotes(quote('Only that'))]).toEqual([null, null])
+  })
+
+  it('finds none in other code, in words, or where a block doesn’t end', () => {
+    for (const text of [block('const a = 1'), code, `\`\`\`\n${code}`, `\`${code}\``, block(code.replace('@name', '@nome')), block(code.replace('// End', '')), '']) expect(findExtension(text)).toBeNull()
+  })
 })

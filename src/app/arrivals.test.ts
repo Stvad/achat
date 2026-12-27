@@ -18,7 +18,8 @@ it('tells of each new message in its room, only what’s in it, until it’s ove
   const {engine, emit} = fakeEngine({})
   const chat = {arrivals: createArrivals({engine} as unknown as ChatCore)}
   const [here, own, last] = [vi.fn(), vi.fn(), vi.fn()]
-  const layers = createLayers(resolveFacetRuntimeSync([newMessagesFacet.of({id: 'fails', hear: () => { throw new Error('no') }}), newMessagesFacet.of({id: 'own', hear: own})]))
+  const changes = (arrival: Arrival) => { arrival.text = 'made up' }
+  const layers = createLayers(resolveFacetRuntimeSync([newMessagesFacet.of({id: 'fails', hear: () => { throw new Error('no') }}), newMessagesFacet.of({id: 'changes', hear: changes}), newMessagesFacet.of({id: 'own', hear: own})]))
   const guard = createGuard({onlyIn: ROOM, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   layers.set('one', {kind: 'room', rooms: [ROOM]}, bring(({newMessagesFacet: arrivals}) => arrivals.of({id: 'one', hear: async (...given) => {
     here(...given)
@@ -32,6 +33,7 @@ it('tells of each new message in its room, only what’s in it, until it’s ove
   hear({room_id: OTHER, event_id: '$2'})
   hear({event_id: null})
   expect(here.mock.calls).toEqual([[{roomId: ROOM, eventId: '$1', senderId: '@bob:x', text: 'hello', mention: false} satisfies Arrival]])
+  expect(own.mock.calls[0][0], 'whatever the one before it did').toEqual({roomId: ROOM, eventId: '$1', senderId: '@bob:x', text: 'hello', mention: false})
   expect([own, last].map(each => each.mock.calls.map(([{eventId}]) => eventId as string))).toEqual([['$1', '$2'], ['$1', '$2']])
   await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.any(String), new Error('later')))
   stop()

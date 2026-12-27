@@ -1,0 +1,203 @@
+import {act, type ReactNode} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider, composersOf, RoomProvider} from '@/app/context'
+import {actionsFacet, change, panelsFacet, shortcutKeysFacet, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {createGuard} from '@/app/extensions/guard'
+import {createLayers} from '@/app/extensions/layers'
+import type {Extensions} from '@/app/extensions/running'
+import {MessageList} from '@/app/MessageList'
+import {RoomList} from '@/app/RoomList'
+import {roomHref} from '@/app/route'
+import {Shortcuts} from '@/app/shortcuts'
+import {focusRow} from '@/app/shortcuts/focus'
+import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {peopleFeature} from './people'
+
+// Whoever changes an action changes it wherever it's reached. So nothing may hold on to the one from before.
+
+const ROOM = '!a:x'
+const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderName: 'B', sentAt: 1, body: 'hello', status: 'sent'} as Message
+const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, preview: '', topic: ''} as unknown as RoomSummary
+const done = vi.fn<(what: string) => void>()
+const nobody = () => false
+const chat = {
+  subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], outbox: {failed: () => []},
+  drafts: createDevice().reopen(), joining: {leave: async () => done('left')},
+  people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
+} as unknown as ChatApi
+const all = [
+  peopleFeature,
+  actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', run: () => done('thanked')}),
+  change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, label: 'Thank them', run: at => { done('before'); return thank.run(at) }})),
+  change(actionsFacet, 'leave', (leave: RoomAction) => ({...leave, label: 'Go', run: at => { done('before'); return leave.run(at) }})),
+]
+const runtime = resolveFacetRuntimeSync(all)
+const About = runtime.read(panelsFacet).find(({id}) => id === 'about')!.Component
+
+let root: Root
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('confirm', () => true)
+  done.mockClear()
+  location.hash = roomHref(ROOM)
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  document.body.replaceChildren()
+  extensions = null
+  vi.unstubAllGlobals()
+})
+let extensions: Extensions | null = null
+const show = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomProvider value={ROOM}>{what}</RoomProvider></AppProvider>))
+/** In the list, which isn't in any conversation. */
+const showList = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={null} /></AppProvider>))
+const press = (name: string) => act(async () => [...document.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent).startsWith(name))!.click())
+const showMessages = () => show(<><section className="conversation"><div className="timeline"><ol><MessageList roomId={ROOM} messages={[message]} /></ol></div></section><Shortcuts /></>)
+const row = () => document.querySelector<HTMLElement>('.message')!
+
+it('from the menu of a message', async () => {
+  await showMessages()
+  await press('Message options')
+  await press('Thank them')
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+})
+
+it('with a swipe', async () => {
+  await showMessages()
+  const touch = (type: string, clientX: number) => act(async () => void row().dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX, clientY: 100})))
+  await touch('pointerdown', 100)
+  await touch('pointermove', 130)
+  await touch('pointermove', 260)
+  await touch('pointerup', 260)
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+})
+
+it('with a swipe also if the menu doesn’t have it', async () => {
+  const quiet = change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, notIn: ['menu'] as const}))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, quiet])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
+  expect(row().dataset.swipeIcon).toBe('♥')
+  expect(document.querySelector('[aria-label="Message options"]')).toBeNull()
+})
+
+it('writes where the cursor is, also from a menu', async () => {
+  const writes = actionsFacet.of({about: 'message', id: 'say', label: 'Say', run: ({write}) => write('and ')})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, writes])}>
+    <section className="conversation"><ol><MessageList roomId={ROOM} messages={[message]} /></ol><footer className="composer"><textarea defaultValue="you me" /></footer></section>
+  </AppProvider>))
+  document.querySelector('textarea')!.setSelectionRange(4, 4)
+  await press('Message options')
+  await press('Say')
+  expect(document.querySelector('textarea')!.value).toBe('you and me')
+})
+
+it('does nothing late in a conversation that someone went to since', async () => {
+  let go = () => {}
+  const translates = actionsFacet.of({about: 'message', id: 'translate', label: 'Translate', swipeIcon: 'T', run: async ({write, open, show: open2}) => {
+    await new Promise<void>(resolve => { go = resolve })
+    write('translated')
+    open(roomHref(ROOM))
+    open2({label: 'Translated', Component: () => null})
+  }})
+  const changed = resolveFacetRuntimeSync([...all, translates])
+  const composers = composersOf(chat)
+  const Room = ({id}: {id: string}) => <section key={id} className="conversation"><ol>{id === ROOM && <MessageList roomId={ROOM} messages={[message]} />}</ol><footer className="composer"><textarea key={id} data-room={id} /></footer></section>
+  const showIn = (id: string) => act(async () => root.render(<AppProvider chat={chat} runtime={changed}><Room key={id} id={id} /><Shortcuts /></AppProvider>))
+  const swipe = async () => {
+    for (const [type, clientX] of [['pointerdown', 100], ['pointermove', 130], ['pointermove', 260], ['pointerup', 260]] as const) {
+      await act(async () => void row().dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX, clientY: 100})))
+    }
+  }
+  const choose = async () => {
+    await press('Message options')
+    await press('Translate')
+  }
+  for (const reach of [choose, swipe]) {
+    location.hash = roomHref(ROOM)
+    await showIn(ROOM)
+    await reach()
+    location.hash = roomHref('!b:x')
+    await showIn('!b:x')
+    await act(async () => go())
+    expect(document.querySelector('textarea')!.value).toBe('')
+    expect(composers.read(ROOM).text.trim()).toBe('translated')
+    expect(location.hash).toBe(roomHref('!b:x'))
+    expect(document.querySelector('dialog[aria-label=Translated]')).toBeNull()
+    composers.setText(ROOM, '')
+  }
+})
+
+it('with keys', async () => {
+  await showMessages()
+  focusRow(row())
+  const event = new KeyboardEvent('keydown', {key: 't', code: 'KeyT', bubbles: true, cancelable: true})
+  Object.defineProperty(event, 'isTrusted', {value: true})
+  await act(async () => void row().dispatchEvent(event))
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+})
+
+it('with keys that someone gave to what’s about a conversation, for the one on the screen', async () => {
+  const keys = shortcutKeysFacet.of({id: 'leave', keys: 'Mod+J'})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, keys])}><Shortcuts /></AppProvider>))
+  const event = new KeyboardEvent('keydown', {key: 'j', code: 'KeyJ', ctrlKey: true, bubbles: true, cancelable: true})
+  Object.defineProperty(event, 'isTrusted', {value: true})
+  await act(async () => void document.body.dispatchEvent(event))
+  expect(done.mock.calls.flat()).toEqual(['before', 'left'])
+})
+
+it('shows what it opens also from a menu, once that’s closed', async () => {
+  const opens = actionsFacet.of({about: 'message', id: 'more', label: 'More', run: ({show: open}) => open({label: 'More of it', Component: () => <p>here</p>})})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, opens])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol><Shortcuts /></AppProvider>))
+  await press('Message options')
+  await press('More')
+  expect([...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))).toEqual(['More of it'])
+})
+
+it('without a menu where nothing would be in it', async () => {
+  const only = actionsFacet.of({about: 'room', id: 'count', label: 'Count', notIn: ['menu'], keys: 'F8', run: () => {}})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(only)}><RoomList selected={null} /></AppProvider>))
+  expect(document.querySelector('[aria-label="Options for Lake"]')).toBeNull()
+})
+
+it('from the menu of a conversation', async () => {
+  await showList()
+  await press('Options for Lake')
+  await press('Go')
+  expect(done.mock.calls.flat()).toEqual(['before', 'left'])
+})
+
+it('with a button of its own', async () => {
+  await show(<About roomId={ROOM} argument={null} onClose={() => {}} />)
+  await press('Leave this room')
+  expect(done.mock.calls.flat()).toEqual(['before', 'left'])
+})
+
+const leaves = () => [...document.querySelectorAll('button')].filter(({textContent}) => ['Go', 'Leave this room'].includes(textContent)).length
+it('also if an extension changes it only in that conversation, in the list as well as inside', async () => {
+  const layers = createLayers(runtime)
+  extensions = {layers, subscribe: () => () => {}, version: () => 0} as unknown as Extensions
+  const inBoth = async () => {
+    await show(<About roomId={ROOM} argument={null} onClose={() => {}} />)
+    const inside = leaves()
+    await showList()
+    const menu = document.querySelector<HTMLElement>('[aria-label="Options for Lake"]')
+    if (menu) await act(async () => menu.click())
+    return [inside, leaves()]
+  }
+  expect(await inBoth()).toEqual([1, 1])
+  const renames = (original: object) => ({...original, label: 'Leave this room'})
+  layers.set('words', {kind: 'person', rooms: [ROOM]}, {contributions: [], changes: [{point: actionsFacet, which: 'leave', how: renames, guard: createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), tell: () => {}}]})
+  await showList()
+  await press('Options for Lake')
+  expect([...document.querySelectorAll('dialog button')].map(({textContent}) => textContent)).toContain('Leave this room')
+  layers.drop('words')
+  const doesNotApply = (original: object) => ({...original, applies: () => false})
+  for (const [i, how] of [() => null, doesNotApply].entries()) {
+    layers.set(`${i}`, {kind: 'person', rooms: [ROOM]}, {contributions: [], changes: [{point: actionsFacet, which: 'leave', how, guard: createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), tell: () => {}}]})
+    expect(await inBoth()).toEqual([0, 0])
+    layers.drop(`${i}`)
+  }
+})

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
-import {readClaims} from '../src/features/extensions/code.ts'
+import {readClaims} from '../shared/extension.ts'
 import githubIssues from './github-issues.js'
 
 const {find} = githubIssues({textLinksFacet: {of: links => links}})

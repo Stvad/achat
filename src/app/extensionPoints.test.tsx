@@ -1,15 +1,15 @@
 import {describe, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {messageActionsFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer} from './extensionPoints'
+import {change, messageRenderersFacet, openToOf, panelsFacet, pickRenderer, wishesFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
 import {POINTS} from './extensions/offer'
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', transactionId: null, roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, linked: [], threadId: null, thread: null, seenBy: [], status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id
@@ -40,23 +40,19 @@ it('leaves out a contribution that can’t judge a message, instead of failing',
   const broken = () => { throw new Error('unexpected content') }
   const runtime = resolveFacetRuntimeSync([features,
     messageRenderersFacet.of({id: 'broken', matches: broken, Component: () => null}),
-    messageActionsFacet.of({id: 'broken', label: 'Broken', applies: broken, run: () => {}}),
-    messageActionsFacet.of({id: 'fine', label: 'Fine', run: () => {}}),
   ])
   const theirs = message({kind: 'm.image'})
   expect(pickRenderer(runtime.read(messageRenderersFacet), theirs)?.id).toBe('image')
-  const no = () => false
-  const chat = {changes: {canEdit: no, canDelete: no}, outbox: {canRetry: no, canDrop: no}, replies: {canReply: no}, threads: {here: null}} as unknown as ChatApi
-  expect(pickActions(runtime.read(messageActionsFacet), theirs, chat).map(({id}) => id)).toEqual(['fine'])
 })
 
 const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 
 it('has a point that says who may use it for everything features contribute, with the parts it says', () => {
-  const runtime = resolveFacetRuntimeSync(features)
+  const runtime = resolveFacetRuntimeSync([features, change(panelsFacet, 'about', about => about)])
   const points = new Map(Object.values(POINTS).map(point => [point.id, point]))
-  expect(runtime.facetIds().filter(id => !points.has(id))).toEqual([])
-  for (const id of runtime.facetIds()) {
+  const ids = runtime.facetIds().filter(id => id !== wishesFacet.id) // that one changes what's in the points
+  expect(ids.filter(id => !points.has(id))).toEqual([])
+  for (const id of ids) {
     for (const {value} of runtime.contributionsById(id)) {
       const item = {...value as {id: string}, fixed: undefined}
       const checked = points.get(id)!.check(item, guard, value)
@@ -65,13 +61,13 @@ it('has a point that says who may use it for everything features contribute, wit
   }
 })
 
-it('takes a change to anything that features contribute, unless it’s fixed', () => {
+it('takes a change to anything that features contribute, unless it’s fixed or closed', () => {
   const layers = createLayers(resolveFacetRuntimeSync(features))
-  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true}) => ({point, id, fixed})))
+  const all = Object.values(POINTS).flatMap(point => layers.read(point).map((item: {id: string; fixed?: true}) => ({point, id: item.id, closed: item.fixed || openToOf(point, item) === 'none'})))
   const problems: string[] = []
-  layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
+  layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, which: id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
   Object.values(POINTS).forEach(point => layers.read(point))
-  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed ? [`“${id}” can’t be changed.`] : [])).toSorted())
+  expect(problems.toSorted()).toEqual(all.flatMap(({id, closed}) => (closed ? [`“${id}” can’t be changed.`] : [])).toSorted())
 })
 
 it('doesn’t let an extension take away the page where it’s switched off', () => {
@@ -79,7 +75,7 @@ it('doesn’t let an extension take away the page where it’s switched off', ()
   const layers = createLayers(resolveFacetRuntimeSync(features))
   layers.set('one', {kind: 'person', rooms: null}, {
     contributions: [panelsFacet.of({id: 'extensions', title: 'Nothing here', Component: () => null})],
-    changes: [{point: panelsFacet, id: 'extensions', how: () => null, guard, tell: () => {}}],
+    changes: [{point: panelsFacet, which: 'extensions', how: () => null, guard, tell: () => {}}],
   })
   expect(layers.read(panelsFacet, '!a:x').find(({id}) => id === 'extensions')?.title).toBe('Extensions')
   warn.mockRestore()

@@ -1,5 +1,5 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {messageActionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref} from '@/app/route'
 import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
@@ -46,14 +46,14 @@ const News = ({roomId}: {roomId: string}) => {
 /** Ways into a thread. The shell shows it (`src/app/RoomView.tsx`). */
 export const threadsFeature = [
   messageExtrasFacet.of({fixed: true, id: 'thread-replies', place: 'below', Component: Replies}),
-  messageActionsFacet.of({
-    id: 'reply-in-thread', label: 'Reply in a thread', keys: ['t', 'ArrowRight'], applies: (message, chat) => chat.threads.here === null && chat.replies.canReply(message),
-    run: ({roomId, eventId}) => { location.hash = threadHref(roomId, eventId!) },
+  actionsFacet.of({
+    about: 'message', id: 'reply-in-thread', label: 'Reply in a thread', keys: ['t', 'ArrowRight'], applies: ({message, chat}) => chat.threads.here === null && chat.replies.canReply(message),
+    run: ({message: {roomId, eventId}}) => { location.hash = threadHref(roomId, eventId!) },
   }),
   roomActionsFacet.of({id: 'thread-news', Component: News}),
-  shortcutsFacet.of({
-    id: 'threads', label: 'Threads of the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+T',
-    run: ({roomId, open}) => open(panelHref(roomId!, LIST)),
+  actionsFacet.of({
+    about: 'openRoom', id: 'threads', label: 'Threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
+    run: ({roomId, open}) => open(panelHref(roomId, LIST)),
   }),
   panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
 ]

@@ -1,11 +1,12 @@
 // What an extension can do besides links: add, wrap, change and switch off, and break without harm.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {menuOf, openRoom} from './fixture.mjs'
+import {menuOf, OLD_EXTENSION, openRoom, until} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
+const EVENING = readFileSync('extensions/evening.js', 'utf8')
 const SENDS = `/** @name Sends */
-export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
+export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
   const later = () => new Promise(resolve => setTimeout(resolve, 1000))
   // Once, before anything is pressed: while what somebody pressed goes on, it may send.
   let hasTried = false
@@ -29,7 +30,7 @@ export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h,
         h('button', {ref: button, onClick: () => void send('code pressed')}, 'Pressed by code'),
         h('form', {ref: form, onSubmit: event => { event.preventDefault(); send('code submitted') }}))
     }}),
-    messageActionsFacet.of({id: 'sends/slowly', label: 'Say it slowly', run: async ({roomId}, {chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
+    actionsFacet.of({about: 'message', id: 'sends/slowly', label: 'Say it slowly', run: async ({message: {roomId}, chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
   ]
 }`
 const BREAKS = `/** @name Breaks */
@@ -86,9 +87,32 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   assert.equal(await page.locator('.message', {hasText: 'nobody asked'}).count(), 0)
   step('one sends when it’s told to, also after a wait, and never by itself')
 
+  await put('before', OLD_EXTENSION)
+  await turnOn('From before', 'messageActionsFacet is now actionsFacet')
+  await page.reload()
+  await page.getByText('Questions so far: 2').waitFor()
+  assert.equal(await page.getByText('Still here').count(), 0)
+  await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).waitFor()
+  await page.keyboard.press('Escape')
+  step('one that uses an old name says what to write instead, and all else goes on, also after a restart')
+
   await put('breaks', BREAKS)
   await turnOn('Breaks', 'couldn’t be drawn')
   await message.waitFor()
   await page.getByText('Questions so far: 2').waitFor()
   step('one that can’t draw is taken out, and the messages and the other extension stay')
+
+  const colourOf = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
+  const before = await colourOf('body')
+  await put('evening', EVENING)
+  await turnOn('Evening', /^On\.$/)
+  await until('the new colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
+  assert.equal(await colourOf('body'), before, 'only in the room')
+  await shot('theme')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
+  await shot('theme-dark')
+  const said = await page.locator('.encryption').evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(said, ['rgb(233, 231, 225)', 'rgb(31, 33, 35)'], 'whether it’s encrypted stays readable, whatever the colours')
+  step('one gives the room other colours, for light and dark, and leaves the rest as it was')
 }
