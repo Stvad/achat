@@ -56,7 +56,6 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await away()
   step('it stays inside the conversation, and over the day at its top')
   await page.setViewportSize({width: 1200, height: 760})
-
   await until('no bar without the mouse', async () => await bar.count() === 0)
   await inConversation(page, 'the old map').hover()
   await bar.waitFor()

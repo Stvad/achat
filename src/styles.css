@@ -122,7 +122,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .mine > .bubble { background: var(--mine); }
 .more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
 .more:focus-visible { opacity: 1; }
-@media (hover: hover) { .message:hover .more { opacity: 1; } }
+/* A mouse has it in the bar. By itself it would be where the bar has an emoji a moment later. */
+.bubble .more:not(:focus-visible) { pointer-events: none; }
 /* From near the bubble's right end to the conversation's. The bar begins at the left of it, so that it covers few words, or goes over it to
    the left if it's wider. */
 .message-bar-place { --most: calc(100cqw - 2rem - var(--beside, 0px)); position: absolute; z-index: 2; top: -1.55rem; left: calc(100% - 2.5rem); right: calc(100% - var(--most)); display: flex; flex-direction: row-reverse; pointer-events: none; }

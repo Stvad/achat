@@ -8,6 +8,7 @@ import {AppProvider, RoomProvider} from './context'
 import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
 import {MessageList} from './MessageList'
 import {roomHref} from './route'
+import {SECOND_TAP_MS} from './settled'
 import {Shortcuts} from './shortcuts'
 import {focusRow} from './shortcuts/focus'
 import {shellShortcuts} from './shortcuts/shell'
@@ -45,7 +46,7 @@ let at = 0
 /** `still`: what's under the mouse has moved, and not the mouse. */
 const point = (what: string, {still = false, ...more}: PointerEventInit & {still?: boolean} = {}) =>
   act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: still ? at : ++at, ...more})))
-const leave = () => act(async () => void page.querySelector('[data-id=one]')!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
+const leave = (id = 'one') => act(async () => void page.querySelector(`[data-id=${id}]`)!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
 const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({textContent}) => textContent)
 
 it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
@@ -73,8 +74,26 @@ it('comes only when a hand moves the mouse there, or a double click could be for
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble', {still: true})
   expect(inBar()).toEqual([])
+  await point('.timeline')
+  await point('[data-id=two] .bubble', {still: true})
+  expect(inBar(), 'it came to rest somewhere else').toEqual([])
   await point('[data-id=two] .bubble')
   expect(inBar()[0]).toBe('two')
+})
+
+it('doesn’t come up while a hand trembles between two clicks', async () => {
+  const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', screenX: at})))
+  await point('.timeline')
+  await click()
+  await point('[data-id=two] .bubble')
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble', {screenX: at += 20})
+  expect(inBar()[0], 'on its way elsewhere').toBe('two')
+  await leave('two')
+  await click()
+  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS))
+  await point('[data-id=two] .bubble')
+  expect(inBar()[0], 'later').toBe('two')
 })
 
 it('isn’t for a finger, nor while text is being selected, nor over the name and what else is around the message', async () => {
