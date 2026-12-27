@@ -2,7 +2,8 @@
 // Whether what one engine has stored survives another one: a login that goes through the old engine, the new one, the
 // old one and the new one again (scripts/browser/stored-login.scenario.mjs). Ends with `stored-login: PASS` or `FAIL`.
 //   pnpm test:stored-login <old engine-….tar.gz> <new engine-….tar.gz> [chromium|webkit]...
-// Both run in the app of this checkout. The engine that was in place is there again afterwards.
+// Both run in the app of this checkout. The engine that was in place is there again afterwards; if this is interrupted,
+// `pnpm engine:fetch` puts it back.
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
@@ -29,19 +30,20 @@ const build = (which, bundle) => {
     .replace(/(<meta name="older-engines" content=")[^"]*/, `$1${older}`))
 }
 
-let passed = false
+let [isBack, passed] = [false, false]
 try {
   if (existsSync(GENERATED)) cpSync(GENERATED, before, {recursive: true})
   try {
     build('old', old)
     build('new', next)
   } finally {
-    rmSync(GENERATED, {recursive: true, force: true})
-    if (existsSync(before)) cpSync(before, GENERATED, {recursive: true})
+    if (existsSync(before)) putInPlace(readFileSync(join(before, '.bundle'), 'utf8'), staging => cpSync(before, staging, {recursive: true}))
   }
+  isBack = true
   passed = spawnSync('node', ['scripts/browser-test.mjs', ...browsers, '--only', 'stored-login'], {stdio: 'inherit', env: {...process.env, STORED_LOGIN: folder}}).status === 0
 } finally {
-  rmSync(folder, {recursive: true, force: true})
+  if (isBack) rmSync(folder, {recursive: true, force: true})
+  else console.error(`stored-login: the engine that was in place before is in ${before}`)
   console.log(`stored-login: ${passed ? 'PASS' : 'FAIL'}`)
 }
 process.exitCode = passed ? 0 : 1
