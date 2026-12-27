@@ -307,6 +307,18 @@ it('counts only an extension’s own time against it, not that of what it change
   vi.restoreAllMocks()
 })
 
+it('doesn’t go on listing keys by achat’s words once an extension gave the action others', () => {
+  const search = actionsFacet.of({...action('search', 'Search'), listedAs: 'Search. Again: the browser’s own'})
+  const listedAs = (how: (original: object) => object) => {
+    const layers = startWithAll(search)
+    layers.set('one', theirs, {contributions: [], changes: [change('search', how)]})
+    return (layers.read(actionsFacet, ROOM).find(({id}) => id === 'search') as MessageAction).listedAs
+  }
+  expect(listedAs(relabel('Search the wiki'))).toBeUndefined()
+  expect(listedAs(original => ({...original, label: 'Search the wiki', listedAs: 'The wiki'}))).toBe('The wiki')
+  expect(listedAs(original => ({...original, run: () => {}}))).toBe('Search. Again: the browser’s own')
+})
+
 it('counts it against an extension if it asks the same again and again', () => {
   const onSlow = vi.fn()
   let now = 0

@@ -24,6 +24,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
@@ -171,6 +172,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const lastSaid = createLastSaid(core, () => {
+    shownRooms = null
+    void changed()
+  })
+  const summaryOf = (room: RoomListItemView) => {
+    const said = lastSaid.addTo(room, summary(room))
+    return news.addTo(said, lastSaid.from(room.room_id))
+  }
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
@@ -209,7 +218,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
-  const withNews = (room: RoomListItemView) => news.addTo(summary(room), room.latest_event && !room.latest_event.own ? room.latest_event.event_id : null)
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
@@ -219,10 +227,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(withNews)),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? handOut(withNews(room)) : null
+      return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
@@ -262,6 +270,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       roomList.stop()
       reading.stop()
       news.stop()
+      lastSaid.stop()
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()

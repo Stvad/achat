@@ -177,6 +177,10 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
         })
         return {roots, next_batch: null}
       }),
+      // For what the room list shows. The first messages are always there, so that nothing has to be loaded for it.
+      events: async ({room_id, limit}: {room_id: Room; limit: number}) => all.filter(({id, room, threadId, locked}) => room === room_id && !locked && (engineHas.has(id) || threadId === null)).toReversed().slice(0, limit)
+        .map(({id, mine, kind, threadId}) => ({event_id: id, sender: mine ? ME : '@b:x', content: deleted.has(id) ? {} : {msgtype: kind === 'step' ? 'm.notice' : 'm.text', ...(threadId && {'m.relates_to': {rel_type: 'm.thread'}})}})),
+      eventItems: async ({event_ids: ids}: {event_ids: string[]}) => all.filter(({id}) => ids.includes(id)).map(itemOf),
       eventSource: ({event_id}: {event_id: string}) => {
         const {at, threadId} = all[indexOf(event_id)]
         return later(() => ({source: JSON.stringify({origin_server_ts: at, content: threadId ? {'m.relates_to': {rel_type: 'm.thread', event_id: threadId}} : {}})}))
@@ -295,7 +299,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
 
     const chat = createEngineChat(world.engine, {userId: ME, deviceId: 'D'})
     world.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: ROOMS.map(summary)}]})
-    /** What a room's preview shows: the newest that the engine has, in a thread or not. */
+    /** The newest that the engine has, in a thread or not. */
     const newestIn = (room: Room) => world.all.findLast(one => one.room === room && world.engineHas.has(one.id) && !world.deleted.has(one.id))
     const list = (unreadInRoom: number) => world.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: ROOMS.map(room => {
       const newest = newestIn(room)
@@ -307,7 +311,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
       const newest = JSON.stringify(ROOMS.map(newestIn))
       if (newest !== listedNewest) list(0)
       listedNewest = newest
-      return chat.rooms().map(({newOnlyInThreads}) => newOnlyInThreads)
+      return chat.rooms()
     }
     let shown: Room | null = 'a'
     /** The last that was marked read here. An earlier try can have failed, and then the server decides. */
@@ -426,16 +430,28 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     }
     await world.answerAll(settle)
 
-    const check = (listWasOpened: boolean) => {
+    /** Beside its id there's only "You: ". */
+    const shownIn = (room: Room) => world.all.find(({id}) => id === chat.room(room)!.preview.split(' ').at(-1))
+    const check = async (listWasOpened: boolean) => {
+      const listAgain = async (unreadInRoom: number) => {
+        list(unreadInRoom)
+        for (let i = 0; i < 3; i++) { // what the list shows of a room is looked up when somebody asks for it
+          chat.rooms()
+          await settle()
+        }
+      }
+      listIfChanged()
+      await settle()
       const before = listIfChanged()
-      list(0)
-      expect(chat.rooms().map(({newOnlyInThreads}) => newOnlyInThreads), 'it was listed before all was known').toEqual(before)
-      list(1)
+      await listAgain(0)
+      // Which message is shown can change with that: src/chat/lastSaid.ts isn't told of an edit that makes an answer of a step.
+      chat.rooms().forEach(({preview, newOnlyInThreads}, i) => preview === before[i].preview && expect(newOnlyInThreads, 'it was listed before all was known').toBe(before[i].newOnlyInThreads))
+      await listAgain(1)
       for (const room of ROOMS) expect(chat.room(room)!.newOnlyInThreads, `something in ${room} itself is new`).toBe(0)
-      list(0)
+      await listAgain(0)
       const canTell = (room: Room, newest: Said) => room !== QUIET || newest.mine || world.loaded(room).includes(newest) || newest.id === readIn[room]
       for (const room of ROOMS) {
-        const newest = newestIn(room)
+        const newest = shownIn(room)
         if (newest && !canTell(room, newest)) continue
         if (!newest || newest.threadId === null || newest.mine) expect(chat.room(room)!.newOnlyInThreads, `the preview of ${room} isn’t new`).toBe(chat.threads.unread(room))
       }
@@ -483,7 +499,8 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         if (canAllBeRead && fresh.every(one => loaded.includes(one))) expect(unread, `nothing can be missing in ${why}`).toBeLessThanOrEqual(answers.length)
         expect(unread, why).toBeLessThanOrEqual(fresh.length)
         expect(news?.notifying ?? 0, why).toBe(fresh.filter(notifies).length)
-        const newest = newestIn(room)
+        const newest = shownIn(room)
+        // Of what comes after it, there's only what a program said in passing.
         if (newest?.threadId !== threadId) continue
         const {newOnlyInThreads} = chat.room(room)!
         // Nothing comes after it, so if anything in its thread is new, it is too, whatever its time says.
@@ -496,11 +513,11 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     }
     expect(world.readInRoom, 'reading a room reads nothing in its threads').toEqual([])
     expect(chat.threads.settled()).toBe(true)
-    check(false)
+    await check(false)
     // Somebody opens the list of threads.
     for (const room of ROOMS) chat.threads.list(room).catch(() => {})
     await world.answerAll(settle)
-    check(true)
+    await check(true)
     // Somebody marks all of it as read, more than once if the clocks are wrong and the room hasn't shown the replies.
     world.receiptsArrive(true)
     const threads = ROOMS.flatMap(room => THREADS[room].map(threadId => ({room, threadId})))

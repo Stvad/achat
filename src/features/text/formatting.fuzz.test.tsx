@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import {toOutgoing} from '../../../shared/markdown'
+import {inWords} from '@/chat/words'
 import {fuzz} from '@/fuzz.testing'
 import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
@@ -42,6 +43,22 @@ const {html: soup} = fc.letrec<{html: string; node: string}>(tie => ({
 fuzz('draws nothing of a stranger’s HTML but harmless formatting', 400, fc.property(soup, html => {
   checkSafe(draw(html))
   for (const {userId, text} of mentionsOf(html)) expect([userId[0], text !== '']).toEqual(['@', true])
+}))
+
+// The one word that somebody may have hidden, in HTML spelled as oddly as a parser allows.
+const SECRET = 'butler'
+const spelled = (name: string) => fc.array(fc.boolean(), {minLength: name.length, maxLength: name.length}).map(upper => [...name].map((letter, i) => (upper[i] ? letter.toUpperCase() : letter)).join(''))
+const hiding = fc.tuple(fc.oneof(spelled('span'), tag), fc.oneof({weight: 3, arbitrary: spelled('data-mx-spoiler')}, fc.constantFrom('hidden', 'class', 'data-mx-spoiler-x')), fc.constantFrom('', '=""', '=x', ' = "why"', "='>'", '/'), fc.constantFrom(' ', '\n', '\t', '/', '  '), soup, fc.boolean())
+  .map(([name, attribute, value, space, around, closed]) => `<${name}${space}${attribute}${value}>${SECRET}${closed ? `</${name}>` : ''}${around}`)
+
+fuzz('says nothing in a few words that the chat hides, however it was hidden', 600, fc.property(soup, hiding, soup, fc.constantFrom('m.text', 'm.image', 'm.file'), (before, hidden, after, kind) => {
+  const html = before + hidden + after
+  const drawn = draw(html)
+  drawn.querySelectorAll('.spoiler').forEach(each => each.remove())
+  const isText = kind === 'm.text'
+  const words = inWords({kind, body: isText ? `the ${SECRET}` : 'x.jpg', caption: isText ? null : `the ${SECRET}`, attachment: null, content: {html}})
+  if (!drawn.textContent!.includes(SECRET)) expect(words).not.toContain(SECRET)
+  expect(words).not.toBe('')
 }))
 
 fuzz('takes nothing for mere words that is drawn as more, such as a list, whatever strangers wrote', 400, fc.property(soup, html => {

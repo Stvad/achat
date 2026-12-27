@@ -4,12 +4,11 @@ import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
-import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './extensionPoints'
+import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
+import {roomFiltersFacet, roomListButtonsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
-import {lineOf} from './roomLines'
 import {roomHref} from './route'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
@@ -27,17 +26,27 @@ const Badge = ({room}: {room: RoomSummary}) => {
 
 /** Everything takes a moment to be sent. */
 const PATIENCE_MS = 5000
-const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
-  const chat = useChat()
-  const hasMenu = useActionsIn(room.id, 'room').some(action => isInMenu(action) && doesApply(action, {room, chat}))
-  const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
-  // Someone may think it was sent, for example if the phone closed achat right then.
+/** What waits for the person there, if anything. Someone may think it was sent, for example if the phone closed achat right then. */
+const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
   const draft = useDraft(room.id).text.trim()
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
   const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
-  const waits = useLasting(room.unsent, PATIENCE_MS)
-  const {mark, text} = lineOf({room, draft, filesWait, draftInThread, failed, waits, selected})
+  const isLate = useLasting(room.unsent, PATIENCE_MS)
+  if (room.invited) return {text: 'You’re invited'}
+  if (failed !== undefined) return {label: 'Not sent', text: failed}
+  if ((draft || filesWait) && !isOpen) return {label: 'Draft', text: draft}
+  if (draftInThread !== undefined && !isOpen) return {label: 'Draft in a thread', text: draftInThread}
+  // After a restart, that's all that says so of one that the server has refused.
+  return room.unsent ? {...(isLate && {label: 'Not sent yet'}), text: room.preview} : null
+}
+const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
+  const chat = useChat()
+  const hasMenu = useActionsIn(room.id, 'room').some(action => isInMenu(action) && doesApply(action, {room, chat}))
+  const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
+  const waiting = useWaiting(room, selected)
+  const sources = useRoomFacet(roomWordsFacet, room.id)
+  const says = waiting ?? sources.reduceRight<RoomWords | null>((said, {words}) => said ?? words({room, isOpen: selected}), null)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -48,7 +57,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{mark && <><b>{mark}{text && ':'}</b> </>}{text}</span>
+        <span className="preview">{says?.label && <><b>{says.label}{says.text && ':'}</b> </>}{says?.text}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
@@ -108,7 +117,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const filter = filters.find(({id}) => id === filterId)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
-  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
+  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query, filter?.isLast), [rooms, filter, query])
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])

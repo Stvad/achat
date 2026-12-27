@@ -1,5 +1,4 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import type {Message} from '@/chat/api'
 import type {About, Action, Fixed, ShortcutKeys, Writing} from '../extensionPoints'
 import {bind, pick, pressed as having, type KeyAction} from './bind'
 import type {Press} from './keys'
@@ -15,9 +14,9 @@ const press = (keys: string): Press => {
   const [metaKey, altKey, shiftKey] = ['Mod', 'Alt', 'Shift'].map(part => parts.includes(part))
   return {key, code: `Key${key.toUpperCase()}`, metaKey, altKey, shiftKey, ctrlKey: false}
 }
-const JOINED = {room: () => ({invited: false})}
-const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, message: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
-const [ON_MESSAGE, WRITING] = [place({message: {} as Message}), place({writing: {} as Writing})]
+const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
+const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
+const [ON_MESSAGE, WRITING] = [place({messageId: 'one'}), place({writing: {} as Writing})]
 const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = []}: {main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
   const fixed = main.map((action): Action & Fixed => ({...action, about: 'app', fixed: true}) as Action & Fixed)
   const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, true)
@@ -84,6 +83,14 @@ it('keys for an id are for everything with it, whatever it’s about, as far as 
   const keysOf = (more: object) => setUp(both, more).all.map(({action, combinations}) => `${action.about} ${combinations.map(({key}) => key).join()}`).sort()
   expect(keysOf({roomKeys: [{id: 'leave', keys: 'F2'}]})).toEqual(['message F2', 'room F9'])
   expect(keysOf({keys: [{id: 'leave', keys: 'F2'}]})).toEqual(['message F2', 'room F2'])
+})
+
+it('keys that a person chose for an action aren’t for a room’s with the same id, unless that took its place', () => {
+  const [mute, theirs] = [shortcut('mute', undefined, about('room')), shortcut('mute', 'Mod+u', about('openRoom'))]
+  const keys = [{id: 'mute', keys: 'Mod+j'}]
+  expect(setUp([mute], {keys, room: [theirs]}).pressed('Mod+j')).toBe('mute')
+  expect(setUp([mute], {keys, room: [theirs]}).pressed('Mod+u')).toBe('mute of the room')
+  expect(setUp([], {keys, room: [theirs]}).pressed('Mod+j')).toBe('mute of the room')
 })
 
 it('a room’s come before the app’s for the same keys, and keys that someone chose before those a shortcut came with', () => {

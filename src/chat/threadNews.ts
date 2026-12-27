@@ -1,7 +1,7 @@
 import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
-import {isLocked, isMessage, repliesTo} from './message'
+import {isInPassing, isLocked, isMessage, repliesTo} from './message'
 import type {ReadUpTo} from './reading'
 
 /** What others wrote in a thread that hasn't been read. */
@@ -20,7 +20,7 @@ interface Reply {
   at: number
   notifying: boolean
   mention: boolean
-  /** Said in passing by a program (`m.notice`), such as each step of what @Claude does. Nobody has to have read it, so it isn't new. */
+  /** So it isn't new. */
   inPassing: boolean
 }
 
@@ -84,7 +84,7 @@ const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply
   thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
 const fromItem = (item: TimelineItemView): Reply[] => {
   const threadId = repliesTo(item)
-  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
+  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: isInPassing(item)}]
 }
 
 /** Whether a room has loaded all of a thread that came after something, and all of it can be read. */
@@ -330,14 +330,14 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const inRoom = (roomId: string): News => [...(news.get(roomId)?.values() ?? [])].reduce((sum, one) =>
     ({unread: sum.unread + one.unread, notifying: sum.notifying + one.notifying, mentions: sum.mentions + one.mentions}), NONE)
 
-  /** For the newest message of a room, if it's someone else's. Nothing comes after it, so in a thread with something new it's the last of that. */
+  /** For the message that a room's preview shows, if it's someone else's. Only what's said in passing comes after it, so in a thread with something new it's the last of that. */
   const isNewReply = ({id: roomId, notify}: RoomSummary, newest: string | null): boolean => {
     if (newest === null) return false
     const counted = repliesIn(roomId).find(({eventId}) => eventId === newest)
-    if (counted) return !counted.inPassing && of(roomId, counted.threadId).unread > 0
+    if (counted) return of(roomId, counted.threadId).unread > 0
     // The room can have it a moment before it's counted. It may turn out to be read.
     const item = itemsIn(roomId).find(({event_id}) => event_id === newest)
-    if (item) return fromItem(item).some(({inPassing}) => !inPassing)
+    if (item) return fromItem(item).length > 0
     // Nobody tells of a reply that doesn't notify, in a room that isn't open. Better to show words that were read than to hide new ones.
     return notify !== 'all' && newest !== lastRead.get(roomId)
   }
