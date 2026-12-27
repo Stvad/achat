@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {createJoining} from './joining'
 
@@ -50,8 +50,8 @@ it('makes no second group after one of them couldn’t be invited, and invites w
     throw new Error('their server doesn’t answer')
   })
   const invite = vi.fn(async () => null)
-  const state = [{type: 'm.room.create', state_key: '', sender: '@me:x'}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
-  const {group} = createJoining({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+  const stateOf = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const {group} = createJoining({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
   const holiday = {name: 'Holiday', people: [BEA, '@c:x'], encrypted: true}
   await expect(group(holiday)).rejects.toThrow('doesn’t answer')
   expect(await group(holiday)).toBe('!new:x')
@@ -61,6 +61,50 @@ it('makes no second group after one of them couldn’t be invited, and invites w
   expect(create).toHaveBeenCalledTimes(2)
 })
 
+describe('after making a group failed', () => {
+  const HOUR = 3_600_000
+  const setUp = (known: object[]) => {
+    vi.useFakeTimers({toFake: ['Date'], now: 100 * HOUR})
+    const made = new Map<string, number>()
+    const add = (id: string, at = Date.now()) => {
+      made.set(id, at)
+      known.push({room_id: id, name: 'Holiday', state: 'joined'})
+    }
+    const create = vi.fn(async () => { throw new Error('no connection') })
+    const invite = vi.fn(async () => null)
+    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
+    const {group} = createJoining({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+    return {add, invite, press: () => group({name: 'Holiday', people: [BEA], encrypted: false})}
+  }
+  afterEach(() => void vi.useRealTimers())
+
+  it('doesn’t take an old group for that one, which the list of rooms didn’t have yet', async () => {
+    const {add, invite, press} = setUp([])
+    await expect(press()).rejects.toThrow()
+    add('!old:x', HOUR)
+    await expect(press()).rejects.toThrow()
+    expect(invite).not.toHaveBeenCalled()
+  })
+
+  it('doesn’t take one for it that was made in another app later, however often it’s tried again', async () => {
+    const {add, invite, press} = setUp([])
+    await expect(press()).rejects.toThrow()
+    vi.setSystemTime(110 * HOUR)
+    add('!elsewhere:x')
+    vi.setSystemTime(120 * HOUR)
+    await expect(press()).rejects.toThrow()
+    await expect(press()).rejects.toThrow()
+    expect(invite).not.toHaveBeenCalled()
+  })
+
+  it('goes on with it although the clocks of the server and the device differ a little', async () => {
+    const {add, press} = setUp([])
+    await expect(press()).rejects.toThrow()
+    add('!new:x', Date.now() - 30_000)
+    expect(await press()).toBe('!new:x')
+  })
+})
+
 it('makes another group when somebody was left out after the first try, because they’re in that one already', async () => {
   const known: object[] = []
   const create = vi.fn(async () => {
@@ -68,7 +112,7 @@ it('makes another group when somebody was left out after the first try, because 
     if (create.mock.calls.length === 1) throw new Error('their server doesn’t answer')
     return '!2:x'
   })
-  const state = [{type: 'm.room.create', state_key: '', sender: '@me:x'}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const state = [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
   const {group} = createJoining({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')

@@ -5,7 +5,7 @@ import {toPerson} from './people'
 import {personIn} from './rooms'
 
 type Rpc = ChatCore['engine']['rpc']
-interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; content?: {membership?: unknown}}
+interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown}}
 const memberIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)
 
 /** Whether nobody would read what's written there to this person. Asked of the server, because the engine's memory may be
@@ -16,26 +16,37 @@ const isGone = async (rpc: Rpc, member: {room_id: string; user_id: string}): Pro
   return membership === 'leave'
 }
 
+/** How far the clocks of the server and the device may be apart. If it's more, trying again makes another group. */
+const CLOCKS_MS = 60_000
+
 /** A group can be there although making it failed: if only the answer got lost, or somebody couldn't be invited, which the
  *  server does last. Then trying again goes on with that one, unless there's somebody in it who isn't wanted any more. */
 const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['group'] => {
-  /** The rooms there were before making a group failed. */
-  let hadBefore: ReadonlySet<string> | null = null
+  /** When it failed since it last worked: from the start to the end of each try. */
+  const failed: {from: number; to: number}[] = []
+  /** Rather than one from long ago, or one that was made in another app since. */
+  const isFromThen = (at: unknown) => typeof at === 'number' && failed.some(({from, to}) => at > from - CLOCKS_MS && at < to + CLOCKS_MS)
   const findHalfMade = async (name: string, people: readonly string[], encrypted: boolean) => {
-    for (const {room_id} of rooms().filter(room => hadBefore && !hadBefore.has(room.room_id) && room.state === 'joined' && room.name === name)) {
+    for (const {room_id} of rooms().filter(room => failed.length && room.state === 'joined' && room.name === name)) {
       const state = await rpc.room_state.fullState({room_id}) as StateEvent[]
-      const isMine = state.some(({type, sender}) => type === 'm.room.create' && sender === userId)
+      const isMine = state.some(({type, sender, origin_server_ts: at}) => type === 'm.room.create' && sender === userId && isFromThen(at))
       const isForThem = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || id === userId || content?.membership === 'leave' || people.includes(id as string))
       if (isMine && isForThem && state.some(({type}) => type === 'm.room.encryption') === encrypted) return {room_id, state}
     }
     return null
   }
+  const create = async (request: Parameters<Rpc['rooms']['create']>[0]) => {
+    const from = Date.now()
+    return rpc.rooms.create(request).catch((error: unknown) => {
+      failed.push({from, to: Date.now()})
+      throw error
+    })
+  }
   return async ({name, people, encrypted}) => {
     const halfMade = await findHalfMade(name, people, encrypted)
-    hadBefore ??= new Set(rooms().map(({room_id}) => room_id))
     if (halfMade) for (const user_id of people) if (!memberIn(halfMade.state, user_id)) await rpc.rooms.invite({room_id: halfMade.room_id, user_id})
-    const roomId = halfMade?.room_id ?? await rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true})
-    hadBefore = null
+    const roomId = halfMade?.room_id ?? await create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true})
+    failed.length = 0
     return roomId
   }
 }
