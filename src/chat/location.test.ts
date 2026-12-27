@@ -531,8 +531,8 @@ it('says so about every kind of video that it can’t read', async () => {
 
 it.each(['webm', 'matroska'])('asks about a WebM or MKV only if it says something about a place, as one does that was made from a phone’s video (%s)', async kind => {
   const webm = (said: string) => new File([matroska(kind), 'x'.repeat(5e6), said, 'x'.repeat(5e6)], 'a')
-  for (const said of ['ENCODER', 'gPs', 'gPsx', 'GPs1', 'gPs3']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
-  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude', '<geo:lat>48.8582</geo:lat>', 'geo:long="2.2945"', '+4851.49+00217.67/', 'Exif\0\0MM\0*']) expect(await mayStillTell(webm(said)), said).toBe(true)
+  for (const said of ['ENCODER', 'gPs(1', 'gPs', 'gPsx', 'GPs1', 'gPs3']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
+  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude', '<geo:lat>48.8582</geo:lat>', 'geo:long="2.2945"', '+4851.49+00217.67/', 'GPS(2.2945,48.8582,15)']) expect(await mayStillTell(webm(said)), said).toBe(true)
   // Wherever that is, although it's read piece by piece.
   const [length, from] = [matroska(kind).length, 2 ** 22 - 9]
   for (let at = from; at < from + 12; at++) expect(await mayStillTell(new File([matroska(kind), 'x'.repeat(at - length), 'LOCATION', 'x'.repeat(99)], 'a'))).toBe(true)
@@ -683,6 +683,7 @@ it('asks about what cameras of other makers write', async () => {
     Insta360: new File([fragmentedMp4, 'anything', '8db42d694ccc418790edff439fe026bf'], 'a.mp4'),
     'a photo from Insta360': new File([jpeg, 'anything', '8db42d694ccc418790edff439fe026bf'], 'a.jpg'),
     Parrot: movieWith(mett('application/octet-stream;type=com.parrot.videometadata3')),
+    'a track of an unknown kind': movieWith(mett('')),
     'subtitles as pictures': movieWith(handler('subp')),
     'a dashcam': new File([box('ftyp', 'isom'), box('mdat', 'xx\0\0\x80\0freeGPS xx')], 'a.mp4'),
     'a dashcam’s end': new File([box('ftyp', 'isom'), box('mdat', 'xxGPSDATA--2026')], 'a.mp4'),
@@ -690,8 +691,8 @@ it('asks about what cameras of other makers write', async () => {
     'a moving photo with subtitles': new File([jpeg, inside(handler('text'))], 'a.jpg'),
     RVMI: movieWith(box('RVMI', '\0\0\0\0\0\0\0\x01')),
   })) expect(await mayStillTell(file), name).toBe(true)
-  // Every moving photo from a Pixel has one of these, about which of its pictures is the photo.
-  for (const mime of ['application/microvideo-meta-stream', 'application/motionphoto-image-meta']) expect(await mayStillTell(movieWith(mett(mime))), mime).toBe(false)
+  // Android phones write these, about which picture is the photo, or how the phone moved.
+  for (const mime of ['application/microvideo-image-meta', 'application/meta', 'application/arcore-gyro']) expect(await mayStillTell(movieWith(mett(mime))), mime).toBe(false)
 })
 
 it.each([
@@ -712,8 +713,21 @@ it('asks about a sound with chapters only if they say something about a place', 
   const sound = (said: string, brand = 'M4A ') => new File([box('ftyp', brand), box('mdat', `\0\x03${said}`), box('moov', inside(handler('soun'), handler('text')))], 'a.m4a', {type: 'audio/mp4'})
   for (const brand of ['M4A ', 'M4B ']) expect(await mayStillTell(sound('One', brand))).toBe(false)
   expect(await mayStillTell(sound('GPS (2.2945, 48.8582, 15)'))).toBe(true)
-  expect(await mayStillTell(sound('Exif\0\0MM\0*')), 'its cover, which was looked at').toBe(false)
+  expect(await mayStillTell(sound(`Exif\0\0${inside(exif)}`)), 'its cover, which was looked at').toBe(false)
   expect(await mayStillTell(sound('One', 'isom')), 'what can be a video').toBe(true)
+})
+
+it('asks about a photo within an MKV only if it says where it was taken', async () => {
+  const cover = async (bytes: Blob, before = 0) => mayStillTell(new File([matroska('matroska'), 'x'.repeat(before), bytes], 'a.mkv'))
+  const photoWithout = await withoutLocation(photo(jpeg, 'image/jpeg'))
+  for (const before of [0, PIECE - 200]) expect([await cover(new Blob([jpeg]), before), await cover(photoWithout, before)]).toEqual([true, false])
+})
+
+it('is quick about a video that is nothing but digits, as dark grey is, and about lists of names without values', async () => {
+  const names = box('keys', `\0\0\0\0\0\0\0\x01${inside(box('mdta', 'location'))}`)
+  const start = performance.now()
+  for (const content of [new Uint8Array(PIECE).fill(0x30), joined(...Array.from({length: 5000}, () => names))]) await takeOutLocation(new File([box('ftyp', 'isom'), content], 'a.mp4'))
+  expect(performance.now() - start).toBeLessThan(1000)
 })
 
 it('asks about an MKV with subtitles that are compressed', async () => {

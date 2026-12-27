@@ -11,7 +11,9 @@ const MARKS = [
 ]
 /** Coordinates begin with up to six digits, and then a fraction or the next number. */
 const LONGEST_START = '+485129.5'.length
-const isCoordinates = (bytes: Uint8Array, at: number) => /^[+-]\d{2,6}[.+-]\d/.test(String.fromCharCode(...bytes.subarray(at, at + LONGEST_START)))
+const [PLUS, MINUS] = [0x2b, 0x2d]
+/** The sign comes first, because dark grey that isn't compressed is nothing but digits. */
+const isCoordinates = (bytes: Uint8Array, at: number) => (bytes[at] === PLUS || bytes[at] === MINUS) && /^[+-]\d{2,6}[.+-]\d/.test(String.fromCharCode(...bytes.subarray(at, at + LONGEST_START)))
 
 const LENGTH = 4
 const codes = (text: string) => Array.from(text, letter => letter.charCodeAt(0))
