@@ -300,7 +300,7 @@ describe('what the room list says of threads instead of its newest message', () 
   it('shows the words of what may be a reply that nobody was told of, in a quiet room that isn’t open', async () => {
     const quiet = {notification: {room: 'mentions', default: 'all'}}
     expect(await about({...quiet, latest_event: newest('$unheard')})).toBe(0)
-    expect(await about({...quiet, latest_event: newest('$mine', {own: true})})).toBe(2)
+    expect(await about({...quiet, latest_event: newest('$mine', {own: true})}, {inbox, receipts: {main: '$read'}})).toBe(2)
     expect(await about({...quiet, latest_event: newest('$read')}, {inbox, receipts: {main: '$read'}})).toBe(2)
   })
 
