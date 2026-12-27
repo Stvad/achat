@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
@@ -56,7 +56,7 @@ const followRooms = (chat: ChatApi): (() => void) => {
 
 const useMessagePush = () => {
   const {notifications} = useChat()
-  const state = useSyncExternalStore(subscribeToState, messagePushState)
+  const state = useStill(useSyncExternalStore(subscribeToState, messagePushState))
   const {busy, error, attempt} = useAttempt()
   return {
     state, busy, error,

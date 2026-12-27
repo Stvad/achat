@@ -99,10 +99,12 @@ const unpackDraft = (value: unknown): Draft => ({...unpackText(value), mode: unp
 export const createComposers = (drafts?: Drafts): Composers => {
   const entries = new Map<string, Entry>()
   const listeners = new Set<() => void>()
+  let changes = 0
   const get = (roomId: string) => entries.get(roomId) ?? EMPTY
   const set = (roomId: string, change: Partial<Entry>) => {
     const entry = {...get(roomId), ...change}
     entries.set(roomId, entry)
+    changes++
     drafts?.save(PART, roomId, pack(entry))
     listeners.forEach(listener => listener())
   }
@@ -126,7 +128,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
     list(leaving).map(unpackDraft).toReversed().forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
   })
 
-  const threads = new Map<string, ReadonlyMap<string, string>>()
+  /** What `inThreads` gave, and after how many changes. Every message in a room asks on each key press. */
+  const threads = new Map<string, {at: number; texts: ReadonlyMap<string, string>}>()
   const all: Composers = {
     subscribe: listener => {
       listeners.add(listener)
@@ -175,12 +178,14 @@ export const createComposers = (drafts?: Drafts): Composers => {
       }
     },
     inThreads: roomId => {
+      const before = threads.get(roomId)
+      if (before?.at === changes) return before.texts
       const start = placeOf(roomId, '')
       const now = new Map([...entries].flatMap(([place, {text}]) => (place.startsWith(start) && text.trim() ? [[place.slice(start.length), text.trim()]] : [])))
-      const before = threads.get(roomId)
-      if (before?.size === now.size && [...now].every(([threadId, text]) => before.get(threadId) === text)) return before
-      threads.set(roomId, now)
-      return now
+      const isSame = before?.texts.size === now.size && [...now].every(([threadId, text]) => before.texts.get(threadId) === text)
+      const texts = isSame ? before.texts : now
+      threads.set(roomId, {at: changes, texts})
+      return texts
     },
   }
   return all
