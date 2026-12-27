@@ -42,7 +42,7 @@ import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {UnkeptNotice} from './UnkeptNotice'
 import {Waiting} from './Waiting'
-import {noteStarted, useUpdateReady} from './updates'
+import {noteStarted, useUpdate} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
@@ -109,7 +109,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
-  const updateReady = useStill(useUpdateReady())
+  const update = useStill(useUpdate())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
@@ -144,7 +144,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             <Settled>
-              {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
+              {update === 'no-room' && <aside className="banner"><span>There isn’t enough room on this device for the new version of achat.</span></aside>}
+            {update === 'ready' && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
               {screen !== RECOVERY && <RecoveryBanner me={me} />}
               <OldVersionBanner engine={engine} userId={session.user_id} />
               <Contributions items={runtime.read(noticesFacet)} props={{}} />

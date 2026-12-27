@@ -1,9 +1,9 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {noteStarted, useUpdateReady} from './updates'
+import {noteStarted, useUpdate} from './updates'
 
-const Notice = () => useUpdateReady() ? 'ready' : 'none'
+const Notice = () => useUpdate() ?? 'none'
 const byVite = () => dispatchEvent(new Event('vite:preloadError'))
 /** What the notice says after a part of the app couldn't be loaded. */
 const afterMissingPart = async (page: () => Promise<Response>, tell = byVite) => {
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubEnv('PROD', true)
   // Put together elsewhere, or the test's browser would try to run the script.
-  const page = new DOMParser().parseFromString('<script type="module" src="/assets/index-old.js"></script>', 'text/html')
+  const page = new DOMParser().parseFromString('<meta name="engine" content="e1"><script type="module" src="/assets/index-old.js"></script>', 'text/html')
   vi.spyOn(document, 'querySelector').mockImplementation(selector => page.querySelector(selector))
   document.body.replaceChildren()
 })
@@ -52,6 +52,7 @@ it('says so only once the service worker has all of it, or can’t keep it', asy
   const say = (here: string) => () => serviceWorker.dispatchEvent(new MessageEvent('message', {data: {here}}))
   expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('/assets/index-old.js')), 'that’s this one').toBe('none')
   expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('/assets/index-new.js'))).toBe('ready')
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'), () => serviceWorker.dispatchEvent(new MessageEvent('message', {data: 'no-room'})))).toBe('no-room')
 })
 
 it('doesn’t take being offline for a new version', async () => {
@@ -63,5 +64,5 @@ it('tells the service worker which version has started', async () => {
   const active = {postMessage: vi.fn()}
   vi.stubGlobal('navigator', {serviceWorker: {ready: Promise.resolve({active})}})
   noteStarted()
-  await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledExactlyOnceWith({started: '/assets/index-old.js'}))
+  await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledExactlyOnceWith({started: '/assets/index-old.js', engine: 'e1'}))
 })

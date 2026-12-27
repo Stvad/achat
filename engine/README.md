@@ -63,11 +63,15 @@ An older engine can also meet what a newer one has stored. Without a connection,
 
 It's 7 to 9 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). A file that has arrived is kept, so the next visit goes on from there. The engine itself is one file, and one that broke off begins anew. Updates without a new engine are there at the next start, as always.
 
-**For something urgent**, set `olderUntil` in `lock.json` to a day that has passed. From then on nobody's older engine opens any more when there's a connection, and people wait for the download. Leave it like that until the next engine. `pnpm engine:publish` sets it to ten days later, so that nobody stays behind for good. Only the page from the server counts for this: an extension could forge what's on the device.
+`older` in `lock.json` has the engines before, each with the day until which it may still open. `pnpm engine:publish` gives the one that's live ten days, and the others keep theirs. So nobody stays behind for good, also when new engines come one after the other.
+
+**For something urgent**, set all days in `older` to one that has passed, and leave them like that. From then on, when there's a connection, none of these engines opens any more, and people wait for the download. Only the page from the server counts for this: an extension could forge what's on the device.
+
+On a device that's full, achat says so and tries again after a day.
 
 ## Going back to the version before
 
-- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because its `olderUntil` is earlier. (So of two engines published on one day, people wait for the second.) If the newer one was urgent, that doesn't tell them apart: then set the older one's `olderUntil` to a day that has passed, too.
+- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because the older one doesn't know it.
 - **What it does to a device:** at its next start with a connection it gets the older version. It stays signed in, and keeps its messages and keys, also those that came while the newer one ran. That holds for engines from the same upstream commit. Tried on 26 December 2026 with `0cfba5a071b32aa0`, `8a61fb866e8892a1`, back and forth again, in Chromium and WebKit, not on a phone.
 - **What comes back:** the faults that the newer one repaired. What it has already repaired in the stored messages stays.
 

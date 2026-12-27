@@ -45,7 +45,7 @@ const versionFile: Plugin = {
 }
 
 /** Names in the page what a start needs beside what's in there already, so that the service worker can keep all of
- *  it before it relies on the page offline (public/sw.js), and how long a version with an older engine may still open. */
+ *  it before it relies on the page offline (public/sw.js), and how long versions with older engines may still open. */
 const startParts: Plugin = {
   name: 'start-parts',
   enforce: 'post',
@@ -57,8 +57,9 @@ const startParts: Plugin = {
     })
     const page = bundle['index.html']
     if (page?.type !== 'asset') throw new Error('The build has no page')
-    const {olderUntil = ''} = JSON.parse(readFileSync('engine/lock.json', 'utf8')) as {olderUntil?: string}
-    page.source = String(page.source).replace('</head>', `  <meta name="start-parts" content="${parts.join(' ')}">\n    <meta name="older-until" content="${olderUntil}">\n  </head>`)
+    const {hash, older = {}} = JSON.parse(readFileSync('engine/lock.json', 'utf8')) as {hash: string; older?: Record<string, string>}
+    const metas = {'start-parts': parts.join(' '), engine: hash, 'older-engines': Object.entries(older).map(each => each.join('=')).join(' ')}
+    page.source = String(page.source).replace('</head>', `${Object.entries(metas).map(([name, content]) => `  <meta name="${name}" content="${content}">\n  `).join('')}</head>`)
   },
 }
 

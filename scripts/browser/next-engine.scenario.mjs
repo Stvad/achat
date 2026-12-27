@@ -9,11 +9,9 @@ import {until} from './fixture.mjs'
 const files = readdirSync('dist/assets')
 const [entry, engine] = [/^index-.+\.js$/, /^sable_wasm_bg-.+\.wasm$/].map(name => files.find(file => name.test(file)))
 const [nextEntry, nextEngine] = ['index-nextnext.js', 'sable_wasm_bg-nextnext.wasm']
-/** Later than the one of this engine, or it would be one that's taken back. */
-const LATER = '2099-01-01'
 /** The page of a next version. It names another script, which is the same, and another engine. */
 const nextPage = () => readFileSync('dist/index.html', 'utf8').replaceAll(entry, nextEntry).replaceAll(engine, nextEngine)
-  .replace(/(name="older-until" content=")[^"]*/, `$1${LATER}`)
+  .replace(/<meta name="engine" content="(\w+)">\s*<meta name="older-engines" content="/, '<meta name="engine" content="next"><meta name="older-engines" content="$1=2099-01-01 ')
 
 export const run = async ({page, browserName, app, gate, answers, signIn, unlock, step, shot}) => {
   const rooms = on => on.getByRole('link', {name: /Secret plans/}).waitFor()

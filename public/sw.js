@@ -78,18 +78,18 @@ const tidy = async entry => {
 const partsIn = text => text.match(/\/assets\/[^"\s]+/g) ?? []
 const engineIn = text => /\/assets\/sable_wasm_bg-[\w-]+\.wasm/.exec(text)?.[0]
 const entryIn = text => /<script type="module"[^>]* src="([^"]+)"/.exec(text)?.[1]
-/** Until when a version with an older engine may still open (engine/README.md). */
-const olderUntil = text => Date.parse(/<meta name="older-until" content="([^"]*)"/.exec(text)?.[1])
+const metaIn = (text, name) => new RegExp(`<meta name="${name}" content="([^"]*)"`).exec(text)?.[1] ?? ''
+/** The engines before the one of this page, and until when each may still open (engine/README.md). */
+const olderIn = text => new Map(metaIn(text, 'older-engines').split(' ').filter(Boolean).map(each => each.split('=')))
 /** Whether the version that's kept opens although there's a newer one, because that has another engine, which isn't here
- *  yet. Only for as long as the newer one says, which comes from the server: an extension can have written the other. */
+ *  yet. For how long, the newer one says, which comes from the server: an extension can have written the other. */
 const mayRunOn = async (kept, newer) => {
   const [old, next] = await Promise.all([kept, newer].map(page => page.clone().text()))
-  if (!engineIn(next) || !engineIn(old) || engineIn(next) === engineIn(old) || !(Date.now() < olderUntil(next))) return false
-  if (olderUntil(old) >= olderUntil(next)) return false // the kept one is the newer engine, which was taken back
+  if (!(Date.now() < Date.parse(olderIn(next).get(metaIn(old, 'engine'))))) return false
   return !await keptPart(engineIn(next)) && (await Promise.all(partsIn(old).map(keptPart))).every(Boolean)
 }
-/** achat runs, from the script at `entry`. */
-const settle = async entry => {
+/** achat runs, from the script at `entry` and with this engine. */
+const settle = async (entry, engine) => {
   const cache = await caches.open(CACHE)
   const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
   /** The page that runs, unless it's the one that's kept. */
@@ -101,8 +101,9 @@ const settle = async entry => {
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
-  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does.
-  if (kept && own && engineIn(kept) !== engineIn(await own.clone().text())) await cache.delete('/')
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
+  // older if it doesn't know this engine: each knows those before it.
+  if (kept && !kept.includes(entry) && metaIn(kept, 'engine') !== engine && !olderIn(kept).has(engine)) await cache.delete('/')
   if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
   await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
@@ -112,6 +113,7 @@ const page = event => {
   const fresh = fetch(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
+    visits++
     const start = ++starts
     event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
   }
@@ -119,7 +121,8 @@ const page = event => {
   const works = fresh.then(async response => {
     const before = await kept
     if (response.status >= 500) return before ?? response
-    if (!isApp || !before || !await mayRunOn(before, response)) return response
+    // If the new page breaks off, there's only the one before.
+    if (!isApp || !before || !await mayRunOn(before, response).catch(() => true)) return response
     return new Response(before.body, {headers: {...HEADERS, 'Content-Security-Policy': response.headers.get('Content-Security-Policy')}})
   }, async error => {
     const instead = await kept
@@ -130,15 +133,17 @@ const page = event => {
   return Promise.race([works, slow])
 }
 
-/** For the offer to reload (src/app/updates.ts): `{here}` with the script of a version that's all here now, or that a
- *  part is missing. That's told from here because this sees every part that's asked for, also those that a package or
+/** For the page (src/app/updates.ts): `{here}` with the script of a version that's all here now, that there's no room for
+ *  one, or that a part is missing. That's told from here because this sees every part that's asked for, also those that a package or
  *  a worker loads by itself. */
 const tell = async news => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage(news))
 
 /** What is on its way, because a page asks for the parts that are being kept for it at the same time. */
 const coming = new Map()
-/** Of these, one that hasn't brought anything for so long may never end. */
+/** Of these, one from an earlier visit that hasn't brought anything for so long may never end. Whoever waits for one of this
+ *  visit asks again by coming back. */
 const STALLED_MS = 3000
+let visits = 0
 const follow = async ({body}, heard) => {
   const reader = body?.getReader()
   while (reader && !(await reader.read()).done) heard()
@@ -146,21 +151,24 @@ const follow = async ({body}, heard) => {
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
   const known = coming.get(path)
-  if (known && Date.now() - known.heardAt <= STALLED_MS) return known
+  if (known && (known.visit === visits || Date.now() - known.heardAt <= STALLED_MS)) return known
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
-  const both = {heardAt: Date.now()}
+  const both = {visit: visits, heardAt: Date.now()}
   const heard = () => { both.heardAt = Date.now() }
   const answer = fetch(path, {cache: 'no-cache'}).then(response => {
     heard()
-    follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
+    both.isWhole = follow(response.clone(), heard).then(() => true, () => false)
     return response
   })
   const kept = answer.then(async response => {
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || response.status === 404) void tell('part-missing')
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
-    await (await caches.open(CACHE)).put(path, response.clone())
+    await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
+      if (await both.isWhole) await noteNoRoom(path)
+      throw error
+    })
   })
   Object.assign(both, {answer, kept})
   coming.set(path, both)
@@ -169,10 +177,31 @@ const load = path => {
 }
 
 const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
-const keepPart = async path => await keptPart(path) ?? load(path).kept
+const keepPart = async path => {
+  const part = await keptPart(path)
+  if (!part && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  return part ?? load(path).kept
+}
+
+/** What didn't fit on this device, and when that was. It isn't loaded again just to be kept until a day has passed. Also
+ *  remembered here, because there can be no room for the note either. */
+const NO_ROOM = '/no-room'
+const noRoom = new Map()
+const DAY_MS = 24 * 60 * 60_000
+const hadNoRoom = async path => {
+  const noted = await caches.open(CACHE).then(cache => cache.match(NO_ROOM)).then(note => note?.json()).catch(() => null)
+  return Date.now() - Math.max(noRoom.get(path) ?? 0, Number(noted?.[path]) || 0) < DAY_MS
+}
+const noteNoRoom = async path => {
+  const isNews = !await hadNoRoom(path)
+  noRoom.set(path, Date.now())
+  await caches.open(CACHE).then(cache => cache.put(NO_ROOM, new Response(JSON.stringify(Object.fromEntries(noRoom))))).catch(() => {})
+  if (isNews) void tell('no-room')
+}
 
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
+  visits++
   const response = await fetch('/', {cache: 'no-store'})
   const copy = response.clone()
   await keepWhole(response, ++starts).catch(async error => {
@@ -421,7 +450,7 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
-  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started).catch(error => console.warn('This version isn’t kept', error)))
+  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })
 
 const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
