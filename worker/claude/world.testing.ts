@@ -107,6 +107,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     commitWords: [] as string[],
     /** What each token that the Worker asked for may do. */
     tokens: [] as Record<string, string>[],
+    /** The main branch has changed one that `pull` still has as it was. GitHub then takes a merge for a change to it. */
+    hasOldWorkflow: false,
     /** Whether the owner has let our app change workflows. */
     mayChangeWorkflows: true,
     /** What's live: a commit, and all those it contains. */
@@ -272,8 +274,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const {sha, merge_method: method_, commit_title: title, commit_message: words} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string; commit_message: string}
       const isWide = (init.headers as Record<string, string>).Authorization === 'Bearer installation-workflows'
       const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
-      if (workflow && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow.filename}\` without \`workflows\` permission`}, 403)
-      if (!workflow && isWide) throw new Error('This needs no such token')
+      if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
+      if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
       if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
       world.titles.push(title)
       world.commitWords.push(words)

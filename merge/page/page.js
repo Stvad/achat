@@ -115,12 +115,12 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 const SECRETS = 'Such a file can get at the secrets that achat is deployed with.'
 /** What has to be in view at the button, the longest first: with all names, or for some only how many there are. */
 const warningsFor = (parts, workflows) => {
-  if (!parts.length) return []
+  if (!workflows.length && !parts.length) return []
   const listed = (names, words, word) => [words, `${plural(names.length, word)}, listed at the top`]
   const [all, few] = listed(parts, parts.join('; '), 'sensitive part').map(what => `Look closely: it changes ${what}.`)
   if (!workflows.length) return [all, few]
   const [named, counted] = listed(workflows, workflows.join(', '), 'file').map(which => `Careful: this changes what GitHub runs (${which}). ${SECRETS}`)
-  return [`${named} ${all}`, `${named} ${few}`, `${counted} ${few}`]
+  return [`${named} ${all}`, `${named} ${few}`, `${counted} ${few}`, `Careful: this changes what GitHub runs, which can get at the secrets for deploying. See the top.`]
 }
 
 const showPull = async number => {

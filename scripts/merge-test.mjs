@@ -364,9 +364,11 @@ const run = async () => {
   await seen.tab.setViewportSize({width: 360, height: 640})
   // The names of the parts, if they fit, and else how many there are.
   const NAMED = /it changes the part number 1, [^]*; the part number 2, /
-  for (const [title, some, size, said] of [['Word '.repeat(51), parts.slice(0, 2), '34px', NAMED], ['W'.repeat(256), parts, '34px', /it changes 19 sensitive parts/], ['Few words', parts.slice(0, 8), '17px', NAMED],
-    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/], [`Few words${'\u2800\u3164'.repeat(100)}and more`, [], '17px', /^#7: Few words and more\n/]]) {
-    world.change = {...CHANGE, title, parts: some}
+  const workflows = Array.from({length: 6}, (_, i) => `.github/workflows/a-rather-long-name-${i}.yml`)
+  for (const [title, some, size, said, run = []] of [['Word '.repeat(51), parts.slice(0, 2), '34px', NAMED], ['W'.repeat(256), parts, '34px', /it changes 19 sensitive parts/], ['Few words', parts.slice(0, 8), '17px', NAMED],
+    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/], [`Few words${'\u2800\u3164'.repeat(100)}and more`, [], '17px', /^#7: Few words and more\n/],
+    ['W'.repeat(256), parts, '34px', /Careful: this changes what GitHub runs, which can get at the secrets for deploying\. See the top\./, workflows]]) {
+    world.change = {...CHANGE, title, parts: some, workflows: run}
     await seen.tab.reload()
     await seen.tab.evaluate(given => { document.documentElement.style.fontSize = given }, size)
     await seen.tab.evaluate(() => dispatchEvent(new Event('resize')))

@@ -56,7 +56,7 @@ export interface Finding {
   line: number | null
   words: string
 }
-/** `not allowed`: our app may not change workflows. */
+/** `not allowed`: that takes the permission to change workflows. */
 export type Merge = 'merged' | 'changed' | 'refused' | 'not allowed'
 
 export interface GitHub {
@@ -68,8 +68,8 @@ export interface GitHub {
   mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. */
   changes(pull: Pull): Promise<Changes | 'conflict'>
-  /** `isApproved`: with the owner's passkey. Without that, one that changes workflows isn't even tried. */
-  merge(pull: Pull, how: {isApproved: boolean; changesWorkflows: boolean}): Promise<Merge>
+  /** `isApproved`: with the owner's passkey. Only then `mayChangeWorkflows` can be true. */
+  merge(pull: Pull, how: {isApproved: boolean; mayChangeWorkflows: boolean}): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
   /** Removes what's left of `changes` that were cut off. */
@@ -144,12 +144,12 @@ const toPull = (pull: Fields): Pull => {
 }
 
 export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
-  const request = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json', token = tokens.everyday()) =>
+  const request = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json', token?: string) =>
     fetch(`${api}/${path}`, {
       ...init, signal: AbortSignal.timeout(TIMEOUT),
-      headers: {Authorization: `Bearer ${await token}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
+      headers: {Authorization: `Bearer ${token ?? await tokens.everyday()}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
     })
-  const call = (path: string, init?: RequestInit, accept?: string, token?: Promise<string>) => request(`repos/${REPOSITORY}/${path}`, init, accept, token)
+  const call = (path: string, init?: RequestInit, accept?: string, token?: string) => request(`repos/${REPOSITORY}/${path}`, init, accept, token)
   const failure = (path: string, status: number) => new Error(`GitHub answered ${status} to ${path}`)
   /** Null when there's no such thing. Or when the token may not see it: GitHub doesn't tell the difference. */
   const find = async (path: string): Promise<unknown> => {
@@ -230,9 +230,9 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
         await write('DELETE', `git/refs/heads/${branch}`).catch(() => {}) // `tidy` does it then
       }
     },
-    merge: async ({number, title, sha}, {isApproved, changesWorkflows}) => {
-      if (changesWorkflows && !isApproved) throw new Error('A change to a workflow merges only with the owner’s passkey')
-      const token = changesWorkflows ? await tokens.forWorkflows() : await tokens.everyday()
+    merge: async ({number, title, sha}, {isApproved, mayChangeWorkflows}) => {
+      if (mayChangeWorkflows && !isApproved) throw new Error('A change to a workflow merges only with the owner’s passkey')
+      const token = mayChangeWorkflows ? await tokens.forWorkflows() : undefined
       if (token === null) return 'not allowed'
       const words = isApproved ? 'Approved with the owner’s passkey.' : 'Asked for in the group chat.'
       const response = await call(`pulls/${number}/merge`, {
@@ -240,10 +240,10 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
         // commits become part of the main branch: they could mislead a later comparison. And in our
         // words, because GitHub obeys some in there, such as [skip ci].
         method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: words}),
-      }, undefined, Promise.resolve(token))
+      }, undefined, token)
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'
-      if ([403, 405, 422].includes(response.status)) return changesWorkflows && /workflow/i.test(text(fields(await response.json().catch(() => null)).message)) ? 'not allowed' : 'refused'
+      if ([403, 405, 422].includes(response.status)) return /`?workflows`? permission/i.test(text(fields(await response.json().catch(() => null)).message)) ? 'not allowed' : 'refused'
       throw failure('merge', response.status)
     },
     contains,

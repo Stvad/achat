@@ -29,8 +29,8 @@ export const parseApp = (json: string): App => {
   return {id: id!, installation: installation!, key}
 }
 
-/** What the Worker does all day. Without changing workflows, though the app may: GitHub then refuses that whatever
- *  goes wrong here. */
+/** What the Worker does all day. Without changing workflows, though the app may: with this, GitHub merges no pull request
+ *  that would. It can still put one on a branch of its own, to see what a merge changes. */
 const EVERYDAY = {contents: 'write', pull_requests: 'read', actions: 'read'}
 
 /** Each token lasts an hour and is asked for only when needed. */
@@ -54,7 +54,7 @@ export const appTokens = (app: App, api: string): Tokens => {
     everyday: () => (everyday ??= ask(EVERYDAY).then(({status, token}) => token ?? Promise.reject(failure(status)))),
     forWorkflows: async () => {
       const {status, token} = await ask({...EVERYDAY, workflows: 'write'})
-      if (token === null && ![403, 422].includes(status)) throw failure(status)
+      if (token === null && status !== 422) throw failure(status) // it may only be busy
       return token
     },
   }

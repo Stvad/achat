@@ -343,7 +343,7 @@ describe('a change to a workflow', () => {
     expect(wide()).toEqual([{contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}])
   })
 
-  it('counts as approved only with the passkey, so that no other merge could take one along', async () => {
+  it('counts as approved only with the passkey: a merge by itself doesn’t say that it was', async () => {
     await ready()
     await press()
     expect(world.commitWords).toEqual(['Approved with the owner’s passkey.'])
@@ -398,8 +398,18 @@ describe('a change to a workflow', () => {
     let message = 'refusing to allow a GitHub App to create or update workflow `.github/workflows/deploy.yml` without `workflows` permission'
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/pulls/12/merge') ? new Response(JSON.stringify({message}), {status: 403}) : world.fakeFetch(url, init)))
     expect(await press()).toContain(MISSING)
-    message = 'Repository rule violations found'
+    message = 'Required workflow "Check" is expected'
     expect(await press()).toContain('GitHub refused to merge it')
+  })
+
+  it('counts as failed, and not as forbidden, when GitHub only has no time for us', async () => {
+    await ready()
+    for (const status of [403, 429, 500]) {
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (String(init?.body).includes('"workflows"') ? new Response('{}', {status}) : world.fakeFetch(url, init)))
+      await expect(press()).rejects.toThrow(String(status))
+    }
+    vi.stubGlobal('fetch', world.fakeFetch)
+    expect(await press()).toBeNull()
   })
 
   it('says so in the chat when it was approved before the checks passed', async () => {
@@ -410,6 +420,67 @@ describe('a change to a workflow', () => {
     expect(world.merges).toEqual([])
     expect(world.bodies()).toContainEqual(expect.stringContaining(`I haven’t merged it, because ${MISSING}`))
   })
+})
+
+describe('a change whose branch is older than a change to a workflow', () => {
+  const wide = () => world.tokens.filter(({workflows}) => workflows)
+  beforeEach(() => Object.assign(world, {files: SERVER, hasOldWorkflow: true}))
+
+  it('merges with the passkey, though GitHub takes that for a change to the workflow', async () => {
+    await ready()
+    expect(await press()).toBeNull()
+    expect([world.merges.length, wide().length]).toEqual([1, 1])
+  })
+
+  it('and once its checks have passed, if it was approved before', async () => {
+    await world.openPull()
+    expect(await press()).toBeNull()
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('isn’t tried again if the main branch has moved just then, because then it might be one', async () => {
+    await ready()
+    const approved = await read()
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (url.endsWith('/pulls/12/merge')) Object.assign(world, {main: `${world.main}+`})
+      return response
+    })
+    await press(approved)
+    expect([world.merges, wide()]).toEqual([[], []])
+  })
+
+  it('waits for the owner where plain requests merge by themselves', async () => {
+    world = createWorld({ownerSkipsApproval: true})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.write(OWNER, '@Claude show the weekday')
+    world.hasOldWorkflow = true
+    await ready()
+    expect([world.merges, wide()]).toEqual([[], []])
+    expect(world.last().body).toContain('The owner merges it with their fingerprint')
+    expect(await press()).toBeNull()
+    expect(world.merges).toHaveLength(1)
+  })
+})
+
+it('merges nothing by itself when the main branch moves in the last moment, and looks again', async () => {
+  world = createWorld({ownerSkipsApproval: true})
+  await world.write(OWNER, '@Claude show the weekday').catch(() => {})
+  let hasMoved = false
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    if (!hasMoved && init?.method === 'DELETE') {
+      hasMoved = true
+      Object.assign(world, {main: 'main-1', files: WORKFLOW})
+    }
+    return response
+  })
+  await world.write(OWNER, '@Claude show the date')
+  await ready()
+  expect(hasMoved).toBe(true)
+  expect(world.titles).toEqual([])
+  expect(world.last().body).toContain('because it changes how checks and deploys run')
 })
 
 describe('what Claude says about it', () => {
