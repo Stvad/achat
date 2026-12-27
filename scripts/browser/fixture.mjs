@@ -294,7 +294,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
       const inTime = AbortSignal.timeout(5000)
       const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
-        .then(async answer => Object.keys((await answer.json()).device_keys[aliceId]), ({message}) => message)
+        .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
       throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-40).join('\n')}`)
     })
   }
