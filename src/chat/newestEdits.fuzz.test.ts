@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import {expect, it, onTestFinished, vi} from 'vitest'
+import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {createAnswers, fuzz} from '@/fuzz.testing'
 import {fakeEngine, item} from './engine.testing'
@@ -23,6 +23,7 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
   fc.array(step, {maxLength: 25}), fc.boolean(), fc.boolean(), async (steps, isCaption, hasOneFromBefore) => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
+    localStorage.clear()
     const {later, answer, answerAll, isOpen} = createAnswers()
     const settle = async () => {
       await new Promise<void>(resolve => { setImmediate(resolve) })
@@ -78,13 +79,8 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     }
     /** What was typed here, as long as the server hasn't answered. */
     const mine: {typed: string}[] = []
-    /** Refused ones, unless something newer was typed by then. */
-    const givenBack: string[] = []
-    const back: string[] = []
-    chat.changes.onRefused(({message, text}) => {
-      expect(message.eventId).toBe('$x')
-      back.push(text.body)
-    })
+    /** The newest one, if that was refused, until a later one gets through. */
+    let kept: string | null = null
     const tell = (fate: 'sending' | 'accepted' | 'refused') => tellOfEdit({roomId: ROOM, messageId: '$x', transactionId: queue[0].id, fate})
     const send = async (ok: boolean) => {
       if (!queue.length) return
@@ -92,10 +88,11 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
       const [one] = queue
       const edit = one.id === 'before' ? null : mine.shift()!
       if (ok) onServer = one.text
+      if (ok && edit) kept = null
       // Of one from before, nobody has the words but the engine, which goes on showing it. That's issue #361.
       else if (edit) {
         refused = one
-        if (!mine.length) givenBack.push(edit.typed)
+        if (!mine.length) kept = edit.typed
       }
       say()
       tell(ok ? 'accepted' : 'refused')
@@ -122,17 +119,18 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
       else if (!isOpen()) await vi.advanceTimersByTimeAsync(60_000)
       await settle()
       if (looks) look()
+      expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(kept === null ? [] : [kept])
     }
     await answerAll(settle)
     while (queue.length) await send(true)
     await settle()
     look()
     expect(textIn(chat)).toBe(onServer)
-    expect(back).toEqual(givenBack)
     chat.dispose()
     vi.useRealTimers()
   }))
 
+beforeEach(() => localStorage.clear())
 const tick = () => new Promise<void>(resolve => { setImmediate(resolve) })
 const own = (text: string, over: object = {}) => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null, ...over}})
 const setUp = async (edit: () => Promise<null> = async () => null) => {
@@ -183,14 +181,12 @@ it('says for a moment longer what was typed, because the engine does so only aft
   expect(first().content.jumbo, 'as the engine says it').toBe(1)
 })
 
-it('ends if the server refuses it, and gives the words back before the engine lets go of them', async () => {
-  const {first, change, server, cancelSend, chat} = await setUp()
-  const refused = vi.fn()
-  chat.changes.onRefused(refused)
+it('ends if the server refuses it, and keeps the words on the device before the engine lets go of them', async () => {
+  const {first, change, server, cancelSend} = await setUp()
   await change('B')
   let letGo = () => {}
   cancelSend.mockImplementationOnce(() => {
-    expect(refused).toHaveBeenCalledExactlyOnceWith({message: expect.objectContaining({eventId: '$x'}) as unknown, text: {body: 'B'}})
+    expect(JSON.stringify(localStorage)).toContain('\\"body\\":\\"B\\"')
     return new Promise((_, reject) => { letGo = () => reject(new Error('too late')) })
   })
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -201,6 +197,45 @@ it('ends if the server refuses it, and gives the words back before the engine le
   await tick()
   expect(first().body).toBe('A')
   expect(warn).toHaveBeenCalled()
+})
+
+describe('a refused one', () => {
+  const refuse = async (edit?: () => Promise<null>) => {
+    const all = await setUp(edit)
+    await all.change('at **8**')
+    all.server('b', 'sending', 'refused')
+    await tick()
+    return {...all, failed: () => all.chat.outbox.failed(ROOM)}
+  }
+
+  it('is among what wasn’t sent, also after a restart, until someone gives it up', async () => {
+    const {failed} = await refuse()
+    expect(failed()).toMatchObject([{eventId: '$x', body: 'at **8**', status: 'failed', notSentBecause: 'The server refused it'}])
+    const {chat} = await setUp()
+    const [again] = chat.outbox.failed(ROOM)
+    expect([again.body, chat.outbox.refusedText(again)?.body, chat.outbox.failed('!other:x')]).toEqual(['at **8**', 'at **8**', []])
+    await chat.outbox.drop(again)
+    expect(chat.outbox.failed(ROOM)).toEqual([])
+    expect((await setUp()).chat.outbox.failed(ROOM)).toEqual([])
+  })
+
+  it('can be sent again as the same change, and stays if the engine doesn’t take that', async () => {
+    const edit = vi.fn(async () => null)
+    const {chat, failed, first} = await refuse(edit)
+    edit.mockRejectedValueOnce(new Error('It’s closed.'))
+    await expect(chat.outbox.retry(failed()[0])).rejects.toThrow('closed')
+    expect(failed()).toHaveLength(1)
+    await chat.outbox.retry(failed()[0])
+    expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({event_id: '$x', body: 'at **8**', formatted: expect.stringContaining('<strong>') as string}))
+    expect([failed(), first().body]).toEqual([[], 'at **8**'])
+  })
+
+  it('copes with what another version of achat has kept', async () => {
+    const good = {message: {id: '1', eventId: '$x', roomId: ROOM, senderId: '@me:x'}, body: 'B'}
+    for (const [i, value] of [good, {...good, mentions: [{userId: 3}, null]}, null, 'x', {}, {...good, body: 3}, {...good, message: null}, {...good, message: {id: '1', roomId: ROOM}}].entries()) localStorage.setItem(`achat.draft @me:x refused $${i}`, JSON.stringify(value))
+    const {chat} = await setUp()
+    expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(['B', 'B'])
+  })
 })
 
 it('doesn’t take news of another edit for its own', async () => {
@@ -262,17 +297,24 @@ it('isn’t what the engine sends while the edit still has something to look up'
   expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'b'})
 })
 
-it('gives back only the newest of two that are refused at once', async () => {
+it('keeps only the newest of two that are refused at once', async () => {
   const {chat, first, change, server} = await setUp()
-  const refused = vi.fn()
-  chat.changes.onRefused(refused)
   await change('B')
   await change('C')
   server('b', 'sending', 'refused')
   server('c', 'sending', 'refused')
   await tick()
   expect(first().body).toBe('A')
-  expect(refused.mock.calls).toEqual([[expect.objectContaining({text: {body: 'C'}})]])
+  expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(['C'])
+})
+
+it('keeps nothing of a transcript, which can be made again', async () => {
+  const {chat, set, server} = await setUp()
+  set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'audio', filename: 'a.ogg', caption: null, html: null, edited: false}}))
+  expect(await chat.changes.addCaption(chat.messages(ROOM)[0], {body: 'hello'})).toBe(true)
+  server('b', 'sending', 'refused')
+  await tick()
+  expect(chat.outbox.failed(ROOM)).toEqual([])
 })
 
 it('doesn’t put words into a deleted message', async () => {

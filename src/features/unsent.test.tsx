@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {AppProvider, composersOf} from '@/app/context'
 import {roomStatusFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -26,7 +26,7 @@ const message = (body: string, status: Message['status'], over: Partial<Message>
 const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
   const chat = {
     subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here},
-    outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
+    outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
   } as unknown as ChatApi
   const runtime = resolveFacetRuntimeSync(unsentFeature)
   const [{Component}] = runtime.read(roomStatusFacet)
@@ -76,4 +76,38 @@ it('tries again or gives up the one it names, and says when that doesn’t work'
   expect(page.querySelector('[role=alert]')?.textContent).toBe('Too late, it has just been sent.')
   await show([message('b', 'failed')])
   expect(page.querySelector('[role=alert]'), 'that was about the one before').toBeNull()
+})
+
+describe('a change that the server refused', () => {
+  const change = message('at 8', 'failed', {eventId: '$x', senderId: '@me:x', notSentBecause: 'The server refused it'})
+  const refusedText = () => ({body: 'at 8', mentions: []})
+
+  it('says that it’s a change, and leaves the text box to whoever is typing', async () => {
+    const chat = await show([change], {refusedText})
+    expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
+    composersOf(chat).setText('!r', 'see you th')
+    expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('goes into the box when asked to, and what was there comes back', async () => {
+    const chat = await show([change], {refusedText})
+    const composers = composersOf(chat)
+    composers.setText('!r', 'see you th')
+    await press('Edit')
+    expect(composers.read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit', message: change}})
+    expect(chat.outbox.drop).toHaveBeenCalledWith(change)
+    composers.start('!r', {id: 'edit', message: message('b', 'sent', {eventId: '$b'}), label: '', text: 'b'})
+    composers.finish('!r')
+    expect(composers.read('!r').text, 'nor does beginning something else lose it').toBe('at 8')
+    composers.finish('!r')
+    expect(composers.read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('goes into the box of its thread, as the text of a file if it is that', async () => {
+    const inThread = {...change, threadId: '$t', attachment: {}} as Message
+    const chat = await show([inThread], {refusedText}, '$t')
+    await press('Edit')
+    expect(composersOf(chat).read('!r').mode).toBeNull()
+    expect(composersOf(chat).in('$t').read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit-caption'}})
+  })
 })

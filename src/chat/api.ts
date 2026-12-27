@@ -115,12 +115,6 @@ export interface OutgoingText {
   threadId?: string | null
 }
 
-/** A change to a message that the server won't take. The message says again what it did before. */
-export interface RefusedChange {
-  message: Message
-  text: OutgoingText
-}
-
 /** The thread that a message began. */
 export interface ThreadSummary {
   replies: number
@@ -440,8 +434,10 @@ export interface ChatApi {
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
-     *  opened lately. */
+     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should. */
     failed(roomId: string): readonly Message[]
+    /** What was typed for such a change, to go on with it. Null for anything else. */
+    refusedText(message: Message): OutgoingText | null
     /** Whether something else there waits for one of those. */
     isHeldUp(roomId: string): boolean
     canRetry(message: Message): boolean
@@ -491,8 +487,6 @@ export interface ChatApi {
     /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
      *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
-    /** Calls back when the server refuses what `edit` or `setCaption` handed over, which can be long after. Returns how to stop. */
-    onRefused(listener: (refused: RefusedChange) => void): () => void
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>

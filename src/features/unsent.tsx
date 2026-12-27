@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
 import {messageActionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
 import type {Message} from '@/chat/api'
@@ -17,15 +17,27 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   const {outbox, threads: {here}} = useChat()
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
   const [error, setError] = useState('')
-  const {body, threadId, notSentBecause: why} = message
+  const {body, threadId, eventId, notSentBecause: why} = message
+  const whole = useWholeChat()
+  const jump = useJump()
+  /** A change to a message that has been sent. */
+  const refused = outbox.refusedText(message)
+  const goOn = () => {
+    const composers = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
+    // Its own text is none, so the words count as typed, and starting something else keeps them.
+    composers.restore(roomId, refused!, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
+    run(outbox.drop)
+    if (threadId !== here) void jump(roomId, eventId!)
+  }
   const run = (act: typeof outbox.retry) => {
     setError('')
     act(message).catch((e: Error) => setError(e.message))
   }
   return (
     <aside className="unsent">
-      <p role="status">“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
+      <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
       <button className="chip" onClick={() => run(outbox.retry)}>Try again</button>
+      {refused && <button className="chip" onClick={goOn}>Edit</button>}
       <button className="chip" onClick={() => run(outbox.drop)}>Don’t send</button>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>

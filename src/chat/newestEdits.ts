@@ -1,6 +1,8 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {Message} from './api'
+import type {Message, OutgoingText} from './api'
 import {eventIdOf, remembered, type ChatCore} from './core'
+import type {RefusedChanges} from './refusedChanges'
+import {toOutgoing} from '../../shared/markdown'
 
 /** What someone can change about it. Undefined if there's nothing, as in a deleted message. */
 export const textOf = ({content}: TimelineItemView): string | null | undefined =>
@@ -24,12 +26,12 @@ interface Edit {
   /** The engine's name for it, from when it's first sent. */
   transactionId: string | null
   isAnswered: boolean
-  refused: () => void
+  keep: () => void
 }
 
 /** What was typed last here, until the server has it. Of several edits that wait to be sent, the engine shows only the first,
  *  and then each as it's sent. */
-export const createNewestEdits = ({engine, changed, onDispose}: ChatCore) => {
+export const createNewestEdits = ({engine, changed, onDispose}: ChatCore, refused: Pick<RefusedChanges, 'keep' | 'forget'>) => {
   /** By message, in the order they were typed. */
   const waiting = new Map<string, Edit[]>()
   /** Sent, but not typed since achat was started. If one is refused, its words are only in the engine, so they stay there. */
@@ -54,20 +56,24 @@ export const createNewestEdits = ({engine, changed, onDispose}: ChatCore) => {
     if (!edit) return
     edit.isAnswered = true
     if (fate === 'accepted') {
+      refused.forget(messageId) // sending that again would undo this
       setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
       return void changed(roomId)
     }
     // First, so that the words are somewhere at any moment.
-    if (all.at(-1) === edit) edit.refused()
+    if (all.at(-1) === edit) edit.keep()
     // Or the engine shows it for good, in place of what everybody else sees, and may send nothing more in this room.
     engine.rpc.messages.cancelSend({room_id: roomId, transaction_id: transactionId})
       .catch(error => console.warn('The engine may go on showing a refused edit', error)).then(() => end(roomId, messageId, edit))
   }))
   return {
-    /** `refused` is called if the server doesn't take it, unless there's a newer one. */
-    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}, refused = () => {}) => {
+    /** `isMadeHere` for words that nobody typed, such as a transcript. They have no formatting, and can be made again. */
+    begin: (message: Message, text: OutgoingText, isMadeHere = false) => {
       const id = eventIdOf(message)
-      const edit: Edit = {apply: withText(body, formatted), isShown: true, isHandedOver: false, transactionId: null, isAnswered: false, refused}
+      const edit: Edit = {
+        apply: withText(text.body, isMadeHere ? null : toOutgoing(text).formatted), isShown: true, isHandedOver: false, transactionId: null, isAnswered: false,
+        keep: () => { if (!isMadeHere) refused.keep(message, text) },
+      }
       waiting.set(id, [...waiting.get(id) ?? [], edit])
       void changed(message.roomId)
       return {

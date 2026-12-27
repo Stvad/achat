@@ -1,4 +1,4 @@
-import type {ChatApi, Message, OutgoingText, RefusedChange} from './api'
+import type {ChatApi, Message, OutgoingText} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
@@ -52,9 +52,8 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       clearTimeout(tooLong)
     }
   }
-  const refusedListeners = new Set<(refused: RefusedChange) => void>()
   const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
-    const edit = begin(message, toOutgoing(text), () => refusedListeners.forEach(listener => listener({message, text})))
+    const edit = begin(message, text)
     return inTurn(message, async now => {
       await handOver(edit, toEdit(message, text, [now, said(message)]).then(outgoing => ({room_id: message.roomId, event_id: eventIdOf(message), ...outgoing, ...more})))
       return text.body
@@ -75,15 +74,11 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       await inTurn(message, async typed => {
         const now = item(message)?.content
         if (typed || !now || !('caption' in now) || now.caption !== null) return typed
-        await handOver(begin(message, {body, formatted: null}), Promise.resolve({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})}))
+        await handOver(begin(message, {body, mentions}, true), Promise.resolve({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})}))
         isAdded = true
         return body
       })
       return isAdded
-    },
-    onRefused: listener => {
-      refusedListeners.add(listener)
-      return () => refusedListeners.delete(listener)
     },
     canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {

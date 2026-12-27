@@ -15,7 +15,9 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
     await box.fill(to)
     await send.click()
   }
-  const refused = page.getByText('The server refused this change')
+  const line = page.locator('.unsent')
+  const refused = line.getByText(/^Your change .* wasn’t sent: The server refused it\.$/)
+  const press = name => line.getByRole('button', {name}).click()
   const bobHas = text => until(`Bob to have “${text}”`, () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.replacingEvent()?.getContent()['m.new_content']?.body === text))
   await box.fill('dinner at 7')
   await send.click()
@@ -23,21 +25,37 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
 
   gate.sendsToForbid = 1
   await edit('dinner at 7', 'dinner at 8')
-  await refused.waitFor()
+  await box.fill('see you th')
+  await refused.getByText('dinner at 8').waitFor()
   await own('dinner at 7').waitFor()
-  assert.equal(await box.inputValue(), 'dinner at 8')
+  assert.equal(await box.inputValue(), 'see you th', 'nobody’s sentence is interrupted')
   await shot('refused')
-  step('the message says again what everybody else sees, and the words are back in the text box')
+  step('the message says again what everybody else sees, and a line has what was typed')
 
   await page.reload()
   await own('dinner at 7').waitFor()
-  await refused.waitFor()
+  await refused.getByText('dinner at 8').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('link', {name: /Secret plans.*Not sent: dinner at 8/s}).waitFor()
+  await openRoom(page, /Secret plans/)
+  await press('Edit')
+  await refused.waitFor({state: 'detached'})
   assert.equal(await box.inputValue(), 'dinner at 8')
+  await box.fill('dinner at 8 sharp')
   await send.click()
-  await own('dinner at 8').waitFor()
+  await own('dinner at 8 sharp').waitFor()
+  await bobHas('dinner at 8 sharp')
+  assert.equal(await box.inputValue(), 'see you th')
+  step('it’s still there after a restart, and can be changed in the text box, which gets back what was in it')
+
+  gate.sendsToForbid = 1
+  await edit('dinner at 8 sharp', 'dinner at 8')
+  await refused.waitFor()
+  await press('Try again')
   await bobHas('dinner at 8')
   await refused.waitFor({state: 'detached'})
-  step('both stay after a reload, and it can be sent again')
+  await own('dinner at 8').waitFor()
+  step('it can be sent again as it is')
 
   // The first of the two is refused, once both are there.
   const {promise, resolve: goOn} = Promise.withResolvers()
@@ -58,7 +76,6 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.reload()
   await own('dinner at 10').waitFor()
   assert.equal(await refused.count(), 0, 'what was typed after it got through')
-  assert.equal(await box.inputValue(), '')
   assert.ok(refusals > 1)
   step('one that a newer one has replaced is nobody’s concern')
 
@@ -67,7 +84,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   status = 400
   await edit('dinner at 10', 'dinner at 11')
   await refused.waitFor()
-  await page.getByRole('button', {name: 'Cancel'}).click()
+  await press('Don’t send')
+  await refused.waitFor({state: 'detached'})
   await box.fill('see you there')
   await send.click()
   await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'see you there'))

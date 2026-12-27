@@ -24,6 +24,7 @@ import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
+import {createRefusedChanges} from './refusedChanges'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
@@ -154,7 +155,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
-  const edits = createNewestEdits(core)
+  const drafts = createDrafts(session.userId)
+  const refused = createRefusedChanges(core, drafts)
+  const edits = createNewestEdits(core, refused)
+  const changes = createChanges(core, edits)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -212,12 +216,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
     places: createPlaces(core),
-    drafts: createDrafts(session.userId),
+    drafts,
     replies: replies.api,
-    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item)}),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), refused, changes}),
     reactions: createReactions(core),
     reminders: createReminders(core),
-    changes: createChanges(core, edits),
+    changes,
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),
