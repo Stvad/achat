@@ -325,26 +325,55 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
   return {parts: found ? parts : null, unclear}
 }
 
+const PIECE = 2 ** 22
+/** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
+const PLACE = new RegExp(`${COORDINATES.source}|location|gps[ _-]?(?:lat|lon|pos|coord)|latitude|longt?itude`, 'i')
+/** Longer than any of these. */
+const OVERLAP = 64
+/** For WebM, which browsers record the screen in. No camera does, but a program that makes one from a phone's video
+ *  takes the place along in plain words. */
+const mentionsPlace = async (file: Blob): Promise<boolean> => {
+  for (let at = 0; at < file.size; at += PIECE) {
+    if (PLACE.test(asText(new Uint8Array(await file.slice(at, at + PIECE + OVERLAP).arrayBuffer())))) return true
+  }
+  return false
+}
+
 /** How the pictures begin that achat can look through: JPEG, PNG, GIF, WebP, BMP, icons, HEIC with AVIF and
  *  Canon's CR3, and raw photos. */
 const PICTURES = /^(?:\xff\xd8|[^]PNG|GIF8|RIFF[^]{4}WEBP|BM|\0\0[^\0]\0|[^]{4}ftyp)/
 /** Beginnings that no other file has, for when neither the browser nor the name says that it's a picture. */
-const SURELY_PICTURE = /^(?:\xff\xd8\xff|\x89PNG\r\n|RIFF[^]{4}WEBP|[^]{4}ftyp(?:hei|hev|mif1|msf1|avif))/
+const SURELY_PICTURE = /^(?:\xff\xd8\xff|[^]PNG\r\n|RIFF[^]{4}WEBP|[^]{4}ftyp(?:hei|hev|mif1|msf1|avif))/
 /** Most raw photos are TIFF, a few with a mark of their own. Fujifilm's have a whole JPEG inside. */
 const RAW = /^(?:II\*\0|MM\0\*|IIR[OS]|MMOR|IIU\0|FUJIFILMCCD-RAW|[^]{4}ftypcrx )/
 /** Pictures that can say where they were taken, but not in a way that's known here: Photoshop, Sigma, Minolta,
  *  old ones from Canon, very large TIFF, JPEG XR, JPEG XL and JPEG 2000. */
 const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^](?:JXL|jP) )/
+/** The boxes that MP4 and MOV begin with. */
+const VIDEO = /^[^]{4}(?:ftyp|moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx)/
+/** With a size before it that can't be text, unlike in “The free”. */
+const SURELY_VIDEO = new RegExp(String.raw`^(?=[\0-\x08\x0e-\x1f])${VIDEO.source.slice(1)}`)
+const WEBM = /^[^]E\xdf\xa3[^]{0,60}?B[^]{2}webm/
+/** Matroska, AVI, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes, in some
+ *  with four more before it. */
+const UNREAD_VIDEO = /^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |(?:G[^]{187}){2}G|[^]{4}(?:G[^]{191}){2}G)/
+const HEAD = 512
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
-const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2)$/i
+const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|webm|mkv|avi|mts|m2ts?|wmv|asf|mpe?g|flv|mxf|ogv)$/i
 
+const NOTHING: Cleaned = {parts: null, unclear: false}
 const lookOnce = async (file: File): Promise<Cleaned> => {
-  const head = asText(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
-  // Browsers and file apps don't know every kind of file, HEIC among them.
-  const known = /^(image|video)\//.test(file.type)
+  const head = asText(new Uint8Array(await file.slice(0, HEAD).arrayBuffer()))
+  // Browsers and file apps don't know every kind of file, HEIC among them. And for some a file with TypeScript is video/mp2t.
+  const known = /^(image|video)\/(?!mp2t)/.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
-  if (is('video/', VIDEO_NAMES)) return fromVideo(file)
-  if (!is('image/', PICTURE_NAMES) && ![SURELY_PICTURE, RAW, UNREAD].some(mark => mark.test(head))) return {parts: null, unclear: false}
+  const begins = (...marks: RegExp[]) => marks.some(mark => mark.test(head))
+  const isPicture = is('image/', PICTURE_NAMES)
+  if (is('video/', VIDEO_NAMES) || (!isPicture && !begins(SURELY_PICTURE, RAW) && begins(SURELY_VIDEO, UNREAD_VIDEO))) {
+    if (begins(WEBM)) return {parts: null, unclear: await mentionsPlace(file)}
+    return begins(VIDEO) ? fromVideo(file) : {parts: null, unclear: file.size > 0}
+  }
+  if (!isPicture && !begins(SURELY_PICTURE, RAW, UNREAD)) return NOTHING
   const {parts, unclear} = await fromPicture(file)
   const readable = PICTURES.test(head) || RAW.test(head) || file.type === 'image/svg+xml'
   return {parts, unclear: unclear || !readable}
