@@ -408,6 +408,8 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         if (unordered.has(threadId) || isReadBeyond(threadId)) continue
         const afterHere = world.inThread(threadId).filter(({id, mine}) => !mine && world.indexOf(id) > world.indexOf(readHere.get(threadId)))
         expect(chat.threads.unread(room, threadId), 'what was read here isn’t new, whatever the server says').toBeLessThanOrEqual(afterHere.length)
+        const notSteps = afterHere.filter(({kind, notifies}) => kind === 'answer' || notifies)
+        if (!chat.threads.mayBeFewer(room, threadId)) expect(chat.threads.unread(room, threadId), 'a step is in the number').toBeLessThanOrEqual(notSteps.length)
         // Notifications of threads without news are taken down then.
         const waits = world.inThread(threadId).some(({id, mine, notifies, at}) => {
           const isRead = [world.readUpTo, readHere].some(by => world.indexOf(by.get(threadId)) >= world.indexOf(id)) || world.inThread(threadId).some(one => one.mine && world.indexOf(one.id) > world.indexOf(id))

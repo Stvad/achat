@@ -75,15 +75,16 @@ const toEnd = (last: OwnMessage): ThreadEnd => ({senderName: last.senderName, mi
 /** The threads in what a room has loaded, by their first message. Counted here, because the engine's own count is
  *  missing for threads from further back. What's loaded goes up to the newest message, so with a thread's first one
  *  come all the others. */
-export const summarizeThreads = (items: readonly TimelineItemView[], read: (item: TimelineItemView) => OwnMessage | null, newsIn: (threadId: string) => News): Map<string, ThreadSummary> => {
+export const summarizeThreads = (items: readonly TimelineItemView[], read: (item: TimelineItemView) => OwnMessage | null, newsIn: (threadId: string) => Pick<News, 'unread' | 'mayBeFewer'>): Map<string, ThreadSummary> => {
   const replies = items.filter(item => repliesTo(item) !== null && isMessage(item))
   return new Map([...Map.groupBy(replies, item => repliesTo(item)!)].map(([threadId, all]) => {
     const sent = all.filter(item => !didFail(item))
     const latest = sent.toReversed().flatMap(item => read(item) ?? [])
     const people = new Map<string, ThreadSummary['people'][number]>()
     for (const {senderId: id, senderName: name, senderPicture: picture} of latest) if (!people.has(id)) people.set(id, {id, name, picture})
+    const {unread, mayBeFewer} = newsIn(threadId)
     return [threadId, {
-      replies: sent.length, lastAt: possibleTime(sent.at(-1)?.timestamp ?? 0), unread: newsIn(threadId).unread, mayBeFewer: newsIn(threadId).mayBeFewer, failed: sent.length < all.length,
+      replies: sent.length, lastAt: possibleTime(sent.at(-1)?.timestamp ?? 0), unread, mayBeFewer, failed: sent.length < all.length,
       people: [...people.values()],
       last: latest[0] ? toEnd(latest[0]) : null,
     }]
@@ -100,7 +101,8 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
     const {num_replies: replies = 0, latest_timestamp: lastAt} = item.thread_summary ?? {}
     if (!own?.eventId || !replies) return []
-    return [{...own, replyTo: null, linked: [], seenBy: [], isChanging: false, thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, mayBeFewer: news.of(roomId, own.eventId).mayBeFewer, failed: false, people: [], last: null}}]
+    const {unread, mayBeFewer} = news.of(roomId, own.eventId)
+    return [{...own, replyTo: null, linked: [], seenBy: [], isChanging: false, thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread, mayBeFewer, failed: false, people: [], last: null}}]
   }
   const newsIn = (roomId: string, threadId?: string) => (threadId === undefined ? news.inRoom(roomId) : news.of(roomId, threadId))
   const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {

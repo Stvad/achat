@@ -47,9 +47,10 @@ const News = ({roomId}: {roomId: string}) => {
   if (unread === 0 && !failed && !hasDraft) return null
   const isOne = only !== null && only !== open && !failed
   const what = isOne ? 'Thread' : 'Threads'
+  const [badge, said] = failed ? ['!', 'something wasn’t sent'] : !unread ? [null, 'with a draft'] : mayBeFewer ? ['New', 'new'] : [unread, `${unread} new`]
   return (
-    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={failed ? `${what}, something wasn’t sent` : unread ? `${what}, ${mayBeFewer ? 'new' : `${unread} new`}` : `${what}, with a draft`}>
-      {what} {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : mayBeFewer ? 'New' : unread}</span> : <b>Draft</b>}
+    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={`${what}, ${said}`}>
+      {what} {badge === null ? <b>Draft</b> : <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{badge}</span>}
     </a>
   )
 }

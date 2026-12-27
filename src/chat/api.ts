@@ -36,7 +36,7 @@ export interface RoomSummary {
   quietNews: boolean
   /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. */
   newOnlyInThreads: number
-  /** What a program said in passing may be among those, which isn't new. Until achat can tell, there's no number to show. */
+  /** As `threads.mayBeFewer` says it of these. */
   newInThreadsMayBeFewer: boolean
   /** By hand, to come back to. */
   markedUnread: boolean
@@ -130,7 +130,7 @@ export interface ThreadSummary {
   lastAt: number
   /** How many of them are from others and new to you. */
   unread: number
-  /** What a program said in passing may be among the new ones, which isn't new. Until achat can tell, there's no number to show. */
+  /** As `ChatApi.threads.mayBeFewer`. */
   mayBeFewer: boolean
   /** Something you wrote there didn't send. */
   failed: boolean

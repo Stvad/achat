@@ -7,13 +7,13 @@ import type {ReadUpTo} from './reading'
 /** What others wrote in a thread that hasn't been read. */
 export interface News {
   unread: number
-  /** Some of these may be said in passing, which isn't new: nothing here can tell yet. So it's no number to show. */
-  mayBeFewer: boolean
   /** Of those, the ones this person wants to be told about, as `RoomSummary.unread` counts them. */
   notifying: number
   mentions: number
+  /** Some of `unread` may be said in passing, which isn't new, and nothing here can tell yet. */
+  mayBeFewer: boolean
 }
-const NONE: News = {unread: 0, mayBeFewer: false, notifying: 0, mentions: 0}
+const NONE: News = {unread: 0, notifying: 0, mentions: 0, mayBeFewer: false}
 
 /** Someone else's message in a thread. */
 interface Reply {
@@ -165,11 +165,12 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const read = items.findLastIndex(({event_id}) => event_id === receipt)
     const after = items.slice(read + 1)
     const later = after.flatMap(fromItem).filter(reply => reply.threadId === threadId)
-    // What's said in passing doesn't notify.
-    if (read < 0 || later.length < unread || after.some(isLocked)) return {unread, mayBeFewer: unread > notifying}
-    const mayBeFewer = later.some(({inPassing}) => inPassing === null)
-    if (!later.some(({inPassing}) => inPassing)) return {unread, mayBeFewer}
-    return {unread: Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying), mayBeFewer}
+    // What's said in passing doesn't notify, but whatever can't be decrypted does.
+    if (read < 0 || later.length < unread || after.some(isLocked)) return {unread, mayBeFewer: unread > notifying || after.some(isLocked)}
+    return {
+      unread: later.some(({inPassing}) => inPassing) ? Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying) : unread,
+      mayBeFewer: later.some(({inPassing}) => inPassing === null),
+    }
   }
 
   const count = async (roomId: string): Promise<ReadonlyMap<string, News>> => {
@@ -197,7 +198,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const isAnswered = here?.at == null || receipt === here.eventId || comesAfter({eventId: receipt, at: known?.receipt_timestamp ?? null}, here)
       if (!isAnswered) unsure.add(roomId)
       const left = isAnswered ? counted : tally(here)
-      const result = {unread: Math.min(counted.unread, left.unread), mayBeFewer: counted.mayBeFewer && left.mayBeFewer, notifying: Math.min(counted.notifying, left.notifying), mentions: Math.min(counted.mentions, left.mentions)}
+      const result = {unread: Math.min(counted.unread, left.unread), notifying: Math.min(counted.notifying, left.notifying), mentions: Math.min(counted.mentions, left.mentions), mayBeFewer: left.mayBeFewer}
       return result.unread > 0 ? [[threadId, result] as const] : []
     }))
   }

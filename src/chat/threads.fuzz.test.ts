@@ -18,7 +18,7 @@ fuzz('names everyone who wrote in a thread once, the latest first, and what came
   const items = all.map(({thread, sender, content, state}, i) => item(String(i), {
     event_id: `$${i}`, thread_root: thread, sender, sender_name: sender.slice(1, 4), sender_avatar: `picture ${i}`, timestamp: i + 1, content: CONTENT[content], send_state: STATE[state], row: content === 'joining' ? 'state' : 'message',
   }))
-  const threads = summarizeThreads(items, one => toMessage(one, '!r:x', '@me:x'), () => ({unread: 0, mayBeFewer: false, notifying: 0, mentions: 0}))
+  const threads = summarizeThreads(items, one => toMessage(one, '!r:x', '@me:x'), () => ({unread: 0, mayBeFewer: false}))
   for (const thread of ['$one', '$two']) {
     const messages = all.map((one, i) => ({...one, i})).filter(one => one.thread === thread && (one.content === 'words' || one.content === 'locked'))
     const summary = threads.get(thread)

@@ -401,24 +401,41 @@ describe('what a program says in passing in a thread', () => {
     expect(isMarked).toBe(true)
   })
 
-  it('says that there may be fewer wherever a step can be among them, and only there', async () => {
-    const mayBeFewer = async (given: Given) => {
-      const {chat} = await counted(given)
-      return [chat.threads.mayBeFewer(ROOM), chat.threads.mayBeFewer(ROOM, ROOT), chat.rooms()[0].newInThreadsMayBeFewer]
-    }
-    const [some, none] = [[true, true, true], [false, false, false]]
-    expect(await mayBeFewer({...loaded(aside, ...steps), ...read('$one', 3, 1)}), 'what was read isn’t loaded').toEqual(some)
-    expect(await mayBeFewer({...read('$one', 3, 1), inbox: [notified('$two', 4)]}), 'the room isn’t open').toEqual(some)
-    expect(await mayBeFewer({...loaded(root, locked(4), ...steps)}), 'it was never read, and not all of it can be').toEqual(some)
-    expect(await mayBeFewer({...loaded(root, one, {...locked(4), ...inThread} as TimelineItemView), ...read('$one', 1)}), 'it can’t be read, and only its thread is known').toEqual(some)
-    const listed = item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$later', latest_timestamp: 6, latest_sender: '@b:x'}})
-    expect(await mayBeFewer({room: [aside], roots: [listed]}), 'the server doesn’t say what the last one is').toEqual(some)
+  const listed = item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$later', latest_timestamp: 6, latest_sender: '@b:x'}})
+  const knownThread = {...locked(4), ...inThread} as TimelineItemView
+  /** For the thread, for the room, and in the room list. */
+  const mayBeFewer = async (given: Given) => {
+    const {chat} = await counted(given)
+    return [chat.threads.mayBeFewer(ROOM, ROOT), chat.threads.mayBeFewer(ROOM), chat.rooms()[0].newInThreadsMayBeFewer]
+  }
+  it.each<[string, Given]>([
+    ['what was read isn’t loaded', {...loaded(aside, ...steps), ...read('$one', 3, 1)}],
+    ['the room isn’t open', {...read('$one', 3, 1), inbox: [notified('$two', 4)]}],
+    ['it was never read, and not all of it can be', loaded(root, locked(4), ...steps)],
+    ['one can’t be read, and only its thread is known', {...loaded(root, one, knownThread), ...read('$one', 1)}],
+    ['one can’t be read, which notifies whatever it is', {...loaded(root, one, locked(4)), ...read('$one', 1, 1)}],
+    ['the server doesn’t say what the last one is', {room: [aside], roots: [listed]}],
+  ])('makes the number uncertain when %s', async (_, given) => {
+    expect(await mayBeFewer(given)).toEqual([true, true, true])
+  })
+  it.each<[string, Given]>([
+    ['all of it is loaded', {...loaded(root, two, ...steps), ...read(ROOT, 3, 1)}],
+    ['no program said anything', {...loaded(root, one, two), ...read(ROOT, 2)}],
+    ['all of it is loaded, and it was never read', loaded(root, two, ...steps)],
+    ['each of them notifies, which a step doesn’t', {...read('$one', 1, 1), inbox: [notified('$two', 4)]}],
+    ['nothing is new', loaded(root, ...steps)],
+  ])('leaves the number certain when %s', async (_, given) => {
+    expect(await mayBeFewer(given)).toEqual([false, false, false])
+  })
 
-    expect(await mayBeFewer({...loaded(root, two, ...steps), ...read(ROOT, 3, 1)})).toEqual(none)
-    expect(await mayBeFewer({...loaded(root, one, two), ...read(ROOT, 2)})).toEqual(none)
-    expect(await mayBeFewer({...loaded(root, two, ...steps)})).toEqual(none)
-    expect(await mayBeFewer({...read('$one', 1, 1), inbox: [notified('$two', 4)]}), 'a step wouldn’t notify').toEqual(none)
-    expect(await mayBeFewer({...loaded(root, ...steps)}), 'nothing is new').toEqual(none)
+  it('says so too while the server hasn’t heard yet what was read here', async () => {
+    const roots: TimelineItemView[] = []
+    const {chat, only} = await counted({...loaded(root, one, two), ...read(ROOT, 2, 2), roots, more: null, inbox: [notified('$one', 2), notified('$two', 4)]})
+    await only.reading.markRead(ROOM)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    roots.push(listed)
+    await chat.threads.list(ROOM)
+    await vi.waitFor(() => expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([1, true]))
   })
 
   it('gives the number once the replies have come, when the engine’s count came first', async () => {
