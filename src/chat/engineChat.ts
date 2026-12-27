@@ -110,7 +110,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     timeline.opened.then(() => {
       centres.learn(centre, timeline.items)
       late.ask(roomId, timeline.items, eventId, () => open.get(place) === timeline).catch(error => console.warn('Reactions may be missing', error))
-    }, () => centres.giveBack(centre))
+    }, () => {}) // whoever looks at it hears of that
     return timeline
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {

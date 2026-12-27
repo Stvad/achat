@@ -247,28 +247,28 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   return (
     <>
-    <div className="timeline-frame">
-      <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
-        <ol>
-          <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
-          </li>
-          <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
-          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
-          {isOld && (
-            <li ref={bottom} className="edge">
-              {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
-                : <button className="chip" onClick={() => void goOn(last)}>Go on to the newest messages</button>}
+      <div className="timeline-frame">
+        <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
+          <ol>
+            <li ref={top} className="edge">
+              {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
             </li>
-          )}
-        </ol>
+            <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
+            <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
+            {isOld && (
+              <li ref={bottom} className="edge">
+                {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
+                  : <button className="chip" onClick={() => void goOn(last)}>Go on to the newest messages</button>}
+              </li>
+            )}
+          </ol>
+        </div>
+        {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
+        {settled && (away || isOld) && (
+          <button className="to-newest" aria-label={`Go to the newest message${news ? `, ${news} new` : ''}`} onClick={showNewest}>↓{news > 0 && <span className="badge">{news}</span>}</button>
+        )}
       </div>
-      {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
-      {settled && (away || isOld) && (
-        <button className="to-newest" aria-label={`Go to the newest message${news ? `, ${news} new` : ''}`} onClick={showNewest}>↓{news > 0 && <span className="badge">{news}</span>}</button>
-      )}
-    </div>
-    {isOld && <p className="older-place">You’re looking at older messages</p>}
+      {isOld && <p className="older-place">You’re looking at older messages</p>}
     </>
   )
 }

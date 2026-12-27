@@ -97,12 +97,24 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   step('at the end, reading goes on among the newest')
 
   await goThere()
+  const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  /** Scrolls a little, and gives what says that it's still like that. */
+  const readOn = async () => {
+    await timeline.evaluate(element => { element.scrollTop += 90 })
+    await settled()
+    const y = (await line(OLD).boundingBox()).y
+    return async () => {
+      await settled()
+      assert.ok(Math.abs((await line(OLD).boundingBox()).y - y) < 3, `it must still be at ${y}, not at ${(await line(OLD).boundingBox()).y}`)
+    }
+  }
+  const isStillThere = await readOn()
   await line(OLD + 1).getByRole('link', {name: /1 reply/}).click()
   const thread = page.locator('.thread')
   await thread.getByText('said in the thread').waitFor()
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await thread.waitFor({state: 'detached'})
-  await isAtOld()
+  await isStillThere()
   await (await pressLong(page, line(OLD).locator('.bubble'))).getByRole('button', {name: 'Remind me'}).click()
   await page.locator('.panel').getByRole('button', {name: /In an hour/}).waitFor()
   await page.goBack()
@@ -154,9 +166,10 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   step('what happened while offline shows once there’s a connection')
 
   await page.setViewportSize({width: 1400, height: 844})
+  const isUnmoved = await readOn()
   await line(OLD + 1).getByRole('link', {name: /1 reply/}).click()
   await thread.getByText('said in the thread').waitFor()
-  await isAtOld()
+  await isUnmoved()
   await shot('beside-a-thread')
   await toNewest.click()
   await isAtNewest('said while you were away')

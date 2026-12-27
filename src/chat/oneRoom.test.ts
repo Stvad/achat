@@ -76,6 +76,7 @@ describe('what an extension may have of a chat', () => {
     const fill = (access: object): object => Object.fromEntries([...Object.entries(access).map(([name, how]) => [name, typeof how === 'object' ? fill(how as object) : how === 'closed' ? {act} : act]), ['brandNew', act]])
     const chat = {...fill(ACCESS), sendText: act, brandNewPart: {act}} as unknown as ChatApi
     chat.threads.in = () => ({...chat}) as ChatApi
+    chat.around.in = () => ({...chat}) as ChatApi
     return {chat, act}
   }
   const functionsOf = (access: object, wanted: string, path: string[] = []): string[][] =>
@@ -88,12 +89,12 @@ describe('what an extension may have of a chat', () => {
     expect([limited.brandNew, limited.brandNewPart, limited.people.brandNew, limited.attachments.location]).toEqual([undefined, undefined, undefined, expect.not.objectContaining({brandNew: expect.anything()})])
   })
 
-  it('refuses all that needs a tap, in threads too, and gives what’s open', async () => {
+  it('refuses all that needs a tap, in threads and older places too, and gives what’s open', async () => {
     const {chat, act} = whole()
     const limited = onlyByTap(chat, refuse)
     const byTap = functionsOf(ACCESS, 'tap')
     expect(byTap.length).toBeGreaterThan(30)
-    for (const each of [limited, limited.threads.in(HERE, '$1')]) {
+    for (const each of [limited, limited.threads.in(HERE, '$1'), limited.around.in(HERE, '$1')]) {
       for (const path of byTap) await expect((at(each, path) as (words: object) => Promise<void>)(path.includes('sendText') ? [HERE] as never : {}), path.join('.')).rejects.toThrow()
     }
     await expect(limited.sendText(HERE, {body: 'hi'})).rejects.toThrow('no')

@@ -26,11 +26,13 @@ const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item(
       return {reached_end: true, added: older.length > 0}
     }),
     markRead: vi.fn(async () => {}),
+    listThreads: vi.fn(async () => ({roots: [], next_batch: null})),
+    eventReactions: vi.fn<(about: {event_id: string}) => Promise<{key: string; senders: string[]}[]>>(async () => []),
   }
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => {}, data: async () => null},
-    timeline: {subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => {}, listThreads: async () => ({roots: [], next_batch: null}), unreadDiagnostics: async () => ({main: {}, threads: []}), ...calls},
-    messages: {eventReactions: async () => []},
+    timeline: {subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => {}, unreadDiagnostics: async () => ({main: {}, threads: []}), ...calls},
+    messages: calls,
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   const tell = (at: string | null, ...diffs: object[]) => {
@@ -103,6 +105,25 @@ describe('an older place', () => {
     expect(bodies(there)).toEqual(['1', '2', '3'])
   })
 
+  it('keeps the newest up to date meanwhile, and isn’t taken for them', async () => {
+    const {chat, calls} = setUp({$2: old})
+    const there = chat.around.in(ROOM, '$2')
+    there.messages(ROOM)
+    expect(calls.subscribe.mock.calls.map(([{focus}]) => focus?.event_id ?? null)).toEqual(['$2', null])
+    await there.history.find(ROOM, '$2')
+    expect(there.messages(ROOM)).toHaveLength(3)
+    expect(calls.listThreads, 'news in threads is counted from the newest').not.toHaveBeenCalled()
+    chat.messages(ROOM)
+    expect(calls.listThreads).toHaveBeenCalledOnce()
+  })
+
+  it('shows reactions that came long after its messages', async () => {
+    const {chat, calls} = setUp({$2: old})
+    calls.eventReactions.mockImplementation(async ({event_id}) => (event_id === '$2' ? [{key: '🎉', senders: ['@b:x']}] : []))
+    await chat.history.find(ROOM, '$2')
+    await vi.waitFor(() => expect(chat.around.in(ROOM, '$2').messages(ROOM).map(({reactions}) => reactions.map(({key}) => key))).toEqual([[], ['🎉'], []]))
+  })
+
   it('shows changes as they come', async () => {
     const {chat, tell, bodies} = setUp({$2: old})
     await chat.history.find(ROOM, '$2')
@@ -136,13 +157,6 @@ describe('what to open to see a message', () => {
     expect(centres.take('$c')).toBe('$a')
     expect(centres.take('$a'), 'this one was used too').toBe('$a')
     expect(centres.take('$c')).toBe('$e')
-  })
-
-  it('is the same one again when it couldn’t be opened', () => {
-    const centres = createCentres()
-    centres.giveBack(centres.take('$c'))
-    centres.learn('$c', [item('c'), item('d')])
-    expect(centres.take('$c')).toBe('$c')
   })
 
   it('is asked for anew once a place was closed because many others were opened', async () => {

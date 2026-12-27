@@ -84,6 +84,13 @@ export const installMeters = () => {
       }
       return {frames, moved}
     },
+    /** By scrolling, which loads all in between. */
+    toMessage: async id => {
+      while (!document.querySelector(`[data-event="${id}"]`)) {
+        scroller().scrollTop = 0
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+    },
     toStart: async () => {
       while (!/^Start/.test(document.querySelector('.conversation .edge').textContent)) {
         scroller().scrollTop = 0

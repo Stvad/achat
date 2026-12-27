@@ -33,8 +33,6 @@ export const createCentres = () => {
       used.add(free)
       return free
     },
-    /** It couldn't be opened, so the engine has kept nothing. */
-    giveBack: (centre: string) => void used.delete(centre),
     learn: (centre: string, items: readonly TimelineItemView[]) => {
       const middle = items.findIndex(({event_id}) => event_id === centre)
       const near = middle < 0 ? [] : items.map((item, i) => ({item, far: Math.abs(i - middle)}))

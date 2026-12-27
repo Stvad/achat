@@ -249,7 +249,7 @@ const measure = async (browserName, account) => {
       const from = await page.evaluate(() => performance.now())
       await go(page, link(longRoom, 'message', target))
       await page.waitForFunction(id => document.querySelector(`[data-event="${id}"]`), target, {polling: 100})
-      if (what) note(what, ms(await page.evaluate(() => performance.now()) - from))
+      note(what, ms(await page.evaluate(() => performance.now()) - from))
     }
     const withLoaded = async messages => {
       slowDown()
@@ -262,11 +262,15 @@ const measure = async (browserName, account) => {
       note(`Opening the chat again with ${messages} loaded`, await open(page, longRoom))
     }
     if (isWanted('back') && ids.length > 1000) {
+      for (const [n, what] of [[200, 'Going back 200 messages'], [1000, 'Going back 1,000 messages']]) {
+        await go(page, '#/')
+        await open(page, longRoom)
+        await back(n, what)
+      }
+      await speedUp()
       await go(page, '#/')
       await open(page, longRoom)
-      await back(200, 'Going back 200 messages')
-      await speedUp()
-      await back(1000)
+      await page.evaluate(id => window.meters.toMessage(id), ids[ids.length - 1000])
       await withLoaded('1,000')
     }
 
