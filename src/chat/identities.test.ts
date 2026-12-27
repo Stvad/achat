@@ -17,13 +17,14 @@ const start = (answers: Record<string, unknown>, {encrypted = true as boolean | 
   const withdrawVerification = vi.fn(async ({user_id}: {user_id: string}) => { answers[user_id] = security() })
   const endings: (() => void)[] = []
   const list = vi.fn(async () => ['@me:x', ...others].map(user_id => ({user_id, display_name: user_id.slice(1, 4)})))
+  const subscribe = vi.fn(async () => ({subscription: 1}))
   const {engine, emit} = fakeEngine({
     encryption: {userSecurity, withdrawVerification},
-    members: {list, subscribe: async () => ({subscription: 1})},
+    members: {list, subscribe},
     timeline: {unsubscribe: async () => null},
   })
   const identities = createIdentities({engine, userId: '@me:x', rooms: () => [{room_id: ROOM, encrypted}], changed: async () => {}, onGap: () => {}, onDispose: (end: () => void) => endings.push(end)} as unknown as ChatCore)
-  return {identities, answers, others, list, userSecurity, withdrawVerification, emit, end: () => endings.forEach(end => end())}
+  return {identities, answers, others, list, subscribe, userSecurity, withdrawVerification, emit, end: () => endings.forEach(end => end())}
 }
 const settle = () => vi.advanceTimersByTimeAsync(0)
 beforeEach(() => {
@@ -152,7 +153,7 @@ it('keeps watching after a look fails', async () => {
 
 it('asks again who is here after that failed', async () => {
   const {identities, list} = start({'@bea:x': CHANGED})
-  list.mockRejectedValueOnce(new Error('offline'))
+  list.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'))
   identities.watch(ROOM)
   await settle()
   expect(identities.mayWrite(ROOM)).toBe(true)
@@ -332,4 +333,54 @@ it('goes by the last change of who is here, however late an earlier answer comes
   answer([{user_id: '@bea:x', display_name: 'bea'}])
   await settle()
   expect(identities.doubts(ROOM).map(({person}) => person.id)).toEqual(['@new:x'])
+})
+
+it('no longer says that someone is the only other one here once that can’t be read', async () => {
+  const {identities, list, emit} = start({'@bea:x': VERIFIED})
+  identities.watch(ROOM)
+  await settle()
+  expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(true)
+  list.mockRejectedValue(new Error('offline'))
+  emit({type: 'members_changed', subscription: 1})
+  await settle()
+  expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
+})
+
+it('trusts no list of who is here while it wouldn’t hear of a change, and tries again', async () => {
+  const {identities, answers, others, subscribe} = start({'@bea:x': VERIFIED, '@new:x': VERIFIED}, {others: ['@bea:x']})
+  await identities.look('@new:x')
+  subscribe.mockRejectedValueOnce(new Error('offline'))
+  identities.watch(ROOM)
+  await settle()
+  expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
+  others.push('@new:x')
+  answers['@new:x'] = CHANGED
+  await expect(identities.checkBeforeSending(ROOM)).rejects.toThrow(/isn’t who you verified/)
+  others.pop()
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(subscribe).toHaveBeenCalledTimes(2)
+  expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(true)
+})
+
+it('follows a room once, however long that takes to begin', async () => {
+  const {identities, subscribe} = start({'@bea:x': VERIFIED})
+  subscribe.mockReturnValue(new Promise(() => {}))
+  identities.watch(ROOM)
+  await vi.advanceTimersByTimeAsync(3 * LOOK_AGAIN_MS)
+  expect(subscribe).toHaveBeenCalledOnce()
+})
+
+it('looks again at someone who had no identity when their room is opened', async () => {
+  const {identities, answers, userSecurity, emit} = start({'@bea:x': security({verification: 'unknown'})})
+  const close = identities.watch(ROOM)
+  await settle()
+  userSecurity.mockClear()
+  emit({type: 'members_changed', subscription: 1})
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(userSecurity, 'the engine asks the server about each').not.toHaveBeenCalled()
+  close()
+  answers['@bea:x'] = CHANGED
+  identities.watch(ROOM)
+  await settle()
+  expect(identities.mayWrite(ROOM)).toBe(false)
 })

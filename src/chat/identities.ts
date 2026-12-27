@@ -1,6 +1,7 @@
 import type {ChatApi, Doubt, Identity, Person} from './api'
 import type {ChatCore} from './core'
 import {createEverVerified} from './everVerified'
+import {follow, type Followed} from './follow'
 import {createPeople} from './people'
 
 /** The engine doesn't say when somebody's identity changes, or is verified elsewhere, so people are looked at
@@ -17,6 +18,10 @@ const isWatched = (identity: Identity | undefined) => identity?.trust === 'verif
 
 interface Watched {
   people: readonly Person[]
+  /** Null once that failed. The next round tries again. */
+  members: Followed | null
+  /** Whether achat hears by now when somebody comes or goes. */
+  isFollowed: boolean
   /** Who is here isn't known, or may have changed unseen. */
   isStale: boolean
   /** Counts those moments, so that an answer from before the last one isn't taken for the current one. */
@@ -24,7 +29,6 @@ interface Watched {
   /** Everyone here was looked at once. */
   isSettled: boolean
   watchers: number
-  stop: () => void
 }
 
 export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
@@ -66,10 +70,11 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       await Promise.all(ids.slice(i, i + AT_ONCE).map(id => look(id).catch(error => console.warn('Who someone is couldn’t be checked', error))))
   }
 
-  /** Those who were verified always, and in a small room also whoever may have become so, or wasn't seen yet. */
-  const toLookAt = (those: readonly Person[], who: 'verified' | 'all') => those.map(({id}) => id).filter(id => {
+  /** Those who were verified always, and in a small room also whoever may have become so, or wasn't seen yet.
+   *  Someone without an identity may have one by the next time that the room is opened. */
+  const toLookAt = (those: readonly Person[], who: 'verified' | 'all' | 'opening') => those.map(({id}) => id).filter(id => {
     const identity = known.get(id)
-    return everVerified.has(id) || (those.length <= MANY && (!identity || (who === 'all' && identity.trust === 'unverified')))
+    return everVerified.has(id) || (those.length <= MANY && (!identity || who === 'opening' || (who === 'all' && identity.trust === 'unverified')))
   })
   const othersIn = async (roomId: string): Promise<readonly Person[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
   const readRoom = async (roomId: string) => {
@@ -78,18 +83,36 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     const {changes} = room
     const others = await othersIn(roomId)
     if (watched.get(roomId) !== room || room.changes !== changes) return
-    room.isStale = false
+    room.isStale = !room.isFollowed
     room.people = others
-    await lookAt(toLookAt(room.people, 'all'))
+    await lookAt(toLookAt(room.people, room.isSettled ? 'all' : 'opening'))
     room.isSettled = true
     void changed()
   }
   /** What fails is read again in the next round. */
-  const read = (roomId: string) => readRoom(roomId).catch(error => console.warn('Who is in the room isn’t known', error))
+  const read = (roomId: string) => readRoom(roomId).catch(error => {
+    console.warn('Who is in the room isn’t known', error)
+    void changed()
+  })
 
   const markStale = (room: Watched) => {
     room.isStale = true
     room.changes++
+  }
+  const followRoom = (roomId: string, room: Watched) => {
+    const reread = () => {
+      markStale(room)
+      void read(roomId)
+    }
+    const members = follow(engine, () => rpc.members.subscribe({room_id: roomId}), () => {
+      room.isFollowed = true
+      reread()
+    }, reread)
+    room.members = members
+    members.started.catch(error => {
+      room.members = null
+      console.warn('Changes to who is in the room aren’t followed', error)
+    })
   }
 
   /** One round at a time, and one more if something happened meanwhile. */
@@ -102,6 +125,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     while (next) {
       const now: 'verified' | 'all' = next
       next = null
+      watched.forEach((room, roomId) => { if (!room.members) followRoom(roomId, room) })
       await Promise.all([...watched].filter(([, {isStale}]) => isStale).map(([roomId]) => read(roomId)))
       await lookAt([...new Set([...watched.values()].flatMap(room => toLookAt(room.people, now)))])
     }
@@ -110,7 +134,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   const timer = setInterval(() => void lookAgain('all'), LOOK_AGAIN_MS)
   onDispose(() => {
     clearInterval(timer)
-    watched.forEach(({stop}) => stop())
+    watched.forEach(({members}) => members?.stop())
     watched.clear()
   })
   // After a while without a connection, a lot can be different. New keys come with their first message.
@@ -137,12 +161,9 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     watch: roomId => {
       let room = watched.get(roomId)
       if (!room) {
-        const opened: Watched = {people: [], isStale: true, changes: 0, isSettled: false, watchers: 0, stop: () => {}}
-        opened.stop = people.watch(roomId, () => {
-          markStale(opened)
-          void read(roomId)
-        })
-        watched.set(roomId, room = opened)
+        room = {people: [], members: null, isFollowed: false, isStale: true, changes: 0, isSettled: false, watchers: 0}
+        watched.set(roomId, room)
+        followRoom(roomId, room)
         void read(roomId)
       }
       room.watchers++
@@ -151,13 +172,13 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
         if (!isWatching) return
         isWatching = false
         if (--room.watchers > 0 || watched.get(roomId) !== room) return
-        room.stop()
+        room.members?.stop()
         watched.delete(roomId)
       }
     },
     isAloneWith: (roomId, personId) => {
       const room = watched.get(roomId)
-      return !!room?.isSettled && room.people.length === 1 && room.people[0].id === personId
+      return !!room?.isSettled && !room.isStale && room.people.length === 1 && room.people[0].id === personId
     },
     doubts,
     mayWrite: roomId => !doubts(roomId).some(({trust}) => trust === 'changed'),
