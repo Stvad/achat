@@ -309,6 +309,27 @@ it('goes on when nobody can say at first how far it was read', async () => {
   expect(told).toContain(true)
 })
 
+it.each([[1, 'before anything new came'], [2, 'after that']])('goes on from the end where somebody was, also if it’s slow to say how far it was read (%i: %s)', async when => {
+  const late = Promise.withResolvers<string | null>()
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce(null).mockReturnValue(late.promise)
+  await open(lines(100))
+  await scrollBy(-400)
+  if (when === 1) await act(async () => late.resolve(null))
+  await load(lines(140))
+  if (when === 2) await act(async () => late.resolve('$100'))
+  told = []
+  await scrollBy(whereIs(page.querySelector('[data-event="$110"]')!) + HEIGHT - VIEW)
+  expect(isOnScreen(110)).toBe(true)
+  expect(told).toEqual(['$110'])
+})
+
+it('says nothing of what’s on the screen after a link has led past unread ones, until they reach the end', async () => {
+  ;[unreadFrom, jumpsTo] = ['$20', 60]
+  await open(lines(100))
+  await scrollBy(100)
+  expect(told).toEqual([])
+})
+
 it('says at once what was read when it’s known, because somebody may leave', async () => {
   const late = Promise.withResolvers<string>()
   ;[unreadFrom, jumpsTo] = [late.promise, 95]

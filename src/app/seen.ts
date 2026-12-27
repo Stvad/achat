@@ -48,6 +48,15 @@ const beginOf = (messages: readonly Message[], {from, upTo}: ReadTo): number | n
 }
 export const isTooFarBack = (messages: readonly Message[], {read}: Seen) => read !== null && beginOf(messages, read) === null
 
+/** When the last message was sent that's known to be read, for who goes on reading from there. Null for somebody who may have
+ *  jumped past unread ones: neither the first of these nor the one before it was on the screen. */
+export const readingFrom = ({shown, read}: Seen): number | null => {
+  if (!read) return null
+  const {from, upTo} = read
+  const wasThere = !from || [from, upTo].some(one => one !== null && shown.has(one.eventId!))
+  return !wasThere ? null : upTo ? upTo.sentAt : from ? from.sentAt - 1 : null
+}
+
 /** The messages from `first` to `last` are on the screen. */
 export const look = (messages: readonly Message[], seen: Seen, first: number, last: number): Seen => {
   const more = messages.slice(first, last + 1).flatMap(({eventId}) => (eventId !== null && !seen.shown.has(eventId) ? [eventId] : []))

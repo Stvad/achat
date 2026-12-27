@@ -11,7 +11,7 @@ import {Undrawn} from './Undrawn'
 import {rowsAt, useSteadyScroll} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {TimelineButtons} from './TimelineButtons'
-import {readable} from './seen'
+import {readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
@@ -85,6 +85,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     }
     const firstUnread = unreadFrom === null ? undefined : all.find(({eventId}) => eventId === unreadFrom)
     if (firstUnread) readTo.current ??= firstUnread.sentAt - 1
+    readTo.current ??= readingFrom(seen.get())
     const before = readTo.current
     if (before === null) return
     const edge = scroller.current!.getBoundingClientRect().bottom
