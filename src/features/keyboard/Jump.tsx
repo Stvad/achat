@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
+import {flushSync} from 'react-dom'
 import {arrangeRooms} from '@/app/arrangeRooms'
 import {Contributions} from '@/app/Boundary'
 import {useFacet, useIsOfPerson, useWholeChat} from '@/app/context'
@@ -70,8 +71,24 @@ const Actions = ({offered, asks, onPick}: Entries) => offered.map(one => (
     {one.combinations[0] && <kbd aria-hidden>{showCombination(one.combinations[0])}</kbd>}
   </button></li>
 ))
+/** Rows of a kind that Enter leaves out. What it takes comes after them, and has to be in sight. */
+const FEW = 3
+const Few = ({offered, onPick, which = ''}: Entries & {which?: string}) => {
+  const [isOpen, setOpen] = useState(false)
+  const shown = isOpen || offered.length <= FEW ? offered.length : FEW - 1
+  return (
+    <>
+      <Actions offered={offered.slice(0, shown)} asks onPick={onPick} />
+      {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => {
+        const list = currentTarget.closest('ul')!
+        flushSync(() => setOpen(true))
+        list.children[shown].querySelector('button')!.focus() // the one that took its place
+      }}>{offered.length - shown} more{which}</button></li>}
+    </>
+  )
+}
 /** What extensions add can call itself anything, so it doesn't stand among achat's own. */
-const FromExtensions = ({title, ...entries}: Entries & {title: string}) => entries.offered.length > 0 && <section aria-label={title}><h3>{title}</h3><ul><Actions {...entries} /></ul></section>
+const FromExtensions = ({title, ...entries}: Entries & {title: string}) => entries.offered.length > 0 && <section aria-label={title}><h3>{title}</h3><ul>{entries.asks ? <Few {...entries} /> : <Actions {...entries} />}</ul></section>
 
 /** Goes to a conversation, a person or a message by a few letters of it, or does something by a word of what it's called. */
 export const Jump = ({close}: {close: () => void}) => {
@@ -151,9 +168,9 @@ export const Jump = ({close}: {close: () => void}) => {
         <FromExtensions title="From your extensions" offered={mineUsual} onPick={pick} />
         {/* These come before what's still being looked for. Nothing that arrives later can move them under someone's finger. */}
         <ul>
-          <Actions offered={[...forGood, ...mineForGood]} asks onPick={pick} />
+          <Few key={query} offered={[...forGood, ...mineForGood]} which=" that can’t be undone" onPick={pick} />
         </ul>
-        <FromExtensions title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
+        <FromExtensions key={query} title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
         <ul className="jump-later">
           {others.map(person => (
             <li key={person.id}><a className="jump-to" href={screenHref('join', person.id)}>
