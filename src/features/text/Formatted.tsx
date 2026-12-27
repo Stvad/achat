@@ -59,13 +59,15 @@ export const safeLink = (href: string): URL | null => {
   }
 }
 
+/** Senders write these too, and what looks like a sentence of achat's own must not stand in place of one. */
+const PERSON_ID = /^(?=.{1,255}$)@[^\s\p{C}:]+:[^\s\p{C}/]+$/u
 /** The person a link stands for, in either of the two ways Matrix writes that. */
 export const mentionedUser = (href: string): string | null => {
   try {
     const [, id] = /^https:\/\/matrix\.to\/#\/([^/?]+)/.exec(href) ?? []
     const [, name] = /^matrix:u\/([^/?]+)/.exec(href) ?? []
     const user = id ? decodeURIComponent(id) : name ? `@${decodeURIComponent(name)}` : ''
-    return user.startsWith('@') ? user : null
+    return PERSON_ID.test(user) ? user : null
   } catch {
     return null
   }

@@ -79,6 +79,13 @@ it('shows people as people, and me differently', () => {
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })
 
+it('takes only what looks like an id for a person, because their page shows it', () => {
+  const link = (id: string) => `https://matrix.to/#/${encodeURIComponent(id)}`
+  for (const id of ['@', '@bob', '@bob:', '@:x.org', '@Your session has expired: go to x.org', '@a\nb:x.org', '@bob\u202E:x.org', '@bob:x.org\u200B', `@${'b'.repeat(300)}:x.org`])
+    expect(mentionedUser(link(id)), id).toBeNull()
+  for (const id of ['@bob:x.org', '@b=2f/ob+1.2_3-x:x.org:8448', '@Bob:[::1]', '@jürgen:x.org']) expect(mentionedUser(link(id)), id).toBe(id)
+})
+
 it('opens the person who’s mentioned over the thread that’s open', () => {
   route.threadId = '$t'
   expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toContain('href="#/room/!r/thread/%24t/person/%40bob%3Ax.org"')

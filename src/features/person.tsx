@@ -17,7 +17,7 @@ const Person = ({roomId, argument: id}: {roomId: string; argument: string | null
   const problem = error && <p className="error pad" role="alert">{error}</p>
   if (!room || !known) return problem || <p className="quiet pad">Loading…</p>
   const person = [...known.people, ...known.banned].find(each => each.id === id)
-  if (!person) return <p className="quiet pad">Nobody with this id is in this conversation now: {id}</p>
+  if (!person) return <p className="quiet pad nobody">Nobody with this id is in this conversation now: {id}</p>
   const at = {person, room, allowed: known.allowed, chat}
   const {name, picture} = person
   const standing = person.me ? 'You' : standingOf(person)
