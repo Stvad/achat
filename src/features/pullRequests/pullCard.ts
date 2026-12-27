@@ -28,7 +28,7 @@ const STATES: readonly {begins: string; then?: string; state: State; label: stri
   {begins: READY, then: 'The owner approved it', state: 'working', label: 'Approved, checks running'},
   {begins: READY, then: 'Its checks are still running.', state: 'ready', label: 'Ready for review, checks running'},
   {begins: READY, then: 'The checks passed.', state: 'ready', label: 'Ready for review'},
-  {begins: 'The pull request is ready. It merges by itself.', state: 'working', label: 'Needs no approval'},
+  {begins: 'The pull request is ready. It merges', state: 'working', label: 'Needs no approval'},
   {begins: 'The pull request can’t be approved yet.', state: 'stopped', label: 'Not ready'},
   {begins: 'The pull request can’t go in:', state: 'stopped', label: 'Can’t go in'},
   {begins: 'Not ready for review right now:', state: 'stopped', label: 'Not ready'},
@@ -51,7 +51,7 @@ const isWords = (node: Node) => !(node instanceof Element) || !/^(p|ul|ol|pre|bl
 
 /** The title is all that comes before the first blank line. */
 const splitQuote = (quote: Element): [title: Node[], description: Node[]] => {
-  const nodes = [...quote.childNodes].filter(node => node instanceof Element || node.textContent!.trim())
+  const nodes = [...quote.childNodes]
   if (nodes[0] instanceof Element && nodes[0].localName === 'p') return [[...nodes[0].childNodes], nodes.slice(1)]
   const end = nodes.findIndex(node => !isWords(node))
   return end < 0 ? [nodes, []] : [nodes.slice(0, end), nodes.slice(end)]
@@ -85,7 +85,7 @@ export const readCard = (html: string): PullCard | null => {
   const href = page.textContent!
   const number = PAGE.exec(href)![1]
   page.remove()
-  const rest = after.filter(part => part !== linked && part.textContent !== MERGED)
+  const rest = after.filter(part => part !== linked && !(known.state === 'merged' && part.textContent === MERGED))
   const approve = rest.map(part => approveLinkIn(part, number)).find(found => found !== null)
   if (approve) {
     const words = approve.link.previousSibling!

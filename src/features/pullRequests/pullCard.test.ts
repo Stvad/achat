@@ -52,6 +52,10 @@ group('a card', () => {
     expect(readCard(htmlOf(said('passed', ['x'], pull({body: '## What changed\n- one\n\n## Not tested\nA phone.'}))))).toMatchObject({title: 'Show <code>dates</code> in bold', description: '<ul><li>one</li></ul>Not tested: A phone.'})
   })
 
+  it('keeps the space between two marked words of a title', () => {
+    expect(readCard(htmlOf(brief(pull({title: '`a` *b*'}), 'It’s merged.')))!.title).toBe('<code>a</code> <em>b</em>')
+  })
+
   it('doesn’t repeat that it’s merged', () => {
     expect(readCard(htmlOf(brief(pull(), 'It’s merged.')))!.remarks).toEqual([])
   })
