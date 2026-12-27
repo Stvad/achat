@@ -34,7 +34,7 @@ const keptText = async path => await (await keptPage(path))?.text() ?? ''
 
 /** The newest page there was, whether all of its parts are here or not. */
 const NEWEST = '/newest'
-/** The page that was kept before the one that's kept now. */
+/** The page that was kept before the one that's kept now, until that one has run. */
 const BEFORE = '/before'
 
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
@@ -46,23 +46,30 @@ const keepWhole = async (response, start) => {
   beingKept++
   try {
     await tidying
-    await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    if (start >= newestNoted) {
+      newestNoted = start
+      await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    }
     // All of them, also after one has failed: what still comes in needs the browser to wait for it.
     const failed = (await Promise.allSettled(parts.map(keepPart))).find(({status}) => status === 'rejected')
     if (failed) throw failed.reason
-    if (start < newestKept) return
-    newestKept = start
     const cache = await caches.open(CACHE)
     const before = await keptText('/')
-    if (before && !before.includes(entryIn(text))) await cache.put(BEFORE, new Response(before)).catch(() => {})
+    if (start < newestKept || mayBeOlder(text, start)) return
+    newestKept = start
+    if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
     void tell({here: entryIn(text)})
   } finally {
     beingKept--
   }
 }
-/** Counted, because an older version can be complete only after a newer one. */
-let [starts, newestKept] = [0, 0]
+/** Counted, because an older version can be complete only after a newer one, or its page can come only then. */
+let [starts, newestNoted, newestKept] = [0, 0, 0]
+/** The version that ran last, and what had been counted by then. */
+let ran = {}
+/** Whether this page, which was on its way when that version started, has an engine that may be older. */
+const mayBeOlder = (text, start) => ran.engine && start <= ran.starts && metaIn(text, 'engine') !== ran.engine && !olderIn(text).has(ran.engine)
 
 /** Every file that `text` names, and those that these name in turn, as far as they're here. */
 const namedIn = async (text, paths = new Set()) => {
@@ -101,6 +108,7 @@ const mayRunOn = async (kept, newer) => {
 const canStart = async text => (await Promise.all(partsIn(text).map(isSound))).every(Boolean)
 /** achat runs, from the script at `entry` and with this engine. */
 const settle = async (entry, engine) => {
+  ran = {entry, engine, starts}
   const cache = await caches.open(CACHE)
   const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
@@ -112,6 +120,8 @@ const settle = async (entry, engine) => {
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
+  // From now on, the version before this one starts only if it came back, and then this one isn't newer any more.
+  if (own || kept.includes(entry)) await cache.delete(BEFORE)
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
@@ -186,8 +196,7 @@ const load = path => {
     sound.delete(path)
     if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
-    if (isPage || response.status === 404) void tell('part-missing')
-    if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
+    if (isPage || !response.ok) throw Object.assign(new Error(`${path} isn’t there`), {isMissing: isPage || response.status === 404})
     await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
       if (error.name === 'QuotaExceededError') await noteNoRoom(path)
       throw error
@@ -249,14 +258,16 @@ const keepNewest = async () => {
   })
 }
 
+/** Only for what a page asks for. It answers with 'keep-newest', so saying it of a part of the newest version would never end. */
+const tellIfMissing = async ({isMissing}) => { if (isMissing) await tell('part-missing') }
 const asset = async (event, path) => {
   const part = await keptPart(path)
   if (part) {
-    event.waitUntil(keepPart(path).catch(() => {})) // reads another copy, and loads it anew if that's broken
+    event.waitUntil(keepPart(path).catch(tellIfMissing)) // reads another copy, and loads it anew if that's broken
     return part
   }
   const {answer, kept} = load(path)
-  event.waitUntil(kept.catch(() => {}))
+  event.waitUntil(kept.catch(tellIfMissing))
   return (await answer).clone()
 }
 
