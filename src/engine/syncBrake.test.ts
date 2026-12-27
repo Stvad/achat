@@ -7,7 +7,7 @@ afterEach(() => void vi.useRealTimers())
 const setUp = () => {
   const sent: string[] = []
   const told: SyncState[] = []
-  const server = {status: 200, takes: 10}
+  const server = {status: 200, takes: 10, isLost: false}
   const fetch = brakeSyncs(async input => {
     sent.push(new URL(input instanceof Request ? input.url : input).search)
     await new Promise((resolve, reject) => {
@@ -16,6 +16,7 @@ const setUp = () => {
       if (input.signal.aborted) reject(input.signal.reason)
       input.signal.addEventListener('abort', () => reject(input.signal.reason))
     })
+    if (server.isLost) throw new TypeError('Failed to fetch')
     return new Response('{}', {status: server.status})
   }, state => told.push(state))
   const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal, lastRoom?: number) =>
@@ -121,6 +122,16 @@ it('goes down a long list without waiting after an outage', async () => {
   expect(sent.length - before).toBe(4)
 })
 
+it('starts counting answers anew when the connection is lost', async () => {
+  const {told, server, sync, again} = setUp()
+  await again(3)
+  server.isLost = true
+  await expect(Promise.all([sync(1), vi.advanceTimersByTimeAsync(1000)])).rejects.toThrow()
+  server.isLost = false
+  await again(3)
+  expect(told).not.toContain('stuck')
+})
+
 it('takes it for failing when the server refuses each step', async () => {
   const {told, server, sync} = setUp()
   server.status = 502
@@ -143,7 +154,7 @@ it('still slows down an engine that goes down the list again and again', async (
   const done = loop()
   await vi.advanceTimersByTimeAsync(120_000)
   await done
-  expect(sent.length).toBeLessThan(60)
+  expect(sent.length).toBeLessThan(25)
 })
 
 it('doesn’t take asking for more rooms for proof that syncing works', async () => {

@@ -17,8 +17,9 @@ interface Asked {
   position: string
   /** The last room it wants to know about, the furthest from this position. */
   reach: number
-  /** The last room of the latest request itself. */
-  asked: number
+  /** How far it went down the list without that counting as a try. Only once from each position, or a server
+   *  that refuses just the last rooms would be asked for all the others again and again. */
+  stepped: number
   /** How often it asked again without getting on. */
   tries: number
   /** Null as long as there's no answer. */
@@ -92,9 +93,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const isRepeated = before?.position === position && reach <= before.reach && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
     // Going down the list again after a failure. Neither trouble, nor proof that it's over.
-    const isStep = isRepeated && before.answers > 0 && reach > before.asked
+    const isStep = isRepeated && before.answers > 0 && reach > before.stepped
     const now: Asked = {
-      position, reach: isRepeated ? before.reach : reach, asked: reach, tries: isRepeated ? before.tries + (isStep ? 0 : 1) : 0, ended: null, tookMs: 0,
+      position, reach: isRepeated ? before.reach : reach, stepped: isStep ? reach : isRepeated ? before.stepped : 0,
+      tries: isRepeated ? before.tries + (isStep ? 0 : 1) : 0, ended: null, tookMs: 0,
       answers: isRepeated && reach <= before.answered ? before.answers : 0, answered: isRepeated ? before.answered : 0, unheard: false,
     }
     last.set(connection, now)
@@ -122,6 +124,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       if (connection === ROOMS && !response.ok) hear(false)
       return response
     } catch (error) {
+      if (!request.signal.aborted) now.answers = now.answered = 0
       if (connection === ROOMS && !request.signal.aborted) hear(false)
       throw error
     } finally {
