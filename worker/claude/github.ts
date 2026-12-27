@@ -46,6 +46,15 @@ export interface Changes {
    *  part of what a merge brings: a branch with an odd history can undo what others did, unseen. */
   isOnPage: boolean
 }
+/** Something important that the automatic reviewer found. All of it is somebody else's words. */
+export interface Finding {
+  id: number
+  /** The commit it looked at. */
+  sha: string
+  path: string
+  line: number | null
+  words: string
+}
 export type Merge = 'merged' | 'changed' | 'refused'
 
 export interface GitHub {
@@ -64,6 +73,8 @@ export interface GitHub {
   tidy(now: number): Promise<void>
   /** The latest deploy, unless it's over and worked, or did nothing. */
   unfinishedDeploy(): Promise<{sha: string; url: string; failed: boolean} | null>
+  /** The oldest first. Null if the reviewer wrote more than we read. */
+  findings(number: number): Promise<Finding[] | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -74,11 +85,31 @@ const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
+/** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Its
+ *  comments are asked for by name, and names can be taken by others, so the number has to fit too. */
+const REVIEWER = {id: 199175422, login: 'chatgpt-codex-connector[bot]'}
+/** What only that account wrote, the oldest first. The repository is public, and among everybody's comments a stranger
+ *  could hide some, or change what we say by writing and deleting. */
+const REVIEWS = `query ($owner: String!, $name: String!, $number: Int!, $author: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(first: 100, author: $author) {
+    pageInfo { hasNextPage }
+    nodes { author { ... on Bot { databaseId } } comments(first: 100) {
+      pageInfo { hasNextPage }
+      nodes { databaseId body path line originalLine originalCommit { oid } replyTo { databaseId } }
+    } }
+  } } }
+}`
+/** How it begins what it found, by how important that is. */
+const KNOWN = /^\*\*<sub><sub>!\[P\d Badge\]/
+/** How it begins what it takes for important. What follows on that line is the title. */
+const IMPORTANT = /^\*\*<sub><sub>!\[P[01] Badge\]\([^)\s]*\)<\/sub><\/sub>[ \t]*(\S.*?)\*\*\s*/
 const PREVIEWS = 'claude-preview/'
 const MANY_MINUTES = 15 * 60 * 1000
 
 const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+/** One of GraphQL's. */
+const pageOf = (value: unknown) => ({nodes: list(fields(value).nodes), hasMore: fields(fields(value).pageInfo).hasNextPage !== false})
 
 /** Whether `page` has every line of `merged`. It may have more: what's in the main branch by now. */
 const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file => {
@@ -110,11 +141,12 @@ const toPull = (pull: Fields): Pull => {
 }
 
 export const connectGitHub = (token: () => Promise<string>, api: string): GitHub => {
-  const call = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json') =>
-    fetch(`${api}/repos/${REPOSITORY}/${path}`, {
+  const request = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json') =>
+    fetch(`${api}/${path}`, {
       ...init, signal: AbortSignal.timeout(TIMEOUT),
       headers: {Authorization: `Bearer ${await token()}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
     })
+  const call = (path: string, init?: RequestInit, accept?: string) => request(`repos/${REPOSITORY}/${path}`, init, accept)
   const failure = (path: string, status: number) => new Error(`GitHub answered ${status} to ${path}`)
   /** Null when there's no such thing. Or when the token may not see it: GitHub doesn't tell the difference. */
   const find = async (path: string): Promise<unknown> => {
@@ -218,6 +250,30 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const failed = latest?.status === 'completed'
       return !latest || (failed && ['success', 'skipped'].includes(text(latest.conclusion))) ? null : {sha: text(latest.head_sha), url: text(latest.html_url), failed}
     })()),
+    findings: async number => {
+      const [owner, name] = REPOSITORY.split('/')
+      const response = await request('graphql', {method: 'POST', body: JSON.stringify({query: REVIEWS, variables: {owner, name, number, author: REVIEWER.login}})})
+      if (!response.ok) throw failure('graphql', response.status)
+      // Also if it couldn't do it, and then it says why instead.
+      const {data, errors} = fields(await response.json())
+      const {reviews: found} = fields(fields(fields(data).repository).pullRequest)
+      if (errors || !found) throw new Error(`GitHub didn’t say what the reviewer found in #${number}`)
+      const reviews = pageOf(found)
+      const pages = reviews.nodes.map(review => ({by: fields(review.author), ...pageOf(review.comments)}))
+      if (reviews.hasMore || pages.some(page => page.hasMore)) return null
+      return pages.flatMap(({by, nodes}) => nodes.flatMap(comment => {
+        if (comment.replyTo || !Number.isSafeInteger(comment.databaseId)) return []
+        const id = comment.databaseId as number
+        const body = text(comment.body)
+        const isTheirs = by.databaseId === REVIEWER.id
+        if (!isTheirs || !KNOWN.test(body)) console.error(`The reviewer may have changed, and then its findings go unnoticed: look at how #${number} was reviewed, comment ${id}`)
+        const [start, title] = (isTheirs && IMPORTANT.exec(body)) || []
+        if (!start) return []
+        const [line] = [comment.originalLine, comment.line].filter(Number.isSafeInteger) as number[]
+        const words = `${title}\n\n${body.slice(start.length)}`.replace(/<!--[^]*?(-->|$)/g, '').replaceAll('<!--', '').replace(/\nUseful\? React with [^\n]*\s*$/, '').trim()
+        return [{id, sha: text(fields(comment.originalCommit).oid), path: text(comment.path), line: line ?? null, words}]
+      })).sort((a, b) => a.id - b.id)
+    },
     screenshots: async branch => {
       const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
         .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)

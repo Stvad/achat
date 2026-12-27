@@ -35,6 +35,8 @@ export interface Proposal {
   offer_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
+  /** Since when GitHub hasn't said what an automatic review found in it. Null if it did the last time. */
+  review_unread_at: number | null
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {
@@ -46,6 +48,10 @@ export interface Repair {
   is_start: number
   problem: string | null
   was_lost: number
+  /** When it was written down for the session that was there. Null if it wasn't. */
+  follow_up_at: number | null
+  /** When that session had it. */
+  heard_at: number | null
 }
 
 export const connectProposals = (db: Database) => {
@@ -95,7 +101,10 @@ export const connectProposals = (db: Database) => {
     mayMerge: async (passkey: string) => await db.prepare('SELECT 1 FROM merge_passkeys WHERE id = ?').bind(passkey).first() !== null,
     /** Null also if the device has been removed since. */
     signature: (number: number) => db.prepare('SELECT s.*, p.name AS device FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?').bind(number).first<Signature>(),
-    repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
+    repairs: (number: number) => all<Repair>(`
+      SELECT r.id, r.number, r.sha, r.key, r.at, r.is_start, r.problem, max(r.was_lost, coalesce(f.was_lost, 0)) AS was_lost, f.written_at AS follow_up_at, f.settled_at AS heard_at
+      FROM claude_repairs r LEFT JOIN claude_follow_ups f ON f.event_id = 'repair-' || r.id WHERE r.number = ? ORDER BY r.id
+    `, number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One
      *  statement, because several looks come at once, and each start costs something. */
     claimRepair: async ({number, sha, key, at, is_start: isStart}: Pick<Repair, 'number' | 'sha' | 'key' | 'at' | 'is_start'>, dailyLimit: number): Promise<number | null> => (await db.prepare(`
@@ -110,6 +119,16 @@ export const connectProposals = (db: Database) => {
     freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
     /** The main branch has moved, so each may have a conflict now, or a result that couldn't be had a moment ago. */
     lookAtAll: (now: number) => db.prepare("UPDATE claude_proposals SET look_at = ?, look_tries = 0 WHERE state = 'open'").bind(now).run(),
+    lookAt: (number: number, at: number) => db.prepare("UPDATE claude_proposals SET look_at = min(coalesce(look_at, ?1), ?1) WHERE number = ?2 AND state = 'open'").bind(at, number).run(),
+    /** Notes whether that could be read, and returns since when it couldn't, or null. */
+    reviewRead: async ({number, review_unread_at: before}: Proposal, isRead: boolean, now: number): Promise<number | null> => {
+      if (isRead && before === null) return null
+      return (await first('UPDATE claude_proposals SET review_unread_at = CASE WHEN ? THEN NULL ELSE coalesce(review_unread_at, ?) END WHERE number = ? RETURNING *', isRead ? 1 : 0, now, number))!.review_unread_at
+    },
+    /** The session of a request said something or left. If it had findings to look into, that may be its answer. */
+    lookAfterReview: (runId: string, now: number) => db.prepare(`
+      UPDATE claude_proposals SET look_at = ?1 WHERE run_id = ?2 AND state = 'open' AND EXISTS (SELECT 1 FROM claude_repairs r WHERE r.number = claude_proposals.number AND r.key LIKE 'review %')
+    `).bind(now, runId).run(),
     /** A look failed. The next one comes after a minute, then two, then four …, and at last with the hourly check. */
     lookAgain: (number: number, now: number) => db.prepare(`
       UPDATE claude_proposals SET look_tries = look_tries + 1, look_at = CASE WHEN look_tries < 6 THEN ?1 + ${MINUTE} * (1 << look_tries) END WHERE number = ?2 AND state = 'open'

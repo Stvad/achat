@@ -65,8 +65,8 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 }
 
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps.
- *  `others`: files that were sent together with `event`. */
-const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = []) => {
+ *  `others`: files that were sent together with `event`. `self`: the request that they're for, if it's there already. */
+const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = [], self: Run | null = null) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
   // Claude's own say the same in both versions, the addresses of links included.
   const textIn = (message: MatrixEvent) => {
@@ -86,6 +86,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+    || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
@@ -101,7 +102,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others)
+  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run)
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
@@ -128,18 +129,19 @@ const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Reque
 }
 
 /** Has a new session go on with a request whose session has ended: with the same branch, pull request and
- *  thread. Who has to approve it stays the same, unless a message was edited and has a link now. */
-export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Promise<{problem?: string; sessionUrl?: string}> => {
+ *  thread. Who has to approve it stays the same, unless a message was edited and has a link now.
+ *  `others`: somebody else's words that `now` is about. */
+export const goOn = async (desk: Desk, run: Run, pull: number, now: string, others: string[] = []): Promise<{problem?: string; sessionUrl?: string}> => {
   const {matrix, runs, builder, settings} = desk
   const event = await matrix.event(run.event_id)
   const request = event && parseRequest(event, settings.claude)
-  const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo) : {texts: [], lookBecause: null}
+  const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
   if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
   const {key, hash} = await createKey()
   const again = await runs.takeOver(run, hash, desk.now)
   if (!again) return {} // whoever was faster deals with it
   const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
-  const outcome = await builder.start(await writeBrief(runs, again, texts, key, {pull_request: pull, now: intro + now}))
+  const outcome = await builder.start(await writeBrief(runs, again, [...texts, ...others], key, {pull_request: pull, now: intro + now}))
   // The one before may only have been silent.
   if (outcome.started === false) await runs.update(again, {key_hash: run.key_hash, restarted_at: run.restarted_at, ended_at: run.ended_at})
   if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl})
