@@ -1,7 +1,7 @@
 import type {ChatApi, Message} from '@/chat/api'
 import type {Composers} from '../composers'
 import {doesApply, runAction} from '../actions'
-import type {About, Action, ActionOn, Means, Subjects, Writing} from '../extensionPoints'
+import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import type {Route} from '../route'
 import type {Sheets} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
@@ -108,5 +108,5 @@ export const appliesHere = (action: Action, here: Here): boolean => {
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = subjectIn(action.about, here)
   if (!subject) throw new Error('That isn’t possible any more.')
-  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(action.id)})
+  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(keyOf(action))})
 }

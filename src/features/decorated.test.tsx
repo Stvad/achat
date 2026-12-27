@@ -152,6 +152,12 @@ it('also if an extension changes it only in that conversation, in the list as we
     return [inside, leaves()]
   }
   expect(await inBoth()).toEqual([1, 1])
+  const renames = (original: object) => ({...original, label: 'Leave this room'})
+  layers.set('words', {kind: 'person', rooms: [ROOM]}, {contributions: [], changes: [{point: actionsFacet, which: 'leave', how: renames, guard: createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), tell: () => {}}]})
+  await showList()
+  await press('Options for Lake')
+  expect([...document.querySelectorAll('dialog button')].map(({textContent}) => textContent)).toContain('Leave this room')
+  layers.drop('words')
   const doesNotApply = (original: object) => ({...original, applies: () => false})
   for (const [i, how] of [() => null, doesNotApply].entries()) {
     layers.set(`${i}`, {kind: 'person', rooms: [ROOM]}, {contributions: [], changes: [{point: actionsFacet, which: 'leave', how, guard: createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), tell: () => {}}]})

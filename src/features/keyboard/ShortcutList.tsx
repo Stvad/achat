@@ -1,6 +1,6 @@
 import {isInMenu, labelOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
-import {SHORTCUT_GROUPS, type About, type ActionOn} from '@/app/extensionPoints'
+import {keyOf, SHORTCUT_GROUPS, type About, type ActionOn} from '@/app/extensionPoints'
 import {useRoute} from '@/app/route'
 import {showCombination, useShortcuts, type Bound, type KeyAction} from '@/app/shortcuts'
 
@@ -17,7 +17,7 @@ const Group = ({title, shortcuts}: {title: string; shortcuts: readonly Listed[]}
     <h3>{title}</h3>
     <dl>
       {shortcuts.map(({action, label, combinations}) => (
-        <div key={action.id}>
+        <div key={keyOf(action)}>
           <dt>{label}</dt>
           <dd>{combinations.map(combination => showCombination(combination)).map(shown => <kbd key={shown}>{shown}</kbd>)}</dd>
         </div>

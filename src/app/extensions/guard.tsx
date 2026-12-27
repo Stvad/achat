@@ -1,10 +1,12 @@
 import {createElement, Suspense, type ComponentType, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
-import {onlyByTap, onlyRoom, wholeOf, type RoomChat} from '@/chat/oneRoom'
+import {onlyByTap, onlyRoom, takeOff, type Pass, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode, sheetToShow} from '../extensionPoints'
 import {ExtensionError, type Check, type Guard} from './shapes'
 
+/** It says that it was an extension. With several in between, once is enough. */
+class SaidAlready extends ExtensionError {}
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
@@ -70,10 +72,13 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   let acting = 0
   /** What it sent because of that. The person should hear when it fails, also if the extension doesn't wait for it. */
   let sending: Promise<unknown>[] = []
-  /** Whose code runs, and how long the extension's has. What it calls of achat's, or of another one's, is not its fault. */
+  /** Whose code runs, and how long the extension's has. What it calls of achat's, or of another one's, is not its fault, unless
+   *  it does so again and again. */
   let isTheirs = false
   let since = 0
   let theirTime = 0
+  /** Of achat's, or of another one's, since achat last called the extension. */
+  const called = new Set<unknown>()
   const running = <Answer,>(theirs: boolean, act: () => Answer): Answer => {
     const before = isTheirs
     const turnTo = (next: boolean) => {
@@ -94,20 +99,21 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   const limitedChats = new WeakMap<object, object>()
   /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
+  const pass: Pass = send => {
+    if (!isOn()) throw new ExtensionError('This extension is off.')
+    if (acting > 0) {
+      const sent = send()
+      sending.push(sent)
+      sent.catch(() => {}) // or the browser would complain, too
+      return sent
+    }
+    tell('It tried to send or change something by itself. That works only when you tap or press something.')
+    throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
+  }
   const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
-    const limited = onlyByTap(only, send => {
-      if (!isOn()) throw new ExtensionError('This extension is off.')
-      if (acting > 0) {
-        const sent = send()
-        sending.push(sent)
-        sent.catch(() => {}) // or the browser would complain, too
-        return sent
-      }
-      tell('It tried to send or change something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
-    })
+    const limited = onlyByTap(only, pass)
     limitedChats.set(only, limited)
     return limited
   }
@@ -115,6 +121,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   const run = <Answer,>(act: () => Answer, onTook: (ms: number) => void = () => {}): Answer => {
     if (isInside) return running(true, act)
     const before = theirTime
+    called.clear()
     isInside = true
     try {
       return watched(() => running(true, act))
@@ -166,8 +173,9 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         await Promise.all(sent)
         return done
       } catch (error) {
+        if (error instanceof SaidAlready) throw error
         console.warn('An extension couldn’t do that', error)
-        throw new ExtensionError(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
+        throw new SaidAlready(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
       } finally {
         if (byPerson) acting--
       }
@@ -181,8 +189,13 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => running(false, () => byCode(acting === 0, () =>
-        (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))))) : value]
+      if (!isAct) return [part, value]
+      const theirs = (chat: ChatApi) => (acting > 0 ? takeOff(chat, pass) : byTap(takeOff(chat, pass)))
+      return [part, (...given: unknown[]) => {
+        const isAgain = called.has(value)
+        called.add(value)
+        return running(isAgain, () => byCode(acting === 0, () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), theirs))))
+      }]
     })) as typeof original,
   }
   return {

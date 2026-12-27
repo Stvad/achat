@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {actionsFacet, shortcutKeysFacet} from '../extensionPoints'
+import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -21,10 +21,10 @@ export const useShortcuts = (): readonly Bound[] => {
   return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
 }
 
-/** The first keys of an action of achat's own, by its id. */
+/** The first keys of an action of achat's own. */
 export const useKeysOf = () => {
   const shortcuts = useShortcuts()
-  return (id: string) => shortcuts.find(({action, ofRoom}) => action.id === id && !ofRoom)?.combinations.at(0)
+  return (about: About, id: string) => shortcuts.find(({action, ofRoom}) => action.about === about && action.id === id && !ofRoom)?.combinations.at(0)
 }
 
 const SAID_MS = 5000
@@ -64,7 +64,7 @@ export const Shortcuts = () => {
       // The one it was pressed in may have closed over it, and that press was for it.
       const dialog = (event.target instanceof Element && event.target.closest('dialog')) || document.querySelector<HTMLDialogElement>('dialog[open]')
       if (dialog) {
-        if (action.id !== sheets.shown()?.by) return
+        if (keyOf(action) !== sheets.shown()?.by) return
         event.preventDefault()
         if (!event.repeat) dialog.close()
         return

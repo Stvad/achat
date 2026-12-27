@@ -1,6 +1,6 @@
 import type {SheetToShow} from './extensionPoints'
 
-/** `by` is the action whose keys opened it, which close it too. `nth` tells it from the one before, which the browser says has
+/** `by` is the action (`keyOf`) whose keys opened it, which close it too. `nth` tells it from the one before, which the browser says has
  *  closed only a moment after it did. */
 export interface Shown extends SheetToShow {
   by: string | null
