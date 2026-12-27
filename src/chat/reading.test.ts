@@ -216,6 +216,18 @@ describe('telling the server how far threads were read', () => {
     expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last3', '$last0', '$last1', '$last2'])
   })
 
+  it('goes on with one that has often taken too long', async () => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    const {reading, markRead, again} = setUp()
+    markRead.mockImplementation(() => new Promise(() => {}))
+    reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1}).catch(() => {})
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(30_000)
+      await again()
+    }
+    expect(markRead).toHaveBeenCalledTimes(11)
+  })
+
   it('tries again also after another failure, but not forever', async () => {
     const {markRead, read, again} = setUp()
     markRead.mockImplementation(refuse('failed'))
