@@ -15,7 +15,7 @@ import {createHistory} from './history'
 import {createIdentities} from './identities'
 import {createJoining} from './joining'
 import {toOutgoing} from '../../shared/markdown'
-import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createPeople} from './people'
@@ -26,6 +26,7 @@ import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
+import {createSentAs} from './sentAs'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
@@ -107,7 +108,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)))
+    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
@@ -120,6 +121,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     return timeline
   }
+  const sentAs = createSentAs()
   /** `threadId` is null for the room itself, here and below. */
   const openIn = (roomId: string, threadId: string | null): Timeline => {
     const timeline = keepOpen(roomId, threadId)
@@ -132,9 +134,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   /** Can send whatever happens, which only what's needed to verify someone may. */
   const unguarded: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
-    item: ({roomId, threadId, id, eventId}) => {
-      // One that a draft kept is from an earlier page, where the engine counted from the start too.
-      const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => (eventId === null ? messageId(item, shownIn) === id : item.event_id === eventId)))
+    item: ({roomId, threadId, eventId}) => {
+      if (eventId === null) return null
+      const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => item.event_id === eventId))
       return room ?? thread ?? null
     },
   }
@@ -144,7 +146,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
     const reader = readers.get(place) ?? {
-      own: remembered((item: TimelineItemView) => toMessage(item, roomId, session.userId, threadId)),
+      own: remembered((item: TimelineItemView) => {
+        const message = toMessage(item, roomId, session.userId, threadId)
+        return message && {...message, transactionId: sentAs.of(item)}
+      }),
       deleted: remembered((item: TimelineItemView) => toDeleted(item, roomId, session.userId, threadId)), assemble: createAssembler(),
     }
     readers.set(place, reader)
