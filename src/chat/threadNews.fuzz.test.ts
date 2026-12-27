@@ -1,5 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
 import {createAnswers, fuzz} from '@/fuzz.testing'
 import {applyDiffs} from './diffs'
@@ -51,7 +52,7 @@ const saying = fc.record(sayingParts)
 type Saying = typeof saying extends fc.Arbitrary<infer T> ? T : never
 const changing = fc.record({act: fc.constantFrom('remove' as const, 'edit' as const, 'unlock' as const), pick: fc.nat(20)})
 const reading = fc.record({act: fc.constantFrom('readElsewhere' as const, 'readHere' as const), room, thread: fc.constantFrom(1, 2)})
-const inRoom = fc.record({act: fc.constantFrom('markAllRead' as const, 'markAllRead' as const, 'list' as const, 'look' as const), room})
+const inRoom = fc.record({act: fc.constantFrom('markAllRead' as const, 'markAllRead' as const, 'readRoom' as const, 'readRoom' as const, 'list' as const, 'look' as const), room})
 const loadOlder = fc.record({act: fc.constant('loadOlder' as const), count: fc.integer({min: 1, max: 8})})
 const lists = fc.record({act: fc.constant('lists' as const), lag: fc.boolean()})
 const wait = fc.record({act: fc.constantFrom('answerAll' as const, 'answerAll' as const, 'wait' as const, 'leave' as const)})
@@ -87,6 +88,9 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
   /** Everything a room has shown at some time, what of it could be read, what was a step the last time, and what it has shown as deleted. */
   const drawn = {ever: new Set<string>(), readable: new Set<string>(), steps: new Set<string>(), deleted: new Set<string>()}
   const failedOnce = new Set<string>()
+  /** Replies that were marked read as if they were in the room. The server takes that for reading their threads, unless they're
+   *  deleted: then nothing says any more that they were in one. */
+  const readInRoom: string[] = []
   let isOnline = true
   let receiptsArrive = true
   let pageSize = 1
@@ -176,18 +180,23 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
       }),
       // Fails at most once, because achat asks a second time and then not before something new comes.
       eventSource: ({event_id}: {event_id: string}) => {
-        const say = () => ({source: JSON.stringify({origin_server_ts: all[indexOf(event_id)].at})})
-        return later(say).catch((error: unknown) => {
+        const {at, threadId} = all[indexOf(event_id)]
+        const say = () => ({source: JSON.stringify({origin_server_ts: at, content: threadId ? {'m.relates_to': {rel_type: 'm.thread', event_id: threadId}} : {}})})
+        return later(say).catch(() => {
           if (failedOnce.has(event_id)) return say()
           failedOnce.add(event_id)
-          throw error
+          throw new EngineError('timeline.event_source', '{"code":"unavailable"}')
         })
       },
-      markRead: ({event_id, thread_root}: {event_id: string; thread_root?: string}) => later(() => null).then(() => {
-        if (!receiptsArrive) throw new Error('it failed')
-        if (thread_root) read(thread_root, event_id)
-        return null
-      }),
+      // What was read last in the room itself stays where it was, so that it's still known where reading in threads began.
+      markRead: ({event_id, thread_root}: {event_id?: string; thread_root?: string}) => {
+        if (!thread_root && all[indexOf(event_id)]?.threadId && !deleted.has(event_id!)) readInRoom.push(event_id!)
+        return later(() => null).then(() => {
+          if (!receiptsArrive) throw new Error('it failed')
+          if (thread_root) read(thread_root, event_id!)
+          return null
+        })
+      },
     },
   })
 
@@ -226,7 +235,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
     sync()
   }
   return {
-    engine, emit, answer, answerAll, all, readUpTo, deleted, engineHas, drawn, read, sync, inThread, indexOf,
+    engine, emit, answer, answerAll, all, readUpTo, deleted, engineHas, drawn, readInRoom, read, sync, inThread, indexOf,
     draw: (room: Room) => feeds.get(room)?.items.forEach(({event_id: id, content}) => {
       drawn.ever.add(id!)
       if (content.kind === 'message') {
@@ -344,7 +353,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         const only = chat.threads.in(now.room, threadId)
         only.messages(now.room)
         await settle()
-        const last = only.messages(now.room).findLast(({kind}) => kind !== 'undecryptable')?.eventId // which doesn't say that it's in the thread
+        const last = only.messages(now.room).at(-1)?.eventId
         only.reading.markRead(now.room).catch(() => {})
         if (last) readHere.set(threadId, last)
       } else if (now.act === 'markAllRead') {
@@ -354,6 +363,10 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
           readHere.set(threadId, eventId)
         }
         chat.threads.markAllRead(now.room).catch(() => {})
+      } else if (now.act === 'readRoom') {
+        shown = now.room
+        await draw()
+        chat.reading.markRead(now.room).catch(() => {})
       } else if (now.act === 'list') chat.threads.list(now.room).catch(() => {})
       else if (now.act === 'look') shown = now.room
       else if (now.act === 'leave') {
@@ -441,6 +454,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         expect(news?.notifying ?? 0, why).toBe(fresh.filter(notifies).length)
       }
     }
+    expect(world.readInRoom, 'reading a room reads nothing in its threads').toEqual([])
     expect(chat.threads.settled()).toBe(true)
     check(false)
     // Somebody opens the list of threads.

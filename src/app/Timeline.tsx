@@ -173,6 +173,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const chat = useChat()
   const messages = useChatData(c => c.messages(roomId), [roomId])
   const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
+  const isCutOff = useChatData(c => c.history.isCutOff(roomId), [roomId])
   const scroller = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLLIElement>(null)
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
@@ -214,7 +215,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
         <ol>
           <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
+            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
           <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
           <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />

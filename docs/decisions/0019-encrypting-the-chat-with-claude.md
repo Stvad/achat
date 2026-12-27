@@ -2,6 +2,8 @@
 
 2026-12-26. **Proposed: not now.** For [116](https://github.com/Stvad/achat/issues/116). "Tried" means a throwaway Synapse and Cloudflare's local runtime on one machine, nothing on matrix.org or at Cloudflare. The rest is read or reasoned.
 
+> **Since then:** the owner chose point 2 on the same day. Only the passkey merges, and they can approve while the checks still run. So what's below about a forged ✅ no longer holds. Whether the owner's plain requests may merge by themselves is still open: with that on, a forged request could go live ([decision 8](0008-deploying.md)).
+
 ## In short
 
 The strongest reason to encrypt: with a forged ✅, matrix.org could change achat, and achat can read everybody's encrypted chats. So this one open room weakens all the others. But encryption alone doesn't end that, because what a reaction says, and to what, [has to stay readable](https://spec.matrix.org/latest/client-server-api/#forming-relationships-between-events) for the server. The passkey ([decision 15](0015-merging-with-a-passkey.md)) can't be forged, needs no encryption, and is there. So:

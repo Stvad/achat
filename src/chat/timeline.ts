@@ -1,7 +1,8 @@
 import {EngineError, type Engine} from '@/engine/engine'
-import type {SubscriptionId, TimelineItemView} from '@/engine/generated/protocol'
+import type {TimelineItemView} from '@/engine/generated/protocol'
 import {applyDiffs, startsOver} from './diffs'
 import {follow} from './follow'
+import {createLockedReplies} from './lockedReplies'
 
 const PAGE = 40
 const PAGE_ARRIVES_MS = 2000
@@ -11,16 +12,37 @@ const FIRST_WAIT_MS = 500
 /** Someone is looking at “Loading…”. */
 const LONGEST_WAIT_MS = 10_000
 
+/** The most a server gives at once. */
+const NEWEST_REPLIES = 100
+const MOST_ANSWERS = 20
+const TRY_AGAIN_MS = 5000
+const LONGEST_PAUSE_MS = 60_000
+const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
+
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
   readonly opened: Promise<unknown>
+  /** See `createLockedReplies`. */
+  threadOf(item: TimelineItemView): Promise<string | null>
   /** Nothing older exists. Can turn false again: after a gap in syncing, the list starts over with the newest messages. */
   readonly reachedStart: boolean
+  /** Only for a thread: the server doesn't show us how it began, as to somebody who joined the room later. */
+  readonly isCutOff: boolean
   /** Loads one page of older messages, which may contain nothing visible, and resolves once they are
    *  shown. Asking again meanwhile gives the same page. */
   loadOlder(count?: number): Promise<void>
+  /** Only for a thread: replies may be missing among what's shown. The engine doesn't notice when a sync leaves
+   *  some out, so this is true until the server was asked, and then nothing here counts as read. */
+  readonly isBehind: boolean
+  /** Asks the server again, and goes on until there's an answer. */
+  catchUp(): void
+  /** Resolves after the next try, whether it worked or not. */
+  caughtUp(): Promise<void>
+  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. Fails
+   *  when it's closed before, as after it couldn't be opened. */
+  whole(): Promise<boolean>
   /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
@@ -34,15 +56,34 @@ export const placeOf = (roomId: string, threadId: string | null) => (threadId ==
 export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
-  let reachedStart = false
-  let diffs = 0
+  let [reachedStart, isCutOff] = [false, false]
+  /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
+  let changes = 0
+  /** How many older pages have brought something. */
+  let pages = 0
+  /** How many times the list has started over. */
+  let starts = 0
   let isOpen = true
   let isHeldUp = false
+  /** A long one. */
+  let refusal: {until: number; error: EngineError} | null = null
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
+  let isBehind = threadId !== null
+  /** Since it fell behind. */
+  let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
+  /** What was shown before the first older page that was loaded while it's behind. */
+  let shownBefore: Set<string | null> | null = null
+  let catchingUp: Promise<void> | null = null
+  let onceMore = false
+  let failures = 0
+  let nextTry: ReturnType<typeof setTimeout> | undefined
+
+  const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
 
   const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
     items.push(...answer.items)
+    fillIn()
     void changed()
   }, event => {
     /** Something sent from here appears. */
@@ -51,10 +92,17 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       sending = event.diffs.some(diff => diff.op === 'push_back' && diff.value.send_state?.status === 'sending')
       // The list starts over, and there may be older messages again. The engine says so only later.
       const isNew = startsOver(event.diffs)
-      if (isNew) reachedStart = false
+      if (isNew) {
+        reachedStart = false
+        starts++
+      }
+      if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
       applyDiffs(items, event.diffs)
-      if (isNew) startedOver()
-      diffs++
+      fillIn()
+      if (isNew) {
+        catchUp()
+        startedOver()
+      }
       waiting.forEach(resolve => resolve())
     } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
     else return
@@ -72,44 +120,141 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     waiting.add(change)
   })
   /** Asks again after the server refused because it was asked too much, which in a browser the engine doesn't do.
-   *  Saved messages can wait behind such a request: the engine doesn't show what comes before a gap until it's filled. */
-  const page = async (subscription: SubscriptionId, count: number) => {
+   *  If that takes longer than anybody waits, nothing here asks until it's over. */
+  const request = async <Answer>(ask: () => Promise<Answer>, onRefused = () => {}): Promise<Answer> => {
     for (let repeats = 0; ; repeats++) {
-      const before = diffs
+      if (!isOpen) throw new Error('The conversation was closed.')
+      if (refusal && Date.now() < refusal.until) throw refusal.error
       try {
-        return {...await timeline.paginate({subscription, direction: 'backward', count}), before}
+        return await ask()
       } catch (error) {
-        if (!(error instanceof EngineError) || error.code !== 'rate_limited' || repeats === MOST_REPEATS) throw error
+        if (!(error instanceof EngineError) || error.code !== 'rate_limited') throw error
         const wait = error.retryAfterMs ?? FIRST_WAIT_MS * 2 ** repeats
-        if (wait > LONGEST_WAIT_MS) throw error
-        isHeldUp = true
-        void changed()
+        if (wait > LONGEST_WAIT_MS) {
+          refusal = {until: Math.max(refusal?.until ?? 0, Date.now() + wait), error}
+          throw error
+        }
+        if (repeats === MOST_REPEATS) throw error
+        onRefused()
         await new Promise(resolve => setTimeout(resolve, wait))
-        if (!isOpen) throw error
       }
     }
   }
+  /** Without the first message, a server says nothing about a thread, however often it's asked. So a refusal is an
+   *  answer: what has come by itself is all there is. Null then. */
+  const orCutOff = async <Answer>(asked: Promise<Answer>): Promise<Answer | null> => {
+    try {
+      return await asked
+    } catch (error) {
+      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.errcode ?? '')) throw error
+      isCutOff = true
+      return null
+    }
+  }
+  const setHeldUp = (now: boolean) => {
+    if (isHeldUp === now) return
+    isHeldUp = now
+    void changed()
+  }
   const load = async (count: number) => {
     const subscription = await followed.started
-    const {reached_end, added, before} = await page(subscription, count).finally(() => {
-      if (!isHeldUp) return
-      isHeldUp = false
-      void changed()
-    })
+    let [before, start] = [changes, starts]
+    shownBefore ??= new Set(items.map(item => item.event_id))
+    const answer = await orCutOff(request(() => {
+      [before, start] = [changes, starts]
+      return timeline.paginate({subscription, direction: 'backward', count})
+    }, () => setHeldUp(true))).finally(() => setHeldUp(false))
+    if (!answer) return void await changed()
+    const {reached_end, added} = answer
+    if (added) pages++
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
-    if (added && diffs === before) await changesWithin(PAGE_ARRIVES_MS)
-    reachedStart = reached_end
+    const deadline = Date.now() + PAGE_ARRIVES_MS
+    while (added && changes === before && Date.now() < deadline) await changesWithin(deadline - Date.now())
+    // Or it's about a list that's gone. Once the first message is there, only that takes it away: the engine also
+    // says no when something is missing further down.
+    if (start === starts) reachedStart ||= reached_end
+    if (!isBehind) shownBefore = null
     await changed()
   }
+  const loadOlder = (count = PAGE) => loading ??= load(count).finally(() => { loading = null })
+
+  const getMissing = async (threadId: string) => {
+    await followed.started
+    for (let answers = 0; answers < MOST_ANSWERS && isOpen; answers++) {
+      const before = pages
+      const answer = await orCutOff(request(() => timeline.refreshThread({room_id: roomId, root_event_id: threadId, count: NEWEST_REPLIES})))
+      if (!answer) return
+      if (isCutOff) {
+        isCutOff = false
+        void changed()
+      }
+      const {added_reply: added, complete} = answer
+      const isShown = () => added === null || items.some(item => item.event_id === added)
+      const deadline = Date.now() + PAGE_ARRIVES_MS
+      while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
+      if (added !== null) gotMissing = true
+      if (!complete) await loadOlder(NEWEST_REPLIES) // fills the gap that's left
+      else {
+        await loading?.catch(() => {})
+        // Or it's complete because of a page whose messages can still be on their way. The server's next answer takes longer.
+        if (pages === before) return
+      }
+    }
+    throw new Error('Replies are still missing.')
+  }
+  const catchUp = () => {
+    if (threadId === null || !isOpen) return
+    if (!isBehind) {
+      [isBehind, gotMissing, isWhole] = [true, false, Promise.withResolvers()]
+      // Whoever shows it has to see this even if it doesn't last.
+      void changed(true)
+    }
+    // What this one is for may have come after the answer that's on its way.
+    if (catchingUp) return void (onceMore = true)
+    clearTimeout(nextTry)
+    catchingUp = getMissing(threadId).then(() => {
+      failures = 0
+      if (onceMore) return
+      // A page may have filled the gap, and then the engine finds nothing missing. Not compared once the page is
+      // loaded: a receipt can pass for its messages.
+      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) gotMissing = true
+      shownBefore = null
+      isBehind = false
+      isWhole.resolve()
+    }, () => {
+      if (!isOpen) return
+      const pause = Math.min(TRY_AGAIN_MS * 2 ** failures++, LONGEST_PAUSE_MS)
+      nextTry = setTimeout(catchUp, Math.max(pause, (refusal?.until ?? 0) - Date.now()))
+    }).then(() => {
+      catchingUp = null
+      if (onceMore) {
+        onceMore = false
+        catchUp()
+      }
+      if (isOpen) void changed()
+    })
+  }
+  const close = () => {
+    isOpen = false
+    clearTimeout(nextTry)
+    isWhole.resolve()
+    followed.stop()
+  }
+  followed.started.catch(close) // whoever looks again opens another
+  catchUp()
 
   return {
-    items, changesWithin, opened: followed.started,
-    close: () => {
-      isOpen = false
-      followed.stop()
+    items, changesWithin, threadOf, loadOlder, catchUp, close, opened: followed.started,
+    caughtUp: async () => { while (catchingUp) await catchingUp },
+    whole: async () => {
+      if (threadId === null) return false
+      while (isBehind && isOpen) await isWhole.promise
+      if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
+      return gotMissing
     },
-    get reachedStart() { return reachedStart },
+    get reachedStart() { return reachedStart || isCutOff },
+    get isCutOff() { return isCutOff },
+    get isBehind() { return isBehind },
     get isHeldUp() { return isHeldUp },
-    loadOlder: (count = PAGE) => loading ??= load(count).finally(() => { loading = null }),
   }
 }

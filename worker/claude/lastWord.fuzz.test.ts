@@ -3,24 +3,24 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz, mostly} from '@/fuzz.testing'
 import {createOverlap, failing, order} from './overlapping.testing'
-import {ADMIN, createWorld, OWNER} from './world.testing'
+import {createWorld, OWNER} from './world.testing'
 
 // Whatever happened to a pull request, with looks at the same time and requests that failed: once it has been
 // quiet for some hours, people can go by what Claude said last.
 
 const HOUR = 60 * 60 * 1000
-const ASKS = /put a ✅ on this message/
+const ASKS = /needs the owner’s approval/
 /** What says how a pull request is. The rest is in passing. */
-const TELLS = /put a ✅ on this message|There’s a ✅|can’t go in|won’t go in|Not ready|no longer counts|haven’t merged|looked into|up to date, because|merged/i
+const TELLS = /needs the owner’s approval|The owner approved it|can’t go in|won’t go in|Not ready|no longer counts|haven’t merged|looked into|up to date, because|merged/i
 
 /** No message that got through without our knowing it: that one is only found again as long as the same is still true. */
 const refused = failing.map(one => ({...one, how: 'refused' as const}))
 const step = fc.record({
-  act: fc.constantFrom('push', 'passed', 'passed', 'passed', 'failed', 'failed', 'running', 'close', 'close', 'draft', 'mainMoves', 'mainMovesBack', 'conflict', 'leave', 'tick', 'wait'),
-  looks: fc.constantFrom(0, 1, 1, 1, 1, 2), pick: fc.nat(5), minutes: fc.constantFrom(1, 1, 30, 200), picks: order({maxLength: 12}), trouble: fc.oneof({weight: 3, arbitrary: fc.constant(undefined)}, {weight: 1, arbitrary: refused}),
+  act: fc.constantFrom('push', 'passed', 'passed', 'passed', 'failed', 'failed', 'running', 'close', 'close', 'draft', 'mainMoves', 'mainMovesBack', 'conflict', 'leave', 'sign', 'wait'),
+  looks: fc.constantFrom(0, 1, 1, 1, 1, 2), minutes: fc.constantFrom(1, 1, 30, 200), picks: order({maxLength: 12}), trouble: fc.oneof({weight: 3, arbitrary: fc.constant(undefined)}, {weight: 1, arbitrary: refused}),
 })
 
-fuzz('says last how it is, and merges on a ✅ on the message that asks for one', 40, fc.asyncProperty(fc.constantFrom(true, true, false), fc.array(step, {minLength: 1, maxLength: 9}), mostly, fc.boolean(), async (isAsked, steps, endsWell, passesAtOnce) => {
+fuzz('says last how it is, and merges when the owner approves what it asks for', 40, fc.asyncProperty(fc.constantFrom(true, true, false), fc.array(step, {minLength: 1, maxLength: 9}), mostly, fc.boolean(), async (isAsked, steps, endsWell, passesAtOnce) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld()
@@ -33,7 +33,7 @@ fuzz('says last how it is, and merges on a ✅ on the message that asks for one'
     world.files = [{...plain, patch: '+0'}]
     const look = () => world.webhook('pull_request', {pull_request: {number: 12}})
     let commits = 0
-    for (const {act, looks, pick, minutes, picks, trouble} of steps) {
+    for (const {act, looks, minutes, picks, trouble} of steps) {
       const pull = world.pull!
       if (pull.merged_at) break
       vi.setSystemTime(Date.now() + minutes * 60_000)
@@ -48,9 +48,9 @@ fuzz('says last how it is, and merges on a ✅ on the message that asks for one'
       else if (act === 'conflict') world.hasConflict = true
       else if (act === 'leave' && isAsked) await world.session({state: 'leaving', seen: 99})
       else if (act === 'wait') calls.push(() => world.checkUp())
-      else if (act === 'tick' && world.sent.length) {
-        const id = world.put(ADMIN, {'m.relates_to': {rel_type: 'm.annotation', event_id: world.sent.at(-1 - pick % Math.min(3, world.sent.length))!.id, key: '✅'}}, 'm.reaction')
-        calls.push(() => world.push(id))
+      else if (act === 'sign') {
+        const page = await world.openPage()
+        if (page) calls.push(() => world.sign(page).catch(() => {}))
       }
       await run(calls, picks, trouble)
     }
@@ -72,12 +72,12 @@ fuzz('says last how it is, and merges on a ✅ on the message that asks for one'
     }
     const canGoIn = pull.state === 'open' && !pull.draft && world.checks === 'success' && !world.hasConflict
     if (!canGoIn) {
-      if (pull.state !== 'open' || !isAsked && world.checks !== 'running') expect(last?.text ?? '', log).not.toMatch(/put a ✅ on this message|There’s a ✅/)
+      if (pull.state !== 'open' || !isAsked && world.checks !== 'running') expect(last?.text ?? '', log).not.toMatch(/needs the owner’s approval|The owner approved it/)
       return
     }
     expect(last?.text ?? '', log).toMatch(ASKS)
-    await world.react(OWNER, last!.id)
-    expect(world.merges, `${log}\n--- then a ✅ on\n${world.shown(last!.id)}\n${world.last().body}`).toHaveLength(1)
+    await world.sign()
+    expect(world.merges, log).toHaveLength(1)
   } finally {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

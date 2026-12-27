@@ -4,7 +4,8 @@ import type {ChatApi, Message, RoomSummary, ThreadSummary} from './api'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
-import type {ChatCore} from './core'
+import {createNewestEdits} from './newestEdits'
+import {remembered, type ChatCore} from './core'
 import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
@@ -41,20 +42,11 @@ const NOTIFY_MS = 200
 /** Rooms and threads kept up to date after leaving them, so going back is instant. */
 const KEPT_OPEN = 5
 
-/** The engine replaces an item when it changes, so one that is the same object has the same result. */
-const remembered = <From extends object, To>(convert: (from: From) => To) => {
-  const known = new WeakMap<From, To>()
-  return (from: From): To => {
-    if (!known.has(from)) known.set(from, convert(from))
-    return known.get(from)!
-  }
-}
-
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
-  const gapListeners: ((roomId: string) => void)[] = []
+  const gapListeners: ((roomId: string) => void)[] = [roomId => open.forEach((timeline, place) => place.startsWith(`${roomId} `) && timeline.catchUp())]
   let version = 0
   /** What `messages` returned for a room or thread (`placeOf`), until something in it changes. */
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
@@ -87,9 +79,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
 
+  let wasLive = true
   const stopListening = engine.onEvent(event => {
     // With nothing saved and no connection there's nothing to wait for.
     if (event.type !== 'sync_status' || event.state === 'syncing') return
+    const isLive = event.state === 'live'
+    if (isLive && !wasLive) open.forEach(timeline => timeline.catchUp())
+    wasLive = isLive
     ready = true
     void changed()
   })
@@ -102,8 +98,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
-  /** `threadId` is null for the room itself, here and below. */
-  const openIn = (roomId: string, threadId: string | null): Timeline => {
+  const keepOpen = (roomId: string, threadId: string | null): Timeline => {
     const place = placeOf(roomId, threadId)
     const known = open.get(place)
     if (known) {
@@ -123,6 +118,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       readers.delete(oldest)
       shown.delete(oldest)
     }
+    return timeline
+  }
+  /** `threadId` is null for the room itself, here and below. */
+  const openIn = (roomId: string, threadId: string | null): Timeline => {
+    const timeline = keepOpen(roomId, threadId)
+    // Only the room hears of a gap in syncing, so it's kept for as long as its threads.
+    if (threadId !== null) keepOpen(roomId, null)
     return timeline
   }
   const openRoom = (roomId: string) => openIn(roomId, null)
@@ -162,6 +164,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const edits = createNewestEdits(core)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -172,13 +175,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const items = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
+    const engineItems = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
+    const items = engineItems.map(edits.shown)
     const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
-    const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
+    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
@@ -220,10 +224,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts: createDrafts(session.userId),
     replies: replies.api,
-    outbox: createOutbox(core),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item)}),
     reactions: createReactions(core),
     reminders: createReminders(core),
-    changes: createChanges(core),
+    changes: createChanges(core, edits),
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),

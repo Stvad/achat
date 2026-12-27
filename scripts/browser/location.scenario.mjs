@@ -66,7 +66,7 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
   await sheet.getByRole('button', {name: 'Send location'}).click()
   const failed = page.locator('.message[data-status=failed]')
   await failed.getByRole('button', {name: 'Not sent'}).click()
-  await page.getByRole('button', {name: 'Try again'}).click()
+  await page.getByRole('dialog').getByRole('button', {name: 'Try again'}).click()
   await until('the second one to arrive', () => bob.getRoom(roomId).getLiveTimeline().getEvents().filter(e => e.getContent().msgtype === 'm.location').length === 2)
   await failed.waitFor({state: 'detached'})
   step('one that is refused says so, and can be tried again')

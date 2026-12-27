@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import type {ChatApi, OutgoingAttachment} from '@/chat/api'
-import {emptyStorage, failNowAndThen, loadDrafts, turn, watchFiles} from '@/chat/storage.testing'
+import {emptyStorage, failNowAndThen, LEFT_OVER, loadDrafts, notes, stored, turn, watchFiles} from '@/chat/storage.testing'
 import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
 import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
@@ -27,8 +27,6 @@ interface Recorded {
   is: 'here' | 'asked' | 'sent' | 'thrown away'
   /** It has been shown since achat opened, so it must not disappear. */
   shown: boolean
-  /** Whether the device was asked to forget it, and has. */
-  forgetting: 'no' | 'asked' | 'done'
 }
 
 const read = (file: File, bytes: ArrayBuffer): {no: number; sound: number[]} => {
@@ -64,13 +62,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
         // From here on the page before can't write any more.
         for (const one of all) {
           one.shown = false
-          // achat closed just when it was being forgotten, so it may be there again, or some of it.
-          if (one.forgetting === 'asked') {
-            one.is = 'here'
-            one.written.clear()
-          }
           if (one.is === 'asked') one.is = 'here' // it hadn't gone out
-          if (one.is === 'here') one.forgetting = 'no'
           one.safe = new Set(one.written)
         }
         vi.clearAllTimers()
@@ -82,15 +74,13 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
             const recorded = byId.get(id)
             if (!recorded) return
             expecting(() => expect(['sent', 'thrown away'], 'the device forgets nothing before that').toContain(recorded.is))
-            recorded.forgetting = 'asked'
           },
-          dropped: id => { if (byId.has(id)) byId.get(id)!.forgetting = 'done' },
         })
         const {drafts} = device
         const {newId} = drafts.files
         let started: {place: string; recorded?: Recorded} | null = null
         drafts.files.newId = () => {
-          const recorded: Recorded = {no: all.length, place: started!.place, sound: [], safe: null, written: new Set(), is: 'here', shown: false, forgetting: 'no'}
+          const recorded: Recorded = {no: all.length, place: started!.place, sound: [], safe: null, written: new Set(), is: 'here', shown: false}
           all.push(recorded)
           started!.recorded = recorded
           const id = newId()
@@ -215,12 +205,12 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
       }
 
       let achat = await open(fails[0])
-      const reopen = async (slowly = false) => {
-        achat.close()
+      const reopen = async (slowly = false, abruptly = false) => {
+        achat.close(abruptly)
         achat = await open(slowly)
       }
       for (const each of steps) {
-        if (each.act === 'close') await reopen(each.pick < 6)
+        if (each.act === 'close') await reopen(each.pick < 6, each.ok)
         else await achat.act(each)
       }
       await achat.settle()
@@ -240,8 +230,13 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
       }
       for (const one of left!) expect(found).toContain(one)
       expect(new Set(found).size, 'each once').toBe(found.length)
-      expect(await achat.isEmpty(), 'nothing stays behind on the device').toBe(true)
-      expect(warn).not.toHaveBeenCalled()
+      // What couldn't be deleted goes later.
+      for (let i = 0; i < 2; i++) {
+        await reopen()
+        await achat.settle()
+      }
+      expect([await achat.isEmpty(), await stored(), notes()], 'nothing stays behind on the device').toEqual([true, 0, []])
+      expect(warn.mock.calls.filter(([said]) => said !== LEFT_OVER)).toEqual([])
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()

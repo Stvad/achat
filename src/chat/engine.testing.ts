@@ -1,5 +1,6 @@
 import {vi} from 'vitest'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
+import type {EditAnswer} from '@/engine/editWatch'
 import type {CoreEvent, TimelineItemView} from '@/engine/generated/protocol'
 
 /** A text message as the engine reports it. */
@@ -9,9 +10,14 @@ export const item = (id: string, over: object = {}) => ({
   content: {kind: 'message', msgtype: 'text', body: id, html: id, edited: false}, ...over,
 }) as unknown as TimelineItemView
 
+/** How the engine passes on a refusal. Without an `errcode` it isn't from the Matrix server, but from a firewall, say. */
+export const refusal = (status: 403 | 404, errcode: string | null = status === 403 ? 'M_FORBIDDEN' : 'M_NOT_FOUND') =>
+  new EngineError('request', JSON.stringify({code: status === 403 ? 'denied' : 'not_found', report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
+
 /** An engine that answers the calls given here, such as `{timeline: {subscribe: async () => …}}`, and can be made to emit events. */
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {
   const listeners = new Set<(event: CoreEvent) => void>()
+  const editListeners = new Set<(answer: EditAnswer) => void>()
   const engine = {
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
@@ -23,6 +29,11 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       return () => void listeners.delete(listener)
     }),
     onRoomsAnswered: vi.fn(() => () => {}),
+    onEditAnswered: (listener: (answer: EditAnswer) => void) => {
+      editListeners.add(listener)
+      return () => void editListeners.delete(listener)
+    },
   } as unknown as Engine
-  return {engine, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
+  const answerEdit = (answer: EditAnswer) => editListeners.forEach(listener => listener(answer))
+  return {engine, answerEdit, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
 }

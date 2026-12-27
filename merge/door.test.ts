@@ -9,7 +9,7 @@ import {hashOf, INVITED, knock, type Main} from './door'
 const PAGE = 'https://merge.example/'
 const [PLACE, IPHONE] = [{origin: 'https://merge.example', host: 'merge.example'}, 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)']
 const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
-const CHANGE = {commit: 'aaa', since: 0, version: 'aaa-c-w', title: 'Pink', what: 'All is pink', notTested: 'Blue', hasMore: false, files: [], parts: [], problem: null}
+const CHANGE = {commit: 'aaa', since: 0, version: 'aaa-c-w', title: 'Pink', what: 'All is pink', notTested: 'Blue', hasMore: false, files: [], parts: [], problem: null, isRunning: false, isApproved: false}
 type Body = Record<string, unknown>
 type Signed = Awaited<ReturnType<typeof createDevice>>
 
@@ -51,7 +51,7 @@ describe('merging', () => {
     const {status, body} = await call('open', {pull: 7})
     expect([status, body]).toEqual([200, {state: 'open', change: CHANGE, challenge: expect.any(String)}])
     expect(await sign(device, body!.challenge)).toEqual({status: 200, body: {}})
-    expect(main.merge.mock.calls).toEqual([[APPROVED, 'iPhone']])
+    expect(main.merge.mock.calls).toEqual([[APPROVED, {id: expect.any(String), name: 'iPhone'}]])
   })
 
   it('says why it didn’t', async () => {

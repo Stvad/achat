@@ -3,7 +3,7 @@
 // commit, or the pull request that it came from (docs/decisions/0008-deploying.md). In any doubt it may not.
 //   node scripts/already-checked.mjs <commit before the merge> <the merge>
 // deploy.yml runs this as it is live, so that no change can speak for itself. And it imports
-// nothing of ours: a ✅ in the chat can merge changes to other files, but not to this one.
+// nothing of ours, so that whoever reads a change to another file needn't think of this.
 import {appendFileSync} from 'node:fs'
 
 const OWNER = 'Stvad'
