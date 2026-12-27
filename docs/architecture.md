@@ -268,7 +268,7 @@ On Android that isn't enough. Chrome (read in the source of version 160) passes 
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
-**One's own extensions can change how those of a room look** (`src/features/notificationLooks.ts`). They're asked while achat is open, and what they say is kept beside the room's name. The service worker runs none of their code. It checks each value by itself, and shows the notification without those that are no use. An extension can only have it say less than the person chose, and never who wrote what in other words: with another name in the title, the text always says who wrote. What the homeserver and the gateway get stays the same. A change counts on each device once achat has been open there.
+**One's own extensions can change how those of a room look** (`src/features/notificationLooks.ts`). They're asked while achat is open, and what they say is kept beside the room's name. The service worker runs none of their code. Each value counts by itself: one that's no use is left out, only what should be shown counts as nothing then. While an extension that's on can't be asked, because achat is just starting or it's broken, what it said last stays. An extension can only have it say less than the person chose, and never who wrote what in other words: with another name in the title, the text always says who wrote. What the homeserver and the gateway get stays the same. A change counts on each device once achat has been open there.
 
 ### Reminders
 

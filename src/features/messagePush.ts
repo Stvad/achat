@@ -157,7 +157,14 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
 const KEPT = 'achat-room-names-v1'
 const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications()}))
 
-export type KnownLook = {show?: 'name' | 'nothing'; silent?: boolean; title?: string}
+/** Of `NotificationLook`, what the service worker goes by. */
+export interface KnownLook {
+  show?: 'name' | 'nothing'
+  silent?: boolean
+  title?: string
+}
+/** From the least on, as in public/sw.js. */
+const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
   id: string
@@ -167,20 +174,32 @@ export interface KnownRoom {
   encrypted: boolean | null
   /** How one's own extensions want it (notificationLooks.ts). */
   look: KnownLook | null
+  /** False while an extension that may want something can't say so. Then what it wanted before goes on, or a notification that
+   *  comes just while achat starts would show what it shouldn't. */
+  isSure: boolean
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
  *  to this one comes back. */
 export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
-export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
+/** What's wanted now and what was before, where nobody can say whether that has changed. */
+const orBefore = (now: KnownLook | null, before: KnownLook | undefined): KnownLook | null => {
+  if (!before) return now
+  const show = [now?.show, before.show].filter(each => each !== undefined).toSorted((a, b) => SAYS.indexOf(a) - SAYS.indexOf(b)).at(0)
+  return {show, silent: now?.silent ?? before.silent, title: now?.title ?? before.title}
+}
+/** Gives them back with how they look now. */
+export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
   const cache = await openKept()
   await rememberShown(cache)
-  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look}) => [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}})}]))))
+  const before = rooms.every(({isSure}) => isSure) ? {} : await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {look?: KnownLook} | undefined> | undefined ?? {}
+  const known = rooms.map(room => (room.isSure ? room : {...room, look: orBefore(room.look, before[room.id]?.look)}))
+  await cache.put('/rooms', Response.json(Object.fromEntries(known.map(({id, name, personId, encrypted, look}) =>
+    [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}})}]))))
+  return known
 }
 
-/** From the least on, as in public/sw.js. */
-const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
 /** Takes down those that say more of a room than its `look` wants by now. */
 export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' | 'look'>[]): Promise<void> => {
   const most = new Map(rooms.flatMap(({id, look}) => (look?.show ? [[id, SAYS.indexOf(look.show)]] : [])))

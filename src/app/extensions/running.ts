@@ -1,5 +1,6 @@
 import type {ChatApi, RoomExtension} from '@/chat/api'
 import type {FacetRuntime} from '@/facets/facet.js'
+import type {Contributed} from '../extensionPoints'
 import {createOwn} from './own'
 import {createRunner, type Load, type RunState} from './runner'
 import {takeStuck} from './watch'
@@ -30,6 +31,10 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
   return {
     safe,
     layers: runner.layers,
+    contributed: {
+      read: runner.layers.read, subscribe: runner.subscribe,
+      isWhole: () => own.list().every(({id}) => ['on', 'off', 'new'].includes(own.state(id).kind)),
+    } satisfies Contributed,
     subscribe: runner.subscribe,
     version: runner.version,
     /** The person's own, and what they decided about those of rooms. */

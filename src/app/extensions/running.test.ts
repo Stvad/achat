@@ -416,3 +416,24 @@ it('says whose shortcut it was that failed, and knows at the next start which on
   await settle()
   expect(noted()).toEqual([])
 })
+
+it('says whether all of a person’s own that they have on run, which they don’t yet at the start, nor if one can’t', async () => {
+  const [{extensions}, told] = [start(), vi.fn()]
+  const {isWhole, subscribe} = extensions.contributed
+  expect(isWhole(), 'with none').toBe(true)
+  subscribe(told)
+  await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')
+  await settle()
+  expect(isWhole()).toBe(true)
+  const next = start()
+  expect(next.extensions.contributed.isWhole(), 'it’s loading').toBe(false)
+  await vi.waitFor(() => expect(next.extensions.contributed.isWhole()).toBe(true))
+  expect(start({safe: true}).extensions.contributed.isWhole()).toBe(false)
+  delete programs.good
+  const broken = start()
+  await vi.waitFor(() => expect(broken.extensions.own.state('one').kind).toBe('failed'))
+  expect(broken.extensions.contributed.isWhole()).toBe(false)
+  await broken.extensions.own.turnOff('one')
+  expect(broken.extensions.contributed.isWhole(), 'off is what they want').toBe(true)
+  expect(told).toHaveBeenCalled()
+})

@@ -9,10 +9,11 @@ import {bring} from './extensions/offer'
 
 const told: string[] = []
 const work = (id: string): BackgroundWork => ({id, start: () => (told.push(`${id} starts`), () => void told.push(`${id} ends`))})
+const pointsOf = ({read, subscribe}: ReturnType<typeof createLayers>) => ({read, subscribe, isWhole: () => true})
 const begin = (...all: BackgroundWork[]) => {
   told.length = 0
   const layers = createLayers(resolveFacetRuntimeSync(all.map(each => backgroundFacet.of(each))))
-  return {layers, end: followBackground(layers, {} as ChatApi)}
+  return {layers, end: followBackground(pointsOf(layers), {} as ChatApi)}
 }
 
 it('starts and ends all of it, although some of it fails', () => {
@@ -41,7 +42,7 @@ it('lets achat’s own read what’s contributed for a room, and gives an extens
   const {layers, end} = begin({id: 'own', start: own})
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   layers.set('one', {kind: 'person', rooms: null}, bring(({backgroundFacet: background}) => background.of({id: 'theirs', start: theirs}), 'person', guard, () => {}))
-  expect(own).toHaveBeenCalledWith(expect.anything(), layers)
+  expect(own).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({read: layers.read}))
   expect(theirs.mock.calls.map(given => (given as unknown[]).length)).toEqual([1])
   end()
 })

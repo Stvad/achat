@@ -39,7 +39,7 @@ it('draws only what changed, which a new message doesn’t do, and forgets rooms
   await keeper.follow([{...same, lastActivity: 9}, room('!a:x', {picture: 'mxc://a'}), room('!b:x')])
   expect(open).toHaveBeenCalledOnce()
   await keeper.follow([same, room('!a:x', {picture: 'mxc://new'}), room('!c:x')])
-  expect(draw.mock.calls.map(([{id}]) => id)).toEqual(['!a:x', '!c:x'])
+  expect(draw.mock.calls.map(([{id}]) => id), 'first what needs no picture').toEqual(['!c:x', '!a:x'])
   expect(Object.keys(icons())).toEqual(['/rooms', '!same:x', '!a:x', '!c:x'])
 })
 
@@ -113,6 +113,23 @@ it('draws the sign that an extension wants there, whatever picture there is, and
   await keeper.follow([{...a, sign: '🎉'}, {...b, sign: 'B'}])
   expect(icons()).toEqual({'!a:x': 'data:🎉', '!b:x': 'data:B'})
   expect(urlOf).toHaveBeenCalledTimes(1)
+  const drawn = draw.mock.calls.length
+  await keeper.follow([a, b].map(each => ({...each, isSignSure: false})))
+  expect([icons(), draw.mock.calls.length], 'while the extension can’t be asked').toEqual([{'!a:x': 'data:🎉', '!b:x': 'data:B'}, drawn])
   await keeper.follow([a, b])
   expect(icons()).toEqual({'!a:x': 'data:blob:mxc://a'})
+})
+
+it('doesn’t keep a sign for a picture that can’t be had, and draws signs before pictures that take long', async () => {
+  draw.mockImplementation(async ({name, sign}, address) => `data:${address ?? sign ?? name}`)
+  const [slow, a] = [room('!slow:x', {picture: 'mxc://slow', lastActivity: 9}), room('!a:x', {picture: 'mxc://a'})]
+  let answer = (_: string) => {} // eslint-disable-line @typescript-eslint/no-unused-vars
+  urlOf.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+  const drawing = keeper.follow([slow, {...a, sign: '🎁'}])
+  await vi.waitFor(() => expect(icons()).toEqual({'!a:x': 'data:🎁'}))
+  answer('blob:slow')
+  await drawing
+  urlOf.mockRejectedValue(new Error('offline'))
+  await keeper.follow([slow, a])
+  expect(icons()['!a:x']).toBe('data:Room !a:x')
 })

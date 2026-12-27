@@ -563,8 +563,16 @@ export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string
-  /** Returns what ends it. `points` is for work that has to do with what's contributed for each room. Extensions don't get that. */
-  start(chat: ChatApi, points: Pick<Layers, 'read' | 'subscribe'>): () => void
+  /** Returns what ends it. `points` is for work that has to do with what's contributed for each room. Only what's `fixed` can use it:
+   *  extensions don't get it, so what they put something around wouldn't either. */
+  start(chat: ChatApi, points: Contributed): () => void
+}
+/** What's contributed, for work outside of React. */
+export interface Contributed extends Pick<Layers, 'read'> {
+  /** Also when `isWhole` changes. */
+  subscribe(listener: () => void): () => void
+  /** False while one of the person's own extensions that they have on doesn't run: it's still starting, or something is wrong with it. */
+  isWhole(): boolean
 }
 const starts: Check<BackgroundWork['start']> = (value, guard, before) => {
   const start = asks<[ChatApi], () => void>(asks<[], void>(ignored, undefined), () => {})(value, guard, before)
@@ -587,15 +595,35 @@ export interface NotificationLook {
  *  counts, it's silent if one says so, and otherwise the last one counts. */
 export interface NotificationLooks {
   id: string
-  look(room: RoomSummary): NotificationLook | null
+  /** Undefined if it couldn't say, which isn't the same as wanting nothing. */
+  look(room: RoomSummary): NotificationLook | null | undefined
 }
+const [SEEN, LONGEST_SIGN] = [/[^\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u, 40]
 const sign: Check<string> = (value, guard) => {
   const letters = text(value, guard).trim()
-  if (!letters || [...new Intl.Segmenter().segment(letters)].length > 2) throw new Error('should be an emoji, or one or two letters')
+  if (!SEEN.test(letters) || letters.length > LONGEST_SIGN || [...new Intl.Segmenter().segment(letters)].length > 2) throw new Error('should be an emoji, or one or two letters')
   return letters
 }
-const notificationLook = shape<NotificationLook>({show: maybe(word('name', 'nothing')), silent: maybe(flag), sign: maybe(sign), title: maybe(text)})
-export const notificationLooksFacet = Object.assign(listFacet<NotificationLooks>('notification-looks', 'person', {look: asks(orNothing(notificationLook), null)}), {isReadPerRoom: true} as const)
+/** Each part by itself: a sign that's no use mustn't cost the wish to show nothing. */
+const notificationLook: Check<NotificationLook> = (value, guard) => {
+  if (typeof value !== 'object') throw new Error('should be an object')
+  const {show, ...given} = value as Record<string, unknown>
+  const part = <Value>(name: string, check: Check<Value>): Value | undefined => {
+    if (given[name] === undefined || given[name] === null) return undefined
+    try {
+      return check(given[name], guard)
+    } catch (error) {
+      console.warn(`“${name}” ${(error as Error).message}`)
+      return undefined
+    }
+  }
+  return {
+    // Whatever else it is was meant to hide something, as in public/sw.js.
+    show: show === undefined || show === null || show === 'message' ? undefined : show === 'name' ? 'name' : 'nothing',
+    silent: part('silent', flag), sign: part('sign', sign), title: part('title', text),
+  }
+}
+export const notificationLooksFacet = Object.assign(listFacet<NotificationLooks>('notification-looks', 'person', {look: asks<[RoomSummary], NotificationLook | null | undefined>(orNothing(notificationLook), undefined)}), {isReadPerRoom: true} as const)
 
 /** Other keys for an action, by its id. None if the list is empty. An extension of a room can't change those of one that's `fixed`,
  *  or that it couldn't change itself. */

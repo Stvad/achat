@@ -19,6 +19,8 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let wasLive = false
   const pictures = createPictureKeeper(openKept, picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
+  /** What was said about how they look. */
+  let said = ''
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
@@ -30,9 +32,10 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     done = chat.rooms()
     wasLive = isLive
     const looks = looksOf(done)
-    const known = done.map(room => ({...room, look: looks.get(room.id) ?? null}))
-    rememberRooms(known).then(() => closeWhatSaysTooMuch(known)).catch(e => console.warn('Rooms not saved for notifications', e))
-    void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})))
+    said = JSON.stringify([...looks])
+    const known = done.map(room => ({...room, ...looks.get(room.id)!}))
+    rememberRooms(known).then(closeWhatSaysTooMuch).catch(e => console.warn('Rooms not saved for notifications', e))
+    void pictures.follow(known.map(room => ({...room, sign: room.look?.sign, isSignSure: room.isSure})))
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
@@ -53,7 +56,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   follow()
   document.addEventListener('visibilitychange', onReturn)
   addEventListener('online', onReturn)
-  const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(followAnew)]
+  const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && JSON.stringify([...looksOf(done)]) !== said) followAnew() })]
   return () => {
     document.removeEventListener('visibilitychange', onReturn)
     removeEventListener('online', onReturn)
@@ -138,7 +141,7 @@ const Notifications = () => {
 
 export const messageNotificationsFeature = [
   backgroundFacet.of({id: 'keep-notifications-working', start: chat => keepMessagePushWorking(chat.notifications)}),
-  backgroundFacet.of({id: 'notifications-follow-rooms', start: followRooms}),
+  backgroundFacet.of({fixed: true, id: 'notifications-follow-rooms', start: followRooms}),
   noticesFacet.of({id: 'ask-for-notifications', Component: Notice}),
   settingsFacet.of({id: 'notifications', Component: Notifications}),
 ]

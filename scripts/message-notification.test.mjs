@@ -592,6 +592,14 @@ describe('how a person’s own extension wants a conversation’s notifications'
     expect(now(GROUP)).toEqual(['achat', 'New message'])
   })
 
+  it('takes all that’s wanted by then when that changes while it’s being put together', async () => {
+    const rooms = structuredClone(ROOMS)
+    const {push, now, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name', title: 'Dentist', silent: true} }})
+    await push(text('hello'))
+    expect(now(GROUP)).toEqual(['Dentist', 'New message from Bob'])
+    expect(history.at(-1)).toMatchObject({silent: true, renotify: false})
+  })
+
   it('makes no sound where it’s silent, and still shows', async () => {
     const {push, history} = withLook({silent: true})
     await push(text('hello'))
