@@ -65,10 +65,11 @@ const NOTES = 'achat-reminders-v1'
 /** Before the name of a notification, which for messages is the room's id. Also in public/sw.js. */
 const TAG = 'reminder:'
 
-const saveNotes = async (reminders: PlannedReminders['reminders']) => {
-  const notes = Object.fromEntries(reminders.map(({id, roomId, eventId, roomName}) => [id, {roomId, eventId, roomName}]))
-  await (await caches.open(NOTES)).put('/reminders', new Response(JSON.stringify(notes)))
-}
+const toNotes = (reminders: PlannedReminders['reminders']) =>
+  new Response(JSON.stringify(Object.fromEntries(reminders.map(({id, roomId, eventId, roomName}) => [id, {roomId, eventId, roomName}]))))
+
+/** Goes up when this tab forgets them. */
+let forgotten = 0
 
 /**
  * Tells the server all of this person's reminders, those already due included, and to wake this device
@@ -77,17 +78,26 @@ const saveNotes = async (reminders: PlannedReminders['reminders']) => {
  *
  * A device with notifications off does so for the sake of the others. If there are none to wake, it
  * tells the server nothing.
+ *
+ * It stops once this tab forgets them: whatever it still did would stay, or, in a tab that was frozen, be done to the
+ * next login's.
  */
-export const syncReminderPushes = (planned: PlannedReminders | null, homeserver: Homeserver, now: () => number = Date.now): Promise<void> =>
-  exclusively(async () => {
+export const syncReminderPushes = (planned: PlannedReminders | null, homeserver: Homeserver, now: () => number = Date.now): Promise<void> => {
+  const before = forgotten
+  const isOver = () => forgotten !== before
+  return exclusively(async () => {
     const reminders = planned?.reminders ?? []
-    await saveNotes(reminders)
+    const notes = await caches.open(NOTES)
+    if (isOver()) return
+    await notes.put('/reminders', toNotes(reminders))
     const due = new Set(reminders.filter(({at}) => at <= now()).map(({id}) => TAG + id))
-    await closeNotifications(tag => tag.startsWith(TAG) && !due.has(tag))
+    await closeNotifications(tag => tag.startsWith(TAG) && !due.has(tag), () => !isOver())
     const subscription = messagePushState().kind === 'on' ? (await (await pushManager()).getSubscription())?.toJSON() : undefined
+    if (isOver()) return
     const told = load()
     if (told && (told.endpoint !== subscription?.endpoint || told.list !== planned?.id)) {
       await post('forget', told)
+      if (isOver()) return
       localStorage.removeItem(STORAGE_KEY)
     }
     if (!planned) return
@@ -118,23 +128,22 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
     await Promise.all(gone.map(key => post('forget', {list, key})))
     if (!own && !left.length) localStorage.removeItem(LIST_KEY)
   })
+}
 
 /** For signing out. Only the end of the subscription keeps the server's reminders from arriving if it
- *  can't be told now. Not `wanted` any more: another tab finished it, and what's there now is the next login's. */
+ *  can't be told now. */
 export const forgetReminderPushes = async (wanted: () => boolean): Promise<void> => {
-  const forget = async () => {
-    const told = load()
-    localStorage.removeItem(STORAGE_KEY)
-    localStorage.removeItem(LIST_KEY)
-    await Promise.all([caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted)])
-    return told
-  }
-  const before = await forget()
-  // Again, because a change still running may only now have told the server, and saved its result.
-  await exclusively(async () => {
-    const after = wanted() ? await forget() : null
-    const now = load() // the next login's, which can be the same list and device
-    const devices = [before, after].filter(told => told !== null && !(told.list === now?.list && told.endpoint === now.endpoint)) as Told[]
-    await Promise.all(devices.map(told => post('forget', told).catch(error => console.warn('The server still has this device’s reminders', error))))
-  })
+  forgotten++
+  const told = load()
+  localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(LIST_KEY)
+  await Promise.all([
+    caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted),
+    // Its turn comes after a change that may still be telling the server.
+    told && exclusively(async () => {
+      const now = load() // the next login's, which can be the same list and device
+      if (now?.list === told.list && now.endpoint === told.endpoint) return
+      await post('forget', told).catch(error => console.warn('The server still has this device’s reminders', error))
+    }),
+  ])
 }

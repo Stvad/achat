@@ -213,8 +213,7 @@ const wipe = async (wanted = () => true): Promise<void> => {
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
  *  have heard about it, for example offline, so this ends the subscription from this side. The
- *  one case left is a device in the delivery test, which keeps the subscription until that ends.
- *  Not `wanted` any more: another tab finished it, and what's there now is the next login's. */
+ *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
 export const forgetNotifications = async (wanted: () => boolean): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)

@@ -23,7 +23,8 @@ const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long.')), ANSWER_MS))])
 
 /** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. After anything it
- *  waited for, it must ask `wanted`: this tab may have been frozen, and what's there now a new login's. */
+ *  waited for, it must ask `wanted` before it takes away what a login has: this tab may have been frozen, and what's
+ *  there now is the next one's. */
 type AlsoForget = ((wanted: () => boolean) => Promise<void>)[]
 
 export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
@@ -53,9 +54,10 @@ type IsMine = () => Promise<boolean>
 /** Only while its note is there: after a tab was frozen, the data may be a new login's. */
 const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine): Promise<void> => {
   const wanted = () => note === null || localStorage.getItem(ERASING_KEY) === note
-  // What was too slow to wait for still has to finish. The next login in this tab comes after it.
+  // What was too slow to wait for still has to finish.
   let finishedHere = false
-  const failure = wanted() ? await eraseWhile(wanted, alsoForget.map(forget => () => forget(() => finishedHere || wanted()))).then(() => null, (error: Error) => error) : null
+  const mayForget = () => finishedHere || wanted()
+  const failure = wanted() ? await eraseWhile(wanted, alsoForget.map(forget => () => forget(mayForget))).then(() => null, (error: Error) => error) : null
   if (wanted()) {
     if (failure) throw failure
     finishedHere = true

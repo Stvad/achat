@@ -241,14 +241,13 @@ describe('message notifications', () => {
   // Freezing can come at any point, so this one stops at each in turn.
   it.each(['idle', 'busy'])('leaves the next login its notifications, whenever the %s tab in which someone signed out was frozen', async how => {
     let frozenAfter = 0
-    for (let steps = 0; steps < (how === 'busy' ? 5 : 12); steps++) {
+    for (let steps = 0; steps < 12; steps++) {
       await openApp()
       ;[stored, server, subscription, shown, badge] = [new Map(), new Map(), null, [], undefined]
       await messages.turnOnMessagePush(registrar)
       const old = messages
       let left = steps
-      let wake = () => {}
-      const awake = new Promise<void>(resolve => { wake = resolve })
+      const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
       /** What the browser does for the old tab. */
       const slowly = async <T>(act: () => T): Promise<T> => {
         if (left-- <= 0) await awake

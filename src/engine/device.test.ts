@@ -104,14 +104,15 @@ it('lets go of the search index once another tab has finished erasing', async ()
 
 it('tells what is forgotten outside of the engine once another tab has finished erasing', async () => {
   databasesNamed()
-  let may: (() => boolean) | undefined
+  const answers: boolean[] = []
+  let may = () => true
   await wipe(stopped, [async wanted => {
     may = wanted
-    expect(may()).toBe(true)
+    answers.push(may())
     await finishErasing([]) // in another tab
-    expect(may()).toBe(false)
+    answers.push(may())
   }], async () => false)
-  expect(may!()).toBe(false)
+  expect([...answers, may()]).toEqual([true, false, false])
 })
 
 it('lets what takes too long to forget still finish, if this tab did the erasing', async () => {

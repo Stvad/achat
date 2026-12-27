@@ -139,6 +139,7 @@ it('leaves nothing behind when signing out, even offline', async () => {
 
 it('also ends what a change still running told the server while signing out', async () => {
   const saving = sync(planned(reminder('one')))
+  await vi.waitFor(() => expect(stored.has('achat.reminder-push')).toBe(true))
   await Promise.all([forgetReminderPushes(() => true), saving])
   expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
   expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
@@ -146,12 +147,12 @@ it('also ends what a change still running told the server while signing out', as
 
 it.each(['the same person', 'someone else'])('leaves the next login of %s its reminders, although the tab in which someone signed out was frozen', async who => {
   await sync(planned(reminder('one')))
-  let wake = () => {}
-  const awake = new Promise<void>(resolve => { wake = resolve })
+  const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
   const [storage, browser] = [caches, navigator]
   vi.stubGlobal('caches', {...storage, delete: () => awake})
   vi.stubGlobal('navigator', {...browser, serviceWorker: {getRegistration: () => awake.then(() => browser.serviceWorker.getRegistration())}})
   let isWanted = true
+  void (await import('@/features/pushSubscription')).exclusively(() => awake) // so telling the server has to wait
   const forgotten = forgetReminderPushes(() => isWanted)
   vi.stubGlobal('caches', storage)
   vi.stubGlobal('navigator', browser)
@@ -169,6 +170,47 @@ it.each(['the same person', 'someone else'])('leaves the next login of %s its re
   expect([[...stored], cached.size, shown]).toEqual([kept, 1, ['reminder:two']])
   // The server still has those of the one who signed out, if they aren't the ones of now.
   expect(told.map(({body}) => body.list)).toEqual(who === 'someone else' ? [LIST] : [])
+})
+
+it.each(['nobody', 'someone else'])('a change that was still running when the tab was frozen does nothing more on waking, with %s signed in by then', async who => {
+  let frozen = 0
+  for (let steps = 0, isOver = false; !isOver; steps++) {
+    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map(), [], []]
+    await openApp()
+    await sync({...planned(reminder('old')), id: 'an older list'})
+    const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
+    let left = steps
+    const slowly = async <T>(act: () => T): Promise<T> => {
+      if (left-- <= 0) await awake
+      return act()
+    }
+    const [storage, browser, server] = [caches, navigator, fetch]
+    vi.stubGlobal('caches', {...storage, open: (name: string) => slowly(() => storage.open(name))})
+    vi.stubGlobal('navigator', {...browser, serviceWorker: {...browser.serviceWorker, getRegistration: () => slowly(() => browser.serviceWorker.getRegistration())}})
+    vi.stubGlobal('fetch', (...given: Parameters<typeof fetch>) => slowly(() => server(...given)))
+    const saving = sync(planned(reminder('one'))).then(() => { isOver = true })
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+    if (isOver) break
+    vi.stubGlobal('caches', storage)
+    vi.stubGlobal('navigator', browser)
+    const forgotten = forgetReminderPushes(() => false)
+    vi.stubGlobal('fetch', server)
+    // In another tab.
+    await openApp()
+    await forgetReminderPushes(() => true)
+    if (who === 'someone else') await sync({...planned(reminder('two')), id: 'their list'})
+    shown = ['reminder:two']
+    const now = () => [[...stored], [...cached], shown]
+    const kept = JSON.stringify(now())
+    wake()
+    await Promise.all([saving, forgotten])
+    expect(JSON.stringify(now()), `frozen after ${steps}`).toBe(kept)
+    expect(told.filter(({path, body}) => path.endsWith('/forget') && body.list === 'their list')).toEqual([])
+    isOver = false
+    expect(steps).toBeLessThan(12)
+    frozen++
+  }
+  expect(frozen).toBeGreaterThan(3)
 })
 
 const paths = () => told.map(({path, body}) => [path.split('/').at(-1), body.key ?? body.subscription ?? null])
