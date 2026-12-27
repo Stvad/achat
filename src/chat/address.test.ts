@@ -18,6 +18,14 @@ it('is not fooled by anything else', () => {
     expect(addressIn(text)).toBeNull()
 })
 
+it('takes no sentence for a person, whatever holds its words apart', () => {
+  for (const gap of [' ', '\u00a0', '\u2800', '\u3164', '\uffa0', '\u115f', '\u200b', '\u00ad', '\u202e', '\u2067', '\u200f', '\0'])
+    for (const text of [`@your${gap}account:x.org`, `@a:x.org${gap}is${gap}locked`]) expect(addressIn(text), JSON.stringify(text)).toBeNull()
+  const long = (length: number) => `@${'a'.repeat(length - 7)}:x.org`
+  expect([addressIn(long(255)), addressIn(long(256))]).toEqual([{kind: 'person', id: long(255)}, null])
+  for (const id of ['@Bea_1=./+-:example.org:8448', '@bea:[2001:db8::1]:80', '@зоя:example.org']) expect(addressIn(id)).toEqual({kind: 'person', id})
+})
+
 it('finds the messages that a text links to, but not in hidden words or what it answers', () => {
   const link = (href: string) => `<a href="${href}">words</a>`
   const [first, second] = [messageLink('!r:x.org', '$a', 'x.org'), 'https://matrix.to/#/!other/$b']
