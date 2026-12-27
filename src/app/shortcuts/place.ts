@@ -7,7 +7,7 @@ import type {Sheets} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 
 /** Changes the text box as typing would, so that undo takes it back. It may be that something else has the focus by now. */
-const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
+export const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
   const before = box.value
   const most = Math.min(before.length, text.length)
   let same = 0

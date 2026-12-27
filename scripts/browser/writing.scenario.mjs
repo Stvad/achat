@@ -41,6 +41,11 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.deepEqual(edit['m.mentions'], {user_ids: [bob.getUserId()]}, 'editing must keep the mention')
   step('editing keeps mentions')
 
+  await box.pressSequentially(':tada:')
+  assert.equal(await box.inputValue(), ':tada:', 'a phone’s keyboard has emoji itself')
+  assert.equal(await page.getByRole('option').count(), 0)
+  await box.fill('')
+
   const formatted_body = `<h2>Plan</h2><ol start="2"><li>pack <em>light</em></li><li>go</li></ol><blockquote>as they said</blockquote>
     <pre><code class="language-js">const longLine = 'this one is much too wide for a phone, so it has to scroll by itself'</code></pre>
     <p>See <a href="https://example.com/map">the map</a>, <a href="https://matrix.to/#/${alice.getUserId()}">Alice</a>. <span data-mx-spoiler>It’s Lisbon</span></p>

@@ -58,7 +58,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
-| `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
+| `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
