@@ -10,6 +10,8 @@ const untilFound = (el: HTMLElement | null) => el?.setAttribute('hidden', 'until
 const WITHOUT_BODY = ['m.image', 'm.video', 'm.audio', 'm.sticker', 'gallery', 'unsupported']
 const NOT_SHOWN = '[data-mx-spoiler], mx-reply, script, style, template, textarea, title, noscript, iframe, object, svg, math'
 
+/** Something in it shows only once somebody taps it. */
+export const hasSpoiler = ({content: {html}}: Message): boolean => typeof html === 'string' && html.includes('data-mx-spoiler')
 /** The words that show where it's drawn. Not what's behind a spoiler. */
 export const wordsOf = ({kind, body, caption, content: {html}}: Message): string => {
   const own = caption !== null && !WITHOUT_BODY.includes(kind) ? `${body} ` : ''

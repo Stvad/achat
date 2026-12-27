@@ -1,7 +1,7 @@
+import {inWords} from '@/app/inWords'
 import {Picture} from '@/app/Picture'
+import {QuoteWarning} from '@/app/QuoteWarning'
 import type {ThreadEnd, ThreadSummary} from '@/chat/api'
-import {QuoteWarning} from '../replies'
-import {wordsOf} from './words'
 
 const MOST_SHOWN = 4
 
@@ -17,6 +17,6 @@ export const Participants = ({people}: Pick<ThreadSummary, 'people'>) => people.
 export const LastReply = ({last: {mine, senderName, trustIssue, ...last}}: {last: ThreadEnd}) => (
   <span className="thread-end">
     {trustIssue && <QuoteWarning issue={trustIssue} />}
-    <span className="thread-last"><b>{mine ? 'You' : senderName}</b> <span>{wordsOf(last)}</span></span>
+    <span className="thread-last"><b>{mine ? 'You' : senderName}</b> <span>{inWords(last)}</span></span>
   </span>
 )
