@@ -18,13 +18,14 @@ const wordsOf = (text: string): string[] =>
   [...new Intl.Segmenter(undefined, {granularity: 'word'}).segment(text)].flatMap(({segment, isWordLike}) => (isWordLike ? segment : []))
 
 /** The words of a result, without the name of a photo or video that its sender hid. The result doesn't tell, but the list of
- *  photos comes from the same index on this device. What a spoiler hides in a text isn't known here, so it shows. */
+ *  photos comes from the same index on this device. What a spoiler hides in a text isn't known here, so it shows,
+ *  and so does the name of a photo that only the server found, in a room without encryption. */
 const shownWords = async ({rpc}: ChatCore['engine'], {room_id, event_id, body, origin_server_ts}: SearchHitView): Promise<string> => {
   // That list goes back from a time and an id, without that one itself. Nothing comes between an id and the same with a space.
   const {items} = await rpc.rooms.attachments({room_id, kind: 'media', limit: 1, from: `${origin_server_ts}:${event_id} `})
   let lines = `\n${body}\n` // each name has its own
   for (const {event_id: id, content} of items) {
-    if (id === event_id && 'spoiler' in content && typeof content.spoiler === 'string') lines = lines.replace(`\n${content.filename}\n`, () => `\n${hiddenName(content.kind === 'video')}\n`)
+    if (id === event_id && 'spoiler' in content && typeof content.spoiler === 'string') lines = lines.replace(`\n${content.filename}\n`, `\n${hiddenName(content.kind === 'video')}\n`)
   }
   return lines.slice(1, -1)
 }
