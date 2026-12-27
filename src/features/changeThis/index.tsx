@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
-import {useChatData, useFacet, useKept, useWholeChat} from '@/app/context'
-import {actionsFacet, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {useChatData, useFacet, useIsOfPerson, useKept, useWholeChat} from '@/app/context'
+import {actionsFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -14,7 +14,7 @@ import {claudesRoom} from './room'
 const EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
 
 /** The next tap picks something, and does nothing else. */
-const usePick = (isOn: boolean, onPick: (element: Element) => void) => {
+const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: () => void) => {
   const [over, setOver] = useState<DOMRect | null>(null)
   useEffect(() => {
     if (!isOn) return
@@ -27,15 +27,24 @@ const usePick = (isOn: boolean, onPick: (element: Element) => void) => {
       if (event.type === 'click') onPick(target)
     }
     const look = (event: Event) => setOver(targetOf(event)?.getBoundingClientRect() ?? null)
+    /** Or it would close the sheet that somebody points into, and "Send files" throws the files away then. */
+    const leave = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onCancel()
+    }
     // On the window, so before React and whatever else listens.
     EVENTS.forEach(name => addEventListener(name, take, true))
     addEventListener('pointermove', look, true)
+    addEventListener('keydown', leave, true)
     return () => {
       EVENTS.forEach(name => removeEventListener(name, take, true))
       removeEventListener('pointermove', look, true)
+      removeEventListener('keydown', leave, true)
       setOver(null)
     }
-  }, [isOn, onPick])
+  }, [isOn, onPick, onCancel])
   return over
 }
 
@@ -76,7 +85,7 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
     await chat.sendText(room.id, {body: request})
     setUnsent(null)
     onClose()
-    closeSheets() // the one they pointed into would lie over what was sent
+    closeSheets() // the one they pointed into would lie over what was sent, except "Send files", which stays while there are some
     location.hash = roomHref(room.id)
   })
   return (
@@ -104,17 +113,21 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
   )
 }
 
+const stop = () => pointing.set('off')
+
 const ChangeThis = () => {
   const now = useSyncExternalStore(pointing.subscribe, pointing.read)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [panels, screens, actions, plus] = [useFacet(panelsFacet), useFacet(screensFacet), useFacet(actionsFacet), useFacet(plusMenuFacet)]
+  const isOfPerson = useIsOfPerson()
   const pick = useCallback((element: Element) => {
-    const pages = new Set([...panels, ...screens, {id: 'settings'}].map(({id}) => id))
-    setPicked({place: placeOf(element, ownNames(), new Set([...actions, ...plus].map(({id}) => id))), page: pageOf(readRoute(location.hash), pages)})
-    pointing.set('off')
-  }, [panels, screens, actions, plus])
-  useEffect(() => () => pointing.set('off'), []) // whoever signs in next didn't ask for it
-  const over = usePick(now === 'pointing', pick)
+    // An extension's ids can say anything, such as whom it's about, and this goes into a chat.
+    const [pages, known] = [[...panels, ...screens, {id: 'settings'}], [...actions, ...plus]].map(all => all.filter(one => !isOfPerson(one)))
+    setPicked({place: placeOf(element, ownNames(), new Set(known.flatMap(one => [one.id, keyOf(one)]))), page: pageOf(readRoute(location.hash), new Set(pages.map(({id}) => id)))})
+    stop()
+  }, [panels, screens, actions, plus, isOfPerson])
+  useEffect(() => stop, []) // whoever signs in next didn't ask for it
+  const over = usePick(now === 'pointing', pick, stop)
   if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask"><Ask picked={picked} onClose={close} /></div>}</Sheet>
   if (now === 'off') return null
   return (
@@ -123,7 +136,7 @@ const ChangeThis = () => {
       <aside className="change-this" role="status">
         <span>{now === 'ready' ? 'Go to what you’d like to change.' : 'Now tap it.'}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
-        <button className="chip" onClick={() => pointing.set('off')}>Cancel</button>
+        <button className="chip" onClick={stop}>Cancel</button>
       </aside>
     </OverSheets>
   )

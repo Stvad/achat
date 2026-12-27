@@ -13,9 +13,9 @@ const known = new Set(['room', 'message', 'mine', 'bubble', 'sender', 'chip', 'r
 it('says where something is, by the names in the stylesheets, and nothing that’s written there', () => {
   const page = draw(`<main><div class="room"><li class="message mine" data-id="$secret" title="Ann">
     <div class="bubble"><span class="sender">Ann</span><button class="chip note-for-ann @ann:x" aria-label="Ann reacted"><svg><path d=""/></svg>👍 2</button></div></li></div></main>`)
-  expect(placeOf(page.querySelector('path')!, known)).toBe('div.room > li.message.mine > div.bubble > button.chip > svg')
-  expect(placeOf(page.querySelector('.sender')!, known)).toBe('div.room > li.message.mine > div.bubble > span.sender')
-  expect(placeOf(draw('<p>secret</p>').querySelector('p')!, known)).toBe('p')
+  expect(placeOf(page.querySelector('path')!, known, new Set())).toBe('div.room > li.message.mine > div.bubble > button.chip > svg')
+  expect(placeOf(page.querySelector('.sender')!, known, new Set())).toBe('div.room > li.message.mine > div.bubble > span.sender')
+  expect(placeOf(draw('<p>secret</p>').querySelector('p')!, known, new Set())).toBe('p')
 })
 
 it('names an action by its id, if achat knows it', () => {

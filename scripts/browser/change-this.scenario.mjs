@@ -1,6 +1,6 @@
 // "Change this": point at something, ask Claude, get an extension back, turn it on, and offer it to a conversation.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
 
 const CODE = `/**
  * @name No reactions
@@ -55,10 +55,25 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await page.setViewportSize({width: size[0], height: size[1]})
     await page.getByRole('button', {name: 'Photos, files and more'}).click()
     await page.getByRole('dialog', {name: 'Send', exact: true}).getByRole('button', {name: 'I’m there'}).waitFor()
+    assert.ok(await page.locator('.plus-item[data-action="files"]').count(), 'the request can say which line it was')
     await shot(`in-a-menu-${name}`)
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({state: 'detached'})
   }
+  await chooseFiles(page, {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes')})
+  const files = page.getByRole('dialog', {name: 'Send files'})
+  await files.getByRole('button', {name: 'I’m there'}).click()
+  await files.getByText('Now tap it.').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.change-this').waitFor({state: 'detached'})
+  await files.getByText('notes.txt').waitFor()
+  await files.getByRole('button', {name: 'Cancel'}).click()
+  await files.waitFor({state: 'hidden'})
+  step('Escape ends pointing, and leaves chosen files alone')
+
+  await page.goto(`${app}/#/screen/settings`)
+  await page.getByRole('button', {name: 'Change something'}).click()
+  await openRoom(page, /Requests/)
   await menuOf(page, '@Claude Please')
   const menu = page.getByRole('dialog', {name: 'Message options'})
   await menu.getByRole('button', {name: 'I’m there'}).click()
