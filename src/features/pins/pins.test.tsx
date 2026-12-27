@@ -34,7 +34,7 @@ const load = vi.fn<(message: {linked: readonly Quote[]}) => Promise<void>>(async
 const [unpin, stop] = [vi.fn(async () => {}), vi.fn()]
 const watch = vi.fn(() => stop)
 const chat = {
-  subscribe: () => () => {}, version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null},
+  subscribe: () => () => {}, version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null}, around: {here: null},
   messages: () => ['$a', '$b'].map(eventId => ({eventId})), reading: {firstUnread: async () => (hasUnread ? '$a' : null)},
   pins: {list: () => list, watch, mayChange: () => mayChange, isPinned: ({eventId}: Message) => !!list?.some(({id}) => id === eventId), unpin},
 } as unknown as ChatApi

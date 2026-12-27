@@ -17,10 +17,11 @@ export interface RoomPictures {
   choose(roomId: string, file: File | null): void
 }
 
-const all = new WeakMap<ChatApi, RoomPictures>()
-export const roomPicturesOf = (chat: ChatApi): RoomPictures => {
-  if (!all.has(chat)) all.set(chat, createRoomPictures(chat))
-  return all.get(chat)!
+/** By where they're kept: a room around an old message has a chat object of its own, but the same drafts. */
+const all = new WeakMap<ChatApi['drafts'], RoomPictures>()
+export const roomPicturesOf = ({drafts}: Pick<ChatApi, 'drafts'>): RoomPictures => {
+  if (!all.has(drafts)) all.set(drafts, createRoomPictures({drafts}))
+  return all.get(drafts)!
 }
 
 /** Pictures chosen for rooms and not saved yet, kept outside the page and on the device. */

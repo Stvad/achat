@@ -15,7 +15,7 @@ const press = (keys: string): Press => {
   return {key, code: `Key${key.toUpperCase()}`, metaKey, altKey, shiftKey, ctrlKey: false}
 }
 const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
-const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
+const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, messageChat: JOINED, wholeChat: JOINED, messageId: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
 const [ON_MESSAGE, WRITING] = [place({messageId: 'one'}), place({writing: {} as Writing})]
 const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = [], before}: {before?: Own[]; main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
   const fixed = main.map((action): Action & Fixed => ({...action, about: 'app', fixed: true}) as Action & Fixed)

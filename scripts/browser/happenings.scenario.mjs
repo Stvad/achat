@@ -52,7 +52,8 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   // What comes after it on the same connection has arrived with it.
   const {room_id: after} = await alice.createRoom({name: 'After that'})
   await page.getByRole('link', {name: /After that/}).waitFor()
-  assert.match(await row.innerText(), /see you there/, 'the last message is still what somebody wrote')
+  // Not `innerText`: that's empty for a moment after a row has moved (`content-visibility`), as this one just did.
+  assert.match(await row.textContent(), /see you there/, 'the last message is still what somebody wrote')
   assert.equal(await isUnread(), false)
   await alice.leave(after)
   await row.click()
