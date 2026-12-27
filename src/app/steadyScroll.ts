@@ -32,6 +32,8 @@ interface Goal {
   element: HTMLElement
   /** Where it belongs, as `topOf` has it, if there's enough after it. */
   top: number
+  /** How far below the conversation's edge it stays at least, also when a notice above moves that edge down. */
+  gap: number
   height: number
   last: Element | null
 }
@@ -108,7 +110,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       else held.current = []
       return
     }
-    const tooLow = ({element, top}: {element: HTMLElement; top: number}) => topOf(element) - top
+    const tooLow = ({element, top, gap = -Infinity}: {element: HTMLElement; top: number; gap?: number}) => topOf(element) - Math.max(top, topOf(el) + gap)
     const toEnd = belowOf(el)
     const sent = goal.current
     // From the end, new messages and the keyboard are followed. What only grows must not push the goal away.
@@ -145,7 +147,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const {height} = row.getBoundingClientRect()
     const top = typeof where === 'number' ? where : topOf(el) + (where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : TOP_GAP_PX)
     letGo()
-    goal.current = {element: row, top, height: el.clientHeight, last: lastRow(el)}
+    const gap = typeof where === 'number' ? -Infinity : TOP_GAP_PX // a place may have begun above the edge
+    goal.current = {element: row, top, gap, height: el.clientHeight, last: lastRow(el)}
     settle()
   }, [scroller, settle, letGo])
   const goToBottom = useCallback(() => {
