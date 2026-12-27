@@ -41,7 +41,7 @@ Not chosen: MP4, which both can record but Element X wouldn't play, and shipping
 
 Phones write the place into photos and videos. achat takes it out before sending, and each chat can be set to keep it (decided by the owner). The choice shows when sending something that has a place, not in a settings screen, because that's when it matters.
 
-- The place is overwritten inside the file (`src/chat/location.ts`). Everything else stays: quality, date, orientation. Redrawing the photo would be simpler and lose all of them.
+- The place is overwritten inside the file (`src/chat/placeInFile.ts`). Everything else stays: quality, date, orientation. Redrawing the photo would be simpler and lose all of them.
 - Checked by reading the results with macOS, ffprobe and ExifTool, on made-up files and on the shortened camera files that ExifTool tests with. Covered: JPEG, PNG, HEIC, WebP, AVIF, TIFF, raw photos (DNG, NEF, CR2, ARW, CR3, RAF, ORF, RW2), a video inside a photo, and MP4 and MOV.
 - A PNG is the exception to overwriting: converters compress what the camera said, so that part is written anew (`src/chat/pngText.ts`). ImageMagick also adds a part for each GPS value, in plain words. Those go.
 - **When in doubt, achat asks.** The dialog says so, and nothing goes out until someone ticks “Send anyway” for exactly these files. `attachments.send` refuses them too, so no other way of sending can forget it. A chat that keeps places doesn't ask. It asks about:
