@@ -3,7 +3,7 @@ import {expect, vi} from 'vitest'
 import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
 import type {ChatCore} from './core'
 import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
-import {heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
+import {exif, heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
 // outside the parts that say where it was taken. After it, nothing says that any more.
@@ -134,12 +134,9 @@ fuzz('takes every place out of a photo and changes nothing else', 150, fc.asyncP
 
 type Wrap = (type: string) => (inside: Uint8Array) => Uint8Array
 const boxType = fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free')
-/** What isn't sound or picture can say where it was, whatever kind of box it's in. */
-const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(boxType, wrap, parts).map(([type, wrapped, all]): Part => {
-  const before = wrapped(type)(all.before)
-  return {before, after: type === 'mdat' ? before : wrapped(type)(all.after)}
-})
-/** Its size can't be true, so it isn't known to be sound or picture whatever it says. */
+/** Any kind of box can say where it was, those with sound and pictures as well. */
+const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(boxType, wrap, parts).map(([type, wrapped, all]): Part => ({before: wrapped(type)(all.before), after: wrapped(type)(all.after)}))
+/** Its size can't be true. */
 const brokenBox = fc.tuple(boxType, fc.oneof(
   fc.integer({min: 2, max: 7}).map((size): Wrap => type => claiming(type, size)),
   fc.nat(15).map((size): Wrap => type => longBox(type, size)),
@@ -149,6 +146,73 @@ const brokenBox = fc.tuple(boxType, fc.oneof(
 const lastBox = fc.oneof(brokenBox, videoBox(fc.constant<Wrap>(type => claiming(type, 0))))
 const video = fc.tuple(fc.array(videoBox(fc.constantFrom<Wrap>(box, longBox)), {maxLength: 4}), fc.oneof(lastBox, noise(7).map(plain))).map(([boxes, last]) => joinParts([...boxes, last]))
 fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(video, all => checkPart(all, 'video/mp4')))
+
+// Once achat says that a place is out, it's out. Each of these says it in one of the ways that programs have for it, with the bytes
+// that say it. Some of them achat can't read, and then it has to ask.
+interface Telling {
+  bytes: Uint8Array
+  secrets: string[]
+}
+const telling = (bytes: Uint8Array, ...secrets: string[]): Telling => {
+  secrets.forEach(secret => { if (!textOf(bytes).includes(secret)) throw new Error('That secret isn’t in there.') })
+  return {bytes, secrets}
+}
+const readable = ['+48.8582+002.2945/', '+48.8582+2.2945/', '+48.8582+002.2945', '+48.8582+002.2945+035.000/', '+4851.49+00217.67/', '+485129.5+0021740.2/', '+48.8582+2.2945CRSWGS_84/', '+48+002/', '+4851+00217/']
+const unreadable = ['48.8582, 2.2945', 'N48.8582 E2.2945', '+48.8582+2.2945', '48°51′29″ 2°17′40″', '+48.8582 +2.2945/', '+48+2/', [...'+48.8582+002.2945/'].map(letter => `\0${letter}`).join('')].map(place => place.replace(/[′″]/g, "'"))
+const valueBox = (value: string) => box('data')(latin1(`\0\0\0\x01\0\0\0\0${value}`))
+const xyz = (value: string) => box('\xa9xyz')(latin1(`\0${String.fromCharCode(value.length)}\x15\xc7${value}`))
+/** Names, and then what each says. The place is at `at`. */
+const keyed = (key: string, value: string, at: number) => {
+  const [names, values] = [['make', 'model'], ['Apple', 'iPhone']]
+  names.splice(at, 0, key)
+  values.splice(at, 0, value)
+  return joined(box('keys')(joined(uint32(0), uint32(3), ...names.map(name => box('mdta')(latin1(name))))),
+    box('ilst')(joined(...values.map((one, i) => box(textOf(uint32(i + 1)))(valueBox(one))))))
+}
+const placeKey = fc.constantFrom('com.apple.quicktime.location.ISO6709', 'location', 'location-eng')
+const named = fc.tuple(fc.constantFrom(...readable, ...unreadable), placeKey, fc.nat(2), fc.nat(2)).map(([value, key, at, how]) =>
+  telling([xyz(value), box('\xa9xyz')(valueBox(value)), keyed(key, value, at)][how], value))
+const [north, east] = ['\0\0\0\x30\0\0\0\x01\0\0\0\x33\0\0\0\x01', '\0\0\0\x02\0\0\0\x01\0\0\0\x11\0\0\0\x01']
+const sample = (kind: string) => box(kind)(latin1('\0\0\0\0\0\0\0\x01'))
+const handler = (kind: string) => box('hdlr')(latin1(`\0\0\0\0\0\0\0\0${kind}${'\0'.repeat(12)}`))
+const anywhere: fc.Arbitrary<Telling> = fc.oneof(
+  {weight: 4, arbitrary: named},
+  {weight: 2, arbitrary: fc.constantFrom(...readable).map(value => telling(latin1(value), value))},
+  fc.constantFrom(
+    telling(joined(jpegHead(exif.length), exif), north, east),
+    telling(joined(uint32(exif.length), latin1('eXIf'), exif), north, east),
+    telling(latin1(' exif:GPSLatitude="48,51.5N" exif:GPSLongitude="2,17.6E"'), '48,51.5N', '2,17.6E'),
+    telling(latin1('<exif:GPSLatitude>48,51.5N</exif:GPSLatitude>'), '48,51.5N'),
+    telling(latin1('<exif:GPSLatitude><rdf:value>48,51.5N</rdf:value></exif:GPSLatitude>'), '48,51.5N'),
+    telling(box('loci')(latin1('\0\0\0\0\x15\x47\0\0\0\x02\x4b\x64\0\x30\x5b\x22\0\x23\0\0earth\0\0')), '\0\x02\x4b\x64\0\x30\x5b\x22'),
+    ...['gpmd', 'camm', 'rtmd', 'djmd', 'mett', 'gps ', 'RVMI'].map(kind => telling(joined(sample(kind), latin1('48N2E')), '48N2E')),
+    ...['text', 'sbtl', 'subt', 'clcp', 'subp'].map(kind => telling(joined(handler(kind), latin1('48N2E')), '48N2E')),
+    telling(latin1('48N2E8db42d694ccc418790edff439fe026bf'), '48N2E'),
+    telling(latin1('\0\0\x80\0freeGPS 48N2E'), '48N2E'),
+  ),
+)
+/** What a program that saves while it records leaves behind: the beginning of the file, renamed. */
+const leftOver = (inside: Uint8Array) => box('hoov')(joined(box('mvhd')(new Uint8Array(100)), handler('vide'), box('udta')(inside)))
+const spot = fc.constantFrom<(inside: Uint8Array) => Uint8Array>(box('moov'), box('udta'), box('free'), box('uuid'), box('mdat'), longBox('mdat'),
+  inside => box('moov')(box('meta')(inside)), inside => box('mdat')(leftOver(inside)), inside => claiming('mdat', 0x7fffffff)(inside), inside => inside)
+const checkTelling = async (file: File, secrets: readonly string[]) => {
+  const {file: after, unclear} = await takeOutLocation(file)
+  expect(after.size).toBe(file.size)
+  if (unclear) return
+  const left = Buffer.from(await after.arrayBuffer()).toString('latin1')
+  expect(secrets.filter(secret => left.includes(secret))).toEqual([])
+}
+const nameAndType = fc.constantFrom(['a.mp4', 'video/mp4'], ['a.jpg', 'image/jpeg'], ['a', ''], ['a.m4a', 'audio/mp4'])
+fuzz('says that a place is out only once it is, wherever it was in a video', 300, fc.asyncProperty(
+  fc.array(fc.tuple(spot, fc.tuple(noise(), anywhere, noise())), {minLength: 1, maxLength: 4}), nameAndType, async (all, [name, type]) => {
+    const boxes = all.map(([put, [before, {bytes}, after]]) => put(joined(before, bytes, after)))
+    await checkTelling(new File([box('ftyp')(latin1('isom')), ...boxes.map(bytes => Uint8Array.from(bytes))], name, {type}), all.flatMap(([, [, {secrets}]]) => secrets))
+  }))
+// What's read at once ends there, and what begins in the last of it is looked at with the next.
+const [PIECE, LAST] = [2 ** 22, 2 ** 17]
+const filler = new Uint8Array(PIECE).fill(0x81)
+fuzz('says so also where one part of a video that’s read at once ends', 12, fc.asyncProperty(anywhere, fc.constantFrom(PIECE, PIECE - LAST), fc.integer({min: -400, max: 40}), async ({bytes, secrets}, end, by) =>
+  checkTelling(new File([box('ftyp')(latin1('isom')), filler.subarray(0, end + by), Uint8Array.from(bytes), filler.subarray(0, 1000)], 'a.mp4'), secrets)))
 
 const how = fc.constantFrom('plain', 'compressed', 'compressed, international')
 /** What a converter wrote into a PNG, and exactly what must be left of it. */
@@ -176,6 +240,7 @@ fuzz('takes every place out of what a PNG says and changes nothing else', 100, f
 // Files that are broken, or made to be. What must hold then is less, but it must always hold.
 
 const pieces = fc.constantFrom('II*\0', 'MM\0*', 'Exif\0\0', 'eXIf', 'EXIF', '\0\0\0\0', '\xff\xe1', '\x88\x25', '\x25\x88', 'loci', '\0\0\0\x20CMT4', 'IIRO', 'IIU\0', 'moov', 'mdat', 'free', '\0\0\0\x1c', '\0\0\0\x01',
+  '\0\0..gpmd', 'gps ', '\0\0..mett', 'hdlr', 'text', 'freeGPS ', '\0\0\0\x18\xa9xyz', '\0\0\0\x20keys', '\0\0\0\x14mdtalocation', '\0\0\0\x20ilst', ':latitude', 'geo:lat="', '+4851.4', '-485129.5', '+485.1', '+485129', '+00217/', '+0021740.2/',
   'exif:GPSLatitude="', '<exif:GPSAltitude>', '</exif:GPSAltitude>', '"', '+48.8582+002.2945/', '+48.', '58+002.2').map(latin1)
 const soup = fc.array(fc.oneof(pieces, fc.uint8Array({maxLength: 20})), {maxLength: 30}).map(all => joined(...all))
 const damage = fc.array(fc.record({at: share, byte: fc.oneof(fc.constantFrom(0, 1, 8, 255), fc.nat(255))}), {maxLength: 12})
@@ -193,6 +258,16 @@ fuzz('copes with any bytes: same length, and nothing left that it would take out
   const {after, bytes: result} = await clean(bytes, type)
   expect(result.length).toBe(bytes.length)
   expect(await withoutLocation(after)).toBe(after)
+}))
+
+// Photos are searched without the quick look that comes first for videos.
+fuzz('finds the same in a video as in a photo: the quick look misses nothing', 300, fc.asyncProperty(fc.oneof(soup, damaged, parts.map(({before}) => before)), async bytes => {
+  const same = '\x81'.repeat(16)
+  const [photo, video] = await Promise.all([[latin1(`\xff\xd8\xff\x81\x81\x81\x81\x81${same}`), 'image/jpeg'] as const, [box('ftyp')(latin1(same)), 'video/mp4'] as const].map(async ([start, type]) => {
+    const {file, unclear} = await takeOutLocation(new File([start, Uint8Array.from(bytes)], 'a', {type}))
+    return {left: await bytesOf(file.slice(start.length)), unclear}
+  }))
+  expect(video).toEqual(photo)
 }))
 
 fuzz('copes with any damage to a PNG', 200, fc.asyncProperty(how, pngPart, damage, fc.option(share), async (way, {keyword, before}, changes, cut) => {
