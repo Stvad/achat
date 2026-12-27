@@ -371,7 +371,7 @@ describe('without Settings open', () => {
       document.dispatchEvent(new Event('visibilitychange'))
     })
     const now = (unread: number) => changeRooms([{id: '!a:x', name: 'Dinner', unread}])
-    const counts = () => (JSON.parse(names ?? '{}') as Record<string, {counts?: {all: number; threads: object}}>)['!a:x']?.counts
+    const counts = () => (JSON.parse(names ?? '{}') as Record<string, {counts?: object}>)['!a:x']?.counts
     chat.live = false
     chat.threads = {$t: 2}
     wantNotifications()
@@ -382,13 +382,13 @@ describe('without Settings open', () => {
     chat.live = true
     await now(5)
     await vi.waitFor(() => expect(told).toEqual([{isSure: false}]))
-    expect(counts()).toMatchObject({all: 5, threads: {$t: 2}})
+    expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
     await look('visible')
     await vi.waitFor(() => expect(told).toEqual([{isSure: false}, {isSure: true}]))
     // Elsewhere that would show each of them on the screen again.
     vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
     await now(1)
-    await vi.waitFor(() => expect(counts()).toMatchObject({all: 1}))
+    await vi.waitFor(() => expect(counts()).toMatchObject({all: {left: 1}}))
     expect(told).toHaveLength(2)
   })
 
