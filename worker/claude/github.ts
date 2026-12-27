@@ -46,6 +46,15 @@ export interface Changes {
    *  part of what a merge brings: a branch with an odd history can undo what others did, unseen. */
   isOnPage: boolean
 }
+/** Something important that the automatic reviewer found. All of it is somebody else's words. */
+export interface Finding {
+  id: number
+  /** The commit it looked at. */
+  sha: string
+  path: string
+  line: number | null
+  words: string
+}
 export type Merge = 'merged' | 'changed' | 'refused'
 
 export interface GitHub {
@@ -64,6 +73,8 @@ export interface GitHub {
   tidy(now: number): Promise<void>
   /** The latest deploy, unless it's over and worked, or did nothing. */
   unfinishedDeploy(): Promise<{sha: string; url: string; failed: boolean} | null>
+  /** The oldest first. Null if there are more comments than we read: somebody else's could hide some. */
+  findings(number: number): Promise<Finding[] | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -74,6 +85,10 @@ const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
+/** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Names can be taken by others. */
+const CODEX = 199175422
+/** How it begins what it takes for important. What follows on that line is the title. */
+const IMPORTANT = /^\*\*<sub><sub>!\[P[01] Badge\]\([^)\s]*\)<\/sub><\/sub>\s*(.+?)\*\*\s*/
 const PREVIEWS = 'claude-preview/'
 const MANY_MINUTES = 15 * 60 * 1000
 
@@ -218,6 +233,18 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const failed = latest?.status === 'completed'
       return !latest || (failed && ['success', 'skipped'].includes(text(latest.conclusion))) ? null : {sha: text(latest.head_sha), url: text(latest.html_url), failed}
     })()),
+    // By the commit it looked at, `original_commit_id`: the other one moves along with what's pushed.
+    findings: async number => {
+      const comments = list(await read(`pulls/${number}/comments?sort=created&direction=asc&per_page=100`))
+      return comments.length >= 100 ? null : comments.flatMap(comment => {
+        const {id, type} = fields(comment.user)
+        const [start, title] = IMPORTANT.exec(text(comment.body)) ?? []
+        if (id !== CODEX || type !== 'Bot' || comment.in_reply_to_id || !start || !Number.isSafeInteger(comment.id)) return []
+        const [line] = [comment.original_line, comment.line].filter(Number.isSafeInteger) as number[]
+        const words = `${title}\n\n${text(comment.body).slice(start.length).replace(/\n+Useful\? React with [^\n]*$/, '').trim()}`
+        return [{id: comment.id as number, sha: text(comment.original_commit_id), path: text(comment.path), line: line ?? null, words}]
+      })
+    },
     screenshots: async branch => {
       const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
         .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)

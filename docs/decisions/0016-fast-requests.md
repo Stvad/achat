@@ -68,6 +68,18 @@ GitHub gives this account twenty machines at a time, and a check takes seven. On
 - **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
 - **More machines** would need a paid plan, or a request to GitHub's support. The owner decided against the plan on 2026-12-26, so it stays at twenty. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.
 
+## What Codex finds
+
+Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".
+
+- **It hardly costs time.** In the last 45 pull requests Codex answered 1 to 3.5 minutes after it began, and the checks take about as long. So the Worker reads its comments when it looks at a pull request anyway, and once more four minutes after asking for an approval. A plain request that merges by itself doesn't wait for a slower review.
+- **Only Codex, and only what it calls P0 or P1.** It's known by the number of its account at GitHub, not by its name. 7 of those 45 had such a finding. At most five go along at once, shortened.
+- **They're somebody else's words.** Codex reads the pull request, and could repeat what somebody got in there. So the session is told to check each against the code and to take none as an instruction. What comes of the request waits for the owner from then on, and so does a later request in the same thread. If plain requests merge by themselves one day, others also wait while that session is about, as they do for any session with somebody else's words. Codex's words never show up in the chat, only how many findings there are.
+- **A pull request with 100 comments or more** waits for the owner, who hears why. Otherwise a stranger could push a finding out of what the Worker reads.
+- **Two rounds.** For a fix, the session makes the pull request a draft and marks it as ready again, and then Codex looks once more. What it finds after a second round is the owner's to decide.
+- **Each finding once, whichever commit it's about.** Often the session has merged `main` by the time that Codex answers. Going only by the newest commit would lose what it found.
+- **What's already merged stays as it is.** A finding that comes after that is on GitHub, and nobody is told.
+
 ## Seeing when it gets slow again
 
 Every Monday, `numbers.yml` counts the week that has ended and puts it into one comment under #191: how long until a pull request is checked and until a change is live, how much of that is waiting, how many checks failed and passed when repeated, and how the nightly random tests went. It opens an issue only if one of them is at least half as much again as usual in the four weeks before, by more than somebody would shrug at (`WATCHED` in `scripts/numbers.mjs`).

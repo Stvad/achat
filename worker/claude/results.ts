@@ -13,8 +13,9 @@ import {sha256} from './hash'
 import type {Fields, MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
+import {BEING_FIXED, isAtIt, leftWords, review} from './review'
 import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
-import type {Run} from './runs'
+import {REVIEWED, type Run} from './runs'
 import {REPOSITORY} from './settings'
 import {isListening} from './talk'
 import {sensitiveParts, whyNoButton} from './touched'
@@ -22,6 +23,7 @@ import {inWords, quotedIn, withoutQuotes} from './words'
 
 const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
+const LATE_REVIEW = 4 * 60 * 1000
 /** How many pull requests the hourly check looks at. Each takes about ten requests to others, and
  *  Cloudflare's free plan allows 50 each time. */
 const LOOKS = 3
@@ -39,6 +41,8 @@ export const RESULT = 'dev.achat.result'
 interface Case {
   proposal: Proposal
   run: Run | null
+  /** How many findings of a review nobody will look into. Null if that can't be told. */
+  left?: number | null
 }
 /** Says something about a pull request, where it belongs. One that never got a message isn't talked about. */
 const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<void> => {
@@ -48,6 +52,10 @@ const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: s
 
 const OTHERS_ABOUT = 'another request with somebody else’s words or a link is about, and its session can reach this one’s branch'
 
+/** Whether a session that has somebody else's words could have written to this one's branch. What a review found counts
+ *  only where something could merge by itself: that's often about, and would be named as a reason everywhere. */
+const isOthersAbout = ({settings, runs, now}: Desk, run: Run | null) => runs.othersWordsAbout(run?.id ?? null, now, settings.ownerSkipsApproval ? null : REVIEWED)
+
 /** Where the owner can merge it with a passkey, or null. */
 const buttonFor = ({mergePage}: Desk, number: number, changes: Changes | null): string | null => (mergePage && changes && !whyNoButton(changes) ? `${mergePage}${number}` : null)
 
@@ -55,7 +63,8 @@ const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
 /** Why a change that passed its checks waits for the owner. If there's nothing here, it merges by itself. */
-const reasonsToWait = async ({settings, runs, now}: Desk, {proposal, run: old}: Case, pull: Pull, changes: Changes): Promise<string[]> => {
+const reasonsToWait = async (desk: Desk, {proposal, run: old, left}: Case, pull: Pull, changes: Changes): Promise<string[]> => {
+  const {settings, runs} = desk
   const parts = sensitiveParts(changes)
   const run = old && (await runs.byId(old.id))! // as it is now: something may have been written meanwhile
   return [
@@ -63,7 +72,8 @@ const reasonsToWait = async ({settings, runs, now}: Desk, {proposal, run: old}: 
       : run.stop_at === null && await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
     ...(run && run.stop_at !== null ? ['its session was told to stop'] : []),
     ...(proposal.look_because ? [proposal.look_because] : []),
-    ...(run?.look_because ? [run.look_because] : proposal.look_because !== OTHERS_ABOUT && await runs.othersWordsAbout(run?.id ?? null, now) ? [OTHERS_ABOUT] : []),
+    ...(run?.look_because ? [run.look_because] : proposal.look_because !== OTHERS_ABOUT && await isOthersAbout(desk, run) ? [OTHERS_ABOUT] : []),
+    ...(left === 0 || left === undefined ? [] : [leftWords(left)]),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
 }
@@ -281,8 +291,20 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', reported: null, look_because: found.proposal.look_because ?? 'it was closed before'})
 
   // Noted for good: a session with somebody else's words can have written to this branch, whatever comes later.
-  if (!found.proposal.look_because && await desk.runs.othersWordsAbout(run?.id ?? null, desk.now)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
+  if (!found.proposal.look_because && await isOthersAbout(desk, run)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
 
+  const words = await sha256(wordsOf(pull))
+  if (run && pull.isOurs && !pull.draft) {
+    const {isAtIt: isBeingFixed, left} = await review(desk, run, pull, words)
+    found.left = left
+    if (isBeingFixed) {
+      const proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
+      if (proposal.state === 'merged') return
+      if (proposal.offer_id) await end(desk, run, proposal, BEING_FIXED)
+      // So that it's said again when it's true again. And the page for merging has nothing to approve.
+      return void await proposals.update((await proposals.byNumber(number))!, {found: null, ...(isAsking(proposal) && {reported: null})})
+    }
+  }
   const checks = await github.checks(pull)
   // About a draft without a request nobody hears anything. And one whose session has left it isn't
   // finished, so nobody else goes on with it by themselves.
@@ -292,7 +314,6 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   // It changes nothing, so maybe another look has just merged it, and then it's not as it was above.
   if (merged && merged !== 'conflict' && !merged.count && (await github.pull(number))?.state !== 'open') return lookAt(desk, number, {isLastTry})
   const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
-  const words = await sha256(wordsOf(pull))
   const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!, !state))
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
@@ -339,7 +360,10 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.reported === reported) return
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
   const body = describe(pull, run, changes, state, reasons, {button: buttonFor(desk, number, changes)})
-  return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, pull, body, reported, result)
+  if (!run) return post(desk, found.proposal, pull, body, reported, result)
+  await answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry)
+  // A review that was slower than the checks. GitHub doesn't tell us of it.
+  if (state === 'passed' && reasons.length) await proposals.lookAt(number, desk.now + LATE_REVIEW)
 }
 
 /** Looks, and has it tried again soon if that fails, usually because GitHub is still working something
@@ -393,6 +417,8 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promi
   if (!found) return {problem: 'It isn’t one that I follow.'}
   if (pull.sha !== approved.sha) return {problem: CHANGED}
   if (!pull.isOurs) return {problem: 'It no longer goes into the main branch, so I didn’t merge it.'}
+  if (found.run && isAtIt(await proposals.repairs(pull.number), (await runs.byId(found.run.id))!, pull, approved.words, desk.now))
+    return {problem: 'I didn’t merge it, because an automatic review found something in it, and its session is looking into that. I’ll ask you again after that.'}
   const checks = await github.checks(pull)
   const isRunning = onlyWaitsForChecks(pull, checks)
   if (isRunning && !mayRun) return {problem: 'I can’t merge it now, because its checks are running again. Please try once more when they’ve passed.'}

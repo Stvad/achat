@@ -27,6 +27,12 @@ interface Sent {
 export const SESSION = 'https://claude.ai/code/session_1'
 export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 2, 0, 8])
 
+/** A comment of the automatic reviewer as GitHub gives it (from 27 December 2026). It moves `commit_id` along with what's pushed. */
+export const finding = (id: number, {priority = 1, title = 'Something is wrong', text = 'It breaks.', path = 'src/a.ts', line = 3, sha = 'aaa'} = {}) => ({
+  id: 5_000 + id, user: {login: 'chatgpt-codex-connector[bot]', id: 199175422, type: 'Bot'}, path, line: null, original_line: line, original_commit_id: sha, commit_id: 'moved',
+  body: `**<sub><sub>![P${priority} Badge](https://img.shields.io/badge/P${priority}-orange?style=flat)</sub></sub>  ${title}**\n\n${text}\n\nUseful? React with 👍 / 👎.`,
+})
+
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   let queries = 0
@@ -58,6 +64,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
     checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
+    /** On lines of the pull request, the oldest first. */
+    comments: [] as object[],
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
@@ -238,6 +246,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
+    if (path === `pulls/${String(pull?.number)}/comments?sort=created&direction=asc&per_page=100`) return json(world.comments.slice(0, 100))
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
       const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}

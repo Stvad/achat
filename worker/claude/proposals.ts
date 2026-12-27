@@ -110,6 +110,7 @@ export const connectProposals = (db: Database) => {
     freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
     /** The main branch has moved, so each may have a conflict now, or a result that couldn't be had a moment ago. */
     lookAtAll: (now: number) => db.prepare("UPDATE claude_proposals SET look_at = ?, look_tries = 0 WHERE state = 'open'").bind(now).run(),
+    lookAt: (number: number, at: number) => db.prepare("UPDATE claude_proposals SET look_at = min(coalesce(look_at, ?1), ?1) WHERE number = ?2 AND state = 'open'").bind(at, number).run(),
     /** A look failed. The next one comes after a minute, then two, then four …, and at last with the hourly check. */
     lookAgain: (number: number, now: number) => db.prepare(`
       UPDATE claude_proposals SET look_tries = look_tries + 1, look_at = CASE WHEN look_tries < 6 THEN ?1 + ${MINUTE} * (1 << look_tries) END WHERE number = ?2 AND state = 'open'

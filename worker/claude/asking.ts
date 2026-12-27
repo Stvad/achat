@@ -3,7 +3,7 @@ import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, WORDLESS, type Request} from './request'
-import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
+import {A_LINK, A_PICTURE, OTHERS_WORDS, REVIEWED, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
 const MINUTE = 60 * 1000
@@ -85,7 +85,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const {pictures, note} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
-    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS || because === REVIEWED)
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
@@ -128,8 +128,9 @@ const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Reque
 }
 
 /** Has a new session go on with a request whose session has ended: with the same branch, pull request and
- *  thread. Who has to approve it stays the same, unless a message was edited and has a link now. */
-export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Promise<{problem?: string; sessionUrl?: string}> => {
+ *  thread. Who has to approve it stays the same, unless a message was edited and has a link now.
+ *  `others`: somebody else's words that `now` is about. */
+export const goOn = async (desk: Desk, run: Run, pull: number, now: string, others: string[] = []): Promise<{problem?: string; sessionUrl?: string}> => {
   const {matrix, runs, builder, settings} = desk
   const event = await matrix.event(run.event_id)
   const request = event && parseRequest(event, settings.claude)
@@ -139,7 +140,7 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Pro
   const again = await runs.takeOver(run, hash, desk.now)
   if (!again) return {} // whoever was faster deals with it
   const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
-  const outcome = await builder.start(await writeBrief(runs, again, texts, key, {pull_request: pull, now: intro + now}))
+  const outcome = await builder.start(await writeBrief(runs, again, [...texts, ...others], key, {pull_request: pull, now: intro + now}))
   // The one before may only have been silent.
   if (outcome.started === false) await runs.update(again, {key_hash: run.key_hash, restarted_at: run.restarted_at, ended_at: run.ended_at})
   if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl})

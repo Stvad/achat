@@ -53,6 +53,8 @@ const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
 export const A_LINK = 'the request has a link or a mention in it, which can say more than apps show'
 export const A_PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
+/** Its session has read what an automatic review found. */
+export const REVIEWED = 'an automatic review found something in it, and “Details” in its description says what became of that'
 
 export const connectRuns = (db: Database) => {
   type Value = string | number | null
@@ -76,8 +78,8 @@ export const connectRuns = (db: Database) => {
 
     /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
-    othersWordsAbout: async (id: string | null, now: number) => await first(
-      "SELECT 1 AS found FROM claude_requests WHERE look_because IS NOT NULL AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", id, now - DAY) !== null,
+    othersWordsAbout: async (id: string | null, now: number, except: string | null) => await first(
+      "SELECT 1 AS found FROM claude_requests WHERE look_because IS NOT NULL AND look_because IS NOT ? AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", except, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
@@ -94,6 +96,14 @@ export const connectRuns = (db: Database) => {
       await run(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map(name => change[name]!), old.id)
       return {...old, ...change}
     },
+
+    /** Notes why it waits for the owner, unless something else is noted. Returns it as it is then. */
+    mark: async ({id}: Run, because: string): Promise<Run> => {
+      await run('UPDATE claude_runs SET look_because = ? WHERE id = ? AND look_because IS NULL', because, id)
+      return (await first('SELECT * FROM claude_requests WHERE id = ?', id))!
+    },
+    /** Takes back exactly that. */
+    unmark: ({id}: Run, because: string) => run('UPDATE claude_runs SET look_because = NULL WHERE id = ? AND look_because = ?', id, because),
 
     /** Lets the session with this key go on with a request. Null if somebody stopped it, or another has taken it over. */
     takeOver: async (old: Run, hash: string, now: number): Promise<Run | null> => await first<{id: string}>(
