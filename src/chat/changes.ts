@@ -23,7 +23,8 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     const id = eventIdOf(message)
     const before = last.get(id) ?? Promise.resolve(null)
     const sent = before.then(send)
-    last.set(id, inTime(sent, before, SENT_WITHIN_MS))
+    // Its time begins with its turn, or one that waited long would be overtaken by the next.
+    last.set(id, before.then(() => inTime(sent, before, SENT_WITHIN_MS)))
     return sent
   }
   const said = (message: Message): string | null => {
