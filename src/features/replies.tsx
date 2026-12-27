@@ -3,6 +3,7 @@ import {useChat, useChatData, useJump} from '@/app/context'
 import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extensionPoints'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import type {Message, Quote} from '@/chat/api'
+import {inWords} from '@/chat/words'
 
 /** The beginning of a message, shown with another. Leads to it. */
 export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
@@ -48,7 +49,7 @@ export const repliesFeature = [
     about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: '↩', applies: ({message, chat}) => chat.replies.canReply(message),
     run: ({message, compose}) => compose({
       id: 'reply', message,
-      label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: message.caption ?? message.body,
+      label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),
       replyTo: message,
     }),
   }),

@@ -17,7 +17,7 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
   const toItem = ({event_id, sender, content}: ReturnType<typeof said>, i = 0) => item(event_id.slice(1), {
     is_own: sender === '@me:x',
     timestamp: 100 + i, thread_root: 'm.relates_to' in content ? '$start' : null,
-    content: !content.msgtype ? {kind: 'redacted'} : {kind: 'message', msgtype: content.msgtype.slice(2), body: texts.get(event_id) ?? content.body, html: '', edited: false},
+    content: !content.msgtype ? {kind: 'redacted'} : {kind: 'message', msgtype: content.msgtype.slice(2), body: texts.get(event_id) ?? content.body, html: texts.get(event_id) ?? content.body, edited: false},
   })
   /** What the server has sent of `older`. */
   const loaded: typeof stored = []
@@ -55,7 +55,7 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
     }
     return show().preview
   }
-  return {stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
+  return {shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
 }
 
 it('goes by the last thing said, not by what a program says in passing in a thread', async () => {
@@ -165,13 +165,34 @@ it('shows an edit of it, and no longer what was deleted', async () => {
 
 it('says of an album what the engine would, and nothing that its writer has hidden', async () => {
   for (const [content, preview] of [
-    [{kind: 'gallery', body: 'the lake', html: '', items: []}, 'Bea: the lake'],
+    [{kind: 'gallery', body: 'the lake', html: 'the lake', items: []}, 'Bea: the lake'],
     [{kind: 'message', msgtype: 'text', body: 'she says yes', html: 'she says <span data-mx-spoiler>yes</span>', edited: false}, 'Bea: she says …'],
+    [{kind: 'image', filename: 'a.jpg', caption: 'it’s a cat', html: 'it’s a <span data-mx-spoiler>cat</span>'}, 'Bea: Photo: it’s a …'],
+    [{kind: 'image', filename: 'a.jpg', caption: null, html: null}, 'Bea: Photo'],
   ] as const) {
     const {settled, eventItems} = world([said('hello'), said('last'), step('reading')])
     eventItems.mockResolvedValue([item('last', {content})])
     expect(await settled()).toBe(preview)
   }
+})
+
+it('knows which message it shows, and whose', async () => {
+  const {stored, settled, shownMessage} = world([said('hello'), step('reading')])
+  await settled()
+  expect(shownMessage()).toMatchObject({eventId: '$hello', own: false})
+  stored.push({...said('mine'), sender: '@me:x'})
+  await settled({own: true})
+  expect(shownMessage()).toMatchObject({eventId: '$mine', own: true})
+  stored.push(step('testing'))
+  await settled()
+  expect(shownMessage()).toMatchObject({eventId: '$mine', own: true})
+  stored.push({...said('mine, edited', {'m.relates_to': {rel_type: 'm.replace', event_id: '$mine'}}), sender: '@me:x'})
+  await settled({own: true})
+  stored.push(step('writing'))
+  await settled()
+  expect(shownMessage(), 'not the edit').toMatchObject({eventId: '$mine', own: true})
+  await settled({event_id: null, sending: true, own: true})
+  expect(shownMessage()).toBeNull()
 })
 
 it('asks the server for older messages when the device has only steps, once for all that follow', async () => {
