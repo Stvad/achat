@@ -58,7 +58,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
-| `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
+| `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
@@ -70,7 +70,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
-| `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |
+| `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space. It names the action that does it |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
@@ -96,9 +96,11 @@ What people can do is described once: an id, words, what it's `about`, whether i
 | `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
 | `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone elsewhere since, words wait in the draft there, and `open` and `show` do nothing. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone to another conversation since, words wait in the draft of the first one, and `open` and `show` do nothing. Nor do they if the person has opened something else or begun to write by then: the next key would be for what they don't expect. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
 
-Menus, swiping, keys and buttons are ways to reach it. A button elsewhere, such as "Leave this room", finds its action by the id (`useActions`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+Menus, swiping, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
+
+What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. The rest of what one can say, such as its place in a menu, other words for ⌘K, or where to leave it out, is explained at `ActionOn` in `src/app/extensionPoints.ts`. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -159,6 +161,8 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 `src/app/shortcuts` has one listener for all keys. It puts all actions in order (`bind.ts`): first what's `fixed`, then those of the room's extensions, then the rest. It finds the first that has the keys and applies where the person is (`place.ts`). If none does, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
 
 `extensions/shortcuts.js` shows what an extension can do. Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
+
+⌘K (`src/features/keyboard/Jump.tsx`) finds actions by their words, beside conversations, people and messages. It offers what applied where the person was when it opened, and asks each action only once then. Whoever picks one runs it with the same function as keys do (`useReached`), and only what a person did counts, not a click that code made. If it's gone by then, or means something else, nothing happens: a room can have been muted meanwhile. Enter in the text box never takes what's `destructive` or what the room's extensions add. Those come before people and messages, which are still being looked for, so that nothing moves under someone's finger. After an Enter in a dialog, the text box ignores a second one for a moment.
 
 `focus.ts` says where the focus goes after something was opened or closed, but only if it was done with keys: on a phone, a focus in the text box would open the keyboard. Messages can have the focus only since they were reached by keys, one at a time.
 

@@ -31,11 +31,11 @@ export const roomMarksFeature = [
     run: ({room, chat}) => (hasNews(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
   }),
   actionsFacet.of({
-    about: 'room', id: 'favourite', label: ({room}) => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies,
+    about: 'room', id: 'favourite', searchWords: 'favorite star', label: ({room}) => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies,
     run: ({room, chat}) => chat.marks.favourite(room.id, !room.favourite),
   }),
   actionsFacet.of({
-    about: 'room', id: 'mute', label: ({room}) => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies,
+    about: 'room', id: 'mute', searchWords: 'mute unmute silence', label: ({room}) => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies,
     run: ({room, chat}) => chat.marks.notify(room.id, room.notify === 'none' ? 'on' : 'none'),
   }),
   actionsFacet.of({

@@ -110,13 +110,14 @@ const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
 
 export const remindersFeature = [
   actionsFacet.of({
-    about: 'message', id: 'remind', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
+    about: 'message', id: 'remind', after: 'copy-link', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
     run: ({message: {roomId, eventId, threadId}}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),
   noticesFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
   roomBannersFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
+  actionsFacet.of({about: 'app', id: 'reminders', label: 'Reminders', run: ({open}) => open(screenHref(SCREEN))}),
   screensFacet.of({fixed: true, id: SCREEN, title: 'Reminders', Component: AllReminders}),
   settingsFacet.of({id: 'reminders', Component: Status}),
   backgroundFacet.of({id: 'keep-reminders-ringing', start: keepServerInformed}),
