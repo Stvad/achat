@@ -112,14 +112,15 @@ const Notice = () => {
   const [here, setHere] = useState(false)
   if (kind === 'on' && here)
     return <aside className="banner"><span role="status">{TEXT.on}</span><button className="chip" onClick={() => setHere(false)}>OK</button></aside>
-  if (kind === 'unsupported' || kind === 'on' || ('asked' in state && state.asked)) return null
+  // Where it needs the home screen, the line about installing says so (install.tsx).
+  if (kind === 'unsupported' || kind === 'needs-home-screen' || kind === 'on' || (kind === 'off' && state.asked)) return null
   return (
     <aside className="banner">
       <span>{kind === 'off' ? 'Get notified about new messages on this device, also while achat is closed?' : TEXT[kind]}</span>
       <span className="choices">
-        {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
+        {kind === 'off' ? <button className="chip" onClick={declineMessagePush}>Not now</button>
           : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>}
+        <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
