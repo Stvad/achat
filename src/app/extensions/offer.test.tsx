@@ -318,6 +318,7 @@ it.each<[string, Extension, string]>([
   ['a part that isn’t what it should be', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'a', label: 7, run: () => {}} as never), 'actionsFacet: “label” should be text'],
   ['a missing part', ({messageExtrasFacet: extras}) => extras.of({id: 'a', Component: () => null} as never), '“place” should be one of top, bottom, below'],
   ['making it fixed', ({roomBannersFacet}) => roomBannersFacet.of({id: 'a', fixed: true, Component: () => null}), '“fixed” is only for achat itself'],
+  ['an action about something that isn’t there', ({actionsFacet: actions}) => actions.of({about: 'weather', id: 'a', label: '', run: () => {}} as never), '“about” should be one of message'],
   ['a misspelt part', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'a', label: '', aplies: () => true, run: () => {}} as never), '“aplies” isn’t a part of this'],
   ['a point by its old name', (({messageActionsFacet}: {messageActionsFacet: {of: (action: object) => never}}) => messageActionsFacet.of({id: 'a'})) as never, 'messageActionsFacet is now actionsFacet, with about: '],
   ['a change to such a one', (({messageActionsFacet, change}: {messageActionsFacet: never; change: (...given: unknown[]) => never}) => change(messageActionsFacet, 'copy', () => null)) as never, 'messageActionsFacet is now actionsFacet, with about: '],
