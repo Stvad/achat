@@ -51,9 +51,10 @@ export const ACCESS = {
   subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
-  history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
+  history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', hasNewer: 'open', loadNewer: 'open', loadBackTo: 'open', find: 'open'},
+  around: {here: 'open', in: 'open'},
   reading: {firstUnread: 'open', position: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
-  threads: {here: 'open', in: 'open', of: 'open', unread: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
+  threads: {here: 'open', in: 'open', of: 'open', unread: 'open', mayBeFewer: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
   drafts: 'closed',
   replies: {canReply: 'open', load: 'message'},
   pins: {list: 'open', watch: 'open', isPinned: 'open', mayChange: 'open', canPin: 'open', pin: 'tap', unpin: 'tap'},
@@ -102,6 +103,10 @@ const itsThread: Instead<ChatApi['threads']['in']> = (whole, {check, roomIds}) =
   check(roomId)
   return onlyRooms(whole.threads.in(roomId, threadId), roomIds)
 }
+const itsAround: Instead<ChatApi['around']['in']> = (whole, {check, roomIds}) => (roomId, eventId) => {
+  check(roomId)
+  return onlyRooms(whole.around.in(roomId, eventId), roomIds)
+}
 const itsLink: Instead<ChatApi['joining']['linkTo']> = (whole, {check}) => message => {
   check(message)
   return whole.joining.linkTo(message)
@@ -130,9 +135,10 @@ export const SCOPE = {
   subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, happenings: NOTHING, media: 'later', sendText: 'later',
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', send: 'later', preview: 'later', blur: {not: null}},
   places: {of: {not: null}, send: 'later'},
-  history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', loadBackTo: 'later'},
+  history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', hasNewer: NO, loadNewer: 'later', loadBackTo: 'later', find: 'later'},
+  around: {here: 'any', in: itsAround},
   reading: {firstUnread: 'later', position: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'neverLater'},
-  threads: {here: 'any', in: itsThread, of: 'later', unread: {not: 0}, news: NOTHING, settled: 'any', failed: NO, list: 'later', markAllRead: 'later'},
+  threads: {here: 'any', in: itsThread, of: 'later', unread: {not: 0}, mayBeFewer: NO, news: NOTHING, settled: 'any', failed: NO, list: 'later', markAllRead: 'later'},
   drafts: 'never',
   replies: {canReply: NO, load: 'later'},
   pins: {list: {not: null}, watch: {not: () => () => {}}, isPinned: NO, mayChange: NO, canPin: NO, pin: 'later', unpin: 'later'},
@@ -253,7 +259,10 @@ export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pas
     if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
     return send(roomId, text)
   }
-  if ('threads' in limited) limited.threads.in = (roomId, threadId) => around(() => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass, around))
+  if ('threads' in limited) {
+    limited.threads.in = (roomId, threadId) => around(() => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass, around))
+    limited.around.in = (roomId, eventId) => around(() => onlyByTap((chat as ChatApi).around.in(roomId, eventId), pass, around))
+  }
   limits.set(limited, {chat, pass})
   return limited
 }

@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEv
 import type {Message} from '@/chat/api'
 import {useChat, useChatData, useFacet} from './context'
 import {timelineButtonsFacet, type TimelineNow, type TimelineWays} from './extensionPoints'
+import {hasJustLeft} from './leave'
 import {unseenIn} from './seen'
 import {SECOND_TAP_MS} from './settled'
 import type {SeenTracker} from './useSeen'
@@ -40,6 +41,7 @@ export const TimelineButtons = ({roomId, messages, seen, away, canGoBack, ways}:
   /** The second half of a double tap must not lead further, nor press what has moved to where the first was. `useSettled` would also
    *  drop a tap right after somebody scrolled up, when the button has just come. */
   const isSecondTap = (id: string, timeStamp: number) => {
+    if (hasJustLeft(timeStamp)) return true // of one in the list before, which is gone
     const before = last.current
     if (!before || timeStamp - before.at >= SECOND_TAP_MS) return false
     const place = before.beside.indexOf(id)
@@ -57,8 +59,8 @@ export const TimelineButtons = ({roomId, messages, seen, away, canGoBack, ways}:
       {buttons.length > 0 && (
         <div className="timeline-buttons" data-stays={stays || undefined}>
           {buttons.map(button => {
-            const {id, text, label, count = 0} = button
-            return <button key={id} aria-label={label} onClick={press(button)}><span>{text}</span>{count > 0 && <span className="badge" aria-hidden>{count > MOST ? `${MOST}+` : Math.floor(count)}</span>}</button>
+            const {id, text, label, count = 0, hasDot} = button
+            return <button key={id} aria-label={label} onClick={press(button)}><span>{text}</span>{count > 0 && <span className="badge" aria-hidden>{count > MOST ? `${MOST}+` : Math.floor(count)}</span>}{!count && hasDot && <span className="badge dot quiet-news" aria-hidden />}</button>
           })}
         </div>
       )}

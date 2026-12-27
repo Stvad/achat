@@ -40,11 +40,12 @@ const chat = {
   live: () => true,
   messages: () => messages,
   room: () => null, happenings: () => [],
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => {
+  history: {hasOlder: () => false, hasNewer: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, find: async (_: string, eventId: string) => {
     const found = messages.find(message => message.eventId === eventId)
     if (!found) throw new Error('That message isn’t there any more.')
-    return found.id
+    return {id: found.id, around: null}
   }},
+  around: {here: null},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},

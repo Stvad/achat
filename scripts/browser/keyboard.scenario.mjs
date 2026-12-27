@@ -66,6 +66,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.up(mod)
   await isIn('Anchor')
   await page.locator('.place-keys').first().waitFor({state: 'detached'})
+  // The keys for what's unread would lead there otherwise. It's there before its messages are.
+  await until('Anchor to be read', async () => await page.locator('.rooms li.unread', {hasText: 'Anchor'}).count() === 0)
   step('⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write')
 
   await keyboard.press(`${mod}+k`)

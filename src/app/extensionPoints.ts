@@ -352,7 +352,8 @@ export interface BackSign {
 }
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
-/** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. */
+/** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. At an older place
+ *  (`chat.around.here`) it's that one's, `away` is always true, and nothing is `below` or in `mentions`: what's new isn't in that list. */
 export interface TimelineNow {
   chat: ChatApi
   roomId: string
@@ -376,13 +377,13 @@ export interface TimelineWays {
 export interface TimelineButton {
   id: string
   /** Asked again after every change, and while somebody scrolls. Null when there's no use for it. `text` is a sign or two words, and
-   *  is cut off after that. `label` says to a screen reader what it does. `count` is a number on it if it isn't 0, up to 99. */
-  show(at: TimelineNow): {text: string; label: string; count?: number} | null
+   *  is cut off after that. `label` says to a screen reader what it does. `count` is a number on it if it isn't 0, up to 99, and `hasDot` a dot if it is. */
+  show(at: TimelineNow): {text: string; label: string; count?: number; hasDot?: boolean} | null
   /** If it rejects, the person sees the reason. */
   run(at: TimelineNow & TimelineWays): void | Promise<void>
 }
 export const timelineButtonsFacet = listFacet<TimelineButton>('timeline-buttons', 'room', {
-  show: asks(orNothing(shape<{text: string; label: string; count?: number}>({text, label: text, count: maybe(number)})), null), run: acts,
+  show: asks(orNothing(shape<{text: string; label: string; count?: number; hasDot?: boolean}>({text, label: text, count: maybe(number), hasDot: maybe(flag)})), null), run: acts,
 })
 
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
