@@ -113,6 +113,10 @@ label input { color: var(--ink); font-size: 1rem; }
 .timeline-buttons > button { position: relative; flex: none; min-width: 44px; max-width: 9rem; height: 44px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1rem; font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
 .timeline-buttons > button > span:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-buttons .badge { position: absolute; top: -.5rem; right: -.2rem; min-width: 1.2rem; padding: 0 .3rem; font-size: .7rem; line-height: 1.2rem; }
+.timeline-buttons .badge.dot { top: -.2rem; min-width: 0; margin: 0; padding: 0; }
+.older-place { margin: 0; padding: .3rem; border-top: 1px solid var(--line); background: var(--mine); font-size: .8rem; text-align: center; }
+/* Who is typing stands below it then, not over it. */
+.older-place ~ .settled > .typing { margin-top: 0; }
 .toast { position: absolute; bottom: 1.6rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
 /* On a phone there isn't room for both side by side. */
 .timeline-buttons ~ .toast { bottom: 5rem; }

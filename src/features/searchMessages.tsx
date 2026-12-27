@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useWholeChat} from '@/app/context'
 import {panelsFacet, searchSectionsFacet, actionsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, readRoute} from '@/app/route'
 import {When} from '@/app/When'
@@ -104,7 +104,7 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
 const lastSearches = new WeakMap<ChatApi, Map<string, string>>()
 
 const SearchRoom = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
+  const chat = useWholeChat()
   const [query, setQuery] = useState(() => lastSearches.get(chat)?.get(roomId) ?? '')
   useEffect(() => {
     lastSearches.set(chat, (lastSearches.get(chat) ?? new Map()).set(roomId, query))

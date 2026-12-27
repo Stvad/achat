@@ -2,7 +2,7 @@ import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useS
 import {GONE} from '../actions'
 import {useApart, useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
-import {readRoute, RECOVERY, useRoute} from '../route'
+import {RECOVERY, routeNow, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
@@ -95,7 +95,7 @@ export const Shortcuts = () => {
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const having = pressed(now.current, event)
       if (!having.length) return
-      const route = readRoute(location.hash)
+      const route = routeNow()
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
       const here = hereAt({target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current})

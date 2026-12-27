@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import {hasUnsentHere, mayInterrupt} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
 import {keepFile} from './keptFile'
-import {createRoomPictures} from './roomPicture'
+import {createRoomPictures, roomPicturesOf} from './roomPicture'
 
 const file = (name: string) => new File([name], name)
 const settle = () => new Promise(resolve => setTimeout(resolve))
@@ -68,4 +68,11 @@ it('says so when a picture isn’t on the device, until it goes', async () => {
   await settle()
   expect(pictures.of('!a')).toBeNull()
   expect(mayInterrupt()).toBe(true)
+})
+
+it('shows the same picture wherever the room is open', () => {
+  const [drafts, others] = [createDevice().reopen(), createDevice().reopen()]
+  roomPicturesOf({drafts}).choose('!a', file('one'))
+  expect(roomPicturesOf({drafts}).of('!a')?.file.name).toBe('one')
+  expect(roomPicturesOf({drafts: others}).of('!a')).toBeNull()
 })

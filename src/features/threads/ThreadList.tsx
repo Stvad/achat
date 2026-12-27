@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat, useChatData, useThreadDrafts} from '@/app/context'
+import {useChat, useChatData, useThreadDrafts, useWholeChat} from '@/app/context'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {threadHref} from '@/app/route'
 import {When} from '@/app/When'
@@ -37,8 +37,9 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
   const [listed, setListed] = useState<ThreadPage | null>(null)
   const [failed, setFailed] = useState(false)
   const {busy, error, attempt} = useAttempt()
-  /** What the room has loaded is up to date, and has what the server can't know, such as an answer that didn't send. */
-  const loaded = useChatData(c => c.messages(roomId).filter(isStart), [roomId])
+  /** What the room has loaded up to the newest is up to date, and has what the server can't know, such as an answer that didn't send. */
+  const wholeChat = useWholeChat()
+  const loaded = useChatData(() => wholeChat.messages(roomId).filter(isStart), [wholeChat, roomId])
   const unread = useChatData(c => c.threads.unread(roomId), [roomId])
   useEffect(() => {
     let outdated = false

@@ -1,16 +1,16 @@
 import {beforeEach, afterEach, expect, it, vi} from 'vitest'
 import type {ReactionGroup} from '@/engine/generated/protocol'
-import type {Message} from './api'
+import type {Message, Reaction} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createOwnReactions} from './ownReactions'
 
-const message = {eventId: '$m', roomId: '!r:x'} as Message
+const message = {eventId: '$m', roomId: '!r:x', reactions: [] as Reaction[]} as unknown as Message
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 /** `ignores` says which calls do nothing, by their number. What the others do shows after `late`. */
-const start = ({ignores = () => false, isLoaded = true, late = 0}: {ignores?: (call: number) => boolean; isLoaded?: boolean | 'in a thread'; late?: number} = {}) => {
+const start = ({ignores = () => false, isInUsual = true, late = 0}: {ignores?: (call: number) => boolean; isInUsual?: boolean; late?: number} = {}) => {
   let isThere = false
   let content: object = {}
   const now = () => item('m', {event_id: '$m', ...content, reactions: (isThere ? [{key: '👍', senders: ['@me:x']}] : []) satisfies ReactionGroup[]})
@@ -28,15 +28,16 @@ const start = ({ignores = () => false, isLoaded = true, late = 0}: {ignores?: (c
     else elsewhere()
     return null
   })
+  const takeBack = vi.fn(async () => false)
   const {engine, emit, listeners} = fakeEngine({messages: {react}})
   const [endings, changed]: [(() => void)[], ReturnType<typeof vi.fn>] = [[], vi.fn()]
-  const own = createOwnReactions({engine, userId: '@me:x', item: ({threadId}: Message) => (isLoaded === true || (isLoaded && threadId !== null) ? now() : null), changed, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
-  return {own, react, elsewhere, remove, changed, listeners, isThere: () => isThere, shown: () => own.shown(now()).reactions.length > 0, end: () => endings.forEach(act => act())}
+  const own = createOwnReactions({engine, userId: '@me:x', changed, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {inUsual: () => (isInUsual ? now() : null), takeBack})
+  return {own, react, takeBack, elsewhere, remove, changed, listeners, isThere: () => isThere, shown: () => own.shown(now()).reactions.length > 0, end: () => endings.forEach(act => act())}
 }
 
-it('tells the engine once of a single click, also where the message isn’t loaded', async () => {
-  for (const isLoaded of [true, false]) {
-    const {own, react, changed} = start({isLoaded})
+it('tells the engine once of a single click, in whatever list the message is', async () => {
+  for (const isInUsual of [true, false]) {
+    const {own, react, changed} = start({isInUsual})
     await own.toggle(message, '👍')
     await vi.advanceTimersByTimeAsync(60_000)
     expect([react.mock.calls, changed.mock.calls]).toEqual([[[{room_id: '!r:x', event_id: '$m', key: '👍'}]], []])
@@ -126,9 +127,9 @@ it('goes on after a failure if it was clicked again meanwhile', async () => {
   expect([react.mock.calls.length, isThere()]).toEqual([2, true])
 })
 
-it('tells it once where only a thread has the message, because the list hears of it late', async () => {
-  const {own, react, elsewhere} = start({isLoaded: 'in a thread', ignores: () => true})
-  void own.toggle({...message, threadId: '$t'}, '👍')
+it('goes by the answer where the usual list doesn’t have the message, because others hear of it late', async () => {
+  const {own, react, elsewhere} = start({isInUsual: false, ignores: () => true})
+  void own.toggle(message, '👍')
   await vi.advanceTimersByTimeAsync(5000)
   elsewhere()
   await vi.advanceTimersByTimeAsync(60_000)
@@ -196,4 +197,16 @@ it('fails like the engine does after a single click, and leaves nothing behind',
   await second
   await vi.advanceTimersByTimeAsync(20_000)
   expect([listeners.size, vi.getTimerCount(), react.mock.calls.length]).toEqual([0, 0, told])
+})
+
+it('takes back one that came long after an old message without telling the engine, which would send it again', async () => {
+  const {own, react, takeBack} = start({isInUsual: false})
+  takeBack.mockResolvedValueOnce(true)
+  const old = {...message, reactions: [{key: '👍', count: 1, mine: true, by: ['@me:x']}]}
+  await own.toggle(old, '👍')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([takeBack.mock.calls, react.mock.calls.length]).toEqual([[[old, '👍']], 0])
+  void own.toggle(old, '👍')
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(react, 'and puts it there again').toHaveBeenCalledTimes(1)
 })

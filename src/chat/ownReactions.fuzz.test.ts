@@ -6,6 +6,7 @@ import type {Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createOwnReactions} from './ownReactions'
+import {toReactions} from './reactions'
 
 // One message, on which this person clicks the same few reactions, fast or slowly, while others react to it, too. The engine
 // sends one thing after another, and its list hears of what became of that a moment later. In between, taking a reaction back
@@ -24,7 +25,7 @@ interface Own {is: 'waiting' | 'sending' | 'known'; nr: number}
 interface Ways {
   /** Whether the server refuses every reaction. */
   refuses?: boolean
-  /** Whether the room has loaded the message. If only a thread has, the engine asks the server each time, and its list hears of it by sync. */
+  /** Whether the room's usual list has the message. If only a thread or an older place has, the engine asks the server each time, and its list hears of it by sync. */
   isInRoom?: boolean
   /** How long the engine takes to answer after it has done it. */
   answersAfter?: number
@@ -117,8 +118,7 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
     }
 
     const endings: (() => void)[] = []
-    const reactions = createOwnReactions({engine, userId: ME, item: ({threadId}: Message) => (isInRoom || threadId !== null ? now : null), changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
-    const message = {eventId: ID, roomId: ROOM, threadId: '$t'} as Message
+    const reactions = createOwnReactions({engine, userId: ME, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {inUsual: () => (isInRoom ? now : null), takeBack: async () => false})
     const shown = (key: Key) => reactions.shown(now).reactions.find(one => one.key === key)?.senders ?? []
     const wanted = new Map<Key, boolean>(KEYS.map(key => [key, false]))
     /** Since when it's clicked fast: another click came within ten seconds. */
@@ -129,6 +129,7 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
       else fast.delete(key)
       clickedAt.set(key, Date.now())
       wanted.set(key, !wanted.get(key))
+      const message = {eventId: ID, roomId: ROOM, reactions: toReactions(reactions.shown(now), ME)} as unknown as Message
       reactions.toggle(message, key).catch(() => {})
     }
 

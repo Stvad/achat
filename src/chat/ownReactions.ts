@@ -1,6 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {eventIdOf, remembered, type ChatCore} from './core'
+import type {LateReactions} from './lateReactions'
 
 /** How long after a click another on the same reaction counts as fast. */
 const FAST_MS = 10_000
@@ -44,7 +45,12 @@ const withReaction = (key: string, me: string, on: boolean) => remembered((item:
  * the server that can do nothing, or the opposite. So after fast clicks this shows what was clicked last, and tells the
  * engine again until it's so.
  */
-export const createOwnReactions = ({engine, userId, item, changed, onDispose}: ChatCore) => {
+export const createOwnReactions = ({engine, userId, changed, onDispose}: ChatCore, {inUsual, takeBack}: Pick<LateReactions, 'takeBack'> & {
+  /** The message in the room's usual list, which goes up to the newest. Only for these does the engine change its list before it
+   *  answers. Of others, such as in a thread or an older place that goes further back, it asks the server and does it there. Then
+   *  its answer is what counts, and the list hears of it later. */
+  inUsual: (message: Message) => TimelineItemView | null
+}) => {
   const clicked = new Map<string, Clicked>()
   let isOver = false
 
@@ -62,17 +68,16 @@ export const createOwnReactions = ({engine, userId, item, changed, onDispose}: C
     }
   })
 
-  /** Only for these does the engine change its list before it answers. Of others, which only a thread has loaded, it asks the
-   *  server and does it there. Then its answer is what counts, and the list hears of it later. */
-  const inRoom = (message: Message) => item({...message, threadId: null})
   const isRight = (one: Clicked): boolean => {
-    const loaded = inRoom(one.message)
+    const loaded = inUsual(one.message)
     if (loaded) one.isThere = loaded.content.kind === 'redacted' ? one.on : has(loaded, one.key, userId)
     return one.isThere === one.on
   }
-  const react = ({message, key}: Pick<Clicked, 'message' | 'key'>) => engine.rpc.messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
+  const react = async ({message, key}: Clicked) => {
+    if (!await takeBack(message, key)) await engine.rpc.messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
+  }
   const tell = async (one: Clicked) => {
-    const [isLoaded, before] = [inRoom(one.message) !== null, one.isThere]
+    const [isLoaded, before] = [inUsual(one.message) !== null, one.isThere]
     let [isAnswered, isLate] = [false, false]
     void react(one).then(() => { if (!isLoaded) one.isThere = !before }, error => {
       if (isLate) console.warn('The reaction wasn’t sent', error)
@@ -81,7 +86,7 @@ export const createOwnReactions = ({engine, userId, item, changed, onDispose}: C
       isAnswered = true
       one.wake()
     })
-    // In the room, the answer can come much later than the list has it, because the engine also notes on the server which emoji are used.
+    // In the usual list, the answer can come much later than the list has it, because the engine also notes on the server which emoji are used.
     for (isRight(one); !isAnswered && !isOver && one.isThere === before; isRight(one)) await news(one, FAST_MS)
     isLate = true
   }
@@ -120,9 +125,8 @@ export const createOwnReactions = ({engine, userId, item, changed, onDispose}: C
       void changed(message.roomId)
       return (known.done ??= Promise.withResolvers<void>()).promise
     }
-    const loaded = item(message)
-    if (!loaded) return void await react({message, key})
-    const isThere = has(loaded, key, userId)
+    const loaded = inUsual(message)
+    const isThere = loaded ? has(loaded, key, userId) : message.reactions.some(each => each.key === key && each.mine)
     const one: Clicked = {message, key, on: !isThere, at: Date.now(), told: 1, wasRight: false, lay: null, isThere, failure: null, done: null, wake: () => {}}
     clicked.set(place, one)
     const first = tell(one)

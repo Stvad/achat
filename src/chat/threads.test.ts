@@ -99,7 +99,7 @@ const both = {room: [root, one, aside, two], thread: [root, one, two]}
 const [mine, waiting, refused] = [{is_own: true, sender: '@me:x'}, {status: 'failed', recoverable: true}, {status: 'failed', recoverable: false}]
 
 const inRoom = (chat: ChatApi) => chat.messages(ROOM).map(({eventId, thread}) => [eventId, thread])
-const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({words: '2'}), ...over})
+const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, mayBeFewer: false, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({words: '2'}), ...over})
 
 it('shows a thread by itself, and in the room only the message it’s about', async () => {
   const {chat, only, subscribe} = await setUp(both)
@@ -401,6 +401,66 @@ describe('what a program says in passing in a thread', () => {
     const [unread, isMarked] = await news(given)
     expect(unread).toBeGreaterThan(0)
     expect(isMarked).toBe(true)
+  })
+
+  const listed = item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$later', latest_timestamp: 6, latest_sender: '@b:x'}})
+  const knownThread = {...locked(4), ...inThread} as TimelineItemView
+  /** For the thread, for the room, and in the room list. */
+  const mayBeFewer = async (given: Given) => {
+    const {chat} = await counted(given)
+    return [chat.threads.mayBeFewer(ROOM, ROOT), chat.threads.mayBeFewer(ROOM), chat.rooms()[0].newInThreadsMayBeFewer]
+  }
+  it.each<[string, Given]>([
+    ['what was read isn’t loaded', {...loaded(aside, ...steps), ...read('$one', 3, 1)}],
+    ['the room isn’t open', {...read('$one', 3, 1), inbox: [notified('$two', 4)]}],
+    ['it was never read, and not all of it can be', loaded(root, locked(4), ...steps)],
+    ['one can’t be read, and only its thread is known', {...loaded(root, one, knownThread), ...read('$one', 1)}],
+    ['one can’t be read, which notifies whatever it is', {...loaded(root, one, locked(4)), ...read('$one', 1, 1)}],
+    ['the server doesn’t say what the last one is', {room: [aside], roots: [listed]}],
+    ['one can’t be read, which notifies, in a thread that was never read', {...loaded(root, locked(4)), inbox: [notified('$locked', 4)]}],
+    ['what was read is a reaction, and a program wrote there', {...loaded(root, one, ...steps), ...read('$reaction', 3, 1)}],
+    ['what was read is a reaction, and the thread began before what’s loaded', {...loaded(aside, two), ...read('$reaction', 1)}],
+    ['what was read is a reaction, and one can’t be read', {...loaded(root, two, locked(5)), ...read('$reaction', 1)}],
+    ['what was read is a reaction, and the engine knows of more', {...loaded(root, two), ...read('$reaction', 2)}],
+  ])('makes the number uncertain when %s', async (_, given) => {
+    expect(await mayBeFewer(given)).toEqual([true, true, true])
+  })
+  it.each<[string, Given]>([
+    ['all of it is loaded', {...loaded(root, two, ...steps), ...read(ROOT, 3, 1)}],
+    ['no program said anything', {...loaded(root, one, two), ...read(ROOT, 2)}],
+    ['all of it is loaded, and it was never read', loaded(root, two, ...steps)],
+    ['each of them notifies, which a step doesn’t', {...read('$one', 1, 1), inbox: [notified('$two', 4)]}],
+    ['nothing is new', loaded(root, ...steps)],
+    ['what was read is a reaction, but all of the thread is here, and no program wrote there', {...loaded(root, one, two), ...read('$reaction', 1)}],
+  ])('leaves the number certain when %s', async (_, given) => {
+    expect(await mayBeFewer(given)).toEqual([false, false, false])
+  })
+
+  it('has no doubt about no number', async () => {
+    const newest = {event_id: '$two', own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 4}
+    const {chat} = await counted({...read('$one', 3, 1), inbox: [notified('$two', 4)], listed: {latest_event: newest}})
+    expect(chat.room(ROOM)).toMatchObject({newOnlyInThreads: 0, newInThreadsMayBeFewer: false})
+    expect(chat.threads.mayBeFewer(ROOM)).toBe(true)
+  })
+
+  it('says so too while the server hasn’t heard yet what was read here', async () => {
+    const roots: TimelineItemView[] = []
+    const {chat, only} = await counted({...loaded(root, one, two), ...read(ROOT, 2, 2), roots, more: null, inbox: [notified('$one', 2), notified('$two', 4)]})
+    await only.reading.markRead(ROOM)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    roots.push(listed)
+    await chat.threads.list(ROOM)
+    await vi.waitFor(() => expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([1, true]))
+  })
+
+  it('gives the number once the replies have come, when the engine’s count came first', async () => {
+    const {chat, emit} = await counted({...loaded(aside, ...steps), ...read('$one', 62, 1), inbox: [notified('$two', 4)]})
+    expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([62, true])
+    const many = Array.from({length: 60}, (_, i) => notice(`${i}`, 5))
+    emit({type: 'timeline_diff', subscription: 1, diffs: [...many, two, one, root].map(value => ({op: 'push_front', value}))})
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([1, false]))
+    expect(chat.messages(ROOM)[0].thread).toMatchObject({unread: 1, mayBeFewer: false})
   })
 
   it('is new once it’s edited into an answer', async () => {
