@@ -112,7 +112,11 @@ const press = async (element: HTMLElement) => {
   await tellOfScroll()
 }
 const follow = (i: number) => press(page.querySelector<HTMLElement>(`[data-event="$${i}"] .quote`)!)
-const pause = () => act(() => new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)))
+/** Until a tap isn't the second half of a double tap any more. */
+const pause = () => {
+  const now = performance.now() + SECOND_TAP_MS
+  vi.spyOn(performance, 'now').mockReturnValue(now)
+}
 
 it('after following a quote, the button leads back to the same place, and then to the newest message', async () => {
   await open()
@@ -125,7 +129,7 @@ it('after following a quote, the button leads back to the same place, and then t
   await press(button(BACK)!)
   expect(topOf(490)).toBe(before)
   expect(button(BACK)).toBeNull()
-  await pause()
+  pause()
   await press(button(NEWEST)!)
   expect(isOnScreen(499)).toBe(true)
   expect(button(NEWEST)).toBeNull()
@@ -139,7 +143,7 @@ it('leads back step by step after several', async () => {
   expect(isOnScreen(445)).toBe(true)
   await press(button(BACK)!)
   expect(topOf(460)).toBe(between)
-  await pause()
+  pause()
   await press(button(BACK)!)
   expect(isOnScreen(499)).toBe(true)
   expect(button(BACK) ?? button(NEWEST)).toBeNull()
