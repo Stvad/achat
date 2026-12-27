@@ -8,30 +8,32 @@ import {fakeEngine, item} from './engine.testing'
 import {createOwnReactions} from './ownReactions'
 import {toReactions} from './reactions'
 
-// One message, on which this person clicks the same few reactions, fast or slowly, while others react to it, too. The engine
-// sends one thing after another, and its list hears of what became of that a moment later. In between, taking a reaction back
-// does nothing (matrix-rust-sdk, `toggle_reaction_local`). The server refuses a second reaction that's the same.
+// One message, on which this person clicks the same few reactions, fast or slowly, here and now and then on another device,
+// while others react to it, too. The engine sends one thing after another, and its list hears of what became of that a moment
+// later. In between, taking a reaction back does nothing (matrix-rust-sdk, `toggle_reaction_local`). The server refuses a
+// second reaction that's the same. After a gap in syncing, the list starts over.
 
 const [ME, ROOM, ID] = ['@me:x', '!r:x', '$m']
 const KEYS = ['👍', '❤️'] as const
 type Key = typeof KEYS[number]
-const step = fc.record({
-  act: fc.constantFrom(...(['click', 'click', 'click', 'click', 'server', 'server', 'hear', 'hear', 'sync', 'other', 'wait', 'wait'] as const)),
-  key: fc.constantFrom(...KEYS),
-  ms: fc.constantFrom(0, 5, 30, 100, 400, 2000),
-})
-/** This person's reaction as the engine's list has it. */
+const ACTS = ['click', 'click', 'click', 'click', 'server', 'server', 'hear', 'hear', 'sync', 'other', 'elsewhere', 'elsewhere', 'restart', 'wait', 'wait'] as const
+const step = fc.record({act: fc.constantFrom(...ACTS), key: fc.constantFrom(...KEYS), ms: fc.constantFrom(0, 5, 30, 100, 400, 2000)})
+/** This person's reaction as the engine has it. */
 interface Own {is: 'waiting' | 'sending' | 'known'; nr: number}
 interface Ways {
   /** Whether the server refuses every reaction. */
   refuses?: boolean
   /** Whether the room's usual list has the message. If only a thread or an older place has, the engine asks the server each time, and its list hears of it by sync. */
   isInRoom?: boolean
-  /** How long the engine takes to answer after it has done it. */
+  /** How long the engine takes to answer after it has done it, and how long its list takes to show that. */
   answersAfter?: number
+  showsAfter?: number
 }
+const after = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms) })
+/** Until then, clicks count as fast. */
+const FAST_MS = 10_000
 
-const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0}: Ways) => {
+const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0, showsAfter = 0}: Ways) => {
   vi.useFakeTimers()
   try {
     let nr = 0
@@ -39,10 +41,12 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
     const others = new Map<Key, string[]>(KEYS.map(key => [key, []]))
     /** On the server, by number. */
     const there = new Map<number, Key>()
+    const isThere = (key: Key) => [...there.values()].includes(key)
+    const numberOf = (key: Key) => [...there].find(([, one]) => one === key)?.[0]
     let queue: {nr: number; key: Key; isTakenBack: boolean}[] = []
-    /** What the list hears next, within a few seconds even on a busy phone, and what's to be removed once the server has it. */
+    /** What the engine hears next, within a few seconds even on a busy phone, and what's to be removed once the server has it. */
     const [news, removals]: (() => void)[][] = [[], []]
-    const tellList = (act: () => void) => {
+    const tellEngine = (act: () => void) => {
       news.push(act)
       setTimeout(() => {
         while (news.includes(act)) news.shift()!()
@@ -54,13 +58,24 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
       return senders.length ? [{key, senders}] : []
     })
     let now: TimelineItemView = item('m', {event_id: ID})
-    const {engine, emit} = fakeEngine({messages: {react: async ({key}: {key: Key}) => {
-      await new Promise(resolve => setTimeout(resolve, 3))
-      if (!isInRoom) {
-        const found = [...there].find(([, one]) => one === key)
-        await new Promise(resolve => setTimeout(resolve, answersAfter))
-        if (found) there.delete(found[0])
-        else there.set(++nr, key)
+    /** Whether the usual list has the message. After a gap it starts over, and loads the older ones again. */
+    let isLoaded = true
+    const tellPage = () => emit({type: 'timeline_diff', subscription: 1, diffs: []})
+    const show = () => {
+      now = {...now, reactions: reactionsNow()}
+      tellPage()
+    }
+
+    /** How many calls the engine is at. */
+    let calls = 0
+    const react = async (key: Key) => {
+      await after(3)
+      if (!isInRoom || !isLoaded) {
+        const found = numberOf(key)
+        await after(answersAfter)
+        if (refuses) throw new Error('refused')
+        if (found !== undefined) there.delete(found)
+        else if (!isThere(key)) there.set(++nr, key)
         return null
       }
       const mine = own.get(key)
@@ -75,17 +90,21 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
         const waiting = queue.find(one => one.nr === mine.nr)
         if (waiting && mine.is === 'waiting') queue = queue.filter(one => one !== waiting)
         else if (waiting) waiting.isTakenBack = true
-        else return null // the server has it already, and the list doesn't know that yet
+        else return null // the server has it already, and the engine doesn't know that yet
         own.delete(key)
       }
-      show()
-      await new Promise(resolve => setTimeout(resolve, answersAfter))
+      if (showsAfter) setTimeout(show, showsAfter)
+      else show()
+      await after(answersAfter)
       return null
-    }}})
-    const show = () => {
-      now = {...now, reactions: reactionsNow()}
-      emit({type: 'timeline_diff', subscription: 1, diffs: []})
     }
+    const {engine, emit} = fakeEngine({messages: {
+      react: ({key}: {key: Key}) => {
+        calls++
+        return react(key).finally(() => { calls-- })
+      },
+      reactionEventIds: async ({key}: {key: Key}) => (isThere(key) ? [`$${numberOf(key)}`] : []),
+    }})
     const server = () => {
       if (removals.length) return removals.shift()!()
       const [first] = queue
@@ -93,8 +112,8 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
       const mine = own.get(first.key)
       if (mine?.nr === first.nr && mine.is === 'waiting') return void own.set(first.key, {is: 'sending', nr: first.nr})
       queue.shift()
-      if (refuses || [...there.values()].includes(first.key)) {
-        tellList(() => {
+      if (refuses || isThere(first.key)) {
+        tellEngine(() => {
           if (own.get(first.key)?.nr === first.nr) own.delete(first.key)
           show()
         })
@@ -102,51 +121,73 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
       }
       there.set(first.nr, first.key)
       if (first.isTakenBack) removals.push(() => there.delete(first.nr))
-      tellList(() => {
+      tellEngine(() => {
         if (own.get(first.key)?.nr === first.nr) own.set(first.key, {is: 'known', nr: first.nr})
       })
     }
     /** Brings what the server has. It can still have what's being removed. */
     const sync = () => {
       for (const key of KEYS) {
-        const [found] = [...there].find(([, one]) => one === key) ?? []
-        const mine = own.get(key)
+        const [found, mine] = [numberOf(key), own.get(key)]
         if (found !== undefined && !mine) own.set(key, {is: 'known', nr: found})
         else if (found === undefined && mine?.is === 'known') own.delete(key)
       }
       show()
     }
+    const restart = () => {
+      if (!isLoaded) return
+      isLoaded = false
+      own.clear()
+      tellPage()
+      setTimeout(() => {
+        isLoaded = true
+        sync()
+      }, 700)
+    }
 
     const endings: (() => void)[] = []
-    const reactions = createOwnReactions({engine, userId: ME, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {inUsual: () => (isInRoom ? now : null), takeBack: async () => false})
-    const shown = (key: Key) => reactions.shown(now).reactions.find(one => one.key === key)?.senders ?? []
+    const reactions = createOwnReactions({engine, userId: ME, rooms: () => [], changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore,
+      {inUsual: () => (isInRoom && isLoaded ? now : null), takeBack: async () => false})
+    const sendersOf = (key: Key) => reactions.shown(now).reactions.find(one => one.key === key)?.senders ?? []
+    const isShown = (key: Key) => sendersOf(key).includes(ME)
     const wanted = new Map<Key, boolean>(KEYS.map(key => [key, false]))
-    /** Since when it's clicked fast: another click came within ten seconds. */
+    const flip = (key: Key) => wanted.set(key, !wanted.get(key))
     const clickedAt = new Map<Key, number>()
+    const isRecent = (key: Key) => Date.now() - (clickedAt.get(key) ?? -Infinity) < FAST_MS
     const fast = new Set<Key>()
     const click = (key: Key) => {
-      if (Date.now() - (clickedAt.get(key) ?? -Infinity) < 10_000) fast.add(key)
+      // Otherwise it isn't on the screen, or nobody could say what this person wants.
+      if (!isLoaded || (isShown(key) !== wanted.get(key) && !refuses)) return
+      if (isRecent(key)) fast.add(key)
       else fast.delete(key)
       clickedAt.set(key, Date.now())
-      wanted.set(key, !wanted.get(key))
-      const message = {eventId: ID, roomId: ROOM, reactions: toReactions(reactions.shown(now), ME)} as unknown as Message
-      reactions.toggle(message, key).catch(() => {})
+      flip(key)
+      reactions.toggle({eventId: ID, roomId: ROOM, reactions: toReactions(reactions.shown(now), ME)} as unknown as Message, key).catch(() => {})
+    }
+    /** This person clicks it on another device, where it's shown as it is here. */
+    const elsewhere = (key: Key) => {
+      const isQuiet = !queue.length && !removals.length && !news.length && !calls && isLoaded && !(fast.has(key) && isRecent(key))
+      if (refuses || !isQuiet || isThere(key) !== wanted.get(key) || isShown(key) !== wanted.get(key)) return
+      const found = numberOf(key)
+      if (found !== undefined) there.delete(found)
+      else there.set(++nr, key)
+      flip(key)
     }
 
     for (const {act, key, ms} of steps) {
-      if (act === 'click') {
-        const isFast = shown(key).includes(ME) === wanted.get(key)
-        if (isFast || refuses) click(key) // otherwise nobody could say what this person wants
-      } else if (act === 'server') server()
+      if (act === 'click') click(key)
+      else if (act === 'server') server()
       else if (act === 'hear') news.shift()?.()
       else if (act === 'sync') sync()
+      else if (act === 'elsewhere') elsewhere(key)
+      else if (act === 'restart') restart()
       else if (act === 'other') {
         others.get(key)!.push(`@${others.get(key)!.length}:x`)
         show()
       } else await vi.advanceTimersByTimeAsync(ms)
       for (const each of KEYS) {
-        expect(shown(each).filter(id => id !== ME), 'what others did stays').toEqual(others.get(each))
-        if (!refuses && fast.has(each) && Date.now() - clickedAt.get(each)! < 10_000) expect(shown(each).includes(ME), 'after fast clicks it shows the last one at once').toBe(wanted.get(each))
+        if (!showsAfter) expect(sendersOf(each).filter(id => id !== ME), 'what others did stays').toEqual(others.get(each))
+        if (!refuses && fast.has(each) && isRecent(each)) expect(isShown(each), 'after fast clicks it shows the last one at once').toBe(wanted.get(each))
       }
     }
     for (let i = 0; i < 60; i++) {
@@ -155,13 +196,11 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
       if (i % 4 === 3) sync()
       await vi.advanceTimersByTimeAsync(250)
     }
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(120_000)
     sync()
-    const isThere = (key: Key) => [...there.values()].includes(key)
     for (const key of KEYS) {
-      expect(shown(key).includes(ME), `${key} is shown as the server has it`).toBe(isThere(key))
-      if (!refuses) expect(isThere(key), `${key} is as it was clicked last`).toBe(wanted.get(key))
-      else expect(isThere(key)).toBe(false)
+      expect(isShown(key), `${key} is shown as the server has it`).toBe(isThere(key))
+      expect(isThere(key), `${key} is as it was clicked last`).toBe(refuses ? false : wanted.get(key))
     }
     expect(vi.getTimerCount(), 'it comes to rest').toBe(0)
     endings.forEach(act => act())
@@ -170,7 +209,9 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refu
   }
 }
 
-fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(fc.array(step, {maxLength: 30}), steps => play(steps, {})))
-fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.constantFrom(200, 1000, 5000), (steps, answersAfter) => play(steps, {answersAfter})))
-fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.constantFrom(0, 100, 1500), (steps, answersAfter) => play(steps, {isInRoom: false, answersAfter})))
-fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(fc.array(step, {maxLength: 20}), steps => play(steps, {refuses: true})))
+const steps = fc.array(step, {maxLength: 30})
+fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(steps, all => play(all, {})))
+fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(steps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {answersAfter})))
+fuzz('does so where the list shows it only after the answer', 150, fc.asyncProperty(steps, fc.constantFrom(40, 400, 2000), (all, showsAfter) => play(all, {showsAfter})))
+fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(steps, fc.constantFrom(0, 100, 1500), (all, answersAfter) => play(all, {isInRoom: false, answersAfter})))
+fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(steps, all => play(all, {refuses: true})))
