@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {MessageShieldView, SendStateView} from '@/engine/generated/protocol'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -184,5 +184,40 @@ describe('a thread that’s open', () => {
     expect(thread.history.isBehind('!r:x')).toBe(true)
     await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledOnce())
     chat.dispose()
+  })
+})
+
+describe('having loaded', () => {
+  const start = (subscribeRoomList: () => Promise<{subscription: number}> = async () => ({subscription: 1})) => {
+    const {engine, emit} = fakeEngine({account: {setReadReceipts: async () => null}, timeline: {subscribeRoomList, unsubscribe: async () => null}})
+    const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    onTestFinished(() => chat.dispose())
+    return {chat, sync: (state: string) => emit({type: 'sync_status', state}), list: (values: object[]) => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values}]})}
+  }
+
+  it.each(['live', 'offline'])('waits for the list that the engine had kept, though it’s %s already', async state => {
+    const {chat, sync, list} = start()
+    await Promise.resolve()
+    sync(state)
+    expect(chat.ready(), 'or it would say that there are no chats, and forget their names for notifications').toBe(false)
+    list([])
+    await vi.waitFor(() => expect(chat.ready()).toBe(true))
+  })
+
+  it('waits for the server when nothing was kept', async () => {
+    const {chat, sync, list} = start()
+    await Promise.resolve()
+    list([])
+    sync('syncing')
+    expect(chat.ready()).toBe(false)
+    sync('offline')
+    expect(chat.ready()).toBe(true)
+  })
+
+  it('doesn’t wait for a list that can’t be had', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const {chat, sync} = start(async () => { throw new Error('no') })
+    sync('live')
+    await vi.waitFor(() => expect(chat.ready()).toBe(true))
   })
 })
