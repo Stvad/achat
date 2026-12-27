@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
+import type {Arrival, ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
@@ -605,6 +605,15 @@ export interface Overlay {
   Component: ComponentType
 }
 export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component: component})
+
+/** Hears of messages as they come in. What it hears and what it doesn't: `ChatApi.arrivals`. It gets no chat, because
+ *  nobody asked for anything to be sent. One of a room hears of that room and its
+ *  threads, from when the room was first opened. */
+export interface NewMessages {
+  id: string
+  hear(arrival: Arrival): void
+}
+export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: asks(ignored, undefined)})
 
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {

@@ -125,6 +125,20 @@ describe('after a gap in syncing', () => {
     expect(events(), 'also when the room goes back to an earlier version').toEqual(['$old'])
   })
 
+  it('asks at once for one that carries something and isn’t on the screen, because that goes on running', async () => {
+    for (const happens of ['gap', 'offline'] as const) {
+      const {extensions, eventsRaw, events, fullState, gap, offlineAndBack} = await opened()
+      eventsRaw.mockResolvedValue([])
+      extensions.open('!third:x')
+      await settle()
+      if (happens === 'gap') gap()
+      else offlineAndBack()
+      await settle()
+      expect(events()).toEqual(['$new'])
+      expect(fullState.mock.calls.length).toBe(1)
+    }
+  })
+
   it('asks for a room when it’s opened, if the gap was in another or nobody can tell', async () => {
     for (const happens of ['gap', 'offline'] as const) {
       const {extensions, events, fullState, gap, offlineAndBack} = await opened()
