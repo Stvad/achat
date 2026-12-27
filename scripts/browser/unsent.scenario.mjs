@@ -70,7 +70,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   // From here on the server holds everything back until achat has been closed and opened again, so whatever
   // arrives was kept on the device.
   // Until then achat keeps it itself, and would bring it back.
-  const engineHasIt = () => until('the engine to have it', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.draft '))))
+  /** What was changed in a message stays written down until the server has answered, so that one doesn't count. */
+  const engineHasIt = () => until('the engine to have it', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.draft ') && !key.includes(' changes '))))
   const {event_id: question} = await bob.sendTextMessage(roomId, 'are you coming?')
   await send('my old words')
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'my old words'}).count())
