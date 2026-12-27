@@ -54,10 +54,13 @@ const spelledOutIn = (text: string): string => {
   return spelledOut(address) + escape(text.slice(address.length))
 }
 
+/** The indent, the marks, the language and the code of each block. Everything else that looks like one is words. */
+export const BLOCK_OF_CODE = /^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm
+
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
  *  shelved before may be in an address: put back, it would be HTML inside an attribute. */
 const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => text
-  .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
+  .replace(BLOCK_OF_CODE, (_, indent: string, _fence, language: string, code: string) => {
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
   })
