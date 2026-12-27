@@ -3,7 +3,7 @@ import {useComposers, useFacet, useRoomFacet, useSheets} from './context'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
 import {conversationAt, textBoxIn} from './shortcuts/focus'
-import {writeIn} from './shortcuts/place'
+import {whileHere, writeIn} from './shortcuts/place'
 
 export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
@@ -26,15 +26,18 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
   await action.run(at)
 }
 
-/** For an action on a message that isn't reached with keys. After a tap, nothing takes the focus that nobody
- *  is about to write in, or a phone would show its keyboard. */
-export const useMeans = (roomId: string): Means['message'] => {
+/** What an action on a message can use that isn't reached with keys. Call what it gives when the action starts: what that does later
+ *  is for where the person was then. After a tap, nothing takes the focus that nobody is about to write in, or a phone would show its keyboard. */
+export const useMeans = (roomId: string): (() => Means['message']) => {
   const [composers, sheets] = [useComposers(), useSheets()]
-  return {
-    open: href => { location.hash = href },
-    show: sheet => sheets.openerFor(null)(sheet),
-    compose: mode => composers.start(roomId, mode),
-    write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
+  return () => {
+    const box = textBoxIn(conversationAt(null))
+    return whileHere({
+      open: href => { location.hash = href },
+      show: sheets.openerFor(null),
+      compose: mode => composers.start(roomId, mode),
+      write: words => writeIn(box, words, composers, roomId),
+    })
   }
 }
 

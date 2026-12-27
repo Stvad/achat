@@ -91,7 +91,7 @@ What people can do is described once: an id, words, what it's `about`, whether i
 | `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
 | `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone elsewhere since, words wait in the draft there, and `open` and `show` do nothing. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
 
 Menus, swiping, keys and buttons are ways to reach it. A button elsewhere, such as "Leave this room", finds its action by the id (`useActions`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
@@ -111,7 +111,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | | |
 |---|---|
 | The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
-| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same, as in `` `${label}!` ``. It isn't text, so `label.toUpperCase()` and `label === '…'` don't work. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
