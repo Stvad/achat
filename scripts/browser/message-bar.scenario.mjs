@@ -21,13 +21,31 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     return [2, width - 2].every(at => document.elementFromPoint(x + at, y + height / 2) === more)
   })
   const away = () => page.mouse.move(5, 5)
+  await page.evaluate(() => {
+    window.heard = []
+    addEventListener('pointermove', ({pointerType, buttons, screenX, screenY, target}) => {
+      window.heard = [...window.heard.slice(-7), `${pointerType} ${buttons} at ${screenX},${screenY} on ${target.closest('.message') ? 'a message' : target.className || target.localName}`]
+    }, true)
+  })
+  /** Like a hand, which goes on moving. A single move can come while the messages are on their way to another place, such as right after
+   *  the window's size changed, and what only comes to be under a still mouse gets no bar. */
+  const pointAt = async text => {
+    const [message, tried] = [inConversation(page, text).first(), []]
+    await until(`the bar at “${text}”`, async () => {
+      const x = 5 + tried.length % 2
+      await message.hover({position: {x, y: 5}})
+      tried.push(x)
+      return messageOf(text).first().locator('.message-bar').waitFor({timeout: 500}).then(() => true, () => false)
+    }).catch(async error => { throw new Error(`${error.message}. The page heard of the mouse: ${await page.evaluate(() => window.heard.join(', '))}`) })
+    if (tried.length > 1) step(`(the bar at “${text}” took ${tried.length} moves)`)
+  }
 
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({colorScheme})
     for (const [name, width, height] of [['wide', 1200, 760], ['narrow', 390, 844]]) {
       await page.setViewportSize({width, height})
       for (const [whose, text] of [['theirs', 'the old map'], ['mine', 'behind the mill']]) {
-        await inConversation(page, text).hover()
+        await pointAt(text)
         await shot(`${name}-${colorScheme}-${whose}`)
         await away()
       }
@@ -35,7 +53,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   }
   await page.emulateMedia({colorScheme: 'light'})
   for (const text of ['the old map', 'behind the mill']) {
-    await inConversation(page, text).hover()
+    await pointAt(text)
     await bar.locator('.tools').evaluate(tools => { for (let i = 0; i < 9; i++) tools.append(tools.lastElementChild.cloneNode(true)) })
     assert.ok(await isMenuInReach(), 'the menu stays in reach, whatever extensions add')
     assert.equal(await page.locator('.timeline').evaluate(all => all.scrollWidth - all.clientWidth), 0)
@@ -49,16 +67,14 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     timeline.scrollTop += away
     return Math.abs(away) < 2
   }))
-  await inConversation(page, 'the old map').hover()
-  await bar.waitFor()
+  await pointAt('the old map')
   await shot('under-the-day')
   assert.ok(await isMenuInReach(), 'over the day that stays at the top')
   await away()
   step('it stays inside the conversation, and over the day at its top')
   await page.setViewportSize({width: 1200, height: 760})
   await until('no bar without the mouse', async () => await bar.count() === 0)
-  await inConversation(page, 'the old map').hover()
-  await bar.waitFor()
+  await pointAt('the old map')
   assert.deepEqual(await bar.getByRole('button').evaluateAll(all => all.map(each => each.getAttribute('aria-label'))),
     ['React with 👍', 'React with ❤️', 'React with 😂', 'React', 'Reply', 'Message options'])
   const box = page.getByLabel('Message', {exact: true})
@@ -78,7 +94,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.mouse.up()
   step('one click on an emoji reacts, and another takes that back. What moves under the mouse then gets no bar, or a double click would be for two messages')
 
-  await inConversation(page, 'the old map').hover()
+  await pointAt('the old map')
   await bar.getByRole('button', {name: 'React', exact: true}).click()
   await page.locator('input:focus').waitFor()
   await page.keyboard.type('tada')
@@ -89,7 +105,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.equal(await bar.count(), 0, 'it would lie over who reacted')
   await page.getByRole('tooltip').evaluate(tip => Promise.all(tip.getAnimations().map(({finished}) => finished)).then(() => {}))
   await shot('who')
-  await inConversation(page, 'the old map').hover()
+  await pointAt('the old map')
   await bar.getByRole('button', {name: 'Reply'}).click()
   await page.getByText(/^Replying to/).waitFor()
   await page.keyboard.type('Bring it!')
@@ -97,7 +113,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await messageOf('Bring it!').getByText('the old map').waitFor()
   step('all emoji and an answer are one click away, and typing goes on in the text box')
 
-  await inConversation(page, 'the old map').first().hover()
+  await pointAt('the old map')
   await bar.getByRole('button', {name: 'Message options'}).click()
   await page.getByRole('dialog', {name: 'Message options'}).getByRole('button', {name: 'Reply', exact: true}).waitFor()
   await page.keyboard.press('Escape')

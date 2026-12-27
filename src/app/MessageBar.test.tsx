@@ -15,7 +15,7 @@ import {shellShortcuts} from './shortcuts/shell'
 
 const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
 const all = ['one', 'two'].map(message)
-const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, happenings: () => [], replaced: {before: () => null}, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
 const run = vi.fn()
 let isLate = false
 let fail: (error: Error) => void
@@ -45,7 +45,7 @@ afterEach(async () => {
 let at = 0
 /** `still`: what's under the mouse has moved, and not the mouse. */
 const point = (what: string, {still = false, ...more}: PointerEventInit & {still?: boolean} = {}) =>
-  act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: still ? at : ++at, ...more})))
+  act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', clientX: still ? at : ++at, ...more})))
 const leave = (id = 'one') => act(async () => void page.querySelector(`[data-id=${id}]`)!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
 const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({textContent}) => textContent)
 
@@ -82,16 +82,16 @@ it('comes only when a hand moves the mouse there, or a double click could be for
 })
 
 it('doesn’t come up while a hand trembles between two clicks', async () => {
-  const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', screenX: at})))
+  const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', clientX: at})))
   await point('.timeline')
   await click()
   await point('[data-id=two] .bubble')
   expect(inBar()).toEqual([])
-  await point('[data-id=two] .bubble', {screenX: at += 20})
+  await point('[data-id=two] .bubble', {clientX: at += 20})
   expect(inBar()[0], 'on its way elsewhere').toBe('two')
   await leave('two')
   await click()
-  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS))
+  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)) // a timer can be a little early
   await point('[data-id=two] .bubble')
   expect(inBar()[0], 'later').toBe('two')
 })

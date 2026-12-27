@@ -39,7 +39,7 @@ const chat = {
   version: () => version,
   live: () => true,
   messages: () => messages,
-  room: () => null,
+  room: () => null, happenings: () => [],
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => {
     const found = messages.find(message => message.eventId === eventId)
     if (!found) throw new Error('That message isn’t there any more.')

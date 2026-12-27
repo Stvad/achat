@@ -410,3 +410,56 @@ it('leaves on the device what it couldn’t finish', async () => {
   expect(recorder.of('!a')).toEqual({phase: 'none', error: 'the disk is gone'})
   expect((await reopened(device)).recorder.of('!a').phase).toBe('review')
 })
+
+it('takes a recording along to another room, where it’s kept too, unless there is one', async () => {
+  vi.useRealTimers()
+  const {recorder, device, hear, sent} = setUp()
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.waitFor(() => expect([...device.reopen().files.places()]).toEqual(['!a']))
+  await recorder.carry('!a', recorder, '!new')
+  expect([recorder.of('!a').phase, recorder.of('!new').phase]).toEqual(['none', 'review'])
+  await vi.waitFor(() => expect([...device.reopen().files.places()]).toEqual(['!new']))
+
+  await recorder.start('!a')
+  hear(chrome)
+  await recorder.carry('!a', recorder, '!new')
+  expect([recorder.of('!a').phase, recorder.of('!new').phase], 'it has one already').toEqual(['review', 'review'])
+
+  const later = setUp({device})
+  await vi.waitFor(() => expect(later.recorder.of('!new').phase).toBe('review'))
+  await later.recorder.send('!new')
+  expect(later.sent).toHaveBeenCalledOnce()
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('leaves a recording on the device in the old room while there’s no space for it in the new one', async () => {
+  vi.useRealTimers()
+  const {recorder, device, hear} = setUp()
+  const places = () => [...device.reopen().files.places()]
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.waitFor(() => expect(places()).toEqual(['!a']))
+  device.fill()
+  const carried = recorder.carry('!a', recorder, '!new')
+  await vi.waitFor(() => expect(recorder.of('!new')).toMatchObject({phase: 'review', unkept: true}))
+  expect([recorder.of('!a').phase, places()]).toEqual(['review', ['!a']])
+  recorder.discard('!new')
+  await carried
+  expect([recorder.of('!a').phase, places()]).toEqual(['none', []])
+})
+
+it('waits for a recording that’s being finished, such as when the text box goes', async () => {
+  vi.useRealTimers()
+  const {recorder, microphone} = setUp()
+  let stopped: (sound: Blob) => void = () => {}
+  microphone.stop.mockReturnValue(new Promise(resolve => { stopped = resolve }))
+  await recorder.start('!a')
+  void recorder.finish('!a')
+  const carried = recorder.carry('!a', recorder, '!new')
+  await new Promise(resolve => setTimeout(resolve))
+  expect(recorder.of('!a').phase).toBe('finishing')
+  stopped(new Blob([chrome]))
+  await carried
+  expect([recorder.of('!a').phase, recorder.of('!new').phase]).toEqual(['none', 'review'])
+})

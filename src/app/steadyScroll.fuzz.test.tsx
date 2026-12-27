@@ -22,7 +22,7 @@ let edge = 0
 /** jsdom has no layout, so this is one: rows below each other. */
 const layOut = (scroller: HTMLElement) => {
   let top = 0
-  const rows = () => [...scroller.querySelectorAll<HTMLElement>('.message')]
+  const rows = () => [...scroller.querySelectorAll<HTMLElement>('li')]
   const heightOf = (some: HTMLElement[]) => some.reduce((sum, row) => sum + Number(row.dataset.height), 0)
   const inside = (to: number) => Math.max(0, Math.min(to, heightOf(rows()) - view))
   Object.defineProperties(scroller, {
@@ -38,7 +38,7 @@ const layOut = (scroller: HTMLElement) => {
 }
 
 /** Where the view is after these steps, and whether it offers to go to the newest message. */
-const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
+const after = async (steps: readonly Step[], {atOnce, lines = false}: {atOnce: boolean; lines?: boolean}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class {
     constructor(told: () => void) { settle = told }
@@ -58,7 +58,7 @@ const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
       scroller.current = found
       if (found && !element) layOut(element = found)
     }
-    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} className="message" data-event={`$${id}`} data-height={height} />)}</ol></div>
+    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} />))
@@ -110,6 +110,9 @@ it('leaves somebody where they scrolled when a message comes before the browser 
 it('also further up', async () => {
   const steps: Step[] = [{act: 'scroll', by: -200}, {act: 'tell'}, {act: 'scroll', by: -100}, {act: 'older', height: 60}]
   expect(await after(steps, {atOnce: false})).toMatchObject({below: 300, away: true})
+})
+it('keeps the lines for what happened in place too, where there’s no message on screen', async () => {
+  expect(await after([{act: 'scroll', by: -200}, {act: 'tell'}, {act: 'older', height: 60}], {atOnce: true, lines: true})).toMatchObject({below: 200, away: true})
 })
 it('also right after going to a message', async () => {
   expect(await after([{act: 'goTo', id: 20}, {act: 'scroll', by: -200}, {act: 'older', height: 60}], {atOnce: false}))

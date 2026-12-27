@@ -10,8 +10,6 @@ export interface Guard {
   /** Rejects with an `ExtensionError` if it doesn't work. `byPerson` where they asked for it, so that it may send. */
   act(act: () => unknown, byPerson: boolean): Promise<unknown>
   component<Props extends object>(Component: ComponentType<Props>): ComponentType<Props>
-  /** The room that it's limited to. Null for a person's own. */
-  onlyIn: string | null
   /** What it's called with: only what it may have. `more` takes away more, for what only one point gives. */
   limit(given: readonly unknown[], more?: (each: unknown) => unknown): unknown[]
   /** A copy of what's there, for the extension to change. Its functions can be called with what the extension got. */

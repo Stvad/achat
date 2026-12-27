@@ -47,7 +47,7 @@ const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Mes
   const [under, setUnder] = useState<DOMRect | null>(null)
   return (
     <>
-      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}
+      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}
         onPointerEnter={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
         onPointerLeave={() => setUnder(null)}>{key} {count}</button>
       {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}

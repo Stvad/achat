@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
+import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
@@ -103,6 +103,21 @@ export interface MessageGroups {
   begins(previous: Message, message: Message): boolean
 }
 export const messageGroupsFacet = listFacet<MessageGroups>('message-groups', 'room', {begins: asks(yes, false)})
+
+/** A stretch of a line that achat says. What others chose, such as a name, has to be `theirs`: it's shown in quotes, so that
+ *  nobody takes it for achat's own words. */
+export type LinePart = string | {theirs: string}
+/** What the quiet line between messages says of one kind of thing that happened. Without any for it, that kind isn't shown. */
+export interface HappeningWords {
+  id: Happening['kind']
+  /** Gets several if they were in a row and one sentence can say them: people who joined, or whom the same person removed. */
+  say(happened: readonly Happening[]): readonly LinePart[]
+}
+const linePart: Check<LinePart> = (value, guard) => (typeof value === 'string' ? value : shape<{theirs: string}>({theirs: text})(value, guard))
+const KINDS = {joined: 1, unclear: 1, left: 1, removed: 1, banned: 1, named: 1, encrypted: 1} satisfies Record<Happening['kind'], 1>
+export const happeningWordsFacet = point<HappeningWords & Fixed>('happening-words', 'room', exactly<HappeningWords & Fixed>({
+  id: word(...Object.keys(KINDS) as Happening['kind'][]), say: asks(list(linePart), []), fixed: onlyOurs,
+}))
 
 /** One or several, copied, so that they stay what they were. */
 const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {
@@ -385,6 +400,18 @@ export interface ComposerAction {
   Component: ComponentType<{roomId: string}>
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions', 'room', {Component: component})
+
+/** Where someone writes: in a room, or in a thread, whose `chat` has only that. */
+export interface TextBox {
+  roomId: string
+  chat: ChatApi
+}
+/** What waits unsent beside the text, such as files. When a chat goes on in a new room, this takes it to the text box there. */
+export interface Carrier {
+  id: string
+  carry(from: TextBox, to: TextBox): Promise<void>
+}
+export const carriersFacet = listFacet<Carrier>('carriers', 'none', {carry: acts})
 
 /** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
  *  device for files, or opens something in place of the menu, or does an action. */
