@@ -5,10 +5,10 @@ import {inConversation, PASSWORD, until} from './fixture.mjs'
 
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
-export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
+export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].map(by => actionsFacet.of({about: 'openRoom', id: 'late/' + by, label: 'On my way by ' + by, run: () => {}})), actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
   while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   write('soon ')
-}})`
+}})]`
 const WEATHER = `/** @name Weather */
 export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
   while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
@@ -334,6 +334,24 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
   assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
   step('words that an extension writes late don’t take the focus from where somebody writes')
+
+  const size = page.viewportSize()
+  await page.setViewportSize({width: size.width, height: 600}) // as on a small laptop, where six entries fill the list
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('on my way')
+  await inJump(/On my way by bus/).waitFor()
+  const taken = jump.getByRole('link', {name: /on my way/}).first()
+  await taken.waitFor()
+  await shot('jump-few', page)
+  assert.ok(await taken.evaluate(link => {
+    const [{top, bottom}, seen] = [link.getBoundingClientRect(), link.closest('.jump-results').getBoundingClientRect()]
+    return top >= seen.top && bottom <= seen.bottom
+  }), 'what Enter takes has to be in sight, whatever extensions add')
+  await inJump('More').click()
+  await inJump(/On my way by boat/).waitFor()
+  await keyboard.press('Escape')
+  await page.setViewportSize(size)
+  step('many entries of an extension leave in sight what Enter takes')
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Add an extension'}).click()
