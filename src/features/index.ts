@@ -7,6 +7,7 @@ import {extensionsFeature} from './extensions'
 import {facesFeature} from './faces'
 import {groupingFeature} from './grouping'
 import {happeningsFeature} from './happenings'
+import {installFeature} from './install'
 import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
@@ -56,6 +57,7 @@ export const features: AppExtension[] = [
   facesFeature,
   groupingFeature,
   happeningsFeature,
+  installFeature,
   keyboardFeature,
   mediaFeature,
   mentionsFeature,

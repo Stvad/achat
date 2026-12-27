@@ -439,10 +439,10 @@ describe('without Settings open', () => {
     await vi.waitFor(() => expect(names).toContain('Dinner'))
   })
 
-  it('tells an iPhone once that it needs the home screen', async () => {
+  it('tells an iPhone once, in one line, that it needs the home screen', async () => {
     useBrowser({userAgent: 'iPhone'})
     await open()
-    expect(banners()).toEqual([expect.stringContaining('home screen')])
+    expect(banners()).toEqual([expect.stringContaining('Add to Home Screen')])
     await press('OK')
     expect(banners()).toEqual([])
     await open()
