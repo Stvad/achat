@@ -111,7 +111,9 @@ describe('what an extension may have of a chat', () => {
   it('hands out nothing live', async () => {
     let sharing = {reading: false, typing: true}
     const people = [{id: '@bob:x'}]
-    const limited = onlyByTap({reading: {sharing: () => sharing}, people: {inRoom: async () => people}} as unknown as ChatApi, refuse)
+    const identity = {trust: 'unverified'}
+    const limited = onlyByTap({reading: {sharing: () => sharing}, people: {inRoom: async () => people}, identities: {look: async () => identity}} as unknown as ChatApi, act => act())
+    await expect(limited.identities.look('@bob:x').then(found => { found.trust = 'verified' }), 'nor after a tap').rejects.toThrow(TypeError)
     expect(() => { limited.reading.sharing().reading = true }).toThrow(TypeError)
     await expect(limited.people.inRoom(HERE).then(all => { all[0].id = '@eve:x' })).rejects.toThrow(TypeError)
     sharing = {...sharing, typing: false}

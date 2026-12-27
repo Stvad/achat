@@ -118,7 +118,7 @@ const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass,
     if (how === 'closed') Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
     else if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
     else if (how === 'picture') allowed[name] = refusing(isKnownPicture, value as Act)
-    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => pass(async () => (value as Act)(...sent))
+    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent)))
     else allowed[name] = how === 'open' ? typeof value === 'function' ? asGiven(value as Act) : value : allowedOf(value as Record<string, unknown>, how, pass, where)
   }
   return allowed

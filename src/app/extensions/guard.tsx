@@ -73,7 +73,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         return sent
       }
       tell('It tried to send or change something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
     })
     limitedChats.set(only, limited)
     return limited
