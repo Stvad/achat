@@ -144,8 +144,15 @@ const settle = async (entry, engine) => {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
     const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
-    if (!beingKept) await keepOnly(entry, () => text)
-    await keepWhole(next, ++starts)
+    const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
+    const keep = async () => {
+      if (!beingKept) await keepOnly(entry, () => text)
+      await keepWhole(next.clone(), start)
+    }
+    await keep().catch(async error => {
+      if (error.name !== 'QuotaExceededError' || await keptPage()) throw error
+      await keep() // it had to wait for what was being kept, before it could make room
+    })
   }
   if (beingKept) return // it may need what would be deleted
   await keepOnly(entry, async () => {
@@ -200,6 +207,22 @@ const follow = async ({body}, heard) => {
   const reader = body?.getReader()
   for (let piece; reader && !(piece = await reader.read()).done;) heard(piece.value.byteLength)
 }
+/** By path, what's being stored. The next one waits for it, because each looks first at what's here. */
+const storing = new Map()
+/** Never over what's here: when a file is written over while somebody reads it, WebKit's process for the storage and the
+ *  network ends, and the page never changes again. Deleting it first does no harm. */
+const store = async (path, response, size) => {
+  sound.delete(path)
+  const here = await sizeKept(path)
+  // From another download, which has ended meanwhile. One of them can have ended too early without an error.
+  if (here && here >= size) return
+  const cache = await caches.open(CACHE)
+  if (here) await cache.delete(path)
+  await cache.put(path, response.clone()).catch(async error => {
+    if (error.name === 'QuotaExceededError') await noteNoRoom(path)
+    throw error
+  }).finally(() => sound.delete(path))
+}
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
   const known = coming.get(path)
@@ -220,16 +243,11 @@ const load = path => {
     if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || !response.ok) throw Object.assign(new Error(`${path} isn’t there`), {isMissing: isPage || response.status === 404})
-    // Another download can have ended meanwhile. Then that stays: when a file is written over while somebody reads it,
-    // WebKit's process for the storage and the network ends, and the page never changes again.
-    await follow(response.clone(), () => {})
-    sound.delete(path)
-    if (await isSound(path)) return
-    await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
-      if (error.name === 'QuotaExceededError') await noteNoRoom(path)
-      throw error
-    })
-    sound.delete(path)
+    const size = await sizeOf(response.clone())
+    while (storing.has(path)) await Promise.allSettled([storing.get(path)])
+    const stored = store(path, response, size)
+    storing.set(path, stored)
+    await stored.finally(() => storing.delete(path))
   })
   Object.assign(both, {answer, kept})
   coming.set(path, both)
@@ -237,23 +255,25 @@ const load = path => {
   return both
 }
 
-/** Whether each part is here and can be read to its end, looked at once per visit. */
+const sizeOf = async answer => {
+  let size = 0
+  await follow(answer, bytes => { size += bytes })
+  return size
+}
+/** How much of each part is here, looked at once per visit. Nothing if it can't be read to its end. */
 const sound = new Map()
-const isSound = path => {
+const sizeKept = path => {
   const known = sound.get(path)
   if (known) return known
-  const looked = (async () => {
-    let size = 0
-    await follow(await keptPart(path) ?? {}, bytes => { size += bytes })
-    return size > 0
-  })().catch(() => false)
+  const looked = keptPart(path).then(part => sizeOf(part ?? {})).catch(() => 0)
   sound.set(path, looked)
   return looked
 }
+const isSound = async path => await sizeKept(path) > 0
 const keepPart = async path => {
   if (await isSound(path)) return
   // One that's there but broken did fit.
-  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new DOMException(`There was no room for ${path}`, 'QuotaExceededError')
   await load(path).kept
 }
 

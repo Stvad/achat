@@ -1,8 +1,8 @@
 import {act, useEffect, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
@@ -46,7 +46,7 @@ const load = (now: Message[]) => act(async () => {
   version++
   listeners.forEach(listener => listener())
 })
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -66,9 +66,8 @@ const chat = {
     if (!upTo) readAll()
   }},
   threads: {here: null, of: async () => null},
-  around: {here: null},
-  happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
-} as unknown as ChatApi
+  happenings: () => [], identities: {others: () => null}, replaced: {before: () => null},
+})
 
 const [HEIGHT, VIEW] = [50, 500]
 let view: number

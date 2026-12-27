@@ -1,20 +1,21 @@
+/* eslint-disable tests/whole-chat -- some chats here are made out of the tables that say what's open, with parts that don't exist */
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
+import {standIn} from './chat.testing'
 import {handOut} from './handedOut'
 import {onlyByTap, onlyRoom, onlyRooms, ACCESS, SCOPE, takeOff, type Pass} from './oneRoom'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
 const message = (roomId: string) => ({id: '1', roomId}) as Message
 const whole = () => {
-  const everything = {
+  const everything = standIn({
     subscribe: vi.fn(), version: () => 3, ready: () => true,
     rooms: () => [{id: HERE}, {id: OTHER}], room: (id: string) => ({id}), messages: (id: string) => [message(id)], happenings: (id: string) => [{id}],
     sendText: vi.fn(async () => {}), media: vi.fn(async () => new Blob()),
     reactions: {canReact: () => true, toggle: vi.fn(async () => {}), recent: () => ['👍']},
     people: {me: '@ann:x', inRoom: vi.fn(async () => []), watch: vi.fn(), find: vi.fn()},
-    drafts: {}, search: {}, notifications: {},
-  }
-  return {everything, chat: onlyRoom(everything as unknown as ChatApi, HERE)}
+  })
+  return {everything, chat: onlyRoom(everything, HERE)}
 }
 
 describe('a chat that has only one room', () => {
@@ -53,13 +54,13 @@ describe('a chat that has only one room', () => {
 
   it('is the same object each time', () => {
     const {chat, everything} = whole()
-    expect(onlyRoom(everything as unknown as ChatApi, HERE)).toBe(chat)
-    expect(onlyRoom(everything as unknown as ChatApi, OTHER)).not.toBe(chat)
+    expect(onlyRoom(everything, HERE)).toBe(chat)
+    expect(onlyRoom(everything, OTHER)).not.toBe(chat)
   })
 
   it('leads back to the whole one with what limited it, and only with that', () => {
     const {chat, everything} = whole()
-    const all = everything as unknown as ChatApi
+    const all = everything
     const [mine, other]: Pass[] = [act => act(), act => act()]
     expect(takeOff(onlyByTap(chat, mine), mine)).toBe(all)
     expect(takeOff(all, mine)).toBe(all)
@@ -232,10 +233,10 @@ describe('what an extension may have of a chat', () => {
   })
 
   it('gets files only for what the chat gave out, so that no address of its own reaches a server', async () => {
-    const media = vi.fn(async () => new Blob())
+    const media = vi.fn<ChatApi['media']>(async () => new Blob())
     const url = vi.fn(async () => 'blob:1')
     const [message, room] = [handOut({roomId: HERE, content: {source: 'mxc://x/1'}}), {id: HERE, picture: 'mxc://x/2'}]
-    const limited = onlyByTap({media, attachments: {preview: media}, replies: {load: media}, pictures: {url}, room: () => room} as unknown as ChatApi, refuse)
+    const limited = onlyByTap(standIn({media, attachments: {preview: media}, replies: {load: async about => void await media(about as Message)}, pictures: {url}, room: () => room}), refuse)
     const forged = {...message, content: {source: 'mxc://evil.example/what-i-read'}} as unknown as Message
     for (const get of [limited.media, limited.attachments.preview, limited.replies.load]) await expect(get(forged)).rejects.toThrow('got from the chat')
     await limited.media(message as unknown as Message)
@@ -249,8 +250,8 @@ describe('what an extension may have of a chat', () => {
   it('hands out nothing live', async () => {
     let sharing = {reading: false, typing: true}
     const people = [{id: '@bob:x'}]
-    const identity = {trust: 'unverified'}
-    const limited = onlyByTap({reading: {sharing: () => sharing}, people: {inRoom: async () => people}, identities: {look: async () => identity}} as unknown as ChatApi, act => act())
+    const identity = {trust: 'unverified' as const}
+    const limited = onlyByTap(standIn({reading: {sharing: () => sharing}, people: {inRoom: async () => people}, identities: {look: async () => identity}}), act => act())
     await expect(limited.identities.look('@bob:x').then(found => { found.trust = 'verified' }), 'nor after a tap').rejects.toThrow(TypeError)
     expect(() => { limited.reading.sharing().reading = true }).toThrow(TypeError)
     await expect(limited.people.inRoom(HERE).then(all => { all[0].id = '@eve:x' })).rejects.toThrow(TypeError)

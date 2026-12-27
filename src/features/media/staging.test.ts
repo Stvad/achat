@@ -1,7 +1,8 @@
 import {expect, it, vi} from 'vitest'
 import type {OutgoingAttachment, PlaceIn} from '@/chat/api'
-import {mayInterrupt} from '@/app/stayOpen'
+import {mayInterrupt, unsentHere} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
+import {hide} from '../keptFile'
 import {createStaging} from './staging'
 
 const file = (name: string) => new File([name], name)
@@ -352,6 +353,22 @@ it.each(['sent', 'taken out', 'cleared'])('says so when a file isn’t on the de
   staging.clear('!a')
   await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
   expect(sent.length).toBe(how === 'sent' ? 3 : 0)
+})
+
+it('hands over only what isn’t on the device, for when achat can’t go on', async () => {
+  const {staging, device} = setUp()
+  void staging.add('!a', [file('kept')])
+  const [saving] = unsentHere.now()
+  expect(await saving()).toBeNull()
+  await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
+  device.fill()
+  const [secret, other] = [hide(new File(['abc'], 'lake.jpg', {type: 'image/jpeg'})), file('other')]
+  void staging.add('!a', [secret, other])
+  const handOvers = unsentHere.now()
+  expect(await Promise.all(handOvers.map(handOver => handOver()))).toEqual([{name: 'Hidden photo', file: secret}, {name: 'other', file: other}])
+  staging.clear('!a')
+  expect(await handOvers[0]()).toBeNull()
+  expect(unsentHere.now()).toEqual([])
 })
 
 it('says in the room list and in a closed room that a file waits which is too large to keep', async () => {

@@ -9,7 +9,7 @@ import {fieldsOf} from './raw'
 import {toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
-import {wordsFor} from './words'
+import {captionLine, wordsFor} from './words'
 
 /** What a room shows in the list about the last thing said there. */
 type Shown = Pick<RoomSummary, 'preview' | 'lastActivity'>
@@ -51,12 +51,12 @@ export const readRaw = (event: unknown, me: string) => {
 const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
     case 'message':
-    case 'gallery': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, html: content.html || null})}
+    case 'gallery': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, marked: false, html: content.html || null})}
     case 'cute': return {kind: 'text', body: content.body}
     case 'image':
     case 'video':
     case 'audio':
-    case 'file': return {kind: 'text', body: wordsFor({kind: `m.${content.kind}`, body: content.filename, caption: content.caption, voice: content.kind === 'audio' && content.voice, html: content.html})}
+    case 'file': return {kind: content.kind === 'audio' && content.voice ? 'voice' : content.kind, body: captionLine(content)}
     case 'location': return {kind: 'location', body: content.body}
     case 'sticker': return {kind: 'sticker', body: ''}
     case 'poll': return {kind: 'poll', body: content.poll.question}

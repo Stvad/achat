@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {searchSectionsFacet} from '@/app/extensionPoints'
-import type {ChatApi, SearchPage} from '@/chat/api'
+import type {SearchPage} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {searchMessagesFeature} from './searchMessages'
 
@@ -24,7 +25,7 @@ let messages = 1
 let known = true
 let version = 0
 const listeners = new Set<() => void>()
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -34,7 +35,7 @@ const chat = {
     index: () => (known ? {reach: 'everything', messages} : null),
     messages: () => new Promise<SearchPage>(answer => answers.push(answer)),
   },
-} as unknown as ChatApi
+})
 
 /** React runs effects at the end of an act, so what waits for one needs its own. */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(1000))

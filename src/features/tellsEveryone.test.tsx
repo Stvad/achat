@@ -4,9 +4,9 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageRenderersFacet} from '@/app/extensionPoints'
 import type {ChatApi, Mention, Message, OutgoingText, RoomPerson} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../shared/markdown'
-import {createDevice} from '@/chat/drafts.testing'
 import {Attach} from './media/Attach'
 import {stagingOf} from './media/staging'
 import {TellsEveryone} from './tellsEveryone'
@@ -28,10 +28,9 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 const runtime = resolveFacetRuntimeSync(textFeature)
-const chatWith = ({there = people as readonly object[], may = [ME] as readonly string[]} = {}) => ({
-  subscribe: () => () => {}, version: () => 0, ready: () => true,
+const chatWith = ({there = people as readonly object[], may = [ME] as readonly string[]} = {}) => standIn({
   people: {me: ME, inRoom: async () => there, watch: () => () => {}}, roomSettings: {mentionsEveryone: (text: OutgoingText) => toOutgoing(text).mentions_room, mayMentionEveryone: async (_: string, id = ME) => may.includes(id)},
-}) as unknown as ChatApi
+})
 
 const line = async (text: string, {before, mentions, ...rest}: {before?: string; mentions?: Mention[]} & Parameters<typeof chatWith>[0] = {}) => {
   const chat = chatWith(rest)
@@ -85,7 +84,7 @@ it('counts again when somebody comes or goes, and goes by the last count', async
 })
 
 it('says it about a caption too', async () => {
-  const chat = {...chatWith(), attachments: {refusal: async () => null, location: {look: async () => 'none'}}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn({...chatWith(), attachments: {refusal: async () => null, location: {look: async () => 'none'}}})
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Attach roomId="!r" /></AppProvider>))
   await act(async () => stagingOf(chat).add('!r', [new File(['x'], 'notes.txt')], {body: 'read this, @room'}))
   expect(page.querySelector('dialog [role=status]')?.textContent).toBe('@room notifies all 2 others here.')

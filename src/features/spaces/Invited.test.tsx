@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {Settled} from '@/app/settled'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Invited} from './Invited'
 
@@ -31,11 +31,10 @@ it.each(['Decline', 'Join'])('answers only one invitation when “%s” is tappe
     listeners.forEach(tell => tell())
     return id
   }
-  const [leave, join] = [vi.fn(answer), vi.fn(({address}: {address: string}) => answer(address))]
-  const chat = {
-    subscribe: (tell: () => void) => { listeners.add(tell); return () => listeners.delete(tell) }, version: () => version, ready: () => true,
-    spaces: {invitations: () => waiting.map(id => ({id, name: id}))}, joining: {invitation: async () => null, leave, join},
-  } as unknown as ChatApi
+  const [leave, join] = [vi.fn(async (id: string) => void await answer(id)), vi.fn(({address}: {address: string}) => answer(address))]
+  const chat = standIn({
+    subscribe: (tell: () => void) => { listeners.add(tell); return () => listeners.delete(tell) }, version: () => version, spaces: {invitations: () => waiting.map(id => ({id, name: id}))}, joining: {invitation: async () => ({from: null, known: false}), leave, join},
+  })
   const answered = () => leave.mock.calls.length + join.mock.calls.length
   const tap = () => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === label)!.click())
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))

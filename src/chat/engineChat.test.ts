@@ -126,7 +126,7 @@ describe('a thread that’s open', () => {
     /** By room, or by room and thread. */
     const subscriptions = new Map<string, number>()
     const closed = new Set<number>()
-    const refreshThread = vi.fn(() => new Promise(resolve => { setTimeout(() => resolve({added_reply: null, complete: true}), answerMs) }))
+    const refreshThread = vi.fn(() => new Promise(resolve => { setTimeout(() => resolve({added_reply: null, complete: true}), answerMs) })) // eslint-disable-line tests/no-waiting -- a server that’s slow, and the test that wants that lets the time pass itself
     const {engine, emit} = fakeEngine({
       account: {setReadReceipts: async () => null},
       timeline: {

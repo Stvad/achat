@@ -25,7 +25,7 @@ export type Recording =
   /** `unkept` when it isn't all on the device, so that it's gone if achat closes. */
   | {phase: 'recording'; levels: readonly number[]; unkept?: boolean}
   | {phase: 'finishing'; kept: number}
-  | {phase: 'sending'}
+  | {phase: 'sending'; recorded: Recorded}
   | {phase: 'review'; recorded: Recorded; error?: string; unkept?: boolean}
 
 export interface Recorder {
@@ -182,7 +182,11 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
 
   /** The page has the only copy of some of it. */
   const isOnlyHere = (roomId: string, kept: number, gone = () => {}) => {
-    const letClose = stayOpen({unsent: true})
+    const letClose = stayOpen({unsent: true, handOver: async () => {
+      await ended(roomId)
+      const state = of(roomId)
+      return 'recorded' in state && state.recorded.kept === kept ? {name: 'Voice message', file: state.recorded.file} : null
+    }})
     onlyHere.set(kept, () => {
       letClose()
       gone()
@@ -248,6 +252,12 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     if (of(roomId) === finishing) set(roomId, state) // or it was thrown away meanwhile
   }
 
+  /** Also when it began to end before, such as when the text box went. */
+  const ended = async (roomId: string) => {
+    await finish(roomId)
+    while (of(roomId).phase === 'finishing') await nextChange()
+  }
+
   const stop = () => {
     states.forEach((state, roomId) => state.phase === 'asking' && set(roomId, NONE))
     return active && finish(active.roomId)
@@ -294,7 +304,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const state = of(roomId)
       if (state.phase !== 'review' || state.recorded.kept !== asked) return
       const {file, durationMs, waveform, kept} = state.recorded
-      set(roomId, {phase: 'sending'})
+      set(roomId, {phase: 'sending', recorded: state.recorded})
       try {
         await attachments.send(roomId, {file, voice: {durationMs, waveform}, replyTo})
         answered?.()
@@ -313,8 +323,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     },
     carry: async (roomId, to, toRoomId) => {
       await loaded
-      await finish(roomId)
-      while (of(roomId).phase === 'finishing') await nextChange() // it began when the text box went
+      await ended(roomId)
       const state = of(roomId)
       if (state.phase !== 'review' || !(await to.take(toRoomId, state.recorded.raw, state.error)) || of(roomId) !== state) return
       forget(roomId, state.recorded.kept)

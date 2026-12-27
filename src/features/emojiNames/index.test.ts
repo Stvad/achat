@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ComposerSuggester, ComposerSuggestion} from '@/app/extensionPoints'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 
 let hasKeyboard: boolean
 let suggester: ComposerSuggester
@@ -15,7 +15,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const chatWith = (frequent: () => Promise<readonly string[]>, recent: readonly string[] | null = null) => ({reactions: {frequent, recent: () => recent}}) as unknown as ChatApi
+const chatWith = (frequent: () => Promise<readonly string[]>, recent: readonly string[] | null = null) => standIn({reactions: {frequent, recent: () => recent}})
 const nobody = chatWith(async () => [])
 const offers = async (text: string, chat = nobody): Promise<readonly ComposerSuggestion[]> => {
   const match = suggester.trigger.exec(text)
@@ -68,7 +68,7 @@ it('has those used most first, and never waits to hear which they are', async ()
 
 it('asks which they are once after each reaction, and not for each letter', async () => {
   let [recent, asked] = [['💙'], 0]
-  const chat = {reactions: {recent: () => recent, frequent: async () => { asked++; return recent[0] === '💙' ? ['💚'] : ['💛'] }}} as unknown as ChatApi
+  const chat = standIn({reactions: {recent: () => recent, frequent: async () => { asked++; return recent[0] === '💙' ? ['💚'] : ['💛'] }}})
   const first = async () => (await offers(':hear', chat))[0].text
   expect([await first(), await first(), await first(), asked]).toEqual(['💙', '💚', '💚', 1])
   recent = ['💛', '💙']

@@ -1,13 +1,14 @@
 import {act, useEffect} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {repliesFeature} from '@/features/replies'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, ThreadProvider, useJump} from './context'
 import {SECOND_TAP_MS} from './settled'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {Timeline} from './Timeline'
 
@@ -31,7 +32,7 @@ const load = (now: Message[]) => act(async () => {
   version++
   listeners.forEach(listener => listener())
 })
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -45,13 +46,12 @@ const chat = {
     if (!found) throw new Error('That message isn’t there any more.')
     return {id: found.id, around: null}
   }},
-  around: {here: null},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},
-  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
-} as unknown as ChatApi
-const inThread = {...chat, threads: {...chat.threads, here: '$1'}} as ChatApi
+  identities: {others: () => null}, replaced: {before: () => null},
+})
+const inThread = standIn({...chat, threads: {...chat.threads, here: '$1'}})
 
 const [HEIGHT, VIEW] = [50, 500]
 let page: HTMLElement
@@ -63,6 +63,7 @@ const topOf = (i: number) => whereIs(page.querySelector(`[data-event="$${i}"]`)!
 const isOnScreen = (i: number) => topOf(i) >= 0 && topOf(i) <= VIEW - HEIGHT
 
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   // Nothing is laid out here, so every message gets the same height.
@@ -112,7 +113,8 @@ const press = async (element: HTMLElement) => {
   await tellOfScroll()
 }
 const follow = (i: number) => press(page.querySelector<HTMLElement>(`[data-event="$${i}"] .quote`)!)
-const pause = () => act(() => new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)))
+/** Until a tap isn't the second half of a double tap any more. */
+const pause = () => passTime(SECOND_TAP_MS)
 
 it('after following a quote, the button leads back to the same place, and then to the newest message', async () => {
   await open()
@@ -125,7 +127,7 @@ it('after following a quote, the button leads back to the same place, and then t
   await press(button(BACK)!)
   expect(topOf(490)).toBe(before)
   expect(button(BACK)).toBeNull()
-  await pause()
+  pause()
   await press(button(NEWEST)!)
   expect(isOnScreen(499)).toBe(true)
   expect(button(NEWEST)).toBeNull()
@@ -139,7 +141,7 @@ it('leads back step by step after several', async () => {
   expect(isOnScreen(445)).toBe(true)
   await press(button(BACK)!)
   expect(topOf(460)).toBe(between)
-  await pause()
+  pause()
   await press(button(BACK)!)
   expect(isOnScreen(499)).toBe(true)
   expect(button(BACK) ?? button(NEWEST)).toBeNull()
@@ -195,6 +197,7 @@ it('the second half of a double tap doesn’t lead on to the newest message', as
   const before = topOf(490)
   await follow(490)
   await press(button(BACK)!)
+  passTime(HALF_TO_HALF_MS)
   await press(button(NEWEST)!)
   expect(topOf(490)).toBe(before)
 })
@@ -205,6 +208,7 @@ it('nor back by one step more', async () => {
   const between = topOf(460)
   await follow(460)
   await press(button(BACK)!)
+  passTime(HALF_TO_HALF_MS)
   await press(button(BACK)!)
   expect(topOf(460)).toBe(between)
 })

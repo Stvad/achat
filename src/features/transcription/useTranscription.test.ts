@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {microphone} from '../voice/microphone'
 import * as device from './device'
 import {openParakeet} from './parakeet'
@@ -19,7 +19,7 @@ let stop: () => void
 beforeEach(() => {
   vi.mocked(openParakeet).mockClear()
   dispose.mockClear()
-  stop = getReadyWhileRecording({} as ChatApi)
+  stop = getReadyWhileRecording(standIn())
 })
 afterEach(() => {
   stop()
@@ -41,9 +41,9 @@ it('leaves no model behind when the chat goes, or another takes its place', asyn
   dispose.mockClear()
   stop()
   expect(dispose).toHaveBeenCalledOnce()
-  stop = getReadyWhileRecording({} as ChatApi)
+  stop = getReadyWhileRecording(standIn())
   await record()
-  const second = getReadyWhileRecording({} as ChatApi)
+  const second = getReadyWhileRecording(standIn())
   stop()
   stop = second
   await record()

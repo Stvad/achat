@@ -2,10 +2,12 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
 import {actionsFacet} from '@/app/extensionPoints'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '@/app/settled.testing'
 import {Picture, Video} from './Picture'
 
 const file = (id: string, kind: string, spoiler: string | null) => ({
@@ -16,7 +18,7 @@ let page: HTMLElement
 let root: Root
 const preview = vi.fn(async () => new Blob(['x']))
 const media = vi.fn(() => new Promise<Blob>(() => {}))
-const chat = {subscribe: () => () => {}, version: () => 0, messages: () => [], threads: {here: null}, attachments: {preview, blur: () => null}, media} as unknown as ChatApi
+const chat = standIn({messages: () => [], attachments: {preview, blur: () => null}, media})
 const show = (message: Message) => act(async () => root.render(
   <AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}>{message.kind === 'm.video' ? <Video message={message} /> : <Picture message={message} />}</AppProvider>,
 ))
@@ -30,6 +32,7 @@ const goTo = (hash: string) => act(async () => {
   dispatchEvent(new HashChangeEvent('hashchange'))
 })
 beforeEach(async () => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
@@ -63,6 +66,7 @@ it('neither shows, loads nor names a photo that its sender hid, until someone ta
   expect(page.textContent).not.toContain('the end of the film')
   expect(button(), 'keeps the keyboard’s place').toBe(before)
   expect(location.hash, 'the first tap only shows it').toBe('#/room/!r%3Ax')
+  passTime(HALF_TO_HALF_MS)
   await tapAt(x)
   expect(location.hash, 'nor does the second half of a double tap open it').toBe('#/room/!r%3Ax')
   await tap()

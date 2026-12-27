@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Message} from './api'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -49,7 +49,9 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
 const goesOnIn = (id: unknown) => ({body: 'This room has been replaced', replacement_room: id})
 const after = (id: string) => ({room_id: id, event_id: '$last'})
 /** Everything that was asked has been answered by then. */
-const settle = () => new Promise(done => setTimeout(done, 250))
+const settle = () => vi.advanceTimersByTimeAsync(250)
+beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}))
+afterEach(() => void vi.useRealTimers())
 
 it('says where a closed room goes on, and who said so', async () => {
   const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})

@@ -2,7 +2,8 @@ import fc from 'fast-check'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import type {ComposerMode} from '@/app/composers'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {losesFormatting} from '@/chat/formatting'
 import {fuzz} from '@/fuzz.testing'
 import {plainToHtml, toOutgoing} from '../../shared/markdown'
@@ -58,7 +59,7 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const compose = vi.fn<(mode: ComposerMode) => void>()
   const ask = vi.fn(() => false)
   vi.stubGlobal('confirm', ask)
-  rewrite(EDIT, {message, chat: {changes: {losesFormatting}} as unknown as ChatApi, compose})
+  rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
   expect(ask.mock.calls.length, 'asks only if something would be lost').toBe(pieces.every(({isKept}) => isKept) ? 0 : 1)
   if (!compose.mock.lastCall) return
   const {text = '', mentions} = compose.mock.lastCall[0]
