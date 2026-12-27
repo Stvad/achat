@@ -62,7 +62,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await plainText(bob, roomId, 'a long story, '.repeat(60))
   const about = (await menuOf(page, 'a long story')).locator('.quote')
   const [warning, quote] = await Promise.all([about.getByText('Not encrypted').boundingBox(), about.boundingBox()])
-  assert.ok(warning.y + warning.height <= quote.y + quote.height && quote.height < 120, `The quote stays short, with its warning: ${JSON.stringify([warning, quote])}`)
+  assert.ok(warning.y + warning.height <= quote.y + quote.height && quote.height < 100, `The quote stays short, with its warning: ${JSON.stringify([warning, quote])}`)
   await shot('menu-warning')
   await page.keyboard.press('Escape')
   step('the menu says which message it’s for, with its warning')

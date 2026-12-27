@@ -1,10 +1,10 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {inWords} from '@/app/inWords'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {threadHref} from '@/app/route'
 import {When} from '@/app/When'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
+import {inWords} from '@/chat/words'
 import {useAttempt} from '../useAttempt'
 import {LastReply, Participants} from './Preview'
 

@@ -129,8 +129,9 @@ export interface ThreadSummary {
   /** The last message there, its words cut short. Null in the same case. */
   last: ThreadEnd | null
 }
-export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
-  voice: boolean
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'trustIssue'> {
+  /** What it says, or what it is. */
+  words: string
 }
 
 export interface Message {

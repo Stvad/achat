@@ -27,6 +27,8 @@ const show = async (of: Partial<Message>) => {
 
 it('says whose message it’s for, and what that says', async () => {
   expect((await show({})).textContent).toBe('Mikasee you at eight')
+  const dialog = document.querySelector('dialog')!
+  expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent, 'to a screen reader too').toBe('Mikasee you at eight')
   expect((await show({mine: true})).textContent).toBe('Yousee you at eight')
 })
 

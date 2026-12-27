@@ -1,9 +1,10 @@
+import {useId} from 'react'
 import type {Message} from '@/chat/api'
+import {inWords} from '@/chat/words'
 import {menuOf, useActions, usePlaceOf} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {Contributions} from './Boundary'
 import type {MessageMenuTop, Place} from './extensionPoints'
-import {inWords} from './inWords'
 import {QuoteWarning} from './QuoteWarning'
 import {showCombination, useKeysOf} from './shortcuts'
 
@@ -17,8 +18,8 @@ const afterClosing = ({open, show, compose, write, ...about}: Place<'message'>, 
 }
 
 /** Which message the menu is for, because it can lie over it. Only the shell draws this, as the message's own warning. */
-const About = ({message}: {message: Message}) => (
-  <div className="quote menu-about">
+const About = ({message, id}: {message: Message; id: string}) => (
+  <div id={id} className="quote menu-about">
     <b>{message.mine ? 'You' : message.senderName}</b>
     <span>{inWords(message)}</span>
     {message.trustIssue && <QuoteWarning issue={message.trustIssue} />}
@@ -30,6 +31,7 @@ export const MessageMenu = ({message, tops, onClose}: {
   tops: readonly MessageMenuTop[]
   onClose: () => void
 }) => {
+  const about = useId()
   const {at, start} = usePlaceOf(message)
   const actions = useActions('message')
   const keysOf = useKeysOf()
@@ -38,7 +40,7 @@ export const MessageMenu = ({message, tops, onClose}: {
     return keys && showCombination(keys)
   }
   return (
-    <ActionSheet label="Message options" onClose={onClose} top={close => <><About message={message} /><Contributions items={tops} props={{message, close}} /></>}
+    <ActionSheet label="Message options" describedBy={about} onClose={onClose} top={close => <><About message={message} id={about} /><Contributions items={tops} props={{message, close}} /></>}
       actions={menuOf(actions, at, close => afterClosing(start(), close)).map(action => ({...action, keys: shownKeysOf(action.id)}))} />
   )
 }

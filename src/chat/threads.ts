@@ -7,6 +7,7 @@ import {inTime} from './people'
 import type {ThreadNews} from './threadNews'
 import {possibleTime} from './time'
 import {placeOf} from './timeline'
+import {inWords} from './words'
 
 /** Which of a room's threads something is about. Null for the room itself. */
 export type ThreadIn = (roomId: string) => string | null
@@ -69,8 +70,7 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
 
 /** Enough for a line on a wide screen. */
 const END_CHARS = 200
-const toEnd = ({senderName, mine, kind, body, caption, trustIssue, attachment}: OwnMessage): ThreadEnd =>
-  ({senderName, mine, kind, body: body.slice(0, END_CHARS), caption: caption?.slice(0, END_CHARS) ?? null, trustIssue, voice: attachment?.voice ?? false})
+const toEnd = ({senderName, mine, trustIssue, ...said}: OwnMessage): ThreadEnd => ({senderName, mine, trustIssue, words: inWords(said).slice(0, END_CHARS)})
 
 /** The threads in what a room has loaded, by their first message. Counted here, because the engine's own count is
  *  missing for threads from further back. What's loaded goes up to the newest message, so with a thread's first one
