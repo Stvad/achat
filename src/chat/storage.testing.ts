@@ -1,4 +1,4 @@
-import {IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
+import {IDBDatabase, IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
 import {vi} from 'vitest'
 import type {Drafts} from './drafts'
 
@@ -9,6 +9,44 @@ export const emptyStorage = () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   localStorage.clear()
+  running.clear()
+  const {transaction} = IDBDatabase.prototype
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...given: Parameters<typeof transaction>) {
+    const made = transaction.apply(this, given)
+    if (made.mode === 'readwrite') running.add(made)
+    for (const end of ['complete', 'abort']) made.addEventListener(end, () => running.delete(made))
+    return made
+  })
+}
+const running = new Set<IDBTransaction>()
+
+/** How many pieces of files are on the device, whatever achat says. */
+export const stored = async (): Promise<number> => {
+  const opened = await new Promise<IDBDatabase>(resolve => {
+    const request = indexedDB.open('achat-drafts')
+    request.onsuccess = () => resolve(request.result)
+  })
+  return new Promise(resolve => {
+    const request = opened.transaction('pieces').objectStore('pieces').count()
+    request.onsuccess = () => {
+      opened.close()
+      resolve(request.result)
+    }
+  })
+}
+/** What achat remembers to delete. */
+export const notes = () => Object.keys(localStorage).filter(key => key.startsWith('achat.dropped'))
+
+/** The page ends, and its storage was slow: what wasn't finished never happens, and nothing more is written. */
+export const endPage = () => {
+  localStorage.removeItem('achat.drafts-owner')
+  running.forEach(transaction => {
+    try {
+      transaction.abort()
+    } catch {
+      // It was just finished.
+    }
+  })
 }
 
 /** achat's `drafts` as a page that was just opened has them. From then on, no earlier one can write. */
@@ -17,17 +55,19 @@ export const loadDrafts = async () => {
   return (await import('./drafts')).createDrafts
 }
 
-/** Undoes the writes that `fails` picks, each at most once: twice in a row is more than achat promises to survive. */
+/** Undoes the writes that `fails` picks, each at most once: twice in a row is more than achat promises to survive. Not so
+ *  for deleting, which can fail three times. */
 export const failNowAndThen = (fails: readonly boolean[]) => {
-  const failed = new Set<string>()
+  const failed = new Map<string, number>()
   let writes = 0
   for (const kind of ['put', 'delete'] as const) {
     const write = IDBObjectStore.prototype[kind] as (...given: unknown[]) => IDBRequest
     vi.spyOn(IDBObjectStore.prototype, kind).mockImplementation(function (this: IDBObjectStore, ...given: unknown[]) {
       const request = write.apply(this, given)
       const what = JSON.stringify([kind, given])
-      if (fails[writes++ % fails.length] && !failed.has(what)) {
-        failed.add(what)
+      const times = failed.get(what) ?? 0
+      if (fails[writes++ % fails.length] && times < (kind === 'put' ? 1 : 3)) {
+        failed.set(what, times + 1)
         this.transaction.abort()
       }
       return request
@@ -41,10 +81,11 @@ export const turn = () => new Promise(resolve => setImmediate(resolve))
 interface Heard {
   /** It's on the device now. */
   kept(id: number, piece: number): void
-  /** It was asked to go, and has gone. */
   dropping(id: number): void
-  dropped(id: number): void
 }
+/** What achat says when something couldn't be deleted. */
+export const LEFT_OVER = 'What was sent or thrown away couldn’t be deleted yet'
+
 /** The same drafts, which say what becomes of the files. With `slowly`, looking for those from before waits for `look`,
  *  once before it reads and once with what it found. */
 export const watchFiles = (real: Drafts, slowly: boolean, heard: Heard) => {
@@ -72,7 +113,7 @@ export const watchFiles = (real: Drafts, slowly: boolean, heard: Heard) => {
     keep: (part, place, id, value, piece = 0) => watched(real.files.keep(part, place, id, value, piece), isKept => isKept && heard.kept(id, piece)),
     drop: (part, place, id) => {
       heard.dropping(id)
-      return watched(real.files.drop(part, place, id), () => heard.dropped(id))
+      return watched(real.files.drop(part, place, id))
     },
   }}
   return {
@@ -83,8 +124,11 @@ export const watchFiles = (real: Drafts, slowly: boolean, heard: Heard) => {
       waiting.forEach(go => go())
     },
     isBusy: () => under.size > 0,
-    /** achat has closed. What's still under way may be done or not. */
-    close: () => { isClosed = true },
+    /** achat has closed. What's still under way is undone if `abruptly`, and otherwise done. */
+    close: (abruptly: boolean) => {
+      isClosed = true
+      if (abruptly) endPage()
+    },
   }
 }
 

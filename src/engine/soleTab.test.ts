@@ -3,11 +3,11 @@ import {claimTab as claim, replaceWorker, type Claim} from './soleTab'
 
 /** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
 const setUp = () => {
-  let held: {page: string; refuse(error: Error): void} | null = null
+  let held: {name: string; page: string; refuse(error: Error): void} | null = null
   const line: (() => void)[] = []
   const stub = {page: 'a', free: () => held === null, steals: 0}
-  const take = (page: string, hold: () => Promise<void>, resolve: () => void, refuse: (error: Error) => void) => {
-    const mine = held = {page, refuse}
+  const take = (name: string, page: string, hold: () => Promise<void>, resolve: () => void, refuse: (error: Error) => void) => {
+    const mine = held = {name, page, refuse}
     void hold().then(() => {
       if (held !== mine) return
       held = null
@@ -16,10 +16,10 @@ const setUp = () => {
     })
   }
   vi.stubGlobal('navigator', {locks: {
-    query: async () => ({held: held ? [{name: 'achat-client', clientId: held.page}] : []}),
-    request: (_name: string, {signal, steal}: {signal?: AbortSignal; steal?: boolean}, hold: () => Promise<void>) => new Promise<void>((resolve, refuse) => {
+    query: async () => ({held: held ? [{name: held.name, clientId: held.page}] : []}),
+    request: (name: string, {signal, steal}: {signal?: AbortSignal; steal?: boolean}, hold: () => Promise<void>) => new Promise<void>((resolve, refuse) => {
       const {page} = stub
-      const act = () => take(page, hold, resolve, refuse)
+      const act = () => take(name, page, hold, resolve, refuse)
       if (steal) {
         stub.steals++
         held?.refuse(new DOMException('stolen', 'AbortError'))
@@ -65,6 +65,15 @@ it('gives the claim up only after the engine has ended', async () => {
   expect(locks.free()).toBe(false)
   ended.resolve()
   expect(await next).toBeDefined()
+})
+
+it('knows that a claim it gave up isn’t held, also when the same tab claims again', async () => {
+  setUp()
+  const first = await claimTab(async () => {})
+  first.release()
+  const second = await claimTab(async () => {})
+  expect(await first.isHeld()).toBe(false)
+  expect(await second.isHeld()).toBe(true)
 })
 
 it('never takes the claim from a tab that is awake, however long its engine takes to end', async () => {
@@ -146,10 +155,79 @@ it('doesn’t trust an old answer about who has the claim', async () => {
 })
 
 it('ends the worker before it, even while that one’s page can do nothing', async () => {
-  setUp()
+  const browser = setUp()
   const replaced = vi.fn()
-  await replaceWorker(replaced)
+  const isPlaced = await replaceWorker(replaced)
+  expect(await isPlaced()).toBe(true)
   expect(replaced).not.toHaveBeenCalled()
+  browser.page = 'b'
   await replaceWorker(() => {})
+  expect(await isPlaced(), 'also before it hears of it').toBe(false)
   await vi.waitFor(() => expect(replaced).toHaveBeenCalledOnce())
+})
+
+it.each(['fails', 'never answers', 'names nobody', 'answers late, but nobody took its place'])('doesn’t take it for replaced when the browser can’t say: it %s', async how => {
+  vi.useFakeTimers()
+  const browser = setUp()
+  const real = navigator.locks.query
+  let isBroken = how !== 'answers late, but nobody took its place'
+  navigator.locks.query = () => {
+    if (!isBroken) return real()
+    if (how === 'names nobody') return Promise.resolve({held: []})
+    return how === 'fails' ? Promise.reject(new Error('no locks')) : new Promise(() => {})
+  }
+  const isPlaced = await replaceWorker(() => {})
+  const asked = isPlaced()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await asked).toBe(true)
+  // It can say later, and then that counts.
+  isBroken = false
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  const again = isPlaced()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await again).toBe(how === 'answers late, but nobody took its place' ? false : true)
+  vi.useRealTimers()
+})
+
+it('knows that it was replaced, also when the one that took its place is gone by then', async () => {
+  const browser = setUp()
+  const isPlaced = await replaceWorker(() => {})
+  expect(await isPlaced()).toBe(true)
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  const {query} = navigator.locks
+  navigator.locks.query = async () => ({held: []}) // that one was closed
+  expect(await isPlaced()).toBe(false)
+  navigator.locks.query = query
+})
+
+it('says no, and nothing about the browser, when nobody has a tab’s place any more', async () => {
+  setUp()
+  const mine = await claim(async () => {})
+  expect(await mine.isHeld()).toBe(true)
+  navigator.locks.query = async () => ({held: []})
+  expect(await mine.isHeld()).toBe(false)
+  navigator.locks.query = async () => { throw new Error('no locks') }
+  await expect(mine.isHeld()).rejects.toThrow('which tab')
+})
+
+it('asks once more after it was frozen, whatever it had been told before', async () => {
+  vi.useFakeTimers()
+  const browser = setUp()
+  const isPlaced = await replaceWorker(() => {})
+  const real = navigator.locks.query
+  let answer = () => {}
+  navigator.locks.query = () => new Promise(resolve => { answer = () => void real().then(resolve) })
+  const asked = isPlaced()
+  await vi.advanceTimersByTimeAsync(0)
+  // It freezes with the question open. Another takes its place, and then its time limit is over too.
+  vi.setSystemTime(Date.now() + 60_000)
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  navigator.locks.query = real
+  answer()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await asked).toBe(false)
+  vi.useRealTimers()
 })

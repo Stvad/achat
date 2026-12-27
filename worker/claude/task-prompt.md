@@ -127,6 +127,8 @@ Now the review, then ready, then GitHub's check:
   - It failed: find the job in the same list, and read `gh api repos/Stvad/achat/actions/jobs/<its id>/logs`, with `--allow-escape-sequences` if it asks for that.
   - It failed, and your change can't be the cause: merge the newest `main`, or push an empty commit, so that it runs again. Say in the description what failed.
 
+Once it's ready, don't merge `main` just because it has moved on: that ends a ✅ and starts all checks again, and everything is checked together with the newest `main` anyway before it goes live. Do it for a conflict, for a failed check as above, or when you're asked to.
+
 After fixing anything, test again as after merging `main`. Bring the description up to date, and the screenshots if it looks different now. Then push, and if it's ready already, wait for the new check.
 
 When the newest commit has passed, end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
