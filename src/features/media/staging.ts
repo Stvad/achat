@@ -1,6 +1,6 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
-import {keepFile, toFile} from '../keptFile'
+import {isHidden, keepFile, shownName, toFile} from '../keptFile'
 
 export interface Staged {
   id: number
@@ -80,7 +80,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** Done when it's known whether the server takes the file with this id. */
   const limits = new Map<number, Promise<void>>()
   const askLimit = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
-    const refused = await attachments.refusal(file)
+    const refused = await attachments.refusal(isHidden(file) ? new File([file], shownName(file)) : file) // it names the file
     if (!refused) return
     looks.get(id)?.stop.abort()
     update(roomId, id, {refused})
@@ -168,7 +168,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
   }
 
-  const listed = (items: readonly Staged[]) => items.map(({file}) => file.name).join(', ')
+  const listed = (items: readonly Staged[]) => items.map(({file}) => shownName(file)).join(', ')
   /** The newest sending of each room. An older one can have been cancelled. */
   const sendings = new Map<string, symbol>()
 
@@ -224,7 +224,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.length - 1
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
-          await attachments.send(roomId, {file, evenWithPlace, ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
           if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])

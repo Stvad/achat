@@ -4,7 +4,9 @@ import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, panelHref, roomHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {isText, mayGoInBox, mentionedIn} from '../messageActions'
+import {hide} from '../keptFile'
 import {useAttempt} from '../useAttempt'
+import {isMarked, nameOf} from './covered'
 import {stagingOf} from './staging'
 
 const KINDS = ['m.image', 'm.video', 'm.file']
@@ -55,11 +57,12 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   const pickForFile = (target: string) => void attempt(async () => {
     const blob = await chat.media(message)
     if (!wanted.current) return
-    void stagingOf(wholeChat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
+    const file = new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})
+    void stagingOf(wholeChat).add(target, [isMarked(message) ? hide(file) : file])
     // In place of this panel, so that going back leads to where the file came from.
     goInstead(roomHref(target))
   })
-  if (busy) return <p className="quiet pad" role="status">Loading {message.attachment!.filename}…</p>
+  if (busy) return <p className="quiet pad" role="status">Loading {isMarked(message) ? `the hidden ${nameOf(message)}` : message.attachment!.filename}…</p>
   return (
     <>
       {error && <p className="error pad" role="alert">{error}</p>}

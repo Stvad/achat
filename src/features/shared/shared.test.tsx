@@ -150,3 +150,21 @@ it('says more of a link than its site only while the chat shows it', async () =>
   expect(await names(`<span data-mx-spoiler>${link}</span>`)).toEqual(['example.org'])
   expect(await names('never mind')).toEqual(['example.org']) // edited, and the engine still lists it
 })
+
+it('neither shows nor loads a photo that its sender hid', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
+    observe() { this.report([{isIntersecting: true}]) }
+    disconnect() {}
+  })
+  const preview = vi.fn(async (item: SharedItem) => { throw new Error(item.id) })
+  Object.assign(chat, {threads: {here: null}, attachments: {preview, blur: () => null}})
+  const of = (id: number, kind: string, spoiler: string | null) => ({...photo(id), eventId: `$${id}`, roomId: '!r:x', kind, body: 'they-marry.jpg', senderName: 'Bea', attachment: {spoiler}}) as unknown as SharedItem
+  known = [of(3, 'm.image', null), of(2, 'm.image', 'the end of the film'), of(1, 'm.video', '')]
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List roomId="!r:x" kind="photos" /></AppProvider>))
+  expect(new Set(preview.mock.calls.map(([{id}]) => id))).toEqual(new Set(['$3'])) // which fails, and is tried again
+  const tiles = [...document.querySelectorAll('.tiles a')]
+  expect(tiles.map(tile => tile.getAttribute('aria-label')!.split(',')[0])).toEqual(['Photo from Bea', 'Hidden photo from Bea', 'Hidden video from Bea'])
+  expect(tiles[1].textContent).toContain('the end of the film')
+  expect(tiles[1].innerHTML).not.toContain('they-marry')
+})
