@@ -128,7 +128,8 @@ export const startGate = async homeserver => {
     const gone = Symbol('the page closed meanwhile')
     const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    const ended = new Promise(resolve => response.on('close', resolve))
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
