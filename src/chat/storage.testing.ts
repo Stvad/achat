@@ -87,3 +87,20 @@ export const watchFiles = (real: Drafts, slowly: boolean, heard: Heard) => {
     close: () => { isClosed = true },
   }
 }
+
+/** The browser's storage with room for so many characters. */
+export const storageOf = (room: number) => {
+  const space = {room}
+  const real = localStorage
+  const sizeOf = (key: string) => key.length + real.getItem(key)!.length
+  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => (...given: string[]) => {
+    const [key, value] = given
+    if (name === 'setItem') {
+      const more = key.length + value.length - (real.getItem(key) === null ? 0 : sizeOf(key))
+      // Browsers let it through if it's no longer than what it replaces.
+      if (more > 0 && Object.keys(real).reduce((sum, one) => sum + sizeOf(one), more) > space.room) throw new DOMException('full', 'QuotaExceededError')
+    }
+    return (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)
+  }}))
+  return space
+}

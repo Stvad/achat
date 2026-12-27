@@ -1,7 +1,7 @@
 import {IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createDrafts, forgetDrafts, hasDrafts} from './drafts'
-import {emptyStorage, loadDrafts} from './storage.testing'
+import {emptyStorage, loadDrafts, storageOf} from './storage.testing'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => {
@@ -177,4 +177,65 @@ it('says whether a file is on the device, so that its other copy isn’t deleted
   vi.restoreAllMocks()
   createDrafts('@me:x') // in another tab
   expect(await files.keep('files', '!a', 3, 'photo')).toBe(false)
+})
+
+it('says when text isn’t on the device, and keeps it once there’s room', () => {
+  storageOf(300)
+  const drafts = createDrafts('@me:x')
+  const heard = vi.fn(() => drafts.texts.areKept())
+  drafts.texts.subscribe(heard)
+  drafts.save('text', '!a', 'a'.repeat(150))
+  expect(drafts.texts.areKept()).toBe(true)
+  drafts.save('text', '!b', 'b'.repeat(150))
+  drafts.save('text', '!b', 'b'.repeat(151))
+  expect(heard.mock.results.map(({value}) => value as boolean)).toEqual([false])
+  drafts.save('caption', '!c', 'short')
+  expect(drafts.texts.areKept(), 'another one fits, but not all do').toBe(false)
+  drafts.save('text', '!a', null)
+  expect(heard.mock.results.map(({value}) => value as boolean)).toEqual([false, true])
+  expect(createDrafts('@me:x').saved('text')).toEqual(new Map([['!b', 'b'.repeat(151)]]))
+})
+
+it('doesn’t call text unkept that was sent meanwhile', () => {
+  storageOf(100)
+  const drafts = createDrafts('@me:x')
+  drafts.save('text', '!a', 'a'.repeat(150))
+  expect(drafts.texts.areKept()).toBe(false)
+  drafts.save('text', '!a', null)
+  expect(drafts.texts.areKept()).toBe(true)
+})
+
+it('keeps text although the device was full when achat opened', () => {
+  createDrafts('@me:x') // the last time
+  const space = storageOf(0)
+  const drafts = createDrafts('@me:x')
+  drafts.save('text', '!a', 'half')
+  expect(drafts.texts.areKept()).toBe(false)
+  space.room = 1000
+  drafts.save('text', '!a', 'half a word')
+  expect(drafts.texts.areKept()).toBe(true)
+  expect(drafts.saved('text').get('!a')).toBe('half a word')
+})
+
+it('says so when it may not keep anything, because there was no room for its name', async () => {
+  const space = storageOf(0)
+  const drafts = createDrafts('@me:x')
+  space.room = 1000
+  drafts.save('text', '!a', 'half')
+  expect(drafts.texts.areKept()).toBe(false)
+  await forgetDrafts()
+  drafts.save('text', '!a', 'it didn’t send')
+  expect(Object.keys(localStorage), 'nothing comes back after signing out').toEqual([])
+})
+
+it('says nothing in a tab that lost its place, or while signing out', async () => {
+  storageOf(1000)
+  const frozen = createDrafts('@me:x')
+  const drafts = createDrafts('@me:x')
+  frozen.save('text', '!a', 'a'.repeat(2000))
+  expect(frozen.texts.areKept()).toBe(true)
+  await forgetDrafts()
+  drafts.save('text', '!a', 'a'.repeat(2000))
+  expect(drafts.texts.areKept()).toBe(true)
+  expect(Object.keys(localStorage)).toEqual([])
 })

@@ -136,3 +136,17 @@ it('says so when something shared couldn’t be kept, and doesn’t offer an ear
   expect(page.querySelector('section')!.textContent).not.toContain('an earlier one')
   expect(page.querySelector('aside')!.textContent).toContain('an earlier one')
 })
+
+it('says so when something shared can’t be read any more, and offers an earlier one only after that', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  newest.set('text', 'an earlier one')
+  kept.set('/share/3', {getAll: () => { throw new Error('broken') }} as never)
+  await open()
+  expect(page.querySelector('section')!.textContent).toContain('can’t be read')
+  expect(page.querySelector('section')!.textContent).not.toContain('an earlier one')
+  expect(page.querySelector('aside')!.textContent).toContain('can’t be read')
+  expect(page.querySelector('aside')!.textContent).not.toContain('Choose a conversation')
+  await press('OK', 'aside')
+  expect([...kept.keys()]).toEqual(['/share/2'])
+  expect(page.querySelector('aside')!.textContent).toContain('an earlier one')
+})

@@ -24,6 +24,7 @@ const SendTo = ({argument}: {argument: string | null}) => {
   if (waiting === undefined || done) return null
   const [one] = waiting
   if (!one) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
+  if (one.isUnreadable) return <p className="error pad" role="alert">{UNREADABLE}</p>
   const {text, files} = one
   const pick = (roomId: string) => {
     setDone(true)
@@ -59,12 +60,14 @@ const SendTo = ({argument}: {argument: string | null}) => {
   )
 }
 
+const UNREADABLE = 'What you shared can’t be read any more. Share it again.'
 const nameOf = ({files, text}: Shared) => files.length ? files.map(({name}) => name).join(', ') : text
 
 /** For when the screen was left, by going back or for signing in elsewhere, or when something else was shared since. */
 const Waiting = () => {
   const [one, ...others] = useShared() ?? []
   if (!one) return null
+  if (one.isUnreadable) return <aside className="banner"><span>{UNREADABLE}</span><button className="chip" onClick={() => forget(one)}>OK</button></aside>
   return (
     <aside className="banner">
       <span>Something you shared hasn’t been sent yet: <span className="shared-name">{nameOf(one)}</span>{others.length > 0 && ` (and ${others.length} more)`}</span>

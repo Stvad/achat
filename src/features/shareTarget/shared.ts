@@ -4,6 +4,8 @@ export interface Shared {
   key: string
   text: string
   files: readonly File[]
+  /** It's there, but the browser can't read it any more. */
+  isUnreadable?: boolean
 }
 
 // public/sw.js puts each there, with the names of its parts from public/manifest.webmanifest.
@@ -37,7 +39,7 @@ const load = async (): Promise<readonly Shared[]> => {
       return null
     } catch (error) {
       console.warn('Something that was shared couldn’t be read', error)
-      return null
+      return {key: key.url, text: '', files: [], isUnreadable: true}
     }
   }))
   return all.filter(one => one !== null).reverse()

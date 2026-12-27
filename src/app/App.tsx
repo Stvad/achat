@@ -34,6 +34,7 @@ import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
+import {UnkeptNotice} from './UnkeptNotice'
 import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -130,6 +131,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
+        <UnkeptNotice chat={chat} />
         <nav>
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>

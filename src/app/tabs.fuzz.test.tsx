@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
+import {createDevice} from '@/chat/drafts.testing'
 import {isErasing} from '@/engine/device'
 import type {EngineReply, EngineRequest} from '@/engine/messages'
 import {fuzz} from '@/fuzz.testing'
@@ -19,7 +20,7 @@ vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.for
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
 vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
-  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}}),
+  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen()}),
 }))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))

@@ -126,6 +126,37 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   } else step('this build can’t record, so recordings aren’t tested here')
   await box().fill('my draft')
 
+  const unkept = () => page.getByText('What you’re writing isn’t kept on this device')
+  await page.evaluate(() => {
+    for (let more = 'x'.repeat(2 ** 24); more; ) {
+      try {
+        localStorage.setItem('filler', (localStorage.getItem('filler') ?? '') + more)
+      } catch {
+        more = more.slice(0, Math.floor(more.length / 2))
+      }
+    }
+  })
+  await page.reload()
+  await written('my draft')
+  assert.equal(await unkept().count(), 0, 'what was there is still kept')
+  await box().fill('my longer draft')
+  await unkept().waitFor()
+  await shot('text-not-kept', page)
+  await box().fill('my words')
+  await unkept().waitFor({state: 'detached'})
+  await page.reload()
+  await written('my words')
+  await chooseFiles(page, files[0])
+  await staging().getByLabel('Caption').fill('a caption that has no room, '.repeat(20))
+  await staging().getByText('What you’re writing isn’t kept on this device').waitFor()
+  await shot('caption-not-kept', page)
+  await page.evaluate(() => localStorage.removeItem('filler'))
+  await staging().getByLabel('Caption').fill('a caption that has room')
+  await unkept().first().waitFor({state: 'detached'})
+  await staging().press('Escape')
+  await box().fill('my draft')
+  step('on a device that is full, text says that it isn’t kept, until it is')
+
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
   await (await menuOf(page, 'bring cake')).getByRole('button', {name: 'Reply in a thread'}).click()

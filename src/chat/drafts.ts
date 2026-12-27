@@ -17,6 +17,11 @@ export interface Drafts {
   saved(part: string): ReadonlyMap<string, unknown>
   /** Done when this returns, so nothing is lost if the phone closes achat right then. Null forgets it. */
   save(part: string, place: string, value: unknown): void
+  texts: {
+    /** Whether everything given to `save` is on the device. Not if it has no room left. */
+    areKept(): boolean
+    subscribe(listener: () => void): () => void
+  }
   /** For what's too big for that, such as photos. It takes a moment to be on the device. */
   files: {
     /** What was there before, the oldest first: nothing with an id from this `newId`, however long the look
@@ -104,13 +109,34 @@ type PieceKey = [userId: string, part: string, place: string, id: number, piece:
 const startingWith = (...start: IDBValidKey[]) => IDBKeyRange.bound(start, [...start, []])
 
 export const createDrafts = (userId: string): Drafts => {
-  const me = String(Math.random())
+  /** As long as the last one, so it can take its place even on a full device. */
+  const me = crypto.randomUUID()
+  let claimed = true
   try {
     localStorage.setItem(OWNER, me)
   } catch (error) {
+    claimed = false
     console.warn('What isn’t sent yet can’t be kept', error)
   }
   const mayWrite = () => localStorage.getItem(OWNER) === me
+  /** Texts that aren't on the device, by their key there. */
+  const unkept = new Map<string, string>()
+  const textListeners = new Set<() => void>()
+  const write = (key: string, text: string | null) => {
+    if (!mayWrite()) {
+      if (claimed || text === null) unkept.delete(key) // another tab has it now, or it was deleted
+      else unkept.set(key, text)
+      return
+    }
+    try {
+      if (text === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, text)
+      unkept.delete(key)
+    } catch (error) {
+      console.warn('What isn’t sent yet couldn’t be kept', error)
+      unkept.set(key, text!)
+    }
+  }
   const change = async (act: (store: IDBObjectStore) => void): Promise<boolean> => {
     try {
       return await twice(async () => {
@@ -163,14 +189,18 @@ export const createDrafts = (userId: string): Drafts => {
       }))
     },
     save: (part, place, value) => {
-      if (!mayWrite()) return
+      const wereKept = unkept.size === 0
       const key = `${TEXT}${userId} ${part} ${place}`
-      try {
-        if (value === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, JSON.stringify(value))
-      } catch (error) {
-        console.warn('What isn’t sent yet couldn’t be kept', error)
-      }
+      write(key, value === null ? null : JSON.stringify(value))
+      if (!unkept.has(key)) unkept.forEach((text, other) => write(other, text)) // there may be room now
+      if (wereKept !== (unkept.size === 0)) textListeners.forEach(listener => listener())
+    },
+    texts: {
+      areKept: () => unkept.size === 0,
+      subscribe: listener => {
+        textListeners.add(listener)
+        return () => textListeners.delete(listener)
+      },
     },
     files: {
       all: async part => {

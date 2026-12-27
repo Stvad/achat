@@ -1,7 +1,8 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {emptyStorage, failNowAndThen, loadDrafts, turn} from './storage.testing'
+import {createDrafts} from './drafts'
+import {emptyStorage, failNowAndThen, loadDrafts, storageOf, turn} from './storage.testing'
 
 // Files that wait to be sent, on a device whose storage fails now and then, as Safari's does.
 
@@ -53,5 +54,38 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()
+    }
+  }))
+
+fuzz('says that text isn’t kept exactly while some of it isn’t', 300, fc.property(
+  fc.array(fc.oneof(
+    {weight: 4, arbitrary: fc.record({place: fc.constantFrom('!a', '!b', '!c'), length: fc.option(fc.nat(60))})},
+    {weight: 1, arbitrary: fc.record({room: fc.nat(300)})},
+  ), {size: 'max', maxLength: 20}), steps => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    localStorage.clear()
+    const space = storageOf(200)
+    vi.stubGlobal('indexedDB', {open: () => ({})}) // never answers, and isn't what this is about
+    try {
+      const {save, saved, texts} = createDrafts('@me:x')
+      const written = new Map<string, string>()
+      let areKept = true
+      texts.subscribe(() => { areKept = texts.areKept() })
+      for (const each of steps) {
+        if ('room' in each) {
+          space.room = each.room
+          continue
+        }
+        const text = each.length === null ? null : 'x'.repeat(each.length)
+        if (text === null) written.delete(each.place)
+        else written.set(each.place, text)
+        save('text', each.place, text)
+        const there = saved('text')
+        expect(areKept).toBe([...written].every(([place, one]) => there.get(place) === one))
+        expect([...there.keys()].filter(place => !written.has(place))).toEqual([])
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      warn.mockRestore()
     }
   }))

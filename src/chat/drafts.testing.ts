@@ -24,6 +24,7 @@ export const createDevice = () => {
         if (value === null) texts.delete(key)
         else texts.set(key, JSON.stringify(value))
       },
+      texts: {areKept: () => true, subscribe: () => () => {}},
       files: {
         all: async part => [...files.values()].filter(file => file.part === part && 0 in file.pieces && !made.has(file.id)),
         newId: () => {

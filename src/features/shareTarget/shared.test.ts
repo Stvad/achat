@@ -61,7 +61,7 @@ it('offers the rest when one can’t be read', async () => {
   const {shared, subscribeToShared} = await start()
   kept.set('/share/1', formOf({text: link})).set('/share/2', {getAll: () => { throw new Error('broken') }} as never)
   subscribeToShared(() => {})
-  await vi.waitFor(() => expect(shared()?.map(({key}) => key)).toEqual(['/share/1']))
+  await vi.waitFor(() => expect(shared()?.map(({key, isUnreadable}) => [key, !!isUnreadable])).toEqual([['/share/2', true], ['/share/1', false]]))
   vi.restoreAllMocks()
 })
 
