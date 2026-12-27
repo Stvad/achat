@@ -417,6 +417,11 @@ describe('what a program says in passing in a thread', () => {
     ['one can’t be read, and only its thread is known', {...loaded(root, one, knownThread), ...read('$one', 1)}],
     ['one can’t be read, which notifies whatever it is', {...loaded(root, one, locked(4)), ...read('$one', 1, 1)}],
     ['the server doesn’t say what the last one is', {room: [aside], roots: [listed]}],
+    ['one can’t be read, which notifies, in a thread that was never read', {...loaded(root, locked(4)), inbox: [notified('$locked', 4)]}],
+    ['what was read is a reaction, and a program wrote there', {...loaded(root, one, ...steps), ...read('$reaction', 3, 1)}],
+    ['what was read is a reaction, and the thread began before what’s loaded', {...loaded(aside, two), ...read('$reaction', 1)}],
+    ['what was read is a reaction, and one can’t be read', {...loaded(root, two, locked(5)), ...read('$reaction', 1)}],
+    ['what was read is a reaction, and the engine knows of more', {...loaded(root, two), ...read('$reaction', 2)}],
   ])('makes the number uncertain when %s', async (_, given) => {
     expect(await mayBeFewer(given)).toEqual([true, true, true])
   })
@@ -426,8 +431,16 @@ describe('what a program says in passing in a thread', () => {
     ['all of it is loaded, and it was never read', loaded(root, two, ...steps)],
     ['each of them notifies, which a step doesn’t', {...read('$one', 1, 1), inbox: [notified('$two', 4)]}],
     ['nothing is new', loaded(root, ...steps)],
+    ['what was read is a reaction, but all of the thread is here, and no program wrote there', {...loaded(root, one, two), ...read('$reaction', 1)}],
   ])('leaves the number certain when %s', async (_, given) => {
     expect(await mayBeFewer(given)).toEqual([false, false, false])
+  })
+
+  it('has no doubt about no number', async () => {
+    const newest = {event_id: '$two', own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 4}
+    const {chat} = await counted({...read('$one', 3, 1), inbox: [notified('$two', 4)], listed: {latest_event: newest}})
+    expect(chat.room(ROOM)).toMatchObject({newOnlyInThreads: 0, newInThreadsMayBeFewer: false})
+    expect(chat.threads.mayBeFewer(ROOM)).toBe(true)
   })
 
   it('says so too while the server hasn’t heard yet what was read here', async () => {

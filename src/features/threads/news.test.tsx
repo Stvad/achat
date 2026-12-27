@@ -2,9 +2,9 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {roomActionsFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, roomHref, threadHref} from '@/app/route'
-import type {ChatApi} from '@/chat/api'
+import type {ChatApi, Message, ThreadSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {threadsFeature} from '.'
@@ -31,5 +31,21 @@ it.each([
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><News roomId={ROOM} /></AppProvider>))
   const link = page.querySelector('a')!
   expect([link.getAttribute('aria-label'), link.getAttribute('href')]).toEqual([label, href])
+  await act(async () => root.unmount())
+})
+
+it.each([
+  ['how many are new', {unread: 3}, '3 new'],
+  ['no number if some may be steps', {unread: 3, mayBeFewer: true}, 'New'],
+  ['nothing if nothing is', {unread: 0}, undefined],
+])('the message that a thread is about says %s', async (_, news, badge) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const {Component: Replies} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
+  const thread: ThreadSummary = {replies: 4, lastAt: 1, mayBeFewer: false, failed: false, people: [], last: null, ...news}
+  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))
+  expect(page.querySelector('.badge')?.textContent).toBe(badge)
   await act(async () => root.unmount())
 })
