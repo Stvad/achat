@@ -1355,6 +1355,9 @@ it('tells which thread a message is in, loaded or not', async () => {
   expect(await where('$far', {'m.relates_to': {...relation, rel_type: 'm.replace'}})).toBeNull()
   expect(await where('$far', {'m.relates_to': {...relation, event_id: 7}})).toBeNull()
   expect(await where('$far', {'m.relates_to': null})).toBeNull()
+  const {chat, eventSource} = await setUp({...both})
+  eventSource.mockRejectedValue(new Error('no connection'))
+  expect(await chat.threads.of(ROOM, '$far'), 'not that it’s in the room').toBeUndefined()
 })
 
 it('lists a room’s threads, those too that only the server knows', async () => {

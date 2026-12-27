@@ -9,7 +9,8 @@ import {AppProvider} from './context'
 import {panelsFacet, roomLinesFacet} from './extensionPoints'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
-import {panelHref} from './route'
+import {arrivedHref, panelHref, readRoute, roomHref, threadHref, writeHref} from './route'
+import {takeFocus} from './shortcuts/focus'
 
 vi.mock('./Conversation', () => ({Conversation: ({covered}: {covered: boolean}) => <i data-covered={covered} />}))
 let isBeside: boolean
@@ -33,17 +34,17 @@ const nothing = () => () => {}
 /** One under another, and two under each other, which could never be closed. */
 const PAGES = [['photo', 'list'], ['list'], ['one', 'other'], ['other', 'one']].map(([id, under]) => panelsFacet.of({id, title: `The ${id}`, under, Component: () => null}))
 const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
-const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {threadId?: string | null; panel?: string | null} = {}) => {
+const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, argument = null, of: isIn = async () => null}: {threadId?: string | null; panel?: string | null; argument?: string | null; of?: ChatApi['threads']['of']} = {}) => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
   const chat = {
     subscribe: nothing, version: () => 0, ready: () => true, room: () => room, rooms: () => [room], drafts: createDevice().reopen(),
     roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null},
-    threads: {here: null, of: async () => null, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
+    threads: {here: null, of: isIn, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     replaced: {by: () => null, before: () => null},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} panel={panel} argument={argument} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
@@ -124,4 +125,19 @@ it('has lines under the header, but not for an invitation', async () => {
 it.each([['photo', 'Back to The list'], ['list', 'Back to the conversation'], ['one', 'Back to the conversation']])('says where the button of %s leads: %s', async (panel, label) => {
   await show({}, {panel})
   expect(page.querySelector('.panel .back')!.getAttribute('aria-label')).toBe(label)
+})
+
+it.each([
+  ['the room, as is known', writeHref('!r', null, '$e'), '$t', roomHref('!r'), true],
+  ['the thread that’s known', writeHref('!r', '$t', '$e'), null, threadHref('!r', '$t'), true],
+  ['the thread it finds', writeHref('!r', undefined, '$e'), '$t', threadHref('!r', '$t'), true],
+  ['the room, if it finds that it’s there', writeHref('!r', undefined, '$e'), null, roomHref('!r'), true],
+  ['the room without the cursor, if it can’t find out: what’s written could be for a thread', writeHref('!r', undefined, '$e'), undefined, roomHref('!r'), false],
+  ['where a message arrived, also without it', arrivedHref('!r', '$e'), '$t', threadHref('!r', '$t'), false],
+])('leads to %s', async (_, href, isIn, to, hasCursor) => {
+  takeFocus()
+  location.hash = href
+  await show({}, {...readRoute(href), of: async () => isIn})
+  await vi.waitFor(() => expect(location.hash).toBe(to))
+  expect(takeFocus()).toBe(hasCursor)
 })
