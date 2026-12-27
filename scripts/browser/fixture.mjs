@@ -45,7 +45,7 @@ export const serveApp = async homeserver => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname.startsWith('/push/')) {
-      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      const answer = await answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
       return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
     }
     if (refused && pathname.includes(refused)) {
