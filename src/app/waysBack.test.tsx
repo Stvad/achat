@@ -218,7 +218,6 @@ it('forgets the place when everything there was deleted', async () => {
   await open()
   await follow(490)
   await load([...lines(0, 485), ...lines(500, 560)])
-  await tellOfScroll()
   expect(isOnScreen(460)).toBe(true)
   expect(button(BACK)).toBeNull()
   expect(button(NEWEST)).not.toBeNull()

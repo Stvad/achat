@@ -187,7 +187,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (rest.length === 0) await chat.history.loadOlder(roomId)
   })
 
-  const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady)
+  const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, leaveFor, drawBackTo)
   const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.

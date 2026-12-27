@@ -67,21 +67,26 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     rested.current = {top: el.scrollTop, below: belowOf(el), height: el.clientHeight}
   }, [scroller])
 
+  /** The rows on screen. */
+  const here = useCallback((): Held[] => {
+    const {top: edge, bottom} = scroller.current!.getBoundingClientRect()
+    const {rows, first} = rowsAt(scroller.current!, edge)
+    const held: Held[] = []
+    for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
+      if (rows[i].getBoundingClientRect().top > bottom) break
+      held.push({element: rows[i], top: topOf(rows[i])})
+    }
+    return held
+  }, [scroller])
   const remember = useCallback(() => {
     // The browser moved the view because the rows were gone. Nobody scrolled.
     if (isLost()) return
     const el = scroller.current!
     atBottom.current = belowOf(el) < NEAR_BOTTOM_PX
-    const {top: edge, bottom} = el.getBoundingClientRect()
-    const {rows, first} = rowsAt(el, edge)
-    held.current = []
-    for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
-      if (rows[i].getBoundingClientRect().top > bottom) break
-      held.current.push({element: rows[i], top: topOf(rows[i])})
-    }
+    held.current = here()
     rest()
     setAway(!atBottom.current)
-  }, [scroller, isLost, rest])
+  }, [scroller, isLost, here, rest])
   /** For scroll events. They come a moment after the view was moved from here, and by then something may have grown:
    *  remembering that would take it for somebody scrolling away. */
   const onScroll = useCallback(() => {
@@ -162,9 +167,6 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     atBottom.current = true
     settle()
   }, [settle, letGo])
-
-  /** The rows on screen. */
-  const here = useCallback((): readonly Held[] => held.current, [])
 
   return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom, here}
 }
