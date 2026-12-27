@@ -85,7 +85,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       const {own, extensions, hear} = devices[device]
       const id = act === 'yes' || act === 'no' ? `${ROOM} poll` : ofOwn
       const before = own.whole().find(each => each.id === id)?.hash
-      const hash = own.list().find(each => each.id === id)?.hash
+      const shown = own.list().find(each => each.id === id)
       if (act === 'hear') hear(count)
       else if (act === 'wait') await wait(count)
       else if (act === 'refuse') refuses = !refuses
@@ -95,8 +95,8 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       } else if (act === 'yes') await extensions.turnOn(ROOM, carried(), `$${version}`)
       else if (act === 'no') extensions.turnOff(ROOM, carried())
       else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
-      else if (hash === undefined) continue
-      else if (act === 'on') own.turnOn(id, hash)
+      else if (!shown) continue
+      else if (act === 'on') own.turnOn(shown, shown.hash)
       else if (act === 'off') own.turnOff(id)
       else if (act === 'remove') own.remove(id)
       else own.setRooms(id, ['!a:x'])

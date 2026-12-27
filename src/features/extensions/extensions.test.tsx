@@ -168,6 +168,50 @@ it('says after a while that other devices don’t know, and lets nothing move du
   }
 })
 
+it('turns on nothing that came under the finger, which still sees the old code', async () => {
+  await showOwn()
+  await press('Turn off')
+  await press('Show its code')
+  const {id} = extensions.own.list()[0]
+  await happen('pointerdown')
+  await extensions.own.put({name: 'Links', source: sources.$2, rooms: null}, id)
+  extensions.own.turnOff(id)
+  await act(async () => {})
+  expect(page.querySelector('pre')!.textContent).toBe(sources.$1)
+  await press('Turn on')
+  expect(extensions.own.state(id).kind).toBe('off')
+  expect(page.querySelector('[role=alert]')!.textContent).toContain('changed meanwhile')
+  await happen('click')
+  await settle()
+})
+
+it('leaves each extension in its place, whichever is changed', async () => {
+  await showOwn()
+  await act(async () => extensions.own.put({name: 'Other', source: sources.$3, rooms: null}))
+  await settle()
+  const names = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
+  expect(names()).toEqual(['“Links”', '“Other”'])
+  await press('Turn off')
+  expect(extensions.own.list().map(({name}) => name), 'the list has the changed one last').toEqual(['Other', 'Links'])
+  expect(names()).toEqual(['“Links”', '“Other”'])
+})
+
+it('stays as it is during a tap, also when one starts to run', async () => {
+  await showOwn()
+  await press('Turn off')
+  const hasRun = vi.spyOn(extensions.own, 'hasRun').mockReturnValue(false)
+  await roomHas(...list) // draws it again
+  const before = page.textContent
+  expect(before).not.toContain('can go on until achat is opened again')
+  await happen('pointerdown')
+  hasRun.mockReturnValue(true)
+  await roomHas(...list)
+  expect(page.textContent).toBe(before)
+  await happen('click')
+  await settle()
+  expect(page.textContent).toContain('can go on until achat is opened again')
+})
+
 it('changes nothing in a conversation’s list during a tap', async () => {
   await happen('pointerdown')
   await roomHas(one('b', '$1'), one('a', '$3'))

@@ -5,6 +5,7 @@ import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
+import {useOrder} from './useOrder'
 import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
@@ -21,11 +22,12 @@ interface Shown {
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
-  const encrypted = useChatData(c => c.room(roomId)?.encrypted, [roomId])
+  const encrypted = useStill(useChatData(c => c.room(roomId)?.encrypted, [roomId]))
   const extensions = useExtensions()
   const [loaded, setShown] = useState<Shown | null>(null)
   const shown = useStill(loaded)
-  const [problem, setProblem] = useState('')
+  const [failure, setProblem] = useState('')
+  const problem = useStill(failure)
   const {busy, error, attempt} = useAttempt()
   const load = async () => {
     setProblem('')
@@ -40,7 +42,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
-  const state = useStill(extensions.state(roomId, hasNewer ? shown.extension : extension))
+  const {state, hasRun} = useStill({state: extensions.state(roomId, hasNewer ? shown.extension : extension), hasRun: extensions.hasRun(roomId, extension)})
   const isOn = !hasNewer && !OFF.includes(state.kind)
   /** Otherwise it's what the server has. */
   const isCopy = isOn && !!shown && shown.approved !== null
@@ -61,7 +63,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {description && <Claim title="What its author says">{description}</Claim>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
       <Notes state={state} />
-      {!isOn && extensions.hasRun(roomId, extension) && <StillRuns />}
+      {!isOn && hasRun && <StillRuns />}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
         {!shown.code.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
@@ -131,9 +133,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const {safe} = useExtensions()
   const carried = useStill(useCarried(roomId))
-  /** In the order they came here, so that a new one doesn't push another's buttons under a finger. */
-  const [order] = useState(() => new Set<string>())
-  carried.forEach(({id}) => order.add(id))
+  const inOrder = useOrder(carried)
   const [may, setMayChange] = useState(false)
   const mayChange = useStill(may)
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
@@ -145,10 +145,10 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
-      <Untold />
-      {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
+      {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
+      <Untold />
       <p className="quiet"><SafeStart safe={safe} /></p>
     </div>
   )

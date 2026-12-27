@@ -179,7 +179,7 @@ const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => vo
 
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
-  const room = useChatData(c => c.room(roomId), [roomId])
+  const room = useStill(useChatData(c => c.room(roomId), [roomId]))
   const panels = useFacet(panelsFacet)
   const [found, setFound] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const loaded = useStill(found) // below it is what leaves the room
