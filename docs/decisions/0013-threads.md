@@ -9,6 +9,7 @@ What's said in a thread shows only in the thread, apart from the start of its la
 | A new reply | The message it's about says "1 new", the room's header shows "Thread 1", and the room list counts it | The same for threads you follow |
 | Threads you have no part in | Counted too. In a small group, a reply you missed is worse than one you didn't need | Not announced |
 | Opening a room | At its own first unread message. Replies don't move it | The same |
+| Beginning a thread | It opens at once, with the message and the cursor in the text box, also without a connection. If something after that message can't be decrypted yet, it may be a reply, and then the thread waits for the server. | The same |
 | A notification, search result, quote, reminder or link to a reply | Opens the thread there | The same |
 | The message a thread is about is far back | The list of threads leads to it. While only one has something new, the header says "Thread" and opens it right away | "Threads" in the sidebar, for all rooms |
 | It was deleted | "This message was deleted" stays, with its replies | The same |
