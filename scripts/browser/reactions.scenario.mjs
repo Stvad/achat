@@ -99,6 +99,10 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   await until('the applause without a tone', () => reactions().includes('alice 👏'))
   step('a skin tone chosen once is used for every emoji that has one')
 
+  await chip('👏').hover()
+  await until('the names under the pointer', async () => /^bob-\S+, You$/.test(await chip('👏').getAttribute('title')))
+  step('a pointer over a reaction shows who it’s from')
+
   await pressLong(page, chip('👏'))
   const who = page.getByRole('dialog', {name: 'Who reacted'})
   await who.getByText(/👏\s*bob-\S+, You/).waitFor()

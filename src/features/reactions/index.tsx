@@ -32,20 +32,22 @@ const WhoReacted = ({message}: {message: Message}) => {
   )
 }
 
-const Chip = ({message, reaction: {key, count, mine}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
+const Chip = ({message, reaction: {key, count, mine}, title, onHold}: {message: Message; reaction: Reaction; title: string | undefined; onHold: () => void}) => {
   const chat = useChat()
   const hold = useHold(onHold)
   return (
-    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} title={title} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
   )
 }
 
 const Reactions = ({message}: {message: Message}) => {
   const [who, setWho] = useState(false)
+  const [hasMouse, setHasMouse] = useState(false)
+  const names = useNames(message.roomId, {wanted: hasMouse})
   if (message.reactions.length === 0) return null
   return (
-    <span className="reactions">
-      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} onHold={() => setWho(true)} />)}
+    <span className="reactions" onPointerEnter={({pointerType}) => setHasMouse(pointerType === 'mouse')}>
+      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} title={hasMouse ? names(reaction.by) : undefined} onHold={() => setWho(true)} />)}
       {who && <Sheet label="Who reacted" onClose={() => setWho(false)}>{() => <WhoReacted message={message} />}</Sheet>}
     </span>
   )
