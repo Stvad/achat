@@ -53,7 +53,7 @@ export const whyOver = ({reported, ended_because: ended}: Proposal, pull: Pull, 
     : !reported?.startsWith(`${pull.sha}-`) ? 'it has changed since'
     : state === 'failed' ? 'its checks failed'
     : state === 'conflict' ? 'it doesn’t fit with other changes made since'
-    : !reported.startsWith(keyOf(now)) ? 'its description or what merging it does has changed'
+    : !reported.startsWith(`${keyOf(now)}-`) ? (reported.startsWith([now.sha, now.changes, now.words.split('+')[0]].join('-')) ? 'an automatic review found something in it' : 'its description or what merging it does has changed')
     : changes && whyNoButton(changes) ? 'the button can no longer merge it'
     : null)
 

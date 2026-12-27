@@ -1051,7 +1051,7 @@ describe('going live', () => {
     await world.openPull({number: 13})
     await world.pushToMain('main-1')
     await world.nextMinute()
-    expect(world.rows('SELECT look_at FROM claude_proposals WHERE number = 13')).toEqual([{look_at: null}])
+    expect(world.rows('SELECT looked_at FROM claude_proposals WHERE number = 13')).toEqual([{looked_at: Date.now()}])
   })
 
   it('finds out by itself, when somebody deployed by hand', async () => {

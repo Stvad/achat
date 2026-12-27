@@ -95,6 +95,8 @@ describe('what reaches the session', () => {
     expect(world.briefs).toHaveLength(2)
     expect(world.briefs[1]).toMatchObject({request: '@Claude show the weekday', refers_to: [expect.stringMatching(/^\(by an automatic reviewer\) .*Keys can get lost/)], go_on: {pull_request: 12, now: expect.stringContaining('automatic reviewer')}})
     expect(asked()).toEqual([])
+    pass(1)
+    await news()
     await push('bbb')
     await world.finishChecks('success')
     expect(asked()[0].body).toContain('an automatic review found something in it')
@@ -117,6 +119,7 @@ describe('approving', () => {
     world.comments = [finding(1)]
     await world.finishChecks('success')
     expect([asked(), await shownOnPage(), world.merges]).toEqual([[], null, []])
+    await news(1)
     await push('bbb')
     await world.finishChecks('success')
     expect(asked()).toHaveLength(1)
@@ -158,7 +161,7 @@ describe('approving', () => {
     expect(await news()).toHaveLength(1)
     expect(world.last().body).toContain('An automatic review found something in this')
     expect(await shownOnPage()).toBeNull()
-    expect(await world.sign(page)).toContain('its session is looking into that')
+    expect(await world.sign(page)).toContain('its session has to look into that')
     expect(world.merges).toEqual([])
     await push('bbb')
     await world.finishChecks('success')
@@ -177,7 +180,7 @@ describe('approving', () => {
     await world.session({seen: 2, state: 'leaving'})
     pass(1)
     await look()
-    expect(asked()).toHaveLength(before.length + 1)
+    expect(asked().at(-1)!.id).not.toBe(before.at(-1)!.id)
   })
 
   it('that was given while the checks ran no longer counts, and the owner hears why', async () => {
@@ -265,18 +268,6 @@ describe('after two rounds', () => {
   })
 })
 
-it.each([['was started', []], ['couldn’t be started', [new Response('{}', {status: 429})]]])('leaves another reason to wait that was noted at the same moment, when a session %s', async (_, starts) => {
-  await world.session({state: 'leaving'})
-  world.starts = starts
-  world.comments = [finding(1)]
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (url === 'https://task.x/fire') world.rows("UPDATE claude_runs SET look_because = 'of something else' RETURNING id")
-    return world.fakeFetch(url, init)
-  })
-  await world.finishChecks('success')
-  expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'of something else'}])
-})
-
 it('leaves a conflict or failed checks as many tries as ever', async () => {
   for (const [id, sha] of [[1, 'bbb'], [2, 'ccc']] as const) {
     world.comments.push(finding(id))
@@ -322,4 +313,252 @@ it('never shows Codex’s own words in the chat', async () => {
   await push('bbb')
   await world.finishChecks('success')
   expect(world.bodies().join()).not.toContain('Secret')
+})
+
+const twoRounds = async () => {
+  for (const [id, sha] of [[1, 'bbb'], [2, 'ccc']] as const) {
+    world.comments.push(finding(id))
+    await world.finishChecks('success')
+    await news()
+    await push(sha)
+    pass(5)
+  }
+}
+const minutes = async (count: number) => { for (let minute = 0; minute < count; minute++) await world.nextMinute() }
+
+describe('a session that hasn’t heard of it yet', () => {
+  it('doesn’t count as done when its last words cross the finding', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    vi.setSystemTime(Date.now() + 3000)
+    await world.session({seen: 0, said: {id: 'done', text: 'It is done.'}})
+    await minutes(5)
+    expect(asked()).toEqual([])
+    await world.session({seen: 1})
+    await minutes(5)
+    expect(asked()).toEqual([])
+    await world.session({seen: 1, said: {id: 'after', text: 'That finding is wrong.'}})
+    await minutes(2)
+    expect(asked()).toHaveLength(1)
+    expect(asked()[0].body).toContain('nothing has been changed since')
+  })
+
+  it('and is told to stop leaves it to the owner, who hears that', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    pass(1)
+    await world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+    await look()
+    expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
+    expect(asked()[0].body).not.toContain('Details” in')
+  })
+
+  it('leaves it to the owner when it’s told to stop after it has heard, too', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    await news(1)
+    pass(1)
+    await world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+    await look()
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('and leaves has the owner asked within minutes, not an hour', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    pass(1)
+    await world.session({seen: 1, state: 'leaving'})
+    await minutes(2)
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('gets it after all when the database failed at the wrong moment', async () => {
+    world.comments = [finding(1)]
+    const {prepare} = world.env.DB
+    let isBroken = true
+    world.env.DB.prepare = sql => {
+      if (isBroken && sql.includes('INSERT INTO claude_follow_ups')) throw new Error('D1 is away')
+      return prepare(sql)
+    }
+    await world.finishChecks('success')
+    isBroken = false
+    expect(await news()).toEqual([])
+    await minutes(3)
+    expect(await news()).toHaveLength(1)
+  })
+
+  it('and never calls, though Anthropic may have started it, isn’t said to have dealt with it', async () => {
+    await world.session({state: 'leaving'})
+    world.starts = ['no answer']
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    pass(121)
+    await look()
+    expect(asked()).toHaveLength(1)
+    expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
+    expect(asked()[0].body).not.toContain('Details” in')
+    expect(world.briefs).toHaveLength(1)
+  })
+})
+
+describe('a finding that no session takes', () => {
+  it.each<[string, () => Promise<unknown>]>([
+    ['after two rounds', twoRounds],
+    ['after a stop', () => world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})],
+  ])('is said, and ends what the owner was asked before it came: %s', async (_, happen) => {
+    await happen()
+    await world.finishChecks('success')
+    const page = (await world.openPage())!
+    world.comments.push(finding(3))
+    await minutes(6)
+    expect(asked().at(-1)!.body).toContain('that nobody has looked into')
+    expect(await world.sign(page)).toContain('automatic review')
+    expect(world.merges).toEqual([])
+    expect((await shownOnPage())?.review).toContain('that nobody has looked into')
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it.each<[string, () => unknown]>([
+    ['Anthropic refuses', () => { world.starts = [new Response('{}', {status: 429})] }],
+    ['there are too many comments', () => { world.comments = Array.from({length: 100}, (_, i) => ({...finding(i), user: {id: 7, type: 'User', login: 'x'}})) }],
+  ])('ends an approval from before, which was given while the checks ran, when %s', async (_, happen) => {
+    await world.session({state: 'leaving'})
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    world.comments = [finding(1)]
+    happen()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.bodies().filter(body => body.startsWith('I haven’t merged it, because'))).toEqual([expect.stringContaining('because an automatic review found something in it')])
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('stays the owner’s to decide, though a session could be started again the next day', async () => {
+    await enter({dailyLimit: 1})
+    await world.session({state: 'leaving'})
+    world.pull!.mergeable = false
+    await look() // uses it up
+    pass(5)
+    await world.session({state: 'leaving'})
+    Object.assign(world.pull!, {mergeable: true, head: {...world.pull!.head, sha: 'bbb'}})
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    const before = asked()
+    expect(before.at(-1)!.body).toContain('that nobody has looked into')
+    pass(25 * 60)
+    await look()
+    await world.checkUp()
+    expect(asked()).toEqual(before)
+    expect(world.briefs).toHaveLength(2)
+  })
+})
+
+describe('a finding that’s handed over at the very moment of merging', () => {
+  /** Another look comes up at the first call that `isIt`. */
+  const meanwhile = (isIt: (url: string, init?: RequestInit) => boolean) => {
+    let hasCome = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!hasCome && isIt(url, init)) {
+        hasCome = true
+        world.comments.push(finding(1))
+        await look()
+      }
+      return world.fakeFetch(url, init)
+    })
+  }
+  const isPreview = (url: string, init?: RequestInit) => init?.method === 'POST' && url.endsWith('/merges')
+
+  it('keeps the owner’s signature from merging it', async () => {
+    await world.finishChecks('success')
+    const page = (await world.openPage())!
+    meanwhile(isPreview)
+    await world.sign(page)
+    expect(world.merges).toEqual([])
+  })
+
+  it('keeps an approval from before from merging it', async () => {
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    meanwhile(isPreview)
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+
+  it('keeps a plain request from merging', async () => {
+    await enter({ownerSkipsApproval: true})
+    meanwhile(isPreview)
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+})
+
+it('is found, too, when the owner signs before I’ve looked again', async () => {
+  await world.finishChecks('success')
+  const page = (await world.openPage())!
+  world.comments = [finding(1)]
+  expect(await world.sign(page)).toContain('automatic review')
+  expect(world.merges).toEqual([])
+  expect(await news()).toHaveLength(1)
+})
+
+it('is noticed within minutes also when main moves on right after asking', async () => {
+  await world.finishChecks('success')
+  pass(1)
+  await world.pushToMain('main-1')
+  await world.nextMinute()
+  world.comments = [finding(1)]
+  await minutes(6)
+  expect(await news()).toHaveLength(1)
+})
+
+it('doesn’t call a draft stuck that has just become one because of a finding', async () => {
+  world.comments = [finding(1)]
+  pass(4 * 60)
+  await world.session()
+  await world.finishChecks('success')
+  await world.session({seen: 1})
+  world.pull!.draft = true
+  pass(1)
+  await look()
+  expect(world.bodies().join()).not.toContain('Something may be stuck')
+})
+
+it('has failed checks looked into within minutes, too, when they come right after a finding', async () => {
+  world.comments = [finding(1)]
+  await world.finishChecks('success')
+  await news()
+  vi.setSystemTime(Date.now() + 20_000)
+  world.pull!.body = `${String(world.pull!.body)}\n\n## Details\nWrong.`
+  await world.finishChecks('failure')
+  await minutes(3)
+  expect(await news()).toHaveLength(2)
+})
+
+it('says why it waits also when somebody else asked, and after the owner has written', async () => {
+  world.comments = [finding(1)]
+  await world.finishChecks('success')
+  await news(1)
+  await world.write(OWNER, 'and in bold', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+  await push('bbb')
+  await world.finishChecks('success')
+  expect(asked()[0].body).toContain('an automatic review found something in it')
+})
+
+it('leaves the reviewer’s words out of what a later session is told of the conversation', async () => {
+  world.comments = [finding(1, {title: 'Secret title'})]
+  await world.finishChecks('success')
+  await world.session({seen: 1, state: 'leaving'})
+  await world.write(OWNER, '@Claude and in bold', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+  expect(world.rawBriefs).toHaveLength(2)
+  expect(world.rawBriefs[1]).not.toContain('Secret title')
+})
+
+it('takes no time over what a stranger wrote, however long it is', async () => {
+  world.comments = Array.from({length: 20}, (_, i) => ({...finding(i), user: {id: 7, type: 'User', login: 'x'}, body: `**<sub><sub>![P1 Badge](x)</sub></sub>${' '.repeat(65_000)}x`}))
+  const before = performance.now()
+  await world.finishChecks('success')
+  expect(performance.now() - before).toBeLessThan(1000)
+  expect(asked()).toHaveLength(1)
+  expect(asked()[0].body).toContain('more comments on GitHub than I read')
 })

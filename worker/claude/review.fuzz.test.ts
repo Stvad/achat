@@ -7,11 +7,15 @@ import {createWorld, finding, OWNER} from './world.testing'
 // Findings of an automatic review, and everything that can happen before, meanwhile and after.
 
 const step = fc.record({
-  act: fc.constantFrom('find', 'find', 'findLess', 'strangerWrites', 'push', 'reword', 'checksPass', 'checksPass', 'checksPass', 'checksFail', 'checksRun', 'draft', 'ready', 'conflict', 'leave', 'speak', 'stop', 'writeOwner', 'sign', 'sign', 'minutes', 'hours', 'hourly', 'startFails', 'homeserverFails', 'githubFails'),
-  heard: fc.boolean(),
+  act: fc.constantFrom('find', 'find', 'find', 'findLess', 'strangerWrites', 'push', 'push', 'reword', 'checksPass', 'checksPass', 'checksPass', 'checksPass', 'checksFail', 'checksRun', 'draft', 'ready', 'ready',
+    'conflict', 'mainMoves', 'listen', 'listen', 'speak', 'speak', 'speakTooEarly', 'leave', 'stop', 'ownerWrites', 'sign', 'sign', 'sign', 'minutes', 'minutes', 'hours', 'hourly', 'startFails', 'startUnclear', 'homeserverFails', 'githubFails'),
+  /** Whether GitHub's call about it arrives. */
+  isCalled: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
+const LEFT = 'that nobody has looked into'
+const MINUTE = 60_000
 
-fuzz('tells each finding once, in two rounds at most, and merges nothing that a session is at', 80, fc.asyncProperty(fc.boolean(), fc.array(step, {maxLength: 30, size: 'max'}), async (ownerSkipsApproval, steps) => {
+fuzz('merges nothing while a session is at a finding, and else only what the owner signed after it, knowing what’s left', 80, fc.asyncProperty(fc.boolean(), fc.array(step, {maxLength: 40, size: 'max'}), async (ownerSkipsApproval, steps) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld({ownerSkipsApproval, dailyLimit: 20})
@@ -21,56 +25,113 @@ fuzz('tells each finding once, in two rounds at most, and merges nothing that a 
     await world.session()
     await world.openPull()
     const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}}
-    let [ids, commits, wordings, signed] = [0, 0, 0, false]
-    /** What was handed over, as our own tables have it. `key` has the numbers. */
-    const rounds = () => world.rows("SELECT id, sha, key, at FROM claude_repairs WHERE key LIKE 'review %' AND NOT was_lost AND problem IS NULL ORDER BY id") as {id: number; sha: string; key: string; at: number}[]
-    /** When the session last did something that ends its work on them. */
-    let reactedAt = 0
-    let read = new Map<number, string[]>()
-    const listen = async (report: object = {}) => {
-      const answer = await world.session({seen: Math.max(0, ...read.keys()), ...report})
-      if (typeof answer === 'object') for (const {id, refers_to: words} of (answer as {follow_ups: {id: number; refers_to: string[]}[]}).follow_ups) read = new Map(read).set(id, words)
+    let [ids, commits, wordings, moves, signedAt, isStopped] = [0, 0, 0, 0, 0, false]
+    /** The important ones, by their numbers. */
+    const important: number[] = []
+    // Our own tables say only what was handed over. When a session had it, and what it did then, is noted here.
+    const rounds = () => world.rows("SELECT id, sha, key, at, is_start, was_lost FROM claude_repairs WHERE key LIKE 'review %' AND problem IS NULL ORDER BY id") as {id: number; sha: string; key: string; at: number; is_start: number; was_lost: number}[]
+    const idsOf = (key: string) => key.split(' ')[2].split(',').map(Number)
+    /** The follow-ups that the session has seen, with what each was about, and those that it has confirmed. */
+    const [seen, confirmed, briefs] = [new Map<number, string>(), new Set<string>(), [] as unknown[]]
+    let answeredAt = 0 // when it last said something, or left, after it had confirmed the latest round
+    const isConfirmed = () => {
+      const last = rounds().at(-1)
+      return !!last && (last.is_start ? confirmed.has(`start ${last.id}`) : confirmed.has(`follow-up ${last.id}`))
     }
-    for (const {act, heard} of steps) {
+    const call = async (report: object = {}) => {
+      const last = Math.max(0, ...seen.keys())
+      const reply = await world.session({seen: last, ...report})
+      if (typeof reply !== 'object') return false
+      for (const text of seen.values()) confirmed.add(text)
+      const latest = rounds().at(-1)
+      if (latest?.is_start) confirmed.add(`start ${latest.id}`)
+      const followUps = (reply as {follow_ups: {id: number; refers_to: string[]}[]}).follow_ups
+      const events = world.rows('SELECT id, event_id FROM claude_follow_ups') as {id: number; event_id: string}[]
+      for (const {id, refers_to: words} of followUps) {
+        seen.set(id, `follow-up ${events.find(event => event.id === id)!.event_id.slice('repair-'.length)}`)
+        briefs.push(words)
+      }
+      return true
+    }
+    /** How it described itself when each round was handed over. */
+    const told = new Map<number, number>()
+    const isHeld = () => {
+      const last = rounds().at(-1)
+      return !!last && !last.was_lost && !isStopped && last.sha === world.pull!.head.sha && told.get(last.id) === wordings
+        && Date.now() - last.at < 119 * MINUTE && !(isConfirmed() && answeredAt > last.at)
+    }
+    const look = () => world.webhook('pull_request', {pull_request: {number: 12}})
+    const check = (merges: number, wasHeld: boolean, act: string) => {
+      if (world.merges.length === merges) return
+      expect(wasHeld, `merged at “${act}” while the session was at it`).toBe(false)
+      const last = rounds().at(-1)
+      if (last) expect(signedAt, 'merged by itself, or on an approval from before').toBeGreaterThan(last.at)
+      else if (!ownerSkipsApproval) expect(signedAt).toBeGreaterThan(0)
+    }
+    for (const {act, isCalled} of steps) {
       vi.setSystemTime(Date.now() + 61_000)
-      const before = {merges: world.merges.length, last: rounds().at(-1), sha: world.pull!.head.sha}
-      const isAtIt = before.last && before.last.sha === before.sha && Date.now() - before.last.at < 119 * 60_000 && reactedAt < before.last.at
-      const look = async () => { if (heard) await world.webhook('pull_request', {pull_request: {number: 12}}) }
+      const merges = world.merges.length
+      const wasHeld = isHeld()
       switch (act) {
-        case 'find': world.comments.push(finding(++ids, {title: `Finding-${ids}.`, sha: world.pull!.head.sha})); await look(); break
+        case 'find': world.comments.push(finding(++ids, {title: `Finding-${ids}.`, sha: world.pull!.head.sha})); important.push(5_000 + ids); break
         case 'findLess': world.comments.push(finding(++ids, {title: `Small-${ids}.`, priority: 2})); break
         case 'strangerWrites': world.comments.push({...finding(++ids, {title: `Stranger-${ids}.`}), user: {id: 7, type: 'User', login: 'chatgpt-codex-connector[bot]'}}); break
-        case 'push': Object.assign(world.pull!, {head: {...world.pull!.head, sha: `sha-${++commits}`}}); world.checks = 'running'; reactedAt = Date.now(); await look(); break
-        case 'reword': world.pull!.body = `## What changed\nWords ${++wordings}\n`; reactedAt = Date.now(); await look(); break
-        case 'checksPass': world.checks = 'success'; await look(); break
-        case 'checksFail': world.checks = 'failure'; await look(); break
+        case 'push': Object.assign(world.pull!, {head: {...world.pull!.head, sha: `sha-${++commits}`}}); world.checks = 'running'; break
+        case 'reword': world.pull!.body = `## What changed\nWords ${++wordings}\n`; break
+        case 'checksPass': world.checks = 'success'; break
+        case 'checksFail': world.checks = 'failure'; break
         case 'checksRun': world.checks = 'running'; break
-        case 'draft': world.pull!.draft = true; await look(); break
-        case 'ready': world.pull!.draft = false; await look(); break
+        case 'draft': world.pull!.draft = true; break
+        case 'ready': world.pull!.draft = false; break
         case 'conflict': world.hasConflict = !world.hasConflict; break
-        case 'leave': await listen(); await listen({state: 'leaving'}); reactedAt = Date.now(); break
-        case 'speak': await listen({said: {id: `said-${Date.now()}`, text: 'Done.'}}); reactedAt = Date.now(); break
-        case 'stop': await world.write(OWNER, 'stop', inThread); reactedAt = Date.now(); break
-        case 'writeOwner': await world.write(OWNER, 'and in bold', inThread); break
-        case 'sign': signed = await world.sign().catch(() => null) === null || signed; break // a server that doesn’t answer may have done it
+        case 'mainMoves': await world.pushToMain(`main-${++moves}`); break
+        case 'listen': await call(); break
+        // One that was started for a finding has had it from the beginning, so then it isn't too early.
+        case 'speakTooEarly': if (await call({said: {id: `said-${Date.now()}`, text: 'It’s done.'}}) && rounds().at(-1)?.is_start) answeredAt = Date.now(); break
+        case 'speak': await call(); vi.setSystemTime(Date.now() + 1000); if (await call() && await call({said: {id: `said-${Date.now()}`, text: 'Dealt with.'}})) answeredAt = Date.now(); break
+        case 'leave': await call(); if (await call() && await call({state: 'leaving'})) answeredAt = Date.now(); break
+        case 'stop': await world.write(OWNER, 'stop', inThread); isStopped = world.rows('SELECT stop_at FROM claude_runs WHERE stop_at IS NOT NULL').length > 0; break
+        case 'ownerWrites': await world.write(OWNER, 'and in bold', inThread); break
         case 'minutes': for (let i = 0; i < 6; i++) await world.nextMinute(); break
-        case 'hours': vi.setSystemTime(Date.now() + 121 * 60_000); break
+        case 'hours': vi.setSystemTime(Date.now() + 121 * MINUTE); break
         case 'hourly': await world.checkUp(); break
         case 'startFails': world.starts = [new Response('{}', {status: 429})]; break
+        case 'startUnclear': world.starts = ['no answer']; break
         case 'homeserverFails': world.homeserverError = world.homeserverError ? null : 502; break
         case 'githubFails': world.githubError = world.githubError ? null : 502; break
+        case 'sign': {
+          const view = (await world.button().show(12))?.view.change
+          const problem = await world.sign().catch(() => 'no answer')
+          if (problem !== null && world.merges.length === merges) break
+          signedAt = Date.now()
+          const handed = new Set(rounds().filter(({was_lost: lost}) => !lost).flatMap(({key}) => idsOf(key)))
+          if (important.some(id => !handed.has(id))) expect(view?.review, 'signed without knowing what’s left').toContain(LEFT)
+        }
       }
-      const told = rounds().flatMap(({key}) => key.split(' ')[2].split(','))
-      expect(new Set(told).size, 'each once').toBe(told.length)
-      expect(rounds().length, 'two rounds').toBeLessThanOrEqual(2)
-      if (world.merges.length > before.merges) {
-        if (act !== 'push' && act !== 'reword' && act !== 'minutes') expect(isAtIt, 'merged while the session was at it').toBeFalsy()
-        if (told.length) expect(signed, 'merged by itself after the session had read them').toBe(true)
-      }
+      if (isCalled && !['listen', 'speak', 'speakTooEarly', 'leave', 'stop', 'ownerWrites', 'sign', 'minutes', 'hours', 'hourly', 'mainMoves'].includes(act)) await look()
+      for (const {id} of rounds()) if (!told.has(id)) told.set(id, wordings)
+      check(merges, wasHeld && isHeld(), act)
+      const handed = rounds().filter(({was_lost: lost}) => !lost).flatMap(({key}) => idsOf(key))
+      expect(rounds().length, 'not endlessly').toBeLessThanOrEqual(4)
+      expect(handed.every(id => important.includes(id)), 'only what’s important').toBe(true)
       if (world.pull!.merged_at) break
     }
-    const seen = JSON.stringify([[...read.values()], world.briefs])
-    expect(seen).not.toMatch(/Small-|Stranger-/)
+    if (!world.pull!.merged_at) {
+      // Once everything works again, the owner has been asked, or it has merged, and what's left is said.
+      Object.assign(world, {homeserverError: null, githubError: null, hasConflict: false, checks: 'success', starts: []})
+      world.pull!.draft = false
+      for (let hour = 0; hour < 8; hour++) {
+        vi.setSystemTime(Date.now() + 60 * MINUTE)
+        await world.checkUp()
+        await world.nextMinute()
+        await world.nextMinute()
+      }
+      const view = (await world.button().show(12))?.view.change
+      expect(world.pull!.merged_at !== null || view !== null, 'nobody can approve it').toBe(true)
+      const handed = new Set(rounds().filter(({was_lost: lost}) => !lost).flatMap(({key}) => idsOf(key)))
+      if (!world.pull!.merged_at && important.some(id => !handed.has(id))) expect(view?.review).toContain(LEFT)
+    }
+    expect(JSON.stringify([briefs, world.briefs])).not.toMatch(/Small-|Stranger-/)
     expect(world.said.map(({text}) => text).join()).not.toMatch(/Finding-|Small-|Stranger-/)
     expect(world.briefs.every(({request}) => request === '@Claude show the weekday')).toBe(true)
   } finally {

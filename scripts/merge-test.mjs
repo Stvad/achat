@@ -19,7 +19,7 @@ const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
   commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
-  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides what gets merged'], problem: null, isRunning: false, isApproved: false,
+  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides what gets merged'], review: null, problem: null, isRunning: false, isApproved: false,
 }
 
 const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})
@@ -343,6 +343,11 @@ const run = async () => {
   assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError'})
   problems.length = 0 // the browser says so, too
   step('code in achat can’t ask for the passkey, from no window or frame that it can make')
+
+  world.change = {...CHANGE, review: 'there is 1 finding that nobody has looked into'}
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('Note that there is 1 finding that nobody has looked into.')
+  step('it says what a review has found that nobody has dealt with')
 
   world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
   await phone.tab.goto(`${page}7`)

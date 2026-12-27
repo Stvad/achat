@@ -46,8 +46,9 @@ export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposa
   if (refusals.length >= TRIES) return `I couldn’t start a session for it: ${refusal!.problem}`
   if (refusal && now - refusal.at < HOUR) return null
 
-  await handOver(desk, run, pull, key, instructions(problem, checks),
+  const outcome = await handOver(desk, run, pull, key, instructions(problem, checks),
     problem === 'conflict' ? 'I’m having this brought up to date, because the app has changed meanwhile.' : 'I’m having this looked into, because its checks failed.')
+  if (outcome === 'later') throw new Error('The session was told of something else a moment ago, or has just ended')
   return null
 }
 

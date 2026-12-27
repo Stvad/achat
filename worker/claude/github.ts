@@ -86,9 +86,11 @@ const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
 /** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Names can be taken by others. */
-const CODEX = 199175422
+const REVIEWER = 199175422
 /** How it begins what it takes for important. What follows on that line is the title. */
-const IMPORTANT = /^\*\*<sub><sub>!\[P[01] Badge\]\([^)\s]*\)<\/sub><\/sub>\s*(.+?)\*\*\s*/
+const IMPORTANT = /^\*\*<sub><sub>!\[P[01] Badge\]\([^)\s]*\)<\/sub><\/sub>[ \t]*(\S.*?)\*\*\s*/
+/** Of all comments, as text. Reading more would take longer than we're given. */
+const MAX_COMMENTS = 1_000_000
 const PREVIEWS = 'claude-preview/'
 const MANY_MINUTES = 15 * 60 * 1000
 
@@ -233,15 +235,22 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const failed = latest?.status === 'completed'
       return !latest || (failed && ['success', 'skipped'].includes(text(latest.conclusion))) ? null : {sha: text(latest.head_sha), url: text(latest.html_url), failed}
     })()),
-    // By the commit it looked at, `original_commit_id`: the other one moves along with what's pushed.
     findings: async number => {
-      const comments = list(await read(`pulls/${number}/comments?sort=created&direction=asc&per_page=100`))
-      return comments.length >= 100 ? null : comments.flatMap(comment => {
+      const path = `pulls/${number}/comments?sort=created&direction=asc&per_page=100`
+      const response = await call(path)
+      if (!response.ok) throw failure(path, response.status)
+      const answer = await response.text()
+      const comments = answer.length > MAX_COMMENTS ? null : list(JSON.parse(answer))
+      if (!comments || comments.length >= 100) return null
+      return comments.flatMap(comment => {
         const {id, type} = fields(comment.user)
-        const [start, title] = IMPORTANT.exec(text(comment.body)) ?? []
-        if (id !== CODEX || type !== 'Bot' || comment.in_reply_to_id || !start || !Number.isSafeInteger(comment.id)) return []
+        if (id !== REVIEWER || type !== 'Bot' || comment.in_reply_to_id || !Number.isSafeInteger(comment.id)) return []
+        const body = text(comment.body)
+        const [start, title] = IMPORTANT.exec(body) ?? []
+        if (!start) return []
         const [line] = [comment.original_line, comment.line].filter(Number.isSafeInteger) as number[]
-        const words = `${title}\n\n${text(comment.body).slice(start.length).replace(/<!--[^]*?(-->|$)/g, '').trim().replace(/\n+Useful\? React with [^\n]*$/, '')}`
+        const words = `${title}\n\n${body.slice(start.length)}`.replace(/<!--[^]*?(-->|$)/g, '').replaceAll('<!--', '').replace(/\nUseful\? React with [^\n]*\s*$/, '').trim()
+        // By the commit it looked at: `commit_id` moves along with what's pushed.
         return [{id: comment.id as number, sha: text(comment.original_commit_id), path: text(comment.path), line: line ?? null, words}]
       })
     },

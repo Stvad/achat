@@ -3,7 +3,7 @@ import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, WORDLESS, type Request} from './request'
-import {A_LINK, A_PICTURE, OTHERS_WORDS, REVIEWED, type Run, type Runs} from './runs'
+import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
 const MINUTE = 60 * 1000
@@ -85,11 +85,11 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const {pictures, note} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
-    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS || because === REVIEWED)
+    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length, pictures, note,
+    texts, isClear: texts.length === messages.length, pictures, note, before,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
   }
 }
@@ -195,11 +195,12 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   }
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, request.refersTo, others)
+  const {texts, isClear, pictures, lookBecause, note, before} = await read(desk, event, thread, request.refersTo, others)
   if (text === null || !isClear) return refuse(UNCLEAR)
+  const isOthers = !owner || (!lookBecause && await runs.wereReviewed(before.map(({id}) => id)))
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: isOthers ? OTHERS_WORDS : lookBecause,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago

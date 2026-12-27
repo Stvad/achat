@@ -90,6 +90,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   else await tellAsker(desk, run, `said-${id}`, body)
   await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})
+  await desk.proposals.lookAfterReview(run.id, desk.now)
 }
 
 /** The numbers of the pictures that a message brought, as a session gets them: nothing at all if there are none. */
@@ -135,6 +136,7 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
 
   for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
   if (state === 'leaving' && await runs.end(run, now)) {
+    await desk.proposals.lookAfterReview(run.id, now)
     // It may say more than once that it's leaving.
     if (run.ended_at === null) await mention(desk, run, `ended-${now}`, 'This session has ended. To go on, write “@Claude …” here, which starts a new one.')
     return nothing

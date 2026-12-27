@@ -13,17 +13,18 @@ import {sha256} from './hash'
 import type {Fields, MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
-import {BEING_FIXED, isAtIt, leftWords, review} from './review'
+import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
 import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
-import {REVIEWED, type Run} from './runs'
+import type {Run} from './runs'
 import {REPOSITORY} from './settings'
 import {isListening} from './talk'
 import {sensitiveParts, whyNoButton} from './touched'
 import {inWords, quotedIn, withoutQuotes} from './words'
 
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
 const PATIENCE = 3 * HOUR
-const LATE_REVIEW = 4 * 60 * 1000
+const LATE_REVIEW = 4 * MINUTE
 /** How many pull requests the hourly check looks at. Each takes about ten requests to others, and
  *  Cloudflare's free plan allows 50 each time. */
 const LOOKS = 3
@@ -41,8 +42,7 @@ export const RESULT = 'dev.achat.result'
 interface Case {
   proposal: Proposal
   run: Run | null
-  /** How many findings of a review nobody will look into. Null if that can't be told. */
-  left?: number | null
+  review?: Reviewed
 }
 /** Says something about a pull request, where it belongs. One that never got a message isn't talked about. */
 const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<void> => {
@@ -54,7 +54,7 @@ const OTHERS_ABOUT = 'another request with somebody else’s words or a link is 
 
 /** Whether a session that has somebody else's words could have written to this one's branch. What a review found counts
  *  only where something could merge by itself: that's often about, and would be named as a reason everywhere. */
-const isOthersAbout = ({settings, runs, now}: Desk, run: Run | null) => runs.othersWordsAbout(run?.id ?? null, now, settings.ownerSkipsApproval ? null : REVIEWED)
+const isOthersAbout = ({settings, runs, now}: Desk, run: Run | null) => runs.othersWordsAbout(run?.id ?? null, now, settings.ownerSkipsApproval)
 
 /** Where the owner can merge it with a passkey, or null. */
 const buttonFor = ({mergePage}: Desk, number: number, changes: Changes | null): string | null => (mergePage && changes && !whyNoButton(changes) ? `${mergePage}${number}` : null)
@@ -63,7 +63,7 @@ const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
 /** Why a change that passed its checks waits for the owner. If there's nothing here, it merges by itself. */
-const reasonsToWait = async (desk: Desk, {proposal, run: old, left}: Case, pull: Pull, changes: Changes): Promise<string[]> => {
+const reasonsToWait = async (desk: Desk, {proposal, run: old, review}: Case, pull: Pull, changes: Changes): Promise<string[]> => {
   const {settings, runs} = desk
   const parts = sensitiveParts(changes)
   const run = old && (await runs.byId(old.id))! // as it is now: something may have been written meanwhile
@@ -73,7 +73,7 @@ const reasonsToWait = async (desk: Desk, {proposal, run: old, left}: Case, pull:
     ...(run && run.stop_at !== null ? ['its session was told to stop'] : []),
     ...(proposal.look_because ? [proposal.look_because] : []),
     ...(run?.look_because ? [run.look_because] : proposal.look_because !== OTHERS_ABOUT && await isOthersAbout(desk, run) ? [OTHERS_ABOUT] : []),
-    ...(left === 0 || left === undefined ? [] : [leftWords(left)]),
+    ...(review?.reasons ?? []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
 }
@@ -115,7 +115,7 @@ const withdraw = async (desk: Desk, proposal: Proposal, instead: string, reporte
 /** What the message that asked says at its end was about the time before. The rest stays, to read later what
  *  was merged, if it was that. */
 const sayMerged = async (desk: Desk, run: Run, {number, offer_id: offer, reported}: Proposal, pull: Pull): Promise<void> => {
-  const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}-`)
+  const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}`)
   const message = isWhatItSaid && await desk.matrix.event(offer!)
   const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), 'It’s merged.'].join('\n\n')
     : around(number, await quotedBy(desk, offer!), 'This no longer counts, because it has changed since, and that was merged.')
@@ -227,6 +227,8 @@ const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise
     if (found.run) await mention(desk, found.run, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\nI’ll say what changed when its checks are done.`)
     await desk.proposals.update(found.proposal, {announced_at: desk.now})
   } else if (overdueAt === null && desk.now - seenAt! >= PATIENCE && !(draft && found.run?.stop_at)) {
+    // A session may have started on something else a moment ago.
+    if (desk.now - ((await desk.proposals.repairs(number)).at(-1)?.at ?? 0) < PATIENCE) return
     await tell(desk, found, `${number}-overdue`, `Something may be stuck: after three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}. ${linkTo(number)}`)
     await desk.proposals.update(found.proposal, {overdue_at: desk.now})
   }
@@ -254,10 +256,13 @@ const post = async (desk: Desk, proposal: Proposal, pull: Pull, body: string, re
 }
 
 /** Says a request's result in its thread, and merges it if it needn't wait for the owner. */
-const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes: Changes | null, reasons: string[], body: string, reported: string, result: Result, isLastTry: boolean): Promise<void> => {
+const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes: Changes | null, reasons: string[], body: string, reported: string, result: Result, isLastTry: boolean, description: string): Promise<void> => {
   const {number} = pull
   const mergesItself = result.outcome === 'passed' && !reasons.length
-  if (found.proposal.offer_id && !mergesItself) return void await showOffer(desk, found.run, found.proposal, body, reported, {[RESULT]: result})
+  if (found.proposal.offer_id && !mergesItself) {
+    await showOffer(desk, found.run, found.proposal, body, reported, {[RESULT]: result})
+    return void await desk.proposals.update(found.proposal, {announced_at: desk.now})
+  }
   if (found.proposal.offer_id) found.proposal = await end(desk, found.run, found.proposal, 'it needs no approval any more')
   await showScreenshots(desk, found.run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const {owner} = desk.settings
@@ -267,7 +272,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
     await tell(desk, found, `${occasion}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
-  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, null, async () => true)) {
+  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, null, async () => !await isBeingFixed(desk, found.run, number, {sha: pull.sha, description}))) {
     // Usually because something else was merged at the same moment, so everything has to be looked at anew.
     if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
     await tell(desk, found, `${occasion}-refused`, `GitHub didn’t let me merge it. To have me try again: ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
@@ -293,18 +298,19 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   // Noted for good: a session with somebody else's words can have written to this branch, whatever comes later.
   if (!found.proposal.look_because && await isOthersAbout(desk, run)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
 
-  const words = await sha256(wordsOf(pull))
-  if (run && pull.isOurs && !pull.draft) {
-    const {isAtIt: isBeingFixed, left} = await review(desk, run, pull, words)
-    found.left = left
-    if (isBeingFixed) {
-      const proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
-      if (proposal.state === 'merged') return
-      if (proposal.offer_id) await end(desk, run, proposal, BEING_FIXED)
-      // So that it's said again when it's true again. And the page for merging has nothing to approve.
-      return void await proposals.update((await proposals.byNumber(number))!, {found: null, ...(isAsking(proposal) && {reported: null})})
-    }
+  const description = await sha256(wordsOf(pull))
+  const review = run && pull.isOurs && !pull.draft ? await reviewed(desk, run, found.proposal, pull, description) : undefined
+  if (run && review && (review.isAtIt || review.canBeTold)) {
+    // Before a session gets them: if we're cut off in between, no approval may be left from before.
+    const proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
+    if (proposal.state === 'merged') return
+    if (proposal.offer_id) await end(desk, run, proposal, FOUND)
+    // So that it's said again when it's true again. And the page for merging has nothing to approve.
+    found.proposal = await proposals.update((await proposals.byNumber(number))!, {found: null, ...(isAsking(proposal) && {reported: null})})
+    if (review.isAtIt || await passOnFindings(desk, run, pull, description, review.fresh)) return
   }
+  found.review = review
+  const words = description + (review?.mark ?? '')
   const checks = await github.checks(pull)
   // About a draft without a request nobody hears anything. And one whose session has left it isn't
   // finished, so nobody else goes on with it by themselves.
@@ -314,7 +320,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   // It changes nothing, so maybe another look has just merged it, and then it's not as it was above.
   if (merged && merged !== 'conflict' && !merged.count && (await github.pull(number))?.state !== 'open') return lookAt(desk, number, {isLastTry})
   const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
-  const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!, !state))
+  const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!, !state, review?.reasons ?? []))
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
@@ -357,13 +363,18 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const reported = state === 'passed' ? askedOf(now, 'passed') : [pull.sha, now.changes, state].join('-')
   // Only now is it certain: a pull request that has just got a conflict looks as if it had passed.
   if (run && found.proposal.fresh_at !== desk.now) found.proposal = await proposals.update(found.proposal, {fresh_at: desk.now})
-  if (found.proposal.reported === reported) return
+  // A review that was slower than the checks. GitHub doesn't tell us of it, and another look can take the place of this one.
+  const lateReview = async () => {
+    const at = (found.proposal.announced_at ?? 0) + LATE_REVIEW
+    if (run && state === 'passed' && at > desk.now) await proposals.lookAt(number, at)
+  }
+  if (found.proposal.reported === reported) return lateReview()
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
   const body = describe(pull, run, changes, state, reasons, {button: buttonFor(desk, number, changes)})
   if (!run) return post(desk, found.proposal, pull, body, reported, result)
-  await answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry)
-  // A review that was slower than the checks. GitHub doesn't tell us of it.
-  if (state === 'passed' && reasons.length) await proposals.lookAt(number, desk.now + LATE_REVIEW)
+  await answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry, description)
+  found.proposal = (await proposals.byNumber(number))!
+  await lateReview()
 }
 
 /** Looks, and has it tried again soon if that fails, usually because GitHub is still working something
@@ -406,7 +417,7 @@ export const answerTick = async (desk: Desk, {id, sender}: MatrixEvent, target: 
 const CHANGED = 'It has changed since you opened this page, so I didn’t merge it. Please read it again when its checks are done.'
 /** Looks up whether merging still does exactly what was approved.
  *  `mayRun`: the checks may still run. */
-const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promise<{problem: string} | {problem: null; found: Case; pull: Pull; changes: Changes; isRunning: boolean}> => {
+const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promise<{problem: string} | {problem: null; found: Case; pull: Pull; changes: Changes; isRunning: boolean; description: string}> => {
   const {github, runs, proposals} = desk
   const known = await proposals.byNumber(approved.pull)
   if (known?.run_id && ((await runs.byId(known.run_id))?.pull_number ?? 0) > approved.pull) return {problem: 'I didn’t merge that one, because there’s a newer pull request for this.'}
@@ -417,8 +428,9 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promi
   if (!found) return {problem: 'It isn’t one that I follow.'}
   if (pull.sha !== approved.sha) return {problem: CHANGED}
   if (!pull.isOurs) return {problem: 'It no longer goes into the main branch, so I didn’t merge it.'}
-  if (found.run && isAtIt(await proposals.repairs(pull.number), (await runs.byId(found.run.id))!, pull, approved.words, desk.now))
-    return {problem: 'I didn’t merge it, because an automatic review found something in it, and its session is looking into that. I’ll ask you again after that.'}
+  const description = await sha256(wordsOf(pull))
+  const review = found.run && await reviewed(desk, found.run, found.proposal, pull, description)
+  if (review && (review.isAtIt || review.canBeTold)) return {problem: `I didn’t merge it, because ${FOUND}, and its session has to look into that. I’ll ask you again after that.`}
   const checks = await github.checks(pull)
   const isRunning = onlyWaitsForChecks(pull, checks)
   if (isRunning && !mayRun) return {problem: 'I can’t merge it now, because its checks are running again. Please try once more when they’ve passed.'}
@@ -426,8 +438,10 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promi
   const changes = await github.changes(pull)
   if (changes === 'conflict') return {problem: 'It doesn’t fit with other changes made since, so I didn’t merge it.'}
   if (changes.fingerprint !== approved.changes) return {problem: 'The main branch has changed, and merging this would now do something else than you read, so I didn’t merge it. Please read it again.'}
-  if (approved.words !== await sha256(wordsOf(pull))) return {problem: 'Its title or description has changed since you opened this page, so I didn’t merge it. Please read it again.'}
-  return {problem: null, found, pull, changes, isRunning}
+  const mark = review ? review.mark : ''
+  if (approved.words !== description + mark && approved.words.startsWith(description)) return {problem: `I didn’t merge it, because what an automatic review found in it has changed since you opened this page. Please read it again.`}
+  if (approved.words !== description + mark) return {problem: 'Its title or description has changed since you opened this page, so I didn’t merge it. Please read it again.'}
+  return {problem: null, found, pull, changes, isRunning, description}
 }
 
 const REFUSED = 'GitHub refused to merge it. Either the pull request says why, or my app isn’t allowed into the main branch.'
@@ -446,7 +460,7 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By, isLast
     await lookNow()
     return seen.problem
   }
-  const {found, pull, changes, isRunning} = seen
+  const {found, pull, changes, isRunning, description} = seen
   const problem = whyNoButton(changes)
   if (problem) return problem
   if (isRunning) {
@@ -456,7 +470,8 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By, isLast
     await lookNow() // also merges it if they have passed by now: whoever noticed that may not have seen this
     return isKept ? null : CHANGED
   }
-  const kept = await merge(desk, found, pull, by.name, async () => await desk.github.mainCommit() === changes.main && desk.proposals.mayMerge(by.id))
+  const kept = await merge(desk, found, pull, by.name, async () => await desk.github.mainCommit() === changes.main && await desk.proposals.mayMerge(by.id)
+    && !(found.run && await isBeingFixed(desk, found.run, pull.number, {sha: pull.sha, description})))
   // Usually because something else was merged at the same moment. If merging still does the same, nobody has to press again.
   if (kept === 'changed' && !isLastTry) return mergeSigned(desk, approved, by, true)
   return kept && (kept === 'changed' ? CHANGED : REFUSED)
