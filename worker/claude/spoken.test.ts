@@ -172,7 +172,7 @@ describe('answering a voice message that has a transcript with @Claude', () => {
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
   })
 
-  it('waits for a ✅ if somebody else said them', async () => {
+  it('waits for the owner if somebody else said them', async () => {
     await answer(FRIEND)
     expect(world.briefs).toMatchObject([{refers_to: ['(transcript) The dates should be bold.']}])
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])

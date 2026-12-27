@@ -2,7 +2,10 @@
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
 import {vi} from 'vitest'
+import type {Approved} from '../../merge/door'
 import worker from '../index'
+import {connectButton} from './button'
+import {openDesk} from './index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
 const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 1024, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
@@ -10,6 +13,8 @@ interface File {filename: string; previous_filename?: string; status?: string; a
 
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
 const SECRET = 'webhook-secret'
+/** The one for merging. */
+export const PAGE = 'https://merge.example/'
 type Content = Record<string, unknown>
 export const MERGED = {state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'}
 interface Sent {
@@ -283,8 +288,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
     ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: counted,
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
-    CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
+    CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET, MERGE_PAGE: PAGE,
   }
   const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {
     const later: Promise<unknown>[] = []
@@ -332,6 +337,18 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     return {id, status: await push(id)}
   }
 
+  const button = () => connectButton(openDesk(env)!)
+  /** What there is to sign now on the page for merging. Null if there's nothing. */
+  const openPage = async (number = world.pull!.number as number) => (await button().show(number))?.approve ?? null
+  /** The owner signs with a passkey: that, or what the page shows now. What they're told if it wasn't merged or kept.
+   *  That a signature is needed for this, merge/door.test.ts checks. */
+  const sign = async (approved?: Approved, device = 'iPhone'): Promise<string | null> => {
+    const approve = approved ?? await openPage()
+    if (!approve) return 'nothing to sign'
+    rows(`INSERT INTO merge_passkeys (id, key, name, added_at) VALUES ('id-${device}', 'key', '${device}', 0) ON CONFLICT DO NOTHING RETURNING id`)
+    return button().merge(approve, {id: `id-${device}`, name: device})
+  }
+
   const webhook = async (event: string, payload: object, signature?: string) => {
     const body = JSON.stringify(payload)
     const signed = signature ?? `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
@@ -365,7 +382,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, picture, push, put, write, edit, react, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {

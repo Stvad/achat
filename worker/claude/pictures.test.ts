@@ -32,7 +32,7 @@ describe('several pictures with one caption', () => {
     expect(world.sent).toHaveLength(1)
   })
 
-  it('wait for a ✅ like one', async () => {
+  it('wait for the owner like one', async () => {
     show('one')
     await ask('two')
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('picture')}])

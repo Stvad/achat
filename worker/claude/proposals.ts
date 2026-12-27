@@ -1,6 +1,6 @@
 // The pull requests that we follow in the chat. The table is in worker/migrations/0006_claude_proposals.sql.
 import type {Database} from '../database'
-import type {Approval} from './early'
+import type {Signature} from './early'
 
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
@@ -13,7 +13,7 @@ export interface Proposal {
   looked_at: number | null
   /** For one without a request: the latest message about it in the room. */
   message_id: string | null
-  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
+  /** Why it waits for the owner whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
   /** When its request's thread last heard that it's there or how it is. Null if it hasn't. */
   announced_at: number | null
@@ -29,9 +29,9 @@ export interface Proposal {
   seen_sha: string | null
   seen_at: number | null
   is_draft: number
-  /** What the last look found that could be merged: `Found` as JSON. */
+  /** What the last look found that could be merged, now or once its checks pass: `Found` as JSON. */
   found: string | null
-  /** The message that asks for a ✅ since before the checks passed. Null if there's none that counts. */
+  /** The message that has asked the owner since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
@@ -80,19 +80,20 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
     /** Null if another look has done it, and perhaps asked anew since. */
     closeOffer: async ({number, offer_id: offer}: Proposal): Promise<Proposal | null> => {
-      await db.prepare('DELETE FROM claude_approvals WHERE pull = ? AND message_id IS ?').bind(number, offer).run()
+      await db.prepare('DELETE FROM claude_signed WHERE pull = ? AND message_id IS ?').bind(number, offer).run()
       return first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL RETURNING *', number, offer)
     },
-    forgetApprovals: (number: number) => db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(number).run(),
+    forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
     /** Of earlier pull requests for the same request. */
     replacedOffers: (run: string, number: number) => all<Proposal>('SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL', run, number),
-    /** False if what it was put on no longer counts. The same one can come twice. */
-    keepApproval: async ({id, pull, message_id: message, person, at, about}: Approval): Promise<boolean> => await first(`
-      INSERT INTO claude_approvals (id, pull, message_id, person, at, about) SELECT ?1, ?2, ?3, ?4, ?5, ?6
-      WHERE EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?2 AND offer_id = ?3 AND ended_because IS NULL)
-      ON CONFLICT (id) DO UPDATE SET id = id RETURNING *
-    `, id, pull, message, person, at, about) !== null,
-    approvals: (number: number) => all<Approval>('SELECT * FROM claude_approvals WHERE pull = ? ORDER BY at', number),
+    /** In place of an earlier one. False if the message that asked no longer counts. */
+    keepSignature: async ({pull, message_id: message, passkey, about, after_id: after}: Omit<Signature, 'device'>): Promise<boolean> => (await db.prepare(`
+      INSERT INTO claude_signed (pull, message_id, passkey, about, after_id) SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id = ?2 AND ended_because IS NULL)
+      ON CONFLICT (pull) DO UPDATE SET message_id = ?2, passkey = ?3, about = ?4, after_id = ?5 RETURNING pull
+    `).bind(pull, message, passkey, about, after).first()) !== null,
+    /** Null also if the device has been removed since. */
+    signature: (number: number) => db.prepare('SELECT s.*, p.name AS device FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?').bind(number).first<Signature>(),
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One
      *  statement, because several looks come at once, and each start costs something. */

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import type {Approved} from '../../merge/door'
 import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, PNG, SESSION, STRANGER, type World} from './world.testing'
 
 const HOUR = 60 * 60 * 1000
@@ -358,9 +359,9 @@ describe('reporting', () => {
     expect(world.last().body).toContain('checks are still running')
     await world.finishChecks('success')
     expect(world.sent).toHaveLength(2)
-    for (const words of ['│ Dates show the weekday.', '│ Not tested: A real iPhone.', '1 file, +3 −1', 'checks passed', '✅', '/pull/12'])
+    for (const words of ['│ Dates show the weekday.', '│ Not tested: A real iPhone.', '1 file, +3 −1', 'checks passed', 'needs the owner’s approval', 'https://merge.example/12', '/pull/12'])
       expect(world.shown(world.last().id)).toContain(words)
-    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
+    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER]})
   })
 
   it('says everything once, however often GitHub calls', async () => {
@@ -390,23 +391,23 @@ describe('reporting', () => {
     expect(world.shown(world.last().id).split('\n')).toEqual([
       'The pull request is ready for review. It says:',
       '│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)',
-      '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It waits for/),
+      '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It needs the owner’s approval, because/),
     ])
   })
 
   it('goes on to the next pull request of the same session', async () => {
     await world.openPull()
     await world.finishChecks('success')
+    const old = (await world.openPage())!
     Object.assign(world.pull!, {state: 'closed'})
     await world.webhook('pull_request', {pull_request: {number: 12}})
     world.checks = 'running'
     await world.openPull({number: 14})
     await world.finishChecks('success')
     expect(world.last().body).toContain('/pull/14')
-    await world.react(OWNER, world.sent[1].id)
+    expect(await world.sign(old)).toContain('newer pull request')
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('latest message in this thread')
-    await world.react(OWNER, world.sent[3].id)
+    await world.sign()
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
 
@@ -441,7 +442,7 @@ describe('reporting', () => {
   it('waits while it’s a draft', async () => {
     world.checks = 'success'
     await world.openPull({draft: true})
-    expect(world.last().body).not.toContain('✅')
+    expect(world.last().body).not.toContain('approval')
   })
 
   it('shows the screenshots before the result, but only real pictures', async () => {
@@ -451,7 +452,7 @@ describe('reporting', () => {
     const [picture, result] = world.sent.slice(1)
     expect(world.sent).toHaveLength(3)
     expect(picture.content).toMatchObject({msgtype: 'm.image', body: 'after.png', url: 'mxc://x/picture', info: {w: 256, h: 512}})
-    expect(result.body).toContain('✅')
+    expect(result.body).toContain('needs the owner’s approval')
   })
 
   it.each([
@@ -487,51 +488,36 @@ describe('reporting', () => {
 })
 
 describe('approving', () => {
-  let result: string
+  /** What the owner read. */
+  let page: Approved
   beforeEach(async () => {
     world.files = [SENSITIVE]
     await world.write(OWNER, '@Claude show the weekday')
     await world.openPull()
     await world.finishChecks('success')
-    result = world.last().id
+    page = (await world.openPage())!
   })
 
-  it.each([OWNER, ADMIN])('merges on a ✅ from %s, exactly what the message described', async person => {
-    const {id} = await world.react(person, result, '✅\uFE0F')
-    await world.push(id)
+  it('merges with a passkey, exactly what the page showed', async () => {
+    expect(await world.sign(page)).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toContain('Merged. It goes live in a few minutes')
+    expect(world.last().body).toContain('Merged: #12, which the owner approved with their passkey on iPhone. It goes live in a few minutes')
     expect(world.sent).toHaveLength(3)
   })
 
-  it.each([FRIEND, STRANGER])('doesn’t merge for %s', async person => {
-    await world.react(person, result)
-    expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('Yours can’t merge it')
-  })
-
-  it('takes only a ✅, and only on a result', async () => {
-    await world.react(OWNER, result, '👍')
-    await world.react(OWNER, world.sent[0].id)
-    expect(world.merges).toEqual([])
-    expect(world.bodies().slice(2)).toEqual([expect.stringContaining('latest message in this thread that asks for a ✅')])
-  })
-
-  it('doesn’t merge what was pushed after the message, and asks again with a new result', async () => {
+  it('doesn’t merge what was pushed after the page was opened, and asks again with a new result', async () => {
     world.pull!.head.sha = 'bbb'
-    await world.react(OWNER, result)
+    expect(await world.sign(page)).toContain('has changed since')
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('changed since')
     await world.finishChecks('success')
-    await world.react(OWNER, world.last().id)
+    await world.sign()
     expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
   })
 
   it('doesn’t merge when the checks no longer pass', async () => {
     world.checks = 'failure'
-    await world.react(OWNER, result)
+    expect(await world.sign(page)).toContain('checks haven’t passed')
     expect(world.merges).toEqual([])
-    expect(world.bodies().join()).toContain('checks haven’t passed')
   })
 
   it.each([
@@ -541,96 +527,77 @@ describe('approving', () => {
   ])('doesn’t take %s checks for its own', async (_, pulls, from = 'Stvad/achat') => {
     world.checks = 'failure'
     world.otherRuns = [{status: 'completed', conclusion: 'success', created_at: '2027', head_repository: {full_name: from}, pull_requests: pulls}]
-    await world.react(OWNER, result)
+    await world.sign(page)
     expect(world.merges).toEqual([])
   })
 
   it.each(['base_ref_changed', 'automatic_base_change_succeeded'])('doesn’t count checks from before it got its base (%s)', async retargetedBy => {
     Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', retargetedBy})
-    await world.react(OWNER, result)
+    await world.sign(page)
     expect(world.merges).toEqual([])
     world.checksStartedAt = '2026-12-25T03:00:00Z'
-    await world.react(OWNER, result)
+    await world.sign(page)
     expect(world.merges).toHaveLength(1)
   })
 
   it('doesn’t count any checks when it can’t see whether the base was changed', async () => {
     Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', otherEvents: 100})
-    await world.react(OWNER, result)
-    expect(world.merges).toEqual([])
-  })
-
-  it('ignores a ✅ on a message that didn’t ask for one, also after the checks pass', async () => {
-    world.pull!.head.sha = 'bbb'
-    await world.finishChecks('failure')
-    const {id} = await world.react(OWNER, world.last().id)
-    world.checks = 'success'
-    await world.push(id)
-    expect(world.merges).toEqual([])
-  })
-
-  it('ignores a result that somebody else made up', async () => {
-    const id = world.put(FRIEND, {msgtype: 'm.text', body: 'Ready', 'dev.achat.result': {...world.last().content['dev.achat.result'] as object}})
-    await world.react(OWNER, id)
+    await world.sign(page)
     expect(world.merges).toEqual([])
   })
 
   // For a private repository, a 404 means the same as a 401.
-  it.each([401, 404])('says so when GitHub doesn’t let it in: %i', async error => {
+  it.each([401, 404])('doesn’t pretend when GitHub doesn’t let it in: %i', async error => {
     world.githubError = error
-    const {id, status} = await world.react(OWNER, result)
-    expect(status).toBe(502)
-    pass(0.1)
-    expect(await world.push(id)).toBe(200)
-    expect(world.last().body).toContain('couldn’t handle your last ✅')
+    await expect(world.sign(page)).rejects.toThrow()
+    expect(world.merges).toEqual([])
   })
 
   it('doesn’t merge what has become another change because the main branch moved', async () => {
     world.files = [{filename: 'src/engine/engine.ts', additions: 1, deletions: 0}]
-    await world.react(OWNER, result)
+    expect(await world.sign(page)).toContain('something else than you read')
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('because it changes the engine')
-    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('because for now every change does, and because it changes the engine')
+    await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
   it('doesn’t merge into another branch than the one it was made for', async () => {
     world.pull!.base.ref = 'old-app'
-    await world.react(OWNER, result)
+    await world.sign(page)
     expect(world.merges).toEqual([])
   })
 
-  it.each([
-    ...['.github/workflows/check.yml', 'package.json', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'postcss.config.js', 'vite.config.ts', 'tsconfig.app.json', 'eslint-rules/.hidden.js',
-      'scripts/upload.mjs', 'scripts/already-checked.mjs', 'scripts/already-checked.test.mjs', 'scripts/release.mjs', 'scripts/deploy.mjs', 'scripts/engine-fetch.mjs', 'scripts/cloud-hook.mjs', 'scripts/chat-read.mjs', 'scripts/new.mjs', 'scripts/check.mjs.sh']
-      .map((filename): [string, World['files']] => [filename, [{filename, additions: 1, deletions: 1}]]),
+  it.each<[string, World['files']]>([
+    ['.github/workflows/check.yml', [{filename: '.github/workflows/check.yml', additions: 1, deletions: 1}]],
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
-  ])('leaves a change to %s to GitHub', async (_, files) => {
+  ])('leaves a change to %s to the owner’s computer', async (_, files) => {
     world.files = files
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('success')
-    expect(world.last().body).toContain('from the owner’s computer')
-    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('needs the owner’s computer')
+    expect(await world.sign()).toBe('nothing to sign')
     expect(world.merges).toEqual([])
   })
 
   it('says that it’s merged when somebody else merged it a moment before', async () => {
     Object.assign(world, {mergeStatus: 405, mergedBefore: true})
-    await world.react(OWNER, result)
-    expect(world.last().body).toContain('Merged.')
+    await world.sign(page)
+    expect(world.last().body).toMatch(/^Merged/)
   })
 
-  it.each([409, 405])('says so when GitHub answers %i, and asks anew', async status => {
+  it.each([[409, 'has changed since'], [405, 'GitHub refused']])('says so when GitHub answers %i', async (status, why) => {
     world.mergeStatus = status
-    await world.react(OWNER, result)
-    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('because GitHub refused'), expect.stringContaining('The checks passed')])
+    expect(await world.sign(page)).toContain(why)
+    world.mergeStatus = 200
+    expect(await world.sign()).toBeNull()
   })
 
   it('tries again after an error, and notices when the first try had worked', async () => {
     world.mergeStatus = 502
-    await world.react(OWNER, result)
+    await expect(world.sign(page)).rejects.toThrow('502')
     Object.assign(world.pull!, MERGED)
-    await world.nextMinute()
+    await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.last().body).toContain('Merged')
   })
 
@@ -647,7 +614,7 @@ describe('approving', () => {
   })
 })
 
-describe('merging without a ✅', () => {
+describe('merging by itself', () => {
   beforeEach(() => enter({ownerSkipsApproval: true}))
 
   const PLAIN = [{filename: 'src/features/text/dates.ts', additions: 3, deletions: 1}, {filename: 'src/features/text/dates.test.ts', status: 'added', additions: 9, deletions: 0}]
@@ -657,15 +624,13 @@ describe('merging without a ✅', () => {
     await world.finishChecks('success')
   }
 
-  it('accepts an unlisted invitee but still requires an admin to merge', async () => {
+  it('accepts an unlisted invitee but still requires the owner to merge', async () => {
     world.invited.set(STRANGER, OWNER)
     await world.write(STRANGER, '@Claude show the weekday')
     expect(world.briefs).toHaveLength(1)
     await goThrough(PLAIN)
-    const result = world.last().id
-    await world.react(STRANGER, result)
     expect(world.merges).toEqual([])
-    await world.react(ADMIN, result)
+    await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
@@ -686,13 +651,13 @@ describe('merging without a ✅', () => {
     expect(world.tokens).toBeGreaterThan(0)
   })
 
-  it('waits for a ✅ all the same unless that was turned on, and says what else to look at', async () => {
+  it('waits for the owner all the same unless that was turned on, and says what else to look at', async () => {
     enter()
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, SENSITIVE])
     expect(world.merges).toEqual([])
     expect(world.last().body).toContain('because for now every change does, and because it changes the trust warnings')
-    await world.react(OWNER, world.last().id)
+    await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
@@ -722,16 +687,15 @@ describe('merging without a ✅', () => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
     expect(world.merges).toEqual([])
-    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it, because it changes how it’s deployed`))
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}`))
   })
 
   // Programs obey files that they find, so the next such file has to be kept out before we know of it.
-  it.each(['.env', '.dev.vars', '.wrangler/deploy/config.json', 'something/new.ts', 'src/features/x.html', '.claude/settings.json', 'node_modules/wrangler/package.json', 'docs/.env', 'worker/.env', 'src/.env.local'])('lets no ✅ merge a file in a place it doesn’t know: %s', async filename => {
+  it.each(['.env', '.dev.vars', '.wrangler/deploy/config.json', 'something/new.ts', 'src/features/x.html', '.claude/settings.json', 'node_modules/wrangler/package.json', 'docs/.env', 'worker/.env', 'src/.env.local', 'src/app/.hidden.ts'])('waits for someone when it changes a file in a place it doesn’t know: %s', async filename => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
-    await world.react(OWNER, world.last().id)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('can’t merge it')
+    expect(world.last().body).toMatch(/because it changes (a part I have no rule for|the documents|the server part)/)
   })
 
   it.each([
@@ -759,7 +723,7 @@ describe('merging without a ✅', () => {
     expect(world.last().body).toContain(words)
   })
 
-  // This is how a ✅ once did nothing: GitHub goes on showing the merge that it prepared before.
+  // This is how an approval once did nothing: GitHub goes on showing the merge that it prepared before.
   it('merges what was pushed before the main branch moved', async () => {
     enter()
     await world.write(OWNER, '@Claude show the weekday')
@@ -767,7 +731,7 @@ describe('merging without a ✅', () => {
     world.main = 'main-1'
     await world.finishChecks('success')
     world.main = 'main-2'
-    await world.react(OWNER, world.last().id)
+    await world.sign()
     expect(world.merges).toHaveLength(1)
     expect(world.previews.size).toBe(0)
   })
@@ -777,11 +741,9 @@ describe('merging without a ✅', () => {
     await world.write(OWNER, '@Claude show the weekday')
     await world.openPull({mergeable: true})
     await world.finishChecks('success')
-    const {id} = world.last()
     world.hasConflict = true
-    await world.react(OWNER, id)
+    expect(await world.sign()).toContain('It doesn’t fit with other changes made since, so I didn’t merge it')
     expect(world.merges).toEqual([])
-    expect(world.bodies().join()).toContain('I didn’t merge it, because it doesn’t fit with other changes made since')
   })
 
   it('believes no merge that somebody else got something into', async () => {
@@ -890,8 +852,8 @@ describe('merging without a ✅', () => {
     await goThrough(PLAIN)
     expect(world.merges).toEqual([])
     expect(world.last().body).toContain('because the request brings in somebody else’s words')
-    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
-    await world.react(ADMIN, world.last().id)
+    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER]})
+    await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
@@ -954,13 +916,14 @@ describe('merging without a ✅', () => {
     expect(world.last().body).toContain('because it')
   })
 
-  it('asks for a ✅ when GitHub refuses, and tries again on one', async () => {
+  it('asks the owner when GitHub refuses, and tries again when they approve it', async () => {
     await world.write(OWNER, '@Claude show the weekday')
     world.mergeStatus = 405
     await goThrough(PLAIN)
     expect(world.last().body).toContain('GitHub didn’t let me')
+    expect(world.last()).toMatchObject({body: expect.stringContaining('https://merge.example/12'), content: {'m.mentions': {user_ids: [OWNER]}}})
     world.mergeStatus = 200
-    await world.react(OWNER, world.sent.at(-2)!.id)
+    await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
@@ -1141,7 +1104,7 @@ it('follows a change that was approved long after it was asked for', async () =>
   await world.openPull()
   await world.finishChecks('success')
   pass(24 * 8)
-  await world.react(OWNER, world.last().id)
+  await world.sign()
   Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
   await world.checkUp()
   expect(world.last().body).toContain('It’s live.')
