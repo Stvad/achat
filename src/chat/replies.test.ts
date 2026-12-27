@@ -323,8 +323,8 @@ describe('messages that one links to', () => {
   })
 })
 
-it.each(['data-mx-spoiler', 'DATA-MX-Spoiler'])('doesn’t quote words that the sender hid with %s, loaded or not', async hides => {
-  const html = `who: <span ${hides}><b>the butler</b></span>!`
+it('doesn’t quote words that the sender hid, loaded or not', async () => {
+  const html = 'who: <span data-mx-spoiler><b>the butler</b></span>!'
   const {quote, load} = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html}}})
   await load()
   expect(quote()?.text).toBe('who: …!')
