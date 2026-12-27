@@ -59,3 +59,18 @@ it('lets an extension answer where the person allowed it, by its name, and count
   await vi.waitFor(() => expect(tried.at(-1)).toBe('too many'))
   expect(send).toHaveBeenCalledOnce()
 })
+
+it('doesn’t let code answer that was stopped since it heard the message', async () => {
+  const {engine, emit} = fakeEngine({})
+  const send = vi.fn(async () => {})
+  let isOn = true
+  const guard = createGuard({onlyIn: null, isOn: () => isOn, mayAnswer: () => 'Away', watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  let late: (text: string) => Promise<void> = async () => {}
+  const layers = createLayers(resolveFacetRuntimeSync([]))
+  layers.set('one', {kind: 'person', rooms: null}, bring(({newMessagesFacet: arrivals}) => arrivals.of({id: 'one', hear: (_, {answer}) => { late = answer }}), 'person', guard, () => {}))
+  passOnArrivals(layers, {arrivals: createArrivals({engine} as unknown as ChatCore), answers: {...answers, send}}, () => {})
+  emit({type: 'notification', notification: news} as never)
+  isOn = false
+  await expect(late('hello')).rejects.toThrow('may not answer')
+  expect(send).not.toHaveBeenCalled()
+})
