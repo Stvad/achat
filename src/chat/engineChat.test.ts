@@ -77,6 +77,28 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   chat.dispose()
 })
 
+it('tells somebody who left from somebody who took their name, also in a thread and where one is quoted', async () => {
+  const [before, now] = [{sender: '@left:x', sender_name: 'Bea'}, {sender: '@new:x', sender_name: 'bea'}]
+  const room = [item('1', before), item('2', now), item('3', {sender: '@kim:x', sender_name: 'Kim', in_reply_to: {event_id: '$1'}})]
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null,
+      subscribe: async ({focus}: {focus?: {root_event_id: string}}) => (focus ? {subscription: 3, items: [item('9', {...before, in_reply_to: {event_id: '$2'}})]} : {subscription: 2, items: room}),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  await vi.waitFor(() => expect(chat.messages('!r:x').map(({senderName}) => senderName)).toEqual(['Bea (@left:x)', 'bea (@new:x)', 'Kim']))
+  expect(chat.messages('!r:x')[2].replyTo?.senderName).toBe('Bea (@left:x)')
+  await vi.waitFor(() => expect(chat.threads.in('!r:x', '$1').messages('!r:x').map(({senderName}) => senderName)).toEqual(['Bea (@left:x)']))
+  expect(chat.threads.in('!r:x', '$1').messages('!r:x')[0].replyTo?.senderName, 'quoted from the room').toBe('bea (@new:x)')
+  const [first] = chat.messages('!r:x')
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: item('4', now)}]})
+  await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(4))
+  expect(chat.messages('!r:x')[0], 'or every row would be drawn again').toBe(first)
+  chat.dispose()
+})
+
 describe('a thread that’s open', () => {
   const START_OVER = [{op: 'clear'}, {op: 'append', values: [item('2')]}]
   const threadAt = (answerMs: number) => {

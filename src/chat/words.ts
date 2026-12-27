@@ -1,0 +1,60 @@
+import type {LatestEventKind} from '@/engine/generated/protocol'
+import type {Message} from './api'
+import {remembered} from './core'
+
+const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
+
+/** HTML that a stranger wrote, as data. Leaves in it only words that will be shown, so that its text is what the reader sees. */
+export const parseFormatted = (html: string): HTMLElement => {
+  const {body} = new DOMParser().parseFromString(html, 'text/html')
+  body.querySelectorAll(DROPPED).forEach(element => element.remove())
+  // Pictures in the text are custom emoji, which would have to be loaded. Their names will do.
+  body.querySelectorAll('img').forEach(image => image.replaceWith(image.getAttribute('alt') || image.getAttribute('title') || ''))
+  return body
+}
+
+const ON_ITS_OWN = 'br, p, div, li, blockquote, pre, tr, td, th, hr, h1, h2, h3, h4, h5, h6'
+
+/** The words of formatted text that show before anybody taps something in it, with `instead` for each stretch behind a spoiler. */
+export const shownIn = (html: string, instead = ''): string => {
+  const body = parseFormatted(html)
+  body.querySelectorAll('[data-mx-spoiler]').forEach(each => each.replaceWith(instead))
+  body.querySelectorAll(ON_ITS_OWN).forEach(each => each.after(' ')) // or the last word of a line would run into the next
+  return body.textContent ?? ''
+}
+
+/** What the list of chats, a quote and a message's menu call it. `public/sw/words.js` has the same for notifications. */
+export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
+  image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
+}
+/** A file's own name isn't here: mostly a camera made it up. */
+const FILES: Partial<Record<string, string>> = {'m.image': KIND_NAME.image, 'm.video': KIND_NAME.video, 'm.audio': KIND_NAME.audio, 'm.file': KIND_NAME.file}
+const INSTEAD: Partial<Record<string, string>> = {
+  deleted: 'A message that was deleted', undecryptable: 'A message that can’t be decrypted yet', unsupported: 'Something achat can’t show yet',
+  'm.sticker': KIND_NAME.sticker, gallery: 'Several files',
+}
+
+/** What there is to say of a message, from wherever that's known. */
+export interface Said extends Pick<Message, 'kind' | 'body' | 'caption'> {
+  voice: boolean
+  /** Of the text, or of the caption. A loaded message has some for plain text, too. */
+  html: unknown
+}
+const onOneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
+const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
+  if (caption === null || typeof html !== 'string') return caption
+  return shownIn(html).trim() && onOneLine(shownIn(html, '…'))
+}
+/** What was written with a file, without what its sender hid: empty if that's all of it. Null if nothing was. */
+export const captionOf = remembered(({caption, content: {html}}: Pick<Message, 'caption' | 'content'>) => captionFrom({caption, html}))
+/** The chat never shows the plain text beside formatted text, so that isn't used here either: it can have what a spoiler hides. */
+export const wordsFor = ({kind, body, caption, voice, html}: Said): string => {
+  const file = voice ? KIND_NAME.voice : FILES[kind]
+  if (file) return [file, onOneLine(captionFrom({caption, html}) ?? '')].filter(Boolean).join(': ')
+  if (typeof html !== 'string') return onOneLine(caption || (INSTEAD[kind] ?? body))
+  if (shownIn(html).trim()) return onOneLine(shownIn(html, '…'))
+  return INSTEAD[kind] ?? (body && 'Hidden words')
+}
+/** A message in a few words, where it isn't shown itself: what was written, or else what it is. */
+export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>
+  wordsFor({kind, body, caption, voice: attachment?.voice ?? false, html}))
