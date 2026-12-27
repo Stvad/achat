@@ -165,7 +165,7 @@ export interface ActionOn<Of extends About> {
   label: string | ((at: Subjects[Of]) => string)
   /** Shown in the colour for things that can't be undone, and after all others. What it asks first is part of `run`. */
   destructive?: boolean
-  /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
+  /** Its place in a menu and in ⌘K: right before or after the one with this id. Otherwise they're in the order they were contributed. */
   before?: string
   after?: string
   /** Where it would be no use, or something else speaks for it: a menu, the list of shortcuts, or what ⌘K finds (`jump`). */

@@ -6,6 +6,7 @@ import {inOrder} from './inOrder'
 import {conversationAt, textBoxIn} from './shortcuts/focus'
 import {whileHere, writeIn} from './shortcuts/place'
 
+export {inOrder}
 export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
 export const actionsAbout = <Of extends About>(actions: readonly Action[], about: Of): readonly ActionAbout<Of>[] =>
@@ -40,10 +41,11 @@ export interface Reach<Of extends About> {
   at: Subjects[Of]
   start(): Place<Of>
 }
+const openByTap = (href: string) => { location.hash = href }
 /** After a tap, nothing takes the focus that nobody is about to write in, or a phone would show its keyboard. */
 export const useMeans = (): (() => Means['app']) => {
   const sheets = useSheets()
-  return () => whileHere({open: href => { location.hash = href }, show: sheets.openerFor(null)})
+  return () => whileHere({open: openByTap}, sheets)
 }
 const useMeansIn = (roomId: string): (() => Means['openRoom']) => {
   const [composers, meansNow] = [useComposers(), useMeans()]

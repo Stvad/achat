@@ -10,11 +10,13 @@ import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus
 import {isComposing, isMac} from './keys'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
+import {noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
 export {labelHere} from './place'
+export {askTogether} from '../extensions/guard'
 
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
@@ -81,6 +83,7 @@ export const Shortcuts = () => {
     /** What the keys that are held began, and in which conversation. */
     let began: {action: KeyAction; roomId: string | null; threadId: string | null} | null = null
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isTrusted) noteKey(event, event.timeStamp)
       const held = event.repeat ? began : null
       began = null
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.

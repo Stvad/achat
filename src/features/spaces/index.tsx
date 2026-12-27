@@ -14,7 +14,7 @@ export const spacesFeature = [
     })),
   }),
   noticesFacet.of({id: 'invited-to-space', Component: Invited}),
-  actionsFacet.of({about: 'app', id: NEW_SPACE, label: 'New space', run: ({open}) => open(screenHref(NEW_SPACE))}),
+  actionsFacet.of({about: 'app', id: NEW_SPACE, after: 'new-group', label: 'New space', run: ({open}) => open(screenHref(NEW_SPACE))}),
   newChatRowsFacet.of({id: NEW_SPACE, href: screenHref(NEW_SPACE), Icon: SpaceIcon}),
   screensFacet.of({id: NEW_SPACE, title: 'New space', Component: NewSpace}),
   screensFacet.of({id: SPACE, title: 'Space', Component: SpaceScreen}),
