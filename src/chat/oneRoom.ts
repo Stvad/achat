@@ -1,4 +1,4 @@
-import type {ChatApi, Message} from './api'
+import type {ChatApi} from './api'
 import {handOut, isHandedOut, isKnownPicture} from './handedOut'
 
 /** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
@@ -8,47 +8,31 @@ export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms'
   people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
 }
 
-const limited = new WeakMap<ChatApi, Map<string, RoomChat>>()
 const wholes = new WeakMap<object, ChatApi>()
 /** What was limited by `onlyByTap`, and with what. */
 const limits = new WeakMap<object, {chat: ChatApi | RoomChat; pass: Pass}>()
+
+/** By the whole chat, and by the rooms. */
+const limited = new WeakMap<ChatApi, Map<string, ChatApi>>()
+const roomChats = new WeakMap<ChatApi, RoomChat>()
+
+/** Has what an extension of a room gets, and nothing else. */
+const ROOM_CHAT = {
+  reactions: ['canReact', 'toggle'], people: ['me', 'inRoom', 'watch'],
+} as const satisfies {[Part in 'reactions' | 'people']: readonly (keyof RoomChat[Part])[]}
 
 /**
  * The chat with only one room in it. Code that runs in the page can get around this, so it's no protection.
  * It keeps an extension from reaching further by mistake, and is what a sandbox would hand on.
  */
 export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
-  const byRoom = limited.get(chat) ?? new Map<string, RoomChat>()
-  limited.set(chat, byRoom)
-  const known = byRoom.get(roomId)
+  const all = onlyRooms(chat, [roomId])
+  const known = roomChats.get(all)
   if (known) return known
-  const isHere = (id: string) => id === roomId
-  const here = <Given extends unknown[], Answer>(roomOf: (given: Given) => string, act: (...given: Given) => Promise<Answer>) =>
-    async (...given: Given) => {
-      if (!isHere(roomOf(given))) throw new Error('An extension of a conversation can’t reach another conversation.')
-      return act(...given)
-    }
-  const ofMessage = ([{roomId: id}]: [Message, ...unknown[]]) => id
-  const only: RoomChat = {
-    subscribe: chat.subscribe,
-    version: chat.version,
-    ready: chat.ready,
-    rooms: () => chat.rooms().filter(({id}) => isHere(id)),
-    room: id => (isHere(id) ? chat.room(id) : null),
-    messages: id => (isHere(id) ? chat.messages(id) : []),
-    sendText: here(([id]) => id, chat.sendText),
-    media: here(ofMessage, chat.media),
-    reactions: {
-      canReact: message => isHere(message.roomId) && chat.reactions.canReact(message),
-      toggle: here(ofMessage, chat.reactions.toggle),
-    },
-    people: {
-      me: chat.people.me,
-      inRoom: here(([id]) => id, chat.people.inRoom),
-      watch: (id, changed) => (isHere(id) ? chat.people.watch(id, changed) : () => {}),
-    },
-  }
-  byRoom.set(roomId, only)
+  const {subscribe, version, ready, rooms, room, messages, sendText, media, ...more} = all
+  const pick = <Part extends keyof typeof ROOM_CHAT>(part: Part) => Object.fromEntries(ROOM_CHAT[part].map(name => [name, (more[part] as unknown as Record<string, unknown>)[name]])) as unknown as RoomChat[Part]
+  const only: RoomChat = {subscribe, version, ready, rooms, room, messages, sendText, media, reactions: pick('reactions'), people: pick('people')}
+  roomChats.set(all, only)
   wholes.set(only, chat)
   return only
 }
@@ -95,6 +79,119 @@ export const ACCESS = {
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
+
+/**
+ * What one has that's only for some conversations. Nearly everything is asked with a room's id first, or with a message, so that
+ * decides. `any`: it's about no conversation. `later`: it answers with a promise, which rejects for another conversation.
+ * `{not}`: what it says of one. `never`: it's about all of them, or leads to others. `own`: `onlyRooms` does it itself.
+ */
+type ScopeOf<Part> = 'never' | (Part extends (...given: never[]) => infer Answer ? 'any' | 'own' | (Answer extends Promise<unknown> ? 'later' : {readonly not: Answer | (() => Answer)})
+  : Part extends object ? {readonly [Name in keyof Part]-?: ScopeOf<Part[Name]>} | 'any' : 'any')
+
+const NO: {readonly not: false} = {not: false}
+const NOTHING: {readonly not: readonly []} = {not: []}
+/** Like `ACCESS`, whole: what's new has to be decided about here, too. */
+export const SCOPE = {
+  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: 'own', room: {not: null}, messages: NOTHING, media: 'later', sendText: 'later',
+  attachments: {location: 'any', refusal: 'any', send: 'later', preview: 'later', blur: {not: null}},
+  places: {of: {not: null}, send: 'later'},
+  history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', loadBackTo: 'later'},
+  reading: {firstUnread: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'any'},
+  threads: {here: 'any', in: 'own', of: 'later', unread: {not: 0}, news: NOTHING, settled: 'any', failed: NO, list: 'later', markAllRead: 'later'},
+  drafts: 'never',
+  replies: {canReply: NO, load: 'later'},
+  outbox: {failed: NOTHING, refusedText: {not: null}, isHeldUp: NO, canRetry: NO, canDrop: NO, retry: 'later', drop: 'later'},
+  reactions: {canReact: NO, recent: 'any', frequent: 'any', toggle: 'later'},
+  reminders: {list: 'own', canRemind: NO, set: 'later', move: 'own', remove: 'own', version: 'never', prepare: 'never', dropUnreadable: 'never'},
+  changes: {canEdit: NO, losesFormatting: NO, canCaption: NO, canDelete: NO, edit: 'later', setCaption: 'later', addCaption: 'later', delete: 'later'},
+  marks: {unread: 'later', favourite: 'later', lowPriority: 'later', notify: 'later'},
+  pictures: 'any',
+  people: {
+    me: 'any', inRoom: 'later', former: 'later', watch: {not: () => () => {}}, banned: 'later', invite: 'later', remove: 'later', ban: 'later', unban: 'later',
+    known: 'never', met: 'never', profile: 'any', find: 'any',
+  },
+  devices: 'never', verification: 'never', verifyPerson: 'never',
+  identities: {of: 'any', others: {not: null}, isAloneWith: NO, doubts: NOTHING, mayWrite: NO, look: 'any', watch: {not: () => () => {}}, acceptChange: 'never'},
+  joining: {addressIn: 'any', linkTo: 'own', invitation: 'later', leave: 'later', look: 'never', direct: 'never', group: 'never', join: 'never'},
+  ownProfile: 'any',
+  roomSettings: {
+    allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
+    rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
+  },
+  roomExtensions: 'never', ownExtensions: 'never',
+  search: {messages: 'own', index: 'any'},
+  spaces: {list: 'never', invitations: 'never', allowed: 'never', roomsIn: 'never', create: 'never', add: 'never', remove: 'never'},
+  notifications: 'never',
+} as const satisfies {readonly [Part in keyof ChatApi]-?: ScopeOf<ChatApi[Part]>}
+
+type Scope = 'any' | 'own' | 'later' | 'never' | {readonly not: unknown}
+interface Scopes {
+  readonly [name: string]: Scope | Scopes
+}
+const isNot = (scope: Scope | Scopes): scope is {readonly not: unknown} => typeof scope === 'object' && 'not' in scope
+const elsewhere = () => new Error('This extension can’t reach another conversation.')
+
+/**
+ * The chat with only these rooms in it, for one of a person's own that's for some conversations. Like `onlyRoom`, it's no protection.
+ */
+export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi => {
+  const byRooms = limited.get(chat) ?? new Map<string, ChatApi>()
+  limited.set(chat, byRooms)
+  const key = roomIds.toSorted().join(' ')
+  const known = byRooms.get(key)
+  if (known) return known
+  const isHere = (id: unknown) => typeof id === 'string' && roomIds.includes(id)
+  /** A room's id, or a message. */
+  const isAboutHere = (first: unknown) => isHere(typeof first === 'object' && first !== null ? (first as {roomId?: unknown}).roomId : first)
+  const partOf = (given: Record<string, unknown>, scopes: Scopes): Record<string, unknown> => Object.fromEntries(Object.entries(scopes).flatMap(([name, scope]): [string, unknown][] => {
+    const value = given[name]
+    if (value === undefined || scope === 'own') return []
+    if (scope === 'never') return typeof value === 'function' ? [[name, () => { throw new Error(`This extension is only for some conversations, so it can’t use ${name}.`) }]] : []
+    if (scope === 'any') return [[name, value]]
+    if (typeof scope === 'object' && !isNot(scope)) return [[name, partOf(value as Record<string, unknown>, scope)]]
+    const act = value as Act
+    if (scope === 'later') return [[name, async (...given: unknown[]) => {
+      if (!isAboutHere(given[0])) throw elsewhere()
+      return act(...given)
+    }]]
+    const {not} = scope
+    return [[name, (...given: unknown[]) => (isAboutHere(given[0]) ? act(...given) : typeof not === 'function' ? (not as () => unknown)() : not)]]
+  }))
+  const only = partOf(chat as unknown as Record<string, unknown>, SCOPE) as unknown as ChatApi
+  only.rooms = () => chat.rooms().filter(({id}) => isHere(id))
+  // Any part can be missing, where the chat is limited already.
+  if (chat.threads) only.threads.in = (roomId, threadId) => {
+    if (!isHere(roomId)) throw elsewhere()
+    return onlyRooms(chat.threads.in(roomId, threadId), roomIds)
+  }
+  if (chat.joining) only.joining.linkTo = message => {
+    if (!isAboutHere(message)) throw elsewhere()
+    return chat.joining.linkTo(message)
+  }
+  if (chat.reminders) {
+    const list = () => chat.reminders.list()?.filter(({roomId}) => isHere(roomId)) ?? null
+    const ofHere = (id: string) => { if (!list()?.some(reminder => reminder.id === id)) throw elsewhere() }
+    Object.assign(only.reminders, {
+      list,
+      move: async (id, at) => {
+        ofHere(id)
+        await chat.reminders.move(id, at)
+      },
+      remove: async id => {
+        ofHere(id)
+        await chat.reminders.remove(id)
+      },
+    } satisfies Partial<ChatApi['reminders']>)
+  }
+  if (chat.search) only.search.messages = async (text, {roomId = roomIds.length === 1 ? roomIds[0] : undefined} = {}) => {
+    if (roomId === undefined) throw new Error('This extension is only for some conversations, so it has to say in which one to search.')
+    if (!isHere(roomId)) throw elsewhere()
+    return chat.search.messages(text, {roomId})
+  }
+  byRooms.set(key, only)
+  wholes.set(only, chat)
+  return only
+}
 
 type Act = (...given: unknown[]) => unknown
 export type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>

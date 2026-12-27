@@ -1,4 +1,4 @@
-import {beforeEach, expect, it, vi} from 'vitest'
+import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {About, Action, Fixed, ShortcutKeys, Writing} from '../extensionPoints'
 import {bind, pick, pressed as having, type KeyAction} from './bind'
 import type {Press} from './keys'
@@ -17,9 +17,9 @@ const press = (keys: string): Press => {
 const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
 const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
 const [ON_MESSAGE, WRITING] = [place({messageId: 'one'}), place({writing: {} as Writing})]
-const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = []}: {main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
+const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = [], before}: {before?: Own[]; main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
   const fixed = main.map((action): Action & Fixed => ({...action, about: 'app', fixed: true}) as Action & Fixed)
-  const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, true)
+  const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, before, true)
   return {all, pressed: (keys: string | Press, at = place()) => {
     const found = pick(having(all, typeof keys === 'string' ? press(keys) : keys, true), at)
     return found && `${found.action.id}${found.ofRoom ? ' of the room' : ''}`
@@ -147,4 +147,31 @@ it('says which keys can’t be any, and goes on with the rest', () => {
   const {all} = setUp([shortcut('odd', ['Cmd+K', 'Mod+k', 'Ctrl+k', 'Mod+k', 'Hm+K'])])
   expect(all[0].combinations).toHaveLength(2)
   expect(vi.mocked(console.warn).mock.calls).toEqual([['“Cmd+K” can’t be the keys of “odd”'], ['“Hm+K” can’t be the keys of “odd”']])
+})
+
+describe('an action of achat’s that a room changed', () => {
+  let applies = true
+  const original = shortcut('read', ['Escape', 'ArrowUp'], {applies: () => applies})
+  const changed = (keys: Own['keys'], more: {about?: About} = {}) => shortcut('read', keys, more)
+
+  it('keeps the keys that the room left as they were, though it couldn’t take them itself', () => {
+    const {pressed, all} = setUp([], {before: [original], room: [changed(['Escape', 'ArrowUp', 'ArrowDown', 'Mod+u'])]})
+    expect(['Escape', 'ArrowUp', 'ArrowDown', 'Mod+u'].map(keys => pressed(keys))).toEqual(['read of the room', 'read of the room', null, 'read of the room'])
+    expect(all[0].combinations).toHaveLength(3)
+  })
+
+  it('has them only where they were for it before', () => {
+    const {pressed} = setUp([], {before: [original], room: [changed('ArrowUp')]})
+    applies = false
+    expect(pressed('ArrowUp'), 'or it could take them from who is writing').toBeNull()
+    expect(setUp([], {before: [original], room: [changed('Mod+u')]}).pressed('Mod+u'), 'others are the room’s').toBe('read of the room')
+    applies = true
+    expect(pressed('ArrowUp')).toBe('read of the room')
+  })
+
+  it('has those that the person chose for it, and another action with that id has none of them', () => {
+    const keys = [{id: 'read', keys: 'Shift+Escape'}]
+    expect(setUp([], {before: [original], keys, room: [changed('Escape')]}).all[0].combinations).toEqual([expect.objectContaining({key: 'Escape', shift: true})])
+    expect(setUp([], {before: [original], room: [changed('Escape', about('writing'))]}).pressed('Escape', WRITING)).toBeNull()
+  })
 })

@@ -44,7 +44,7 @@ const useRoomNames = () => {
 
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} /></> : EVERYWHERE}</p>
+  return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : EVERYWHERE}</p>
 }
 
 const OfRoom = ({roomId}: {roomId: string}) => {

@@ -1,6 +1,6 @@
 import {createElement, Suspense, type ComponentType, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
-import {onlyByTap, onlyRoom, takeOff, type Pass, type RoomChat} from '@/chat/oneRoom'
+import {onlyByTap, onlyRoom, onlyRooms, takeOff, type Pass, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode, sheetToShow} from '../extensionPoints'
 import {ExtensionError, type Check, type Guard} from './shapes'
@@ -56,13 +56,14 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
 })
 
 /**
- * Stands between achat and what one extension brought. With `onlyIn`, it gets only that room of the chat.
+ * Stands between achat and what one extension brought. With `onlyIn`, it gets only that much of the chat.
  *
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
 export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, onBroken}: {
-  onlyIn: string | null
+  /** The room whose extension it is, or the rooms that one of a person's own is for. Null for all. */
+  onlyIn: string | readonly string[] | null
   /** Once it's off, what it started can go on, but it can't send any more. */
   isOn?: () => boolean
   watched: <Answer>(act: () => Answer) => Answer
@@ -123,6 +124,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     tell('It tried to send or change something by itself. That works only when you tap or press something.')
     throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
   }
+  const here = (chat: ChatApi) => (onlyIn === null ? chat : typeof onlyIn === 'string' ? onlyRoom(chat, onlyIn) : onlyRooms(chat, onlyIn))
   const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
@@ -151,8 +153,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     }
   }
   const guard: Guard = {
-    onlyIn,
-    limit: (given, more = each => each) => withChat(given, chat => byTap(onlyIn === null ? chat : onlyRoom(chat, onlyIn))).map((each, i) => {
+    limit: (given, more = each => each) => withChat(given, chat => byTap(here(chat))).map((each, i) => {
       const checked = Object.entries(CHECKED).flatMap(([name, check]) => {
         const act = (each as Record<string, unknown> | null | undefined)?.[name]
         return typeof act === 'function' ? [[name, (given: unknown) => act(check(given, guard)) as unknown] as const] : []

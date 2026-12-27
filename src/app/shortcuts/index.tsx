@@ -1,6 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {GONE} from '../actions'
-import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {useApart, useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
@@ -21,8 +21,8 @@ export {askTogether} from '../extensions/guard'
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
-  const [actions, keys] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
-  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
+  const [actions, keys, before] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId), useRoomFacet(actionsFacet, null)]
+  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}, before), [actions, keys, before])
 }
 
 /** The first keys of an action of achat's own. */
