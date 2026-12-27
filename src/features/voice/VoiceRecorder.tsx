@@ -3,7 +3,8 @@ import {useAnswering, useChat, useStayOpen} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
-import {createRecorder, LEVEL_MS, type Microphone, type Recorded, type Recorder} from './recorder'
+import {microphone} from './microphone'
+import {createRecorder, LEVEL_MS, type Recorded, type Recorder} from './recorder'
 import {SpeedControl} from './SpeedControl'
 import {usePlayback, usePlayer} from './usePlayer'
 import {Waveform} from './Waveform'
@@ -15,8 +16,6 @@ const LIVE_BARS = 40
 /** Letting go before then must not leave the microphone on, nor look as if something was sent. */
 const TOO_SOON = 'Nothing was recorded yet. Keep holding until the red dot shows, or just tap.'
 
-/** A thread can be open next to its room, and each has its own recorder. */
-const microphone: Microphone = {free: () => null}
 const recorders = new WeakMap<ChatApi, Recorder>()
 const useRecorder = () => {
   const chat = useChat()

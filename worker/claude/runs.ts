@@ -135,12 +135,12 @@ export const connectRuns = (db: Database) => {
     `, id, event, sender, text, others, at, fromAchat) !== null,
     keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
       'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
-    /** What was said between a session and whoever wrote to it, also what it no longer got. */
-    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
-      SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' ELSE 'they' END AS who, text, refers_to, written_at AS at,
+    /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
+    conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
+      SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' ELSE 'somebody else' END AS who, text, refers_to, written_at AS at,
           (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
         UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
-    `, id)).map(({who, text, refers_to: others, pictures}) =>
+    `, id, asker)).map(({who, text, refers_to: others, pictures}) =>
       ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
