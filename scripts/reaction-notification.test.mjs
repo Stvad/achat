@@ -48,7 +48,7 @@ const engineKeeps = async (messages, name = 'achat-account-a1::event_cache', isW
 const device = async ({show = 'message', kept = {$mine: said('I bring the boat')}, me = ME, look, encrypted = true, windows = []} = {}) => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   await engineKeeps(kept)
-  const files = {...(show && {'/show': {show}}), ...(me && {'/me': {me}}), '/rooms': {[GROUP]: {name: 'Dinner', encrypted, ...(look && {look})}, [CHAT]: {name: 'Bob', person: BOB.id, encrypted: true}}}
+  const files = {...(show && {'/show': {show}}), ...(me && {'/me': {id: me}}), '/rooms': {[GROUP]: {name: 'Dinner', encrypted, ...(look && {look})}, [CHAT]: {name: 'Bob', person: BOB.id, encrypted: true}}}
   const [shown, listeners, sounds, opened, setAppBadge] = [new Map(), {}, [], [], vi.fn()]
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge},

@@ -14,6 +14,7 @@
     "test:coverage": "vitest run --coverage",
     "test:browser": "node scripts/browser-test.mjs",
     "test:push": "node scripts/push-test.mjs",
+    "test:stored-login": "node scripts/stored-login-test.mjs",
     "fuzz": "node scripts/fuzz.mjs",
     "mutate": "node scripts/mutate.mjs",
     "newcomers": "node scripts/newcomers/run.mjs",

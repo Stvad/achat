@@ -21,13 +21,15 @@ const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: 
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
+/** Only for `pnpm test:stored-login`, which builds achat with two engines first. */
+const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 const [nth, parts] = part.split('/').map(Number)
 
 // The longest first, so they aren't left for the end, nor all in one part.
 const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']
-const wanted = (only ?? all).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
+const wanted = (only ?? all.filter(name => !APART.includes(name))).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
   .filter((_, i) => i % parts === nth - 1)
 if (!wanted.length) throw new Error('That’s nothing to test.')

@@ -13,6 +13,7 @@ const rooms = async () => await kept.get('/rooms')!.clone().json() as Record<str
 it('keeps how rooms look for the service worker, and by extension for the next time', async () => {
   const looks = {one: {show: 'name', title: 'Lake', sign: 'L'} as const}
   await rememberRooms(openKept(), '@me:x', async () => [room(looks), room({}, '!b:x')])
+  expect(await kept.get('/me')!.clone().json()).toEqual({id: '@me:x'})
   expect(await rooms()).toEqual({'!a:x': {name: 'Dinner', person: null, encrypted: true, look: {show: 'name', title: 'Lake'}, looks}, '!b:x': {name: 'Dinner', person: null, encrypted: true}})
   await rememberRooms(openKept(), '@me:x', async before => {
     expect(await before()).toEqual({'!a:x': looks})

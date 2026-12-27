@@ -146,10 +146,10 @@
       return [text ? fromLeft(who, ': ', first) : fromLeft(`${first} from `, who), ...rest.map(line => fromLeft(INDENT, line))]
     })
   }
-  /** The newest, as many as fit. */
-  const toBody = (messages, named) => {
+  /** The newest, as many as fit under what's `above`. */
+  const toBody = (messages, named, above = []) => {
     for (let from = 0; ; from++) {
-      const lines = write(messages.slice(from), named)
+      const lines = [...above, ...write(messages.slice(from), named)]
       const body = lines.join('\n')
       if (from >= messages.length - 1 || (lines.length <= ALL_LINES && body.length <= ALL_CHARS)) return body
     }

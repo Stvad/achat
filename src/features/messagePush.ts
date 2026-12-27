@@ -202,7 +202,7 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
-    await cache.put('/me', Response.json({me}))
+    await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))

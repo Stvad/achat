@@ -35,7 +35,7 @@ export const until = async (what, check, ms = 10_000) => {
 
 /** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
  *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
-export const untilHeard = (client, what, check) => {
+export const untilHeard = (client, what, check, ms) => {
   let wakeAt = Date.now() + 2000
   return until(what, async () => {
     const value = await check()
@@ -44,7 +44,7 @@ export const untilHeard = (client, what, check) => {
     await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
       method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
     }).catch(() => {}) // the wait goes on, and says what it waited for
-  })
+  }, ms)
 }
 
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
@@ -52,9 +52,9 @@ export const untilHeard = (client, what, check) => {
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
 // `answers` has what to send for an address, or for a file of which it has part of the name: text, or a
 // function that gets the response to write to. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
-// `answerPush` stands in for it, and gets each path below /push/ with its body.
+// `answerPush` stands in for it, and gets each path below /push/ with its body. `serveFrom` takes another folder than dist/.
 export const serveApp = async homeserver => {
-  let [refused, answerPush] = [null, null]
+  let [refused, answerPush, folder] = [null, null, 'dist']
   const answers = new Map()
   const headers = readFileSync('public/_headers', 'utf8')
   const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
@@ -76,14 +76,14 @@ export const serveApp = async homeserver => {
     }
     const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
     if (typeof answer === 'function') return answer(response)
-    const file = pathname === '/' ? 'dist/index.html' : join('dist', pathname)
+    const file = join(folder, pathname === '/' ? 'index.html' : pathname)
     const isThere = existsSync(file) && statSync(file).isFile()
     if (answer === null || (!isThere && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
     response.writeHead(200, {'content-type': types[isThere ? extname(file) : '.html'] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -298,7 +298,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, newsForBob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers} = await serveApp(gate.url)
+  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const context = await openAgain()
   // Desktop WebKit plays through the speakers, even without a window.
@@ -346,7 +346,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,
     /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
     openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),

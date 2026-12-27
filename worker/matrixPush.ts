@@ -32,6 +32,7 @@ const fields = (value: unknown): Fields => (typeof value === 'object' && value !
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_ID
 const MAX_NAME = 100
 const MAX_TEXT = 500
+const MAX_MENTIONS = 10
 const cut = (value: unknown, length: number) => (typeof value === 'string' && value ? [...value.slice(0, 2 * length)].slice(0, length).join('') : undefined)
 
 /** Not encrypted, even if the message is, because the homeserver keeps count for each thread. */
@@ -44,7 +45,13 @@ const REACTION = 'm.reaction'
 /** Whose message it's for (src/chat/reactionRule.ts). */
 const REACTS_TO = 'dev.achat.reacts_to'
 
-/** The parts of a message that public/sw/ uses. JSON leaves out those that are undefined. */
+const mentionsIn = (content: Fields): Fields | undefined => {
+  const {user_ids: all} = fields(content['m.mentions'])
+  const userIds = Array.isArray(all) ? all.filter(isId).slice(0, MAX_MENTIONS) : []
+  return userIds.length ? {user_ids: userIds} : undefined
+}
+
+/** The parts of a message that public/sw.js and public/sw/ use. JSON leaves out those that are undefined. */
 const partsOf = (type: string, content: Fields): Fields => {
   // Only that it is a reply, for taking the quote off its text.
   const relation = 'm.in_reply_to' in fields(content['m.relates_to']) ? {'m.in_reply_to': {}} : undefined
@@ -59,7 +66,7 @@ const partsOf = (type: string, content: Fields): Fields => {
   const {msgtype, body, format, filename, membership} = content
   return {
     msgtype: cut(msgtype, MAX_NAME), body: cut(body, MAX_TEXT), format: cut(format, MAX_NAME), filename: cut(filename, MAX_TEXT), membership: cut(membership, MAX_NAME),
-    'm.relates_to': relation, 'org.matrix.msc3245.voice': 'org.matrix.msc3245.voice' in content ? {} : undefined,
+    'm.relates_to': relation, 'm.mentions': mentionsIn(content), 'org.matrix.msc3245.voice': 'org.matrix.msc3245.voice' in content ? {} : undefined,
   }
 }
 
@@ -67,9 +74,11 @@ const partsOf = (type: string, content: Fields): Fields => {
 const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
   const placed: MessagePush = isId(type) && type !== REACTION ? {...ids, threadId: threadIn(fields(content))} : ids
   const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
-  const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
+  const event = isId(type) ? {type, content: partsOf(type, fields(content))} : undefined
+  const whole: MessagePush = {...named, event}
+  const toNobody: MessagePush = {...named, event: event && {...event, content: {...event.content, 'm.mentions': undefined}}}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD
-  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
+  return [whole, toNobody, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
 }
 
 export const notify = async (
