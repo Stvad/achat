@@ -45,6 +45,7 @@ import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {Themed} from './Themed'
 import {UnkeptNotice} from './UnkeptNotice'
+import {UnsentHere} from './UnsentHere'
 import {Waiting} from './Waiting'
 import {noteStarted, useUpdate} from './updates'
 
@@ -120,6 +121,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
   return (
     <main className="gate">
       <p>The server says this device was signed out. Your messages and keys are still here.</p>
+      <UnsentHere />
       <button className="primary" onClick={onSignIn}>Sign in again</button>
       <small className="quiet">As {account.user_id}, to keep them.</small>
       <button className="chip" onClick={() => void askToErase().then(yes => yes && onErase())}>Erase them instead</button>
@@ -140,7 +142,6 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     return () => {
       endings.forEach(end => end())
       chat.dispose()
-      forgetUnsentHere()
     }
   }, [extensions, chat])
   const ask = useQuestion()
@@ -226,6 +227,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   const signIn = wantsToSignIn()
   const session = await engine.rpc.session.restore()
   if (session) {
+    forgetUnsentHere()
     void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
     return {kind: 'running', engine, session}
   }
@@ -330,6 +332,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return setPhase({kind: 'taken-over'})
       setPhase({kind: 'erasing'})
+      forgetUnsentHere()
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
@@ -354,9 +357,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':
-      return <main className="gate"><p>achat moved to another tab.</p><button className="primary" onClick={() => location.reload()}>Check again</button></main>
+      return <main className="gate"><p>achat moved to another tab.</p><UnsentHere /><button className="primary" onClick={() => location.reload()}>Check again</button></main>
     case 'failed':
-      return <main className="gate"><p className="error" role="alert">{phase.message}</p><button className="primary" onClick={() => location.reload()}>Try again</button></main>
+      return <main className="gate"><p className="error" role="alert">{phase.message}</p><UnsentHere /><button className="primary" onClick={() => location.reload()}>Try again</button></main>
     case 'signed-out': {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {

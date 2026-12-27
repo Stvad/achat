@@ -43,8 +43,9 @@ export const createRoomPictures = ({drafts: {files}}: Pick<ChatApi, 'drafts'>): 
     void files.drop(PART, roomId, id)
   }
   const keep = async (roomId: string, {id, file}: Chosen) => {
-    const letClose = stayOpen({unsent: true})
-    if (await keepFile(files, PART, roomId, id, file) || chosen.get(roomId)?.id !== id) return letClose()
+    const isKept = keepFile(files, PART, roomId, id, file)
+    const letClose = stayOpen({unsent: true, handOver: async () => (await isKept || chosen.get(roomId)?.id !== id ? null : {name: file.name, file})})
+    if (await isKept || chosen.get(roomId)?.id !== id) return letClose()
     onlyHere.set(id, letClose)
     set(roomId, {id, file, unkept: true})
   }

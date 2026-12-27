@@ -15,7 +15,7 @@ import {settingsHref} from './route'
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
+const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget()}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
@@ -23,7 +23,7 @@ vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchI
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}}),
 }))
-vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}}))
+vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}, unsentHere: {now: () => outside.unsent, subscribe: () => () => {}}}))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))

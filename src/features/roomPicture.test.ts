@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {hasUnsentHere, mayInterrupt} from '@/app/stayOpen'
+import {hasUnsentHere, mayInterrupt, unsentHere} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
 import {keepFile} from './keptFile'
 import {createRoomPictures, roomPicturesOf} from './roomPicture'
@@ -61,7 +61,10 @@ it('says so when a picture isn’t on the device, until it goes', async () => {
   await settle()
   expect(pictures.of('!a')?.unkept).toBe(true)
   expect(hasUnsentHere()).toBe(true)
+  const [handOver] = unsentHere.now()
+  expect((await handOver())?.file.name).toBe('one')
   pictures.choose('!a', null)
+  expect(await handOver()).toBeNull()
   expect(mayInterrupt()).toBe(true)
   device.fill(true, () => pictures.choose('!a', null))
   pictures.choose('!a', file('two'))

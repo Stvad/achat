@@ -26,12 +26,12 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 /** Says how syncing goes, as each engine that was started would. */
 const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
-const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
-    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
+    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>(), tell: new Set<(event: object) => void>()}
     engines.push(own)
-    return {onCrash: () => {}, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+    return {onCrash: () => {}, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {
@@ -563,6 +563,46 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('what isn’t on the device when achat can’t go on', () => {
+  afterEach(() => { account.signedIn = true })
+  const lake = {name: 'Hidden photo', file: new File(['abc'], 'lake.jpg')}
+  const offered = () => [...page.querySelectorAll('.unsent-here li > span')].map(({textContent}) => textContent)
+  const endLogin = async () => {
+    account.signedIn = false
+    await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+    await settle()
+  }
+
+  it('can be saved after the server signed this device out', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    const save = vi.spyOn(await import('./save'), 'save').mockResolvedValue(true)
+    stayOpen({unsent: true})
+    stayOpen({unsent: true, handOver: async () => null})
+    stayOpen({unsent: true, handOver: () => new Promise(() => {})})
+    const gone = stayOpen({unsent: true, handOver: async () => lake})
+    await endLogin()
+    expect(page.textContent).toContain('The server says this device was signed out.')
+    expect(offered(), 'whatever else takes long, or is on the device after all').toEqual(['Hidden photo'])
+    await press('Save')
+    expect(save).toHaveBeenCalledExactlyOnceWith(lake.file, 'lake.jpg')
+    await act(async () => gone())
+    expect(offered(), 'if it got onto the device after all').toEqual([])
+  })
+
+  it('isn’t held on to once somebody is signed in again', async () => {
+    await open()
+    const {stayOpen, mayInterrupt} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    await endLogin()
+    expect([offered(), mayInterrupt()]).toEqual([['Hidden photo'], false])
+    account.signedIn = true
+    await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+    await settle()
+    expect([offered(), mayInterrupt()]).toEqual([[], true])
   })
 })
 
