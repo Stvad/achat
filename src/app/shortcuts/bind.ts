@@ -78,7 +78,7 @@ export const bind = (own: Contributed, room: Contributed, mac = isMac(), before:
     const left = combinations.filter(each => asked.includes(nameOf(each)) && !given.includes(nameOf(each)))
     return left.length ? [{...bound, action: {...action, applies, notIn: [...action.notIn ?? [], 'jump']} as KeyAction, combinations: left}] : []
   }
-  const all = [...before.flatMap(each => sameIn(own.actions, each) ?? (sameIn(room.actions, each) ? each : [])), ...own.actions.filter(each => !sameIn(before, each))]
+  const all = [...before.flatMap(each => (own.actions.includes(each) ? each : sameIn(own.actions, each) ?? (sameIn(room.actions, each) ? each : []))), ...own.actions.filter(each => !sameIn(before, each))]
   const ours = inOrder(all, false).flatMap(bound => (sameIn(own.actions, bound.action) ? [bound] : withWhatsLeft(bound)))
   const first = ours.filter(({action}) => action.fixed)
   // Those can never do anything.
