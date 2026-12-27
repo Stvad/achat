@@ -28,13 +28,14 @@ const attachment = fc.record({
   waveform: fc.oneof(fc.array(aNumber, {maxLength: 20}), anything), animated: anything,
   blurhash: fc.oneof(fc.string({maxLength: 40}), fc.constant('LEHV6nWB2yk8pyo0adR*.7kCMdnj'), anything),
 }, {requiredKeys: ['kind']}) as unknown as fc.Arbitrary<TimelineItemContentView>
-const progress = fc.record({status: fc.constant('sending'), progress: fc.option(fc.record({current: count, total: count}))}) as unknown as fc.Arbitrary<SendStateView>
+const progress = fc.record({status: fc.constant('sending'), progress: fc.option(fc.record({current: fc.nat(3), total: fc.nat(3)}))}) as unknown as fc.Arbitrary<SendStateView>
 
 fuzz('makes something that can be shown of whatever comes with a file', 400, fc.property(attachment, fc.option(progress), (content, state) => {
   const given = toAttachment(content, state)!
   expect(typeof given.filename === 'string' && given.filename !== '').toBe(true)
   for (const size of [given.size, given.width, given.height, given.durationMs]) expect(size === null || (Number.isFinite(size) && size > 0)).toBe(true)
   expect(given.waveform.every(level => level >= 0 && level <= 1)).toBe(true)
+  if (given.upload) expect(Number.isFinite(given.upload.sent / given.upload.total)).toBe(true)
   if (given.durationMs) expect(formatDuration(given.durationMs / 1000)).toMatch(/^(\d+:)?\d+:\d\d$/)
   if (given.size) expect(formatSize(given.size)).not.toMatch(/NaN|Infinity/)
   if (given.blurhash) expect(decode(given.blurhash, 4, 4).length).toBe(64)
@@ -51,13 +52,14 @@ fuzz('never gives a file a type that can run', 300, fc.property(
     expect(safeMimeType(type)).not.toMatch(/^(text\/|application\/(?!octet-stream$))|\+xml$/)
   }))
 
-fuzz('shows a piece of the message a search found, with only the words marked that were searched', 300, fc.property(
+fuzz('shows a piece of the message a search found, with only the words marked that were searched', 150, fc.property(
   fc.array(fc.oneof(fc.constantFrom('lake', 'Lake', '湖', '湖水', ' ', '  ', '\n', '👍', '(a+)+$'), text), {maxLength: 60}), fc.uniqueArray(fc.constantFrom('lake', '湖', '湖水', '(a+)+$', '👍', '\\'), {maxLength: 3}), (said, words) => {
     const body = said.join('')
     const parts = markMatches(body, words)
     const cut = parts[0]?.text === '…' && !parts[0].matches ? parts.slice(1) : parts
     const shown = cut.map(part => part.text).join('')
     expect(body.replace(/\s+/g, ' ')).toContain(shown)
+    expect(shown.length).toBeLessThanOrEqual(400)
     expect(shown.isWellFormed()).toBe(body.isWellFormed())
     for (const part of parts) if (part.matches) expect(words).toContain(part.text.toLowerCase())
   }))

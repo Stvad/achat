@@ -63,16 +63,19 @@ const others = (user: User) => users().filter(other => other !== user)
 
 export const holdSubscription = (user: User): void => localStorage.setItem(USERS_KEY, JSON.stringify([...others(user), user]))
 
-/** Ends the subscription only when nothing else needs it. */
-export const releaseSubscription = async (user: User): Promise<void> => {
+/** Ends the subscription only when nothing else needs it, and while that's still wanted. */
+export const releaseSubscription = async (user: User, wanted = () => true): Promise<void> => {
   const left = others(user)
   localStorage.setItem(USERS_KEY, JSON.stringify(left))
-  if (!left.length && pushSupport() === 'ok') await (await (await pushManager()).getSubscription())?.unsubscribe()
+  if (left.length || pushSupport() !== 'ok') return
+  const subscription = await (await pushManager()).getSubscription()
+  if (wanted()) await subscription?.unsubscribe()
 }
 
 /** Takes down the notifications on screen whose tag this says yes to. */
-export const closeNotifications = async (matches: (tag: string) => boolean): Promise<void> => {
+export const closeNotifications = async (matches: (tag: string) => boolean, wanted = () => true): Promise<void> => {
   // Safari on an iPhone has no `getNotifications` until the app is installed.
   const shown = await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []
+  if (!wanted()) return
   shown.filter(({tag}) => matches(tag)).forEach(notification => notification.close())
 }

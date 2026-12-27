@@ -28,3 +28,24 @@ fuzz('or in what formatting', 500, fc.property(html, fc.array(found, {maxLength:
   expect(drawn.textContent).toBe(read(message).textContent)
   expect(drawn.querySelector('code a')).toBeNull()
 }))
+
+const pieces = fc.array(fc.constantFrom('#', '#', '1', '1a', '#1', ' ', '<b>', '</b>', '<code>1a</code>', '<code>#1</code>', '<code>#', '</code>', '<br>', '<p>'), {maxLength: 14})
+const numbers = (line: string) => linksFor(line, [{id: 'numbers', find: text => [...text.matchAll(/#1/g)].map(({index}) => ({start: index, end: index + 2, href: 'https://x.org/1'}))}])
+
+/** What's read there: each line on its own, a sign for code, and `[]` for each link that says `#1`, in however many parts. */
+const seen = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent!
+  const inside = [...node.childNodes].map(seen).join('')
+  switch (node.nodeName) {
+    case 'A': return inside.replace('#', '[').replace('1', ']') || 'an empty link'
+    case 'CODE': return '\uFFFC'
+    case 'BR': case 'P': return `\n${inside}\n`
+    default: return inside
+  }
+}
+
+fuzz('links all that is found, across formatting too, but not over code or from one line to the next', 300, fc.property(pieces, all => {
+  const drawn = read(renderToStaticMarkup(<Formatted html={all.join('')} find={numbers} />))
+  expect(drawn.querySelector('code a')).toBeNull()
+  expect(seen(drawn)).toBe(seen(read(all.join(''))).replaceAll('#1', '[]'))
+}))

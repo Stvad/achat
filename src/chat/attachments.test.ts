@@ -4,9 +4,9 @@ import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
-import {hasLocation} from './location'
 import {fitInside} from './measure'
-import {jpeg} from './photos.testing'
+import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
+import {hasLocation} from './placeInFile'
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
 
@@ -50,6 +50,68 @@ it('refuses a file the server won’t take before reading it', async () => {
   expect(engine.sendAttachment).toHaveBeenCalled()
 })
 
+/** Counts how much is read of a file in all. */
+const watched = (file: File) => {
+  const seen = {bytes: 0}
+  const {slice} = file
+  const count = (blob: Blob) => {
+    const {arrayBuffer} = blob
+    return Object.assign(blob, {arrayBuffer: () => {
+      seen.bytes += blob.size
+      return arrayBuffer.call(blob)
+    }})
+  }
+  file.slice = (...range) => count(slice.apply(file, range))
+  return {file: count(file) as File, seen}
+}
+
+it('says whether a file is too large without reading it, also when it would have to be looked through', async () => {
+  const {attachments} = setUp({upload_size: 5_000_000})
+  const {file: video, seen} = watched(new File([new Uint8Array(5_000_001)], 'a.mp4', {type: 'video/mp4'}))
+  expect(await attachments.refusal(video)).toBe('a.mp4 is too large. This server takes up to 5 MB.')
+  await expect(attachments.send('!r:x', {file: video})).rejects.toThrow('a.mp4 is too large')
+  expect(seen.bytes).toBe(0)
+  expect(await attachments.refusal(file(5_000_000))).toBeNull()
+  // It gets smaller on the way.
+  expect(await attachments.refusal(file(5_000_001, 'image/heic'))).toBeNull()
+  expect(await setUp().attachments.refusal(file(5_000_001)), 'when the server doesn’t say').toBeNull()
+})
+
+it('asks for the limit once for each sending when nobody answers, and again for the next', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {attachments, engine} = setUp()
+  const mediaConfig = vi.spyOn(engine.rpc.messages, 'mediaConfig').mockRejectedValue(new Error('offline'))
+  for (const times of [1, 2]) {
+    await attachments.send('!r:x', {file: new File([jpeg], 'a.jpg', {type: 'image/jpeg'})}) // its place is taken out, so there are two sizes to check
+    expect(engine.sendAttachment).toHaveBeenCalledTimes(times)
+    expect(mediaConfig).toHaveBeenCalledTimes(times)
+  }
+})
+
+it('looks through a file once, when it’s picked, and goes by the newest choice about places when it’s sent', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const movie = () => watched(new File([uint32(16), 'ftypisom\0\0\0\0', uint32(26), 'free+48.8582+002.2945/'], 'a.mp4', {type: 'application/x-any'}))
+  const over: {setting?: unknown} = {}
+  const {attachments, engine} = setUp(over)
+  const {file: video, seen} = movie()
+  expect(await attachments.location.look(video)).toBe('known')
+  const {bytes} = seen
+  expect(bytes).toBeGreaterThan(0)
+  const sent = () => (engine.sendAttachment.mock.calls as unknown as [object, File][]).at(-1)![1]
+  await attachments.send('!r:x', {file: video})
+  expect(seen.bytes, 'nothing is read again').toBe(bytes)
+  expect(await sent().text()).not.toContain('48.8582')
+  over.setting = {keep: true}
+  await attachments.send('!r:x', {file: video})
+  expect(sent()).toBe(video)
+  over.setting = {keep: false}
+  await attachments.send('!r:x', {file: video})
+  expect(await sent().text()).not.toContain('48.8582')
+  const {file: another, seen: seenThere} = movie()
+  await attachments.send('!r:x', {file: another})
+  expect(seenThere.bytes, 'another file with the same name is looked through').toBeGreaterThan(0)
+})
+
 it('sends a photo without its place, unless the room keeps places', async () => {
   const photo = new File([jpeg], 'a.jpg', {type: 'image/jpeg'})
   const sent = async (setting?: unknown) => {
@@ -62,6 +124,50 @@ it('sends a photo without its place, unless the room keeps places', async () => 
   expect(await sent({keep: true})).toBe(true)
 })
 
+it('never sends a file that may say where it was taken without a word, unless the room keeps places', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const drawing = new File(['8BPS'], 'poster.psd')
+  const {attachments, engine} = setUp()
+  await expect(attachments.send('!r:x', {file: drawing})).rejects.toThrow('poster.psd may say where it was taken')
+  expect(engine.sendAttachment).not.toHaveBeenCalled()
+  await attachments.send('!r:x', {file: drawing, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(1)
+  const keeping = setUp({setting: {keep: true}})
+  await keeping.attachments.send('!r:x', {file: drawing})
+  expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
+})
+
+it('sends a HEIC photo as a JPEG where that works, whatever it says about its place', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const sent = async (bytes: Uint8Array<ArrayBuffer>, setting?: unknown) => {
+    const {attachments, engine} = setUp({setting})
+    await attachments.send('!r:x', {file: new File([bytes], 'a.heic', {type: 'image/heic'})})
+    return (engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1]
+  }
+  // Nothing here can read HEIC, so it goes as it is.
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  expect(await hasLocation(await sent(heic, {keep: true}))).toBe(true)
+  await expect(sent(unclearHeic)).rejects.toThrow('a.heic may say where it was taken')
+  expect((await sent(unclearHeic, {keep: true})).name).toBe('a.heic')
+  vi.stubGlobal('createImageBitmap', async () => ({width: 4, height: 3, close: () => {}}))
+  vi.stubGlobal('document', {createElement: () => ({
+    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)])),
+  })})
+  expect((await sent(unclearHeic)).name).toBe('a.jpg')
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  const keeping = await sent(heic, {keep: true})
+  expect([keeping.name, await hasLocation(keeping)]).toEqual(['a.jpg', true])
+  const small = setUp({setting: {keep: true}, upload_size: 100})
+  await expect(small.attachments.send('!r:x', {file: new File([heic], 'a.heic', {type: 'image/heic'})}), 'the place makes it too large').rejects.toThrow('a.jpg is too large')
+  const setting = {keep: true}
+  vi.stubGlobal('createImageBitmap', async () => {
+    setting.keep = false
+    return {width: 4, height: 3, close: () => {}}
+  })
+  expect(await hasLocation(await sent(heic, setting)), 'turned off meanwhile, on another device').toBe(false)
+  vi.unstubAllGlobals()
+})
+
 it('marks a recording as a voice message', async () => {
   const {attachments, engine} = setUp()
   await attachments.send('!r:x', {file: file(10, 'audio/ogg'), voice: {durationMs: 1234.5, waveform: [0, 1]}})
@@ -72,10 +178,10 @@ it('marks a recording as a voice message', async () => {
 
 it('formats what’s written with a file', async () => {
   const {attachments, engine} = setUp()
-  await attachments.send('!r:x', {file: file(10), caption: '**look**'})
-  await attachments.send('!r:x', {file: file(10), caption: 'look'})
+  await attachments.send('!r:x', {file: file(10), caption: '**look** @Bob', mentions: [{userId: '@bob:x', text: '@Bob'}]})
+  await attachments.send('!r:x', {file: file(10), caption: 'look @room'})
   const sent = (engine.sendAttachment.mock.calls as unknown as [object][]).map(([request]) => request)
-  expect(sent).toMatchObject([{caption: '**look**', formatted_caption: '<strong>look</strong>'}, {caption: 'look', formatted_caption: null}])
+  expect(sent).toMatchObject([{caption: '**look** @Bob', formatted_caption: expect.stringContaining('<strong>look</strong> <a href='), mentions: ['@bob:x'], mentions_room: false}, {caption: 'look @room', formatted_caption: null, mentions: [], mentions_room: true}])
 })
 
 it('answers a message with a file, but not one that hasn’t been sent', async () => {

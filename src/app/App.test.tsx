@@ -1,20 +1,22 @@
+import {IDBFactory} from 'fake-indexeddb'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
+import {WAIT_MS} from './connection'
 
 // The signed-in app with its real features, but without an engine: what goes on while nobody opens
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, live: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
-    drafts: createDevice().reopen(),
+    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}},
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
@@ -23,7 +25,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true}))
+const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -31,8 +33,11 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
-      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      encryption: {
+        status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
+        signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
+      },
     }}
   },
 }))
@@ -129,6 +134,12 @@ describe('when syncing gets into trouble', () => {
     expect(page.querySelector('.shell')).not.toBeNull()
   })
   const notice = () => page.querySelector('.sync-notice')?.textContent ?? null
+  const failForAWhile = async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    await say('failing')
+    await act(async () => void vi.advanceTimersByTime(WAIT_MS))
+    vi.useRealTimers()
+  }
 
   it('starts an engine that is stuck again, once, and then only says so', async () => {
     await open()
@@ -138,7 +149,7 @@ describe('when syncing gets into trouble', () => {
     expect([engines.length, engines[before - 1].ended]).toEqual([before + 1, true])
     expect(notice()).toBeNull()
     await say('stuck')
-    await say('failing')
+    await failForAWhile()
     expect(engines.length).toBe(before + 1)
     expect(notice()).toContain('New messages aren’t arriving')
   })
@@ -180,6 +191,65 @@ describe('when syncing gets into trouble', () => {
     expect(engines.length).toBe(before)
   })
 
+  it.each(['only in this page', 'shared from another app'])('says that signing out deletes what isn’t sent: %s', async where => {
+    const waiting = where === 'shared from another app' ? [{url: '/share/1'}] : []
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('caches', {open: async () => ({keys: async () => waiting})})
+    await open('#/screen/settings')
+    const asked = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', asked)
+    const {stayOpen} = await import('./stayOpen')
+    const sent = waiting.length ? () => {} : stayOpen({unsent: true})
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    expect(asked.mock.calls[0][0]).toContain('haven’t sent is deleted too')
+    sent()
+    waiting.length = 0
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
+  })
+
+  it('doesn’t hold on to what wasn’t sent once nobody is signed in any more', async () => {
+    await open('#/screen/settings')
+    const {mayInterrupt, stayOpen} = await import('./stayOpen')
+    stayOpen({unsent: true})
+    vi.stubGlobal('confirm', () => true)
+    await press('Sign out')
+    await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
+  })
+
+  it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
+    'says before signing out what becomes of the messages, if they are backed up: %s', async (backedUp, words) => {
+      account.backedUp = backedUp
+      await open('#/screen/settings')
+      const confirm = vi.fn(() => false)
+      vi.stubGlobal('confirm', confirm)
+      await press('Sign out')
+      await settle()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
+    })
+
+  it('says so over everything else when text isn’t kept', async () => {
+    chat.textsAreKept = false
+    await open()
+    expect(page.querySelector('.shell > [role=alert]')!.textContent).toContain('isn’t kept on this device')
+    chat.textsAreKept = true
+  })
+
+  it('names whose messages go too', async () => {
+    account.backedUp = true
+    account.others = [{account_id: 'a2', user_id: '@ann:x'}]
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    await open('#/screen/settings')
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await press('Sign out')
+    await settle()
+    account.others = []
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/@ann:x was signed in here before, and their messages and keys are deleted too.*\n\nYour messages come back/s))
+  })
+
   it('waits with that until someone has finished recording', async () => {
     await open()
     const {stayOpen} = await import('./stayOpen')
@@ -196,7 +266,7 @@ describe('when syncing gets into trouble', () => {
   it('says that messages aren’t arriving until they do', async () => {
     await open()
     const before = engines.length
-    await say('failing')
+    await failForAWhile()
     expect(notice()).toContain('New messages aren’t arriving')
     await say('fine')
     expect([notice(), engines.length]).toEqual([null, before])
@@ -315,6 +385,8 @@ describe('without Settings open', () => {
     needsTap = false
     await press('Turn on')
     await settle()
+    expect(banners(), 'someone who turned them on sees that it worked').toEqual(['Notifications are on. They also come while achat is closed.'])
+    await press('OK')
     expect(banners()).toEqual([])
   })
 

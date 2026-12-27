@@ -113,6 +113,16 @@ it('Escape goes from a message to the text box, and there marks the conversation
   expect(done.mock.calls).toEqual([['read']])
 })
 
+it('Escape lets go of a message also where a warning stands in place of the text box', async () => {
+  await press('F6', {shiftKey: true})
+  document.querySelector('.composer')!.remove()
+  await press('Escape')
+  await press('e')
+  expect(done).not.toHaveBeenCalled()
+  await press('Escape')
+  expect(done.mock.calls).toEqual([['read']])
+})
+
 it('does it once for as long as the keys are held', async () => {
   await press('h', {ctrlKey: true})
   expect(await press('h', {ctrlKey: true, repeat: true})).toBe(true)

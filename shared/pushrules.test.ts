@@ -12,11 +12,12 @@ describe('Claude’s push rules', () => {
     expect(written).toHaveLength(6)
   })
 
-  it('stay as they are if nothing differs', async () => {
+  it('stay as they are if nothing differs, in whatever order the homeserver has their fields', async () => {
     const {written, call} = createServer(NEW)
     await keepRules(call, ROOM)
     written.length = 0
-    await keepRules(call, ROOM)
+    const backwards = (_: string, value: unknown) => (typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse()) : value)
+    for (const inOrder of [(_: string, value: unknown) => value, backwards]) await keepRules(async (...given) => JSON.parse(JSON.stringify(await call(...given) ?? null), inOrder), ROOM)
     expect(written).toEqual([])
   })
 

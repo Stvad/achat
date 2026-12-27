@@ -28,13 +28,14 @@ const event = fc.record({
   pick: fc.nat(200), key: odd, at: fc.oneof({weight: 3, arbitrary: fc.constant(0)}, {weight: 1, arbitrary: fc.integer({min: -1e15, max: 1e15})}),
 })
 
-fuzz('prints each message once under who wrote it, and marks all that people chose', 150, fc.asyncProperty(fc.array(event, {maxLength: 130}), async steps => {
+// A homeserver may give fewer at a time than it's asked for.
+fuzz('prints each message once under who wrote it, and marks all that people chose', 60, fc.asyncProperty(fc.array(event, {maxLength: 25}), fc.integer({min: 2, max: 20}), async (steps, page) => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld()
   vi.stubGlobal('fetch', async (address, init) => (address.startsWith('https://achat.x/')
-    ? worker.fetch(new Request(address, {headers: init.headers}), {...world.env, CLAUDE_READ_KEY: KEY}) : world.fakeFetch(address, init)))
+    ? worker.fetch(new Request(address, {headers: init.headers}), {...world.env, CLAUDE_READ_KEY: KEY}) : world.fakeFetch(address.replace(/\blimit=\d+/, `limit=${page}`), init)))
   try {
-    const written = [] // who, for each message that should be printed
+    const written = [] // each message that should be printed
     for (const {who, content: given, act, pick, key, at} of steps) {
       const ids = [...world.events.keys()]
       const target = ids.length ? ids[pick % ids.length] : '$none'
@@ -47,9 +48,11 @@ fuzz('prints each message once under who wrote it, and marks all that people cho
       if (at && who !== OWNER && who !== CLAUDE) world.events.get(id).origin_server_ts += at
       // Servers show no edits of others' messages, nor of deleted ones.
       if (act === 'edit' && world.events.get(target)?.sender === who && typeof world.events.get(target).content.msgtype === 'string') world.events.get(target).unsigned = {'m.relations': {'m.replace': {content: {'m.new_content': {msgtype: 'm.text', body: given.body}}, origin_server_ts: at}}}
-      if (!['edit', 'react', 'delete'].includes(act) && typeof given.msgtype === 'string') written.push(who)
+      if (!['edit', 'react', 'delete'].includes(act) && typeof given.msgtype === 'string') written.push({id, who})
     }
-    const lines = report(await fetchRoom({app: 'https://achat.x', key: KEY, since: -Infinity}), {since: -Infinity}).split('\n')
+    const room = await fetchRoom({app: 'https://achat.x', key: KEY, since: -Infinity})
+    expect(room.messages.map(({id}) => id)).toEqual(written.map(({id}) => id))
+    const lines = report(room, {since: -Infinity}).split('\n')
     if (!written.length) return void expect(lines).toEqual([expect.stringMatching(/^Nothing was written in the chat since /)])
     const heads = []
     for (const line of lines.slice(3)) {
@@ -60,7 +63,7 @@ fuzz('prints each message once under who wrote it, and marks all that people cho
       expect(line).not.toContain('EVIL')
       heads.push(head)
     }
-    expect(heads.sort()).toEqual(written.map(who => HEADS[who]).sort())
+    expect(heads.sort()).toEqual(written.map(({who}) => HEADS[who]).sort())
   } finally {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

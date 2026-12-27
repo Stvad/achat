@@ -2,7 +2,7 @@ import type {RoomSummary} from '@/chat/api'
 import {mainShortcutsFacet, shortcutsFacet, type MainShortcut, type MainShortcutPlace} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -86,7 +86,11 @@ export const shellShortcuts = [
   }),
   mainShortcutsFacet.of({
     id: 'back-to-writing', label: 'Back to the text box', group: MESSAGE, where: 'message', keys: 'Escape',
-    run: () => textBoxIn(conversationAt(document.activeElement))?.focus(),
+    run: () => {
+      const box = textBoxIn(conversationAt(document.activeElement))
+      if (box) box.focus()
+      else letGoOfRows() // a warning can stand in its place, and letters must not go on acting on the message
+    },
   }),
   shortcutsFacet.of({
     id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', where: 'conversation', keys: 'Escape',

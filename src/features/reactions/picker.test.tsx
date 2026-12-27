@@ -58,3 +58,22 @@ it('gets the list soon after the start, before anyone asks for it', async () => 
   await vi.waitFor(() => expect(loaded).toHaveBeenCalled())
   endings.forEach(end => end())
 })
+
+it('Enter takes the first that was found, in the chosen skin tone', async () => {
+  const [{default: EmojiPicker}, {saveSkinTone, withTone}] = await Promise.all([import('./EmojiPicker'), import('./skinTone')])
+  saveSkinTone(3)
+  const onPick = vi.fn()
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<EmojiPicker byKeyboard frequent={async () => []} onPick={onPick} />))
+  const search = page.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'waving hand')
+    search.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => void search.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})))
+  expect(onPick.mock.calls).toEqual([[withTone('👋', 3)]])
+  expect(withTone('👋', 3)).not.toBe('👋')
+  await act(async () => root.unmount())
+  localStorage.clear()
+})
