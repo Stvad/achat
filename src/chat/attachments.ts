@@ -1,7 +1,7 @@
 import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
-import type {Mention, Message} from './api'
+import type {FileOf, Mention, Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
@@ -52,9 +52,9 @@ export interface Attachments {
    *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
-  preview(message: Message): Promise<Blob | null>
+  preview(message: FileOf): Promise<Blob | null>
   /** A few coloured smudges to show until the picture is there. */
-  blur(message: Message): ImageData | null
+  blur(message: Pick<FileOf, 'attachment'>): ImageData | null
 }
 
 /** Larger claims are nonsense, and would make nonsense of the layout. */
@@ -91,7 +91,7 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
 }
 
 /** The whole file, or a picture made to fit `within`, if the server can make one. */
-export const fetchFile = async (engine: Engine, {content: {source}, attachment}: Message, within = 0): Promise<Blob> => {
+export const fetchFile = async (engine: Engine, {content: {source}, attachment}: FileOf, within = 0): Promise<Blob> => {
   if (typeof source !== 'string') throw new Error('This message has no file.')
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }

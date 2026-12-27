@@ -72,7 +72,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `roomLinesFacet` | A line under the room's header that stays and takes room from the conversation, such as what's pinned |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`) |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`), or which page it belongs to, so that closing it leads back there (`under`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
@@ -320,6 +320,14 @@ The engine keeps an index of message text on the device, because no server can s
 - A result doesn't say whether its message was encrypted. The conversation it opens does.
 - Where the browser has no such storage, as in some private windows, or a frozen tab still has the files open, the index is only in memory: search works, and starts from nothing each time the app opens.
 - The index starts with the app, not with the first search. The engine reads how far it got soon after starting, and without the index would fetch all history again. Opening the app didn't get measurably slower.
+
+## Photos, files and links of a chat
+
+`chat.shared` (`src/chat/shared.ts`) lists them for one room, the newest first. The engine reads them from the messages it has stored, so that needs no connection, and what's further back arrives while it fills the index for the search.
+
+- **It doesn't say whether a message was encrypted.** So nothing on the page (`src/features/shared/`) can be used without passing a place that does: files and links lead to their message, and a photo is looked up (`shared.trustIssue`) once it's opened large, and can't be saved before that's done. That asks the server for the one message, and offline it says that it couldn't check. The server could answer with any other message, so the answer counts only if it has the same file by the same person. Looking up all of them would be a request for each.
+- Voice messages are left out by their usual name, because the engine calls them files like any other sound.
+- Links to people and rooms (matrix.to) are left out: every mention has one.
 
 ## Security boundaries
 

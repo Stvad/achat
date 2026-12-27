@@ -1,7 +1,6 @@
 import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchOrder} from '@/engine/generated/protocol'
 import type {ChatApi, SearchPage, SearchReach} from './api'
-import type {ChatCore} from './core'
-import {tellApart} from './lookalike'
+import {namesIn, type ChatCore} from './core'
 import {personIn} from './rooms'
 import {possibleTime} from './time'
 
@@ -26,11 +25,6 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
     changed()
   }
   onDispose(engine.onEvent(event => event.type === 'search_coverage' && learn(event.coverage)))
-  /** What to call each sender. Those who left are missing, and go by their ids. */
-  const namesIn = async (roomId: string) => {
-    const members = await rpc.members.list({room_id: roomId}).catch(() => [])
-    return tellApart(members.map(({user_id: id, display_name: name}) => ({id, name})))
-  }
   return {
     messages: async (text, {roomId} = {}) => {
       const words = wordsOf(text)
@@ -42,7 +36,7 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
           query: last, words: [last], filter: {...EVERYWHERE, rooms: roomId ? [roomId] : [], phrases: earlier}, order, limit: PAGE, offset,
         })
         const roomsById = new Map(rooms().map(room => [room.room_id, room]))
-        const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(id)] as const)))
+        const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(engine, id)] as const)))
         return {
           found: hits.map(hit => {
             const room = roomsById.get(hit.room_id)
