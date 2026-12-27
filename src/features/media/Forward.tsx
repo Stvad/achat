@@ -1,13 +1,14 @@
 import {useEffect, useRef} from 'react'
-import {useChat, useChatData, useWholeChat} from '@/app/context'
+import {composersOf, useChat, useChatData, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, panelHref, roomHref} from '@/app/route'
-import type {Message} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
+import {isText, mayGoInBox} from '../messageActions'
 import {useAttempt} from '../useAttempt'
 import {stagingOf} from './staging'
 
 const KINDS = ['m.image', 'm.video', 'm.file']
-export const canForward = ({kind, attachment, eventId}: Message) => KINDS.includes(kind) && !!attachment && eventId !== null
+export const canForward = (message: Message) => message.eventId !== null && (isText(message) || (KINDS.includes(message.kind) && !!message.attachment))
 
 /** What a picture or video is called if its sender gave no usable type. Which kind matters less: whatever
  *  shows it looks at the bytes. */
@@ -23,11 +24,19 @@ const typeOf = ({kind, attachment}: Message, {type}: Blob): string => {
   return type !== 'application/octet-stream' || /^(image|video|audio)\//.test(said) ? type : said || type
 }
 
+/** With the same ends of a line as `toOutgoing`, or what follows another one would be outside of the quote, as this person's own words. */
+export const quoted = (text: string) => text.split(/\r\n?|[\n\u2028\u2029]/).map(line => `> ${line}`.trimEnd() + '\n').join('')
+
 export const FORWARD = 'forward'
 export const openForward = ({roomId, eventId, threadId}: Message) => { location.hash = panelHref(roomId, FORWARD, eventId!, threadId) }
 
-/** Picking a conversation only puts the file there, ready to send. The words under it stay behind:
- *  they're the sender's, and would go out as this person's own. */
+/** Unless someone would rather not, because a text would lose some of its formatting. */
+export const forward = (message: Message, chat: ChatApi) => {
+  if (!isText(message) || mayGoInBox(message, chat, 'Forward it anyway?')) openForward(message)
+}
+
+/** Picking a conversation only puts it there, ready to send. Words of somebody else must not go out as this
+ *  person's own, so a text becomes a quote, and those under a file stay behind. */
 export const Forward = ({roomId, argument}: {roomId: string; argument: string | null}) => {
   const chat = useChat()
   // In a thread, the other one would put the file into that thread.
@@ -42,7 +51,11 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
     return () => { wanted.current = false }
   }, [forwardable])
   if (!forwardable) return <p className="quiet pad">This isn’t loaded. Go back and forward it from the conversation.</p>
-  const pick = (target: string) => void attempt(async () => {
+  const pickForText = (target: string) => {
+    composersOf(wholeChat).restore(target, {body: message.mine ? message.body : quoted(message.body)}, null)
+    goInstead(roomHref(target))
+  }
+  const pickForFile = (target: string) => void attempt(async () => {
     const blob = await chat.media(message)
     if (!wanted.current) return
     void stagingOf(wholeChat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
@@ -53,7 +66,7 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   return (
     <>
       {error && <p className="error pad" role="alert">{error}</p>}
-      <RoomPicker onPick={pick} />
+      <RoomPicker onPick={isText(message) ? pickForText : pickForFile} />
     </>
   )
 }
