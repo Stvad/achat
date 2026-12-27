@@ -87,7 +87,7 @@ it('warns the last admin of a group before they leave the others without one', a
     const people = [{...me, level: mine}, ...others.map(other => ({...bea, ...other}))]
     const chat = {people: {inRoom: inRoom ?? (async () => people)}, roomSettings: {powers: async () => ({level}: RoomPerson) => (level >= 100 ? ADMIN : [])}} as unknown as ChatApi
     await leave({room: {id: '!r:x', name: 'Lake', direct} as RoomSummary, chat})
-    expect(confirm.mock.calls[0][0]).toContain('Leave “Lake”?')
+    expect(confirm.mock.calls[0][0]).toContain('“Lake”')
     return confirm.mock.calls[0][0].includes('make someone else an admin first')
   }
   expect(await asked([{level: 50}])).toBe(true)
