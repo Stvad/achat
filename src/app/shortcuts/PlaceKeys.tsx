@@ -28,7 +28,7 @@ const subscribe = (listener: () => void) => {
 }
 
 const Keys = ({place}: {place: number}) => {
-  const combination = useKeysOf()(chatShortcut(place))
+  const combination = useKeysOf()('app', chatShortcut(place))
   return combination ? <kbd className="place-keys" aria-hidden>{combination.key.toUpperCase()}</kbd> : null
 }
 

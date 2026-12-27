@@ -4,7 +4,7 @@ import {menuOf, runAction} from './actions'
 import type {MessageAction, Place, RoomAction} from './extensionPoints'
 import {inOrder} from './inOrder'
 
-const at: Place<'message'> = {message: {id: '1'} as Message, chat: {} as ChatApi, compose: () => {}}
+const at: Place<'message'> = {message: {id: '1'} as Message, chat: {} as ChatApi, compose: () => {}, open: () => {}, show: () => {}, write: () => {}}
 const action = (id: string, more: Partial<MessageAction> = {}): MessageAction => ({id, about: 'message', label: id, run: () => {}, ...more})
 const orderOf = (...actions: MessageAction[]) => inOrder(actions).map(({id}) => id).join(' ')
 
