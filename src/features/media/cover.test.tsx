@@ -7,6 +7,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
 import {actionsFacet} from '@/app/extensionPoints'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '@/app/settled.testing'
 import {Picture, Video} from './Picture'
 
 const file = (id: string, kind: string, spoiler: string | null) => ({
@@ -31,6 +32,7 @@ const goTo = (hash: string) => act(async () => {
   dispatchEvent(new HashChangeEvent('hashchange'))
 })
 beforeEach(async () => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
@@ -64,6 +66,7 @@ it('neither shows, loads nor names a photo that its sender hid, until someone ta
   expect(page.textContent).not.toContain('the end of the film')
   expect(button(), 'keeps the keyboard’s place').toBe(before)
   expect(location.hash, 'the first tap only shows it').toBe('#/room/!r%3Ax')
+  passTime(HALF_TO_HALF_MS)
   await tapAt(x)
   expect(location.hash, 'nor does the second half of a double tap open it').toBe('#/room/!r%3Ax')
   await tap()
