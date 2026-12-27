@@ -6,7 +6,8 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {roomHref} from '../route'
+import {panelHref, roomHref} from '../route'
+import {goTo} from './focus'
 import {Shortcuts} from '.'
 
 const chat = {
@@ -19,15 +20,16 @@ const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'openRoom', id: 'mine', label: 'Mine', keys: 'Mod+b', run: () => { done('mine') }}),
 ])
 
-const Page = ({thread, over}: {thread: boolean; over: 'page' | 'dialog' | null}) => (
+const Page = ({thread, over}: {thread: boolean; over: 'page' | 'dialog' | 'whole page' | null}) => (
   <>
     <nav><input aria-label="Search" /><ul className="rooms"><li><a href={roomHref('!a:x')}>A</a></li></ul></nav>
-    <div className="room">
+    <div className="room" data-room="!a:x">
       <section className="conversation">
         <div className="timeline"><ol><li className="message" data-id="one"><div className="bubble">one</div><button>👏 1</button></li></ol></div>
         <footer className="composer"><textarea aria-label="room" /></footer>
       </section>
       {thread && <section className="panel thread"><p>in the thread</p><footer className="composer"><textarea aria-label="thread" /></footer></section>}
+      {over === 'whole page' && <section className="panel"><h2>About</h2></section>}
       {over === 'page' && <section className="panel beside"><h2>About</h2><button>Mute</button></section>}
     </div>
     {over === 'dialog' && <dialog open><button>Close</button></dialog>}
@@ -146,6 +148,29 @@ it('not while something is open over the page', async () => {
   await click('.bubble')
   await show({over: 'dialog'})
   await press('h')
+  expect(at()).toBe('BODY')
+})
+
+it('not into a chat that’s behind a page, also when that was opened from there', async () => {
+  await click('.bubble')
+  location.hash = panelHref('!a:x', 'about')
+  await show({over: 'whole page'})
+  await press('h')
+  expect(at()).toBe('BODY')
+})
+
+it('not into the chat from before, when the next one isn’t there yet', async () => {
+  await click('.rooms a')
+  location.hash = roomHref('!b:x')
+  await press('h')
+  expect(at()).toBe('A')
+})
+
+it('nor when keys lead to the next one', async () => {
+  find('textarea').focus()
+  goTo(roomHref('!a:x'))
+  expect(at()).toBe('room')
+  goTo(roomHref('!b:x'))
   expect(at()).toBe('BODY')
 })
 

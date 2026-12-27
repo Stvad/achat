@@ -1,4 +1,5 @@
-import {conversationAt, textBoxIn} from './focus'
+import {routeNow} from '../route'
+import {conversationAt, isPageBeside, textBoxIn} from './focus'
 import {isMac} from './keys'
 
 /** What takes letters itself. */
@@ -25,12 +26,18 @@ const isWriting = (event: KeyboardEvent): boolean => {
 }
 const isPasting = ({key, ctrlKey, metaKey, altKey}: KeyboardEvent) => key.toLowerCase() === 'v' && !altKey && (isMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey)
 
+/** Whether the conversation can be seen: not one behind a page, nor the one from before while the next one is still to come. */
+const isOnScreen = () => {
+  const {roomId, panel} = routeNow()
+  return document.querySelector<HTMLElement>('.room')?.dataset.room === roomId && (panel === null || isPageBeside())
+}
+
 /** The text box that somebody at a computer means who just types, if that would go nowhere otherwise. */
 const meantBox = (event: KeyboardEvent): HTMLTextAreaElement | null => {
   if (event.repeat || matchMedia('(pointer: coarse)').matches || !(isWriting(event) || isPasting(event)) || document.querySelector('dialog[open]')) return null
   const at = document.activeElement === document.body ? null : document.activeElement
   if (at && (isByKeys || at.matches(HAS_USE_FOR_KEYS))) return null
-  if (pressed?.isConnected && pressed.closest(PAGE)) return null
+  if ((pressed?.isConnected && pressed.closest(PAGE)) || !isOnScreen()) return null
   return textBoxIn(conversationAt(at))
 }
 /** For a key that nothing else took. The browser writes it where the focus is by then. */

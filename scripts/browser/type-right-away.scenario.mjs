@@ -65,5 +65,27 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.locator('dialog[open]').waitFor()
   await keyboard.type('w')
   assert.equal(await box.inputValue(), '', 'a menu is open')
+  await keyboard.press('Escape')
+  await page.locator('dialog[open]').waitFor({state: 'detached'})
+
+  // Faster than anybody types, so that the first keys come before the other chat is there.
+  await inConversation(page, 'Hello Bob').click()
+  await link(/Secret plans/).click()
+  await keyboard.type('for the plans', {delay: 20})
+  await page.getByRole('main').getByRole('heading', {name: 'Secret plans'}).waitFor()
+  await until('it to be written there', async () => 'for the plans'.endsWith(await box.inputValue()) && await box.inputValue() !== '')
+  await box.fill('')
+  await link(/Canoe/).click()
+  await page.getByRole('main').getByRole('heading', {name: 'Canoe'}).waitFor()
+  assert.equal(await box.inputValue(), '', 'none of it got into the chat from before')
+  step('what’s typed while another chat opens never gets into the one from before')
+
+  await page.setViewportSize({width: 700, height: 800})
+  await page.getByRole('main').getByRole('heading', {name: 'Canoe'}).getByRole('link').click()
+  await about.waitFor()
+  await keyboard.type('v')
+  assert.equal(await box.inputValue(), '', 'the chat is behind a page')
+  step('nor into a chat behind a page')
+
   step('not while somebody searches, goes through the list with keys, uses a page beside it, or has a menu open')
 }

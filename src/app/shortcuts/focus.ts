@@ -147,7 +147,9 @@ export const focusAt = (to: Route, from: Route) => {
 
 /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. Not from inside an open sheet, which keeps the focus. */
 export const goTo = (href: string) => {
-  const from = readRoute(location.hash)
+  const [from, to] = [readRoute(location.hash), readRoute(href)]
+  // What's typed before the next conversation is there must not get into this one.
+  if (to.roomId !== from.roomId) textBoxIn(conversationAt(document.activeElement))?.blur()
   location.hash = href
-  focusAt(readRoute(href), from)
+  focusAt(to, from)
 }
