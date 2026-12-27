@@ -104,7 +104,8 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
         close.call(this)
         location.reload()
       }
-      ;[...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === how).click()
+      const button = [...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === how)
+      setTimeout(() => button.click()) // only once this has answered, or it wouldn't get to: the page goes away
     }, how)])
     await box().waitFor()
     await kept(0)
