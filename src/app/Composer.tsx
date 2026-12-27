@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
@@ -48,13 +48,13 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }, [mode])
   const [cursor, setCursor] = useState<Cursor>({at: text.length, typed: null})
   const suggestions = useSuggestions(roomId, box, cursor)
-  const hadFocus = useRef(false)
-  /** A browser starts before what's there already. Not sooner than this: older versions of WebKit give the focus to a box
-   *  whose cursor is moved. A tap puts the cursor where it was after this. */
-  const startAtEnd = (box: HTMLTextAreaElement) => {
-    if (!hadFocus.current) box.setSelectionRange(box.value.length, box.value.length)
-    hadFocus.current = true
-  }
+  /** A box that opens with something in it has the cursor before that, but after what's written into it later.
+   *  `setSelectionRange` would do it too, but in older versions of WebKit gives the box the focus. */
+  useLayoutEffect(() => {
+    const {value} = box.current!
+    box.current!.value = ''
+    box.current!.value = value
+  }, [])
   const send = () => {
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
@@ -98,7 +98,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
-      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown} onFocus={({currentTarget}) => startAtEnd(currentTarget)}
+      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={({target, nativeEvent}) => {
           const {inputType, data} = nativeEvent as InputEvent
           sent.current.typed = true

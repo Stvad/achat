@@ -110,18 +110,11 @@ it('doesn’t take the second half of a double tap on a sheet’s “Send” for
   expect(went.length).toBe(3)
 })
 
-it('puts the cursor after what’s there once the box gets the focus, and not before, or the box could take the focus', async () => {
+// Where the cursor is then, the `forward` scenario checks: here it's at the end anyway.
+it('opens with something in it without moving the cursor in a way that could take the focus', async () => {
   const move = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
   await act(async () => root.render(null))
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Composer roomId="a" /></AppProvider>))
-  expect([box().value, move.mock.calls.length]).toEqual(['yes', 0])
-  await act(async () => box().focus())
-  expect(box().selectionStart).toBe(3)
-  box().setSelectionRange(1, 1)
-  await act(async () => {
-    box().blur()
-    box().focus()
-  })
-  expect(box().selectionStart).toBe(1)
+  expect([box().value, move.mock.calls.length, document.activeElement]).toEqual(['yes', 0, document.body])
   move.mockRestore()
 })
