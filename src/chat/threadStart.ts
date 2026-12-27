@@ -24,7 +24,7 @@ export const withStart = (thread: Timeline, threadId: string, inRoom: () => read
     const replies = known.slice(known.findIndex(isStart) + 1).filter(mayBeReply)
     const missing = replies.filter(({event_id}) => !own.has(event_id))
     const isFollowed = thread.items.some(({event_id}) => event_id !== null)
-    return missing.length === 0 || (missing.length === 1 && missing[0] === replies.at(-1) && (isFollowed || (missing[0].is_own && own.has(null))))
+    return missing.length === 0 || (missing[0] === replies.at(-1) && (isFollowed || (missing[0].is_own && own.has(null))))
   }
   const beginsInRoom = () => inTheRoom() !== undefined && isGapless()
   const items = () => {

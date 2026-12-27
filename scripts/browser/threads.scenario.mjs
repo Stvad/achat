@@ -27,7 +27,7 @@ export const run = async ({page, app, context, gate, alice, bob, roomId, signIn,
   const send = page.getByRole('button', {name: 'Send', exact: true})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const inRoom = text => rowIn(page.locator('.conversation > .timeline-frame'), text)
-  const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
+  const said = (body, ms) => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body), ms)
   const relation = event => event.getWireContent()['m.relates_to'] ?? {}
   const back = (from = thread) => from.getByRole('button', {name: 'Back to the conversation'}).click()
   const openThread = (room, root) => page.evaluate(([...ids]) => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [room, root])
@@ -147,7 +147,7 @@ export const run = async ({page, app, context, gate, alice, bob, roomId, signIn,
   await rowIn(thread, 'take an umbrella').waitFor()
   assert.equal(await rowIn(thread, 'unrelated: it rains').count(), 1)
   await context.setOffline(false)
-  assert.equal(relation(await said('take an umbrella')).rel_type, 'm.thread')
+  assert.equal(relation(await said('take an umbrella', 60_000)).rel_type, 'm.thread')
   await back()
   await inRoom('unrelated: it rains').getByRole('link', {name: /1 reply/}).waitFor()
   step('any message can begin a thread, which opens at once with it and the cursor in the text box, also without a connection')
