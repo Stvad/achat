@@ -104,7 +104,7 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
 
   const tell = async (one: Clicked) => {
     const {message, key} = one
-    one.told++ // first, or a failure would be taken for an earlier click's, and it would go on for ever
+    one.told++
     if (isClosed({rooms}, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
     if (!await takeBack(message, key)) await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
   }
@@ -151,9 +151,9 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
         if (again === one.on) one.told++ // or it would go on for ever when every other look-up says something else
         if (again !== !one.on) continue
       }
-      const before = inList(one)
+      const [before, {lay}] = [inList(one), one]
       let isAnswered = false
-      void call(one, tell(one).catch(error => { if (!isClicked() && !isDuplicate(error)) one.failure = {error} }).then(() => { isAnswered = true }))
+      void call(one, tell(one).catch(error => { if (one.lay === lay && !isDuplicate(error)) one.failure = {error} }).then(() => { isAnswered = true }))
       // The answer can come much later than the list has it, because the engine also notes on the server which emoji are used.
       await answered(one, () => isAnswered || (before !== undefined && inList(one) !== before))
       one.at = Date.now()
