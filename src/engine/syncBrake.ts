@@ -95,7 +95,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     waiting.add(end)
   })
   const waitNoLonger = () => waiting.forEach(end => end())
-  addEventListener('online', waitNoLonger)
+  // The first try can still fail, because the device says so before everything on the way works.
+  addEventListener('online', () => {
+    last.forEach(asked => { asked.tries = Math.min(asked.tries, FREE_TRIES) })
+    waitNoLonger()
+  })
   /** Syncing works. If it failed for a while before, the other connection needn't wait any longer. */
   const getsOn = ({tries}: Asked) => { if (tries > FREE_TRIES) waitNoLonger() }
   const refused = () => {

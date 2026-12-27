@@ -591,18 +591,27 @@ it('doesn’t ask more often for one that fails because there’s much news for 
   await done
 })
 
-it('asks at once when the device has a connection again, however long it would have waited', async () => {
+it.each([
+  ['at once', 0], ['a moment later', 300], ['a second later', 1000],
+])('asks soon when the device has a connection again, which works only %s', async (_, worksAfterMs) => {
   const {sent, server, sync, again} = setUp()
   server.isReachable = false
   await again(12)
-  server.isReachable = true
   const before = sent.length
-  const answer = sync(1)
+  let isAnswered = false
+  /** As the engine does: again after each failure. */
+  const goOn = async (): Promise<void> => {
+    if (await sync(1).then(({ok}) => ok, () => false)) isAnswered = true
+    else await goOn()
+  }
+  void goOn()
   await vi.advanceTimersByTimeAsync(1000)
   expect(sent.length).toBe(before)
   dispatchEvent(new Event('online'))
-  await vi.advanceTimersByTimeAsync(server.takes)
-  expect((await answer).status).toBe(200)
+  await vi.advanceTimersByTimeAsync(worksAfterMs)
+  server.isReachable = true
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(isAnswered).toBe(true)
 })
 
 it('doesn’t hold back a request that the engine gave up', async () => {
