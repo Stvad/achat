@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
 import {canOpen, openPdf} from './openPdf'
@@ -93,7 +94,7 @@ it('opens the tab before it loads anything, or the browser would block it, and c
 it('stands beside “Save”, and says why it didn’t work', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   let arrive!: (blob: Blob) => void
-  const chat = {subscribe: () => () => {}, version: () => 0, media: () => new Promise<Blob>(resolve => { arrive = resolve }), threads: {here: null}} as unknown as ChatApi
+  const chat = standIn({media: () => new Promise<Blob>(resolve => { arrive = resolve })})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   const show = (message: Message) => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}><FileMessage message={message} /></AppProvider>))
