@@ -146,7 +146,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     of: async (roomId, eventId) => {
       const loaded = itemsIn(roomId).find(({event_id}) => event_id === eventId)
       if (loaded && !isLocked(loaded)) return repliesTo(loaded)
-      return inTime(askForThread(engine, roomId, eventId), null, ANSWER_MS)
+      return inTime<string | null | undefined>(askForThread(engine, roomId, eventId), undefined, ANSWER_MS)
     },
     unread: (roomId, threadId) => newsIn(roomId, threadId).unread,
     mayBeFewer: (roomId, threadId) => newsIn(roomId, threadId).mayBeFewer,

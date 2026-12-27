@@ -126,7 +126,7 @@ beforeEach(() => {
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
-  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
+  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission, prototype: {renotify: false}})
   vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
@@ -332,15 +332,16 @@ describe('without Settings open', () => {
 
   it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
+    const kept = () => JSON.parse(names ?? 'null', (key, value: unknown) => (key === 'counts' ? undefined : value)) as unknown
     chat.threads = {$new: 1, $quiet: 0}
     shown = ['!a:x', '!a:x $new', '!a:x $quiet', '!a:x $read', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work","person":"@w:x"}}'))
+    await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Dinner'}, '!b:x': {name: 'Work', person: '@w:x'}}))
     expect(closed).toEqual(['!a:x $quiet', '!a:x $read', '!b:x'])
     chat.threads = {}
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
+    await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Supper'}}))
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
@@ -360,6 +361,37 @@ describe('without Settings open', () => {
     await changeRooms(chat.rooms)
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
     expect(counts).toEqual([0])
+  })
+
+  it('leaves for the service worker how many are unread, once it has heard from the server, and when all of that is sure', async () => {
+    const told: unknown[] = []
+    const {serviceWorker} = navigator
+    const registration = {...await serviceWorker.getRegistration(), active: {postMessage: ({countAgain}: {countAgain?: unknown}) => { if (countAgain) told.push(countAgain) }}}
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...serviceWorker, getRegistration: async () => registration}})
+    const look = (state: string) => act(async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const now = (unread: number) => changeRooms([{id: '!a:x', name: 'Dinner', unread}])
+    const counts = () => (JSON.parse(names ?? '{}') as Record<string, {counts?: object}>)['!a:x']?.counts
+    chat.live = false
+    chat.threads = {$t: 2}
+    wantNotifications()
+    await look('hidden')
+    await open()
+    await vi.waitFor(() => expect(names).not.toBeNull())
+    expect([counts(), told]).toEqual([undefined, []])
+    chat.live = true
+    await now(5)
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false}]))
+    expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
+    await look('visible')
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false}, {isSure: true}]))
+    // Elsewhere that would show each of them on the screen again.
+    vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
+    await now(1)
+    await vi.waitFor(() => expect(counts()).toMatchObject({all: {left: 1}}))
+    expect(told).toHaveLength(2)
   })
 
   it('has the number of unread messages again after notifications were off', async () => {
