@@ -90,6 +90,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.getByRole('dialog', {name: 'Offer it to a conversation'}).getByRole('button', {name: /Requests/}).click()
   await mine.getByRole('alert').getByText('Only someone who may change “Requests”').waitFor()
   await bob.setPowerLevel(requests, alice.getUserId(), 50)
+  await bob.sendTextMessage(requests, 'you may change it now')
+  await page.getByText('you may change it now').waitFor() // so achat has heard of it
   page.once('dialog', dialog => dialog.accept())
   await mine.getByRole('button', {name: 'Offer it to a conversation'}).click()
   await page.getByRole('dialog', {name: 'Offer it to a conversation'}).getByRole('button', {name: /Requests/}).click()
