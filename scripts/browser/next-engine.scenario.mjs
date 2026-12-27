@@ -58,7 +58,7 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   await page.getByRole('button', {name: 'Reload'}).click()
   await until('the new version', async () => await running().catch(() => null) === nextEntry)
   await rooms(page)
-  assert.deepEqual([gate.token, await page.getByRole('button', {name: 'Enter recovery key'}).count(), asked.length], [device, 0, 1])
+  assert.deepEqual([gate.token, await page.getByRole('button', {name: 'Enter recovery key'}).count(), asked.length], [device, 0, 1], 'a second question would mean that the engine that came isn’t used')
   step('once all of it is here, achat offers it, and it starts from what has come')
 
   const slowAgain = inHalves()
