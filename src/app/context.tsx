@@ -103,6 +103,7 @@ export const useWaitingFiles = (roomId: string): boolean => {
 export const useJump = () => {
   const {wholeChat, chat} = useApp()
   const {here} = chat.threads
+  const room = useContext(Room)
   return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
     const mine = ++newestJump
     const from = location.hash
@@ -111,12 +112,11 @@ export const useJump = () => {
     if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
     const to = threadHref(roomId, threadId)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
-    const isShown = from === to || isBeside
-    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId, fromHere: isShown})
-    if (isShown) return
+    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId, fromHere: !replace && roomId === room && (threadId === here || isBeside)})
+    if (from === to || isBeside) return
     if (replace) goInstead(to)
     else location.hash = to
-  }, [wholeChat, here])
+  }, [wholeChat, here, room])
 }
 /** For the room's view: where someone asked to go, what to call once there, and to go to a message that's in this
  *  view for certain. Elsewhere it's `useJump`. */

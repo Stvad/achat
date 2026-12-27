@@ -118,7 +118,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
 const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 'transparent']}, {duration: 1600, easing: 'ease-in'})
 
 /** Goes to the message someone asked to see. */
-const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], leaveFor: (go: () => void) => void, drawBackTo: (id: string) => void) => {
+const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], leaveFor: (row: HTMLElement) => void, drawBackTo: (id: string) => void) => {
   const chat = useChat()
   const {jump, done, ask} = useJumpTarget(roomId)
   const goElsewhere = useJump()
@@ -149,9 +149,8 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)
     if (!row) return
-    const go = () => goTo(row, 'middle')
-    if (landing.jump.fromHere) leaveFor(go)
-    else go()
+    if (landing.jump.fromHere) leaveFor(row)
+    else goTo(row, 'middle')
     flash(row)
     done(landing.jump)
   }, [scroller, landing, messages, goTo, leaveFor, done])
@@ -188,7 +187,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (rest.length === 0) await chat.history.loadOlder(roomId)
   })
 
-  const {canGoBack, leaveFor, goBack, look} = useWaysBack(steady)
+  const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady)
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, leaveFor, drawBackTo)
   const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
@@ -199,18 +198,20 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const onScroll = () => {
     steady.onScroll()
-    look()
+    forgetReached()
     readSoon()
   }
   const wentBack = useRef(-Infinity)
-  const showPlaceBefore = ({timeStamp}: MouseEvent) => {
-    wentBack.current = timeStamp
+  /** `useSettled` would also drop a tap right after somebody scrolled up, when the button has just come. */
+  const isSecondTap = ({timeStamp}: MouseEvent) => timeStamp - wentBack.current < SECOND_TAP_MS
+  const showPlaceBefore = (tap: MouseEvent) => {
+    if (isSecondTap(tap)) return
+    wentBack.current = tap.timeStamp
     vouch()
     goBack()
   }
-  const showNewest = ({timeStamp}: MouseEvent) => {
-    // `useSettled` would also drop a tap right after somebody scrolled up, when this has just come.
-    if (timeStamp - wentBack.current < SECOND_TAP_MS) return
+  const showNewest = (tap: MouseEvent) => {
+    if (isSecondTap(tap)) return
     vouch()
     goToBottom()
   }
@@ -235,10 +236,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
         </ol>
       </div>
-      {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
       {settled && away && canGoBack && <button className="way-back" aria-label="Back to where you were" onClick={showPlaceBefore}>↓ Back</button>}
       {/* There also while it's hidden, because `mark-read` presses it. */}
       {settled && away && <button className="to-newest" hidden={canGoBack} aria-label="Go to the newest message" onClick={showNewest}>↓</button>}
+      {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
     </div>
   )
 }

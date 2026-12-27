@@ -31,6 +31,8 @@ export interface Held {
   element: HTMLElement
   top: number
 }
+/** One of them may have been deleted, so the first that's still there. */
+export const rowIn = (rows: readonly Held[]) => rows.find(({element}) => element.isConnected)
 
 /** Where the view was sent, until somebody scrolls. */
 interface Goal {
@@ -51,7 +53,7 @@ const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
  *  back to, until `goTo` or `goToBottom`. */
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
   const atBottom = useRef(true)
-  const held = useRef<readonly Held[]>([])
+  const held = useRef<Held[]>([])
   /** True at once, while `lost` takes until the next drawing. */
   const isLost = useCallback(() => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected), [])
   const [lost, setLost] = useState<Place | null>(null)
@@ -72,12 +74,11 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     atBottom.current = belowOf(el) < NEAR_BOTTOM_PX
     const {top: edge, bottom} = el.getBoundingClientRect()
     const {rows, first} = rowsAt(el, edge)
-    const onScreen: Held[] = []
+    held.current = []
     for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
       if (rows[i].getBoundingClientRect().top > bottom) break
-      onScreen.push({element: rows[i], top: topOf(rows[i])})
+      held.current.push({element: rows[i], top: topOf(rows[i])})
     }
-    held.current = onScreen
     rest()
     setAway(!atBottom.current)
   }, [scroller, isLost, rest])
@@ -121,8 +122,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const sent = goal.current
     // From the end, new messages and the keyboard are followed. What only grows must not push the goal away.
     if (sent && (!sent.element.isConnected || (atBottom.current && (sent.height !== el.clientHeight || sent.last !== lastRow(el))))) goal.current = null
-    // One of them may have been deleted, so the first that's still there.
-    const anchor = held.current.find(({element}) => element.isConnected)
+    const anchor = rowIn(held.current)
     const shift = goal.current ? Math.min(toEnd, tooLow(goal.current)) : atBottom.current ? toEnd : anchor ? tooLow(anchor) : 0
     // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
     if (Math.abs(shift) >= 1) el.scrollTop += shift
@@ -164,7 +164,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   }, [settle, letGo])
 
   /** The rows on screen. */
-  const here = useCallback(() => held.current, [])
+  const here = useCallback((): readonly Held[] => held.current, [])
 
   return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom, here}
 }

@@ -2,7 +2,7 @@ export interface Jump {
   roomId: string
   /** The server's id of the message to go to. */
   eventId: string
-  /** From somewhere in the same view, so there's a way back. */
+  /** Its view was already on screen, so there's a way back. */
   fromHere?: boolean
 }
 

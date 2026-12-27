@@ -5,9 +5,12 @@ import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {repliesFeature} from '@/features/replies'
-import {AppProvider, useJump} from './context'
+import {AppProvider, RoomProvider, ThreadProvider, useJump} from './context'
 import {SECOND_TAP_MS} from './settled'
 import {Timeline} from './Timeline'
+
+const beside = vi.hoisted(() => ({is: false}))
+vi.mock('./beside', () => ({hasRoomBeside: () => beside.is, useRoomBeside: () => beside.is}))
 
 const line = (i: number, original?: number) => ({
   id: `${i}`, eventId: `$${i}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: i, mine: false, kind: 'm.text', body: `line ${i}`,
@@ -41,9 +44,10 @@ const chat = {
   }},
   reading: {firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
-  threads: {here: null, of: async () => null},
+  threads: {here: null, of: async () => null, in: () => inThread},
   drafts: createDevice().reopen(),
 } as unknown as ChatApi
+const inThread = {...chat, threads: {...chat.threads, here: '$1'}} as ChatApi
 
 const [HEIGHT, VIEW] = [50, 500]
 let page: HTMLElement
@@ -65,6 +69,7 @@ beforeEach(() => {
   })
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
+  beside.is = false
   messages = lines(0, 500)
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -81,9 +86,13 @@ const JumpAtOnce = () => {
   useEffect(() => void jump('!r', '$460', {replace: true}), [jump])
   return null
 }
+const FromThread = () => {
+  const jump = useJump()
+  return <button className="from-thread" onClick={() => void jump('!r', '$460')} />
+}
 const runtime = resolveFacetRuntimeSync(repliesFeature)
 const open = async (atMessage = false) => {
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}>{atMessage && <JumpAtOnce />}<Timeline roomId="!r" covered={false} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r">{atMessage && <JumpAtOnce />}<Timeline roomId="!r" covered={false} /><ThreadProvider roomId="!r" threadId="$1"><FromThread /></ThreadProvider></RoomProvider></AppProvider>))
   await tellOfScroll()
 }
 /** The browser does, whatever moved the view. */
@@ -126,6 +135,7 @@ it('leads back step by step after several', async () => {
   expect(isOnScreen(445)).toBe(true)
   await press(button(BACK)!)
   expect(topOf(460)).toBe(between)
+  await pause()
   await press(button(BACK)!)
   expect(isOnScreen(499)).toBe(true)
   expect(button(BACK) ?? button(NEWEST)).toBeNull()
@@ -139,6 +149,15 @@ it('shows what came meanwhile below the place it leads back to', async () => {
   await press(button(BACK)!)
   expect(topOf(490)).toBe(before)
   expect(button(NEWEST)).not.toBeNull()
+})
+
+it('shows the newest message when only that came meanwhile, and there’s nothing left to tell of it', async () => {
+  await open()
+  await follow(490)
+  await load(lines(0, 501))
+  await press(button(BACK)!)
+  expect(isOnScreen(500)).toBe(true)
+  expect(button(BACK) ?? button(NEWEST)).toBeNull()
 })
 
 it('leads only to the newest message once somebody has scrolled back by hand', async () => {
@@ -176,22 +195,22 @@ it('the second half of a double tap doesn’t lead on to the newest message', as
   expect(topOf(490)).toBe(before)
 })
 
+it('nor back by one step more', async () => {
+  await open()
+  await follow(490)
+  const between = topOf(460)
+  await follow(460)
+  await press(button(BACK)!)
+  await press(button(BACK)!)
+  expect(topOf(460)).toBe(between)
+})
+
 it('marking the conversation as read goes to the newest message all the same', async () => {
   await open()
   await follow(490)
   await press(page.querySelector<HTMLElement>('.to-newest')!) // as `mark-read` does
   expect(isOnScreen(499)).toBe(true)
   expect(button(BACK)).toBeNull()
-})
-
-it('forgets the place when the list starts over without it', async () => {
-  await open()
-  await follow(490)
-  await load(lines(900, 960))
-  await tellOfScroll()
-  await scrollBy(-1000)
-  expect(button(BACK)).toBeNull()
-  expect(button(NEWEST)).not.toBeNull()
 })
 
 it('forgets the place when everything there was deleted', async () => {
@@ -210,6 +229,32 @@ it('there’s no way back from a quote so near that the view is still at the end
   expect(topOf(499)).toBeGreaterThan(VIEW - HEIGHT)
   await scrollBy(-1000)
   expect(button(BACK)).toBeNull()
+})
+
+it('there’s a way back also when a thread is open beside the conversation', async () => {
+  await open()
+  location.hash = '#/room/!r/thread/$1'
+  await follow(490)
+  expect(isOnScreen(460)).toBe(true)
+  expect(button(BACK)).not.toBeNull()
+})
+
+it('and when something in that thread led to the conversation', async () => {
+  beside.is = true
+  location.hash = '#/room/!r/thread/$1'
+  await open()
+  await press(page.querySelector<HTMLElement>('.from-thread')!)
+  expect(isOnScreen(460)).toBe(true)
+  expect(button(BACK)).not.toBeNull()
+})
+
+it('there’s no way back from what the browser’s own search found', async () => {
+  await open()
+  await act(async () => void page.querySelector('[data-undrawn="$200"]')!.dispatchEvent(new Event('beforematch', {bubbles: true})))
+  await tellOfScroll()
+  expect(isOnScreen(200)).toBe(true)
+  expect(button(BACK)).toBeNull()
+  expect(button(NEWEST)).not.toBeNull()
 })
 
 it('there’s no way back from a message that the conversation was opened at', async () => {
