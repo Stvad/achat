@@ -16,6 +16,8 @@ const Tap = () => {
 let page: HTMLElement
 let answer: () => Promise<readonly ComposerSuggestion[]>
 let find: typeof answer
+let party: ReturnType<typeof composerSuggestersFacet.of>
+let draw: (suggesters: (typeof party)[]) => Promise<void>
 const PARTY: ComposerSuggestion = {id: 'party', label: 'Party', text: 'PARTY'}
 const box = () => page.querySelector('textarea')!
 const options = () => [...page.querySelectorAll('[role=option]')].map(({textContent}) => textContent!.trim())
@@ -24,12 +26,13 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   answer = async () => [{...PARTY, atOnce: true}]
   const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
-  const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
+  party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
   find = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
   const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: () => find()})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([party, people])}><Tap /><Composer roomId="a" /></AppProvider>))
+  draw = suggesters => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(suggesters)}><Tap /><Composer roomId="a" /></AppProvider>))
+  await draw([party, people])
   box().focus()
 })
 afterEach(async () => {
@@ -77,6 +80,14 @@ it('does it also for someone who types on at once, and leaves the cursor where t
   expect(box().selectionStart).toBe('a PARTY b'.length)
 })
 
+it('takes each of several also when somebody had written on after them before the first was taken', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  for (const text of ['a :party:', 'a :party: :party:', 'a :party: :party: b :party:', 'a :party: :party: b :party: c']) await input(text)
+  await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY PARTY b PARTY c')
+  expect(box().selectionStart).toBe(box().value.length)
+})
+
 it('takes both of two that somebody wrote before the first was taken, and undo gives back the second for good', async () => {
   vi.useFakeTimers({toFake: ['setTimeout']})
   await input('a :party:')
@@ -86,6 +97,14 @@ it('takes both of two that somebody wrote before the first was taken, and undo g
   await input('a PARTY :party:', '', 'historyUndo')
   await act(async () => void vi.runAllTimers())
   expect(box().value).toBe('a PARTY :party:')
+})
+
+it('puts in once what was found twice, because what offers it had changed', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await draw([party])
+  await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY')
 })
 
 it('leaves the second alone if it was pasted by then', async () => {

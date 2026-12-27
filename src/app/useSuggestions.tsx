@@ -30,20 +30,24 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
 
   /** Not a reason to look again: after Escape, that would offer the same again. */
   const isTyped = useRef(false)
-  /** The text once something in it was replaced, if somebody had typed on by then. What they typed still counts as typed. */
-  const typedOn = useRef<string | null>(null)
-  useEffect(() => { isTyped.current = typed === text || typedOn.current === text })
+  useEffect(() => { isTyped.current = typed === text })
 
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
-  const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
+  /** Those that are to be taken at once, until the browser gets to it. Somebody can have written several by then. */
+  const waiting = useRef(new Set<Pick<Offer, 'before' | 'from'>>())
+  const take = useCallback(({before, from}: Pick<Offer, 'before' | 'from'>, {text: words, mention}: ComposerSuggestion) => {
     if (!box.current?.value.startsWith(before)) return
     if (mention) composers.mention(roomId, mention)
     taken.current = before
-    const {value, selectionStart} = box.current
+    const {selectionStart} = box.current
     const more = Math.max(selectionStart - before.length, 0) // someone can have typed on
-    typedOn.current = more && isTyped.current ? before.slice(0, from) + words + value.slice(before.length) : null
     const cursor = from + words.length + more
+    for (const later of waiting.current) {
+      if (later.from < before.length) continue // the same one, found twice
+      later.before = before.slice(0, from) + words + later.before.slice(before.length)
+      later.from += from + words.length - before.length
+    }
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
     replace(box.current, from, before.length, words)
     box.current.setSelectionRange(cursor, cursor)
@@ -66,8 +70,15 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       const whole = found?.suggestions.find(({atOnce}) => atOnce)
       setMarked(0)
       setOffer(whole ? null : found)
+      if (!whole) return
+      const {from} = found!
+      const it = {before, from}
+      waiting.current.add(it)
       // Not while the browser is still busy with the letter: in Safari, undo would then take back everything that was typed.
-      if (whole) setTimeout(() => { if (document.activeElement === box.current) take(found!, whole) })
+      setTimeout(() => {
+        waiting.current.delete(it)
+        if (document.activeElement === box.current) take(it, whole)
+      })
     })
     return () => { stale = true }
   }, [chat, roomId, suggesters, before, box, take])
