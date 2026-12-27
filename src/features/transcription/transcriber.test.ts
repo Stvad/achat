@@ -32,8 +32,10 @@ beforeEach(() => {
 
 it('gives the text, trimmed', async () => {
   const transcriber = create()
-  expect(await transcriber.run('a', load)).toBe('Hello there.')
+  const fetched = vi.fn(load)
+  expect(await transcriber.run('a', fetched)).toBe('Hello there.')
   expect(transcriber.of('a')).toBeNull()
+  expect(fetched).toHaveBeenCalledOnce()
 })
 
 it('doesn’t download anything unless told to, and says that it would have to', async () => {
