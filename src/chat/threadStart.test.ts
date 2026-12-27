@@ -36,11 +36,32 @@ it('goes on being the thread for everything else', () => {
   expect(thread.isBehind).toBe(false)
 })
 
-it('has older messages for as long as the room knows of replies that the thread lacks', () => {
+it('waits while the room knows of replies that the thread lacks, or they would come in below what somebody reads', () => {
   const {state, thread} = setUp({own: [reply('5')], inRoom: [start(), reply('4'), item('8'), reply('5')]})
-  expect([eventsOf(thread), thread.reachedStart]).toEqual([['$root', '$5'], false])
+  expect([eventsOf(thread), thread.reachedStart]).toEqual([['$5'], false])
   state.items = [reply('4'), reply('5')]
-  expect(thread.reachedStart).toBe(true)
+  expect([eventsOf(thread), thread.reachedStart]).toEqual([['$root', '$4', '$5'], true])
+})
+
+it('keeps the message when the room hears of the newest reply first', () => {
+  const {thread} = setUp({own: [reply('4'), reply('mine', {event_id: null})], inRoom: [start(), reply('4'), reply('5')]})
+  expect([eventsOf(thread), thread.reachedStart]).toEqual([['$root', '$4', null], true])
+})
+
+it('waits for the replies that the room knows of when there are none yet, or they’d all be drawn', () => {
+  const {thread} = setUp({inRoom: [start(), reply('4')]})
+  expect([eventsOf(thread), thread.reachedStart]).toEqual([[], false])
+})
+
+it('waits while something after the message can’t be decrypted, because that may be a reply', () => {
+  const locked = (id: string) => item(id, {content: {kind: 'unable_to_decrypt'}})
+  const {state, room, thread} = setUp({own: [reply('5')], inRoom: [locked('0'), start(), locked('4'), reply('5')]})
+  expect(eventsOf(thread)).toEqual(['$5'])
+  state.items = [reply('4'), reply('5')]
+  expect(eventsOf(thread)).toEqual(['$root', '$4', '$5'])
+  Object.assign(state, {items: []})
+  room.items = [locked('0'), start(), item('3')]
+  expect(eventsOf(thread), 'one from before it isn’t').toEqual(['$root'])
 })
 
 it('doesn’t miss what hasn’t been sent yet', () => {

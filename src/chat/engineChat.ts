@@ -176,21 +176,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
-  const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
-    content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
-  /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
-  const withDeletedStart = (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => {
-    const isStart = ({event_id}: TimelineItemView) => event_id === threadId
-    const isDeleted = threadId !== null && open.get(roomId)?.items.find(isStart)?.content.kind === 'redacted'
-    return isDeleted ? items.map(item => (isStart(item) ? asDeleted(item) : item)) : items
-  }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const engineItems = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
+    const timeline = openIn(roomId, threadId)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
-    const items = engineItems.map(edits.shown)
+    const items = timeline.items.map(edits.shown)
     const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))

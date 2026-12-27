@@ -77,13 +77,14 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   chat.dispose()
 })
 
-it('shows what a new thread is about at once, without asking anybody', async () => {
+it('shows what a new thread is about at once, without waiting for the server', async () => {
   const never = () => new Promise(() => {})
   const {engine} = fakeEngine({
     account: {setReadReceipts: async () => null},
     timeline: {
       subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, refreshThread: never, paginate: never,
-      subscribe: ({focus}: {focus?: object}) => (focus ? never() : Promise.resolve({subscription: 2, items: [item('1'), item('2')]})),
+      subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 3, items: []} : {subscription: 2, items: [item('1'), item('2')]}),
+      unreadDiagnostics: never,
     },
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})

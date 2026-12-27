@@ -137,9 +137,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const threadId = threadIn(roomId)
       const room = timelineOf(roomId, threadId)
       const counts = countsIn(threadId)
-      // As in a new one, which has only the message it's about.
-      if (threadId !== null && room.reachedStart && !room.items.some(item => !item.is_own && counts(item))) return null
+      const all = () => room.items.find(item => !item.is_own && counts(item))
       await room.opened
+      // As in a new one, which has only the message it's about.
+      if (threadId !== null && room.reachedStart && !all()) return null
       const {receipt, here} = await lastRead(roomId, threadId)
       const from = receipt ?? here
       if (!from) return null
@@ -148,14 +149,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       // If nobody knows when it was sent, what was read here is all there is to go by.
       const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
       const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      const all = () => room.items.find(item => !item.is_own && counts(item))
-      const isStart = ({event_id}: TimelineItemView) => event_id !== null && event_id === threadId
       const search = () => {
-        // A thread can have its first message from the room, before what follows it. Then it says nothing about how far back this goes.
-        const items = room.reachedStart ? room.items : room.items.filter(item => !isStart(item))
-        const found = firstUnread(items, latest(), counts)
+        const found = firstUnread(room.items, latest(), counts)
         // With a thread's first message come all the others, so nothing is left to wait for.
-        const complete = items.some(isStart)
+        const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadId)
         return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
       }
       let found: ReturnType<typeof search>
@@ -173,8 +170,9 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const threadId = threadIn(roomId)
       // What the engine would take for the room by itself can be in a thread, which nobody has read there.
       const open = ifOpen(roomId, threadId)
-      const indexOf = (eventId: string | null | undefined) => (eventId && open ? open.items.findIndex(({event_id}) => event_id === eventId) : -1)
-      const seen = (open?.items ?? []).slice(0, upTo && indexOf(eventIdOf(upTo)) + 1)
+      const loaded = open?.items ?? []
+      const indexOf = (eventId: string | null | undefined) => (eventId ? loaded.findIndex(({event_id}) => event_id === eventId) : -1)
+      const seen = loaded.slice(0, upTo && indexOf(eventIdOf(upTo)) + 1)
       for (const item of seen.toReversed()) {
         if (item.event_id === null || !isIn(await open!.threadOf(item), threadId)) continue
         const isPassed = indexOf(readHere.get(placeOf(roomId, threadId))?.eventId) > indexOf(item.event_id) // while this one was asking

@@ -81,9 +81,8 @@ const setUp = async ({page = async () => ({reached_end: true, added: false}), re
   if (look) {
     only.messages(ROOM)
     chat.messages(ROOM)
-    const begins = (list: readonly TimelineItemView[]) => list.some(({event_id}) => event_id === ROOT)
-    const shown = thread.length + (begins(room) && !begins(thread) ? 1 : 0)
-    await vi.waitFor(() => expect([only.messages(ROOM).length, chat.messages(ROOM).length > 0]).toEqual([shown, room.length > 0]))
+    // It can also begin with a message from the room.
+    await vi.waitFor(() => expect([only.messages(ROOM).length >= thread.length, chat.messages(ROOM).length > 0]).toEqual([true, room.length > 0]))
   }
   const answerAboutRooms = (answered: boolean) => vi.mocked(engine.onRoomsAnswered).mock.calls.forEach(([hear]) => hear(answered))
   return {chat, only, answerAboutRooms, refreshThread, outgoing, send, sendLocation, edit, markRead, subscribe, listThreads, eventSource, emit}
@@ -883,6 +882,31 @@ it('opens a thread that is all new at its first reply, without waiting for more'
   const began = performance.now()
   expect(await only.reading.firstUnread(ROOM), 'what it’s about shows in the room').toBe('$one')
   expect(performance.now() - began, 'a slow start shows the end instead').toBeLessThan(900)
+})
+
+it('finds an unread reply that can’t be decrypted yet, though the engine doesn’t say in the room that it’s in the thread', async () => {
+  const [start, locked, readable] = [root, item('1', {event_id: '$locked', content: {kind: 'unable_to_decrypt'}}), two].map((each, i) => ({...each, timestamp: 5 + i}))
+  const lateLoad = Promise.withResolvers<object>()
+  const both = await setUp({room: [start, locked, readable], thread: [start, locked, readable]}, false)
+  await vi.waitFor(() => expect(both.chat.messages(ROOM)).not.toHaveLength(0))
+  expect(await both.only.reading.firstUnread(ROOM)).toBe('$locked')
+  const part = await setUp({room: [start, locked, readable], thread: [readable], refresh: () => lateLoad.promise, page: () => new Promise<never>(() => {})})
+  const found = vi.fn()
+  const looking = part.only.reading.firstUnread(ROOM).then(found)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(found).not.toHaveBeenCalled()
+  // As the engine does with what it had stored, without a word about it in the answer.
+  part.emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_front', value: locked}, {op: 'push_front', value: start}]})
+  lateLoad.resolve({added_reply: null, complete: true})
+  await looking
+  expect(found).toHaveBeenCalledWith('$locked')
+})
+
+it('finds an unread reply that the room hasn’t heard of yet', async () => {
+  const [start, reply] = [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]
+  const {chat, only} = await setUp({room: [start], thread: [reply]}, false)
+  await vi.waitFor(() => expect(chat.messages(ROOM)).toHaveLength(1))
+  expect(await only.reading.firstUnread(ROOM)).toBe('$one')
 })
 
 it('doesn’t take a thread for a new one before anything of it has loaded', async () => {

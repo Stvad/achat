@@ -1,6 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {remembered} from './core'
-import {repliesTo} from './message'
+import {isLocked, repliesTo} from './message'
 import type {Timeline} from './timeline'
 
 /** Unlike any number that the engine gives. The row stays when the thread's own message takes the place of the room's. */
@@ -12,20 +12,27 @@ const START = 'start'
 export const withStart = (thread: Timeline, threadId: string, inRoom: () => readonly TimelineItemView[]): Timeline => {
   const asStart = remembered((item: TimelineItemView): TimelineItemView => ({...item, id: START}))
   const isStart = ({event_id}: TimelineItemView) => event_id === threadId
-  const startInRoom = () => inRoom().find(isStart)
-  const items = () => {
-    const own = thread.items
-    const given = own.some(isStart) ? undefined : startInRoom()
-    return [...given ? [given] : [], ...own].map(item => (isStart(item) ? asStart(item) : item))
-  }
-  const hasAll = () => {
-    if (!startInRoom()) return false
+  const inTheRoom = () => inRoom().find(isStart)
+  /** One that can't be decrypted may be a reply: the engine doesn't say. */
+  const mayBeReply = (item: TimelineItemView) => item.event_id !== null && (repliesTo(item) === threadId || isLocked(item))
+  /** Whether each reply is here that the room knows of, up to the newest that's here. One that's missing would come in below
+   *  the start later, push away what somebody reads, and could be unread. */
+  const isGapless = () => {
     const own = new Set(thread.items.map(({event_id}) => event_id))
-    return inRoom().every(item => item.event_id === null || repliesTo(item) !== threadId || own.has(item.event_id))
+    const known = inRoom()
+    const isHere = known.slice(known.findIndex(isStart) + 1).filter(mayBeReply).map(({event_id}) => own.has(event_id))
+    return !isHere.slice(0, isHere.lastIndexOf(true)).includes(false) && (thread.items.length > 0 || isHere.length === 0)
+  }
+  const beginsInRoom = () => inTheRoom() !== undefined && isGapless()
+  const items = () => {
+    const [own, start] = [thread.items, inTheRoom()]
+    // When it's deleted, the engine tells the room, but often not the thread.
+    const deleted = start?.content.kind === 'redacted' ? start : null
+    return [...start && !own.some(isStart) && isGapless() ? [start] : [], ...own].map(item => (isStart(item) ? asStart(deleted ?? item) : item))
   }
   return Object.create(thread, {
     items: {get: items},
-    reachedStart: {get: () => thread.reachedStart || hasAll()},
-    isCutOff: {get: () => thread.isCutOff && !startInRoom()},
+    reachedStart: {get: () => thread.reachedStart || beginsInRoom()},
+    isCutOff: {get: () => thread.isCutOff && !beginsInRoom()},
   }) as Timeline
 }
