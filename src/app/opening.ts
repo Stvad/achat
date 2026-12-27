@@ -77,10 +77,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // React drops what's set while drawing if that state has another change waiting, such as from scrolling.
   const [{wasMarked, marks}, setMarks] = useState({wasMarked: isMarked, marks: 0})
   if (isMarked !== wasMarked) setMarks({wasMarked: isMarked, marks: isMarked ? marks + 1 : marks})
-  const withMark = (now: typeof opening): typeof opening =>
-    (now.marks === marks ? now : {...now, marks, searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'})
+  const withMark = useCallback((now: typeof opening): typeof opening =>
+    (now.marks === marks ? now : {...now, marks, searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'}), [marks, jumping])
   const {showing, searching, unreadFrom, isCurrent, sure, marked, view, arrivals} = withMark(opening)
-  useLayoutEffect(() => { if (opening.marks !== marks) setOpening(withMark) })
+  useLayoutEffect(() => { if (opening.marks !== marks) setOpening(withMark) }, [opening.marks, marks, withMark])
   /** Another one whenever it has begun anew, because what was found before no longer holds. */
   const search = `${marks} ${arrivals}`
 
