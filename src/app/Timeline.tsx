@@ -362,6 +362,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     setWasSending(sending)
     if (sending) setJustSent(sending)
   }
+  useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
   const isSentDrawn = justSent !== null && messages.some(({id}) => id === justSent)
   useLayoutEffect(() => {
     if (!isSentDrawn) return

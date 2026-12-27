@@ -866,6 +866,16 @@ describe('what comes during a press doesn’t show yet, and still', () => {
     expect(page.querySelector('.unread-line')).toBeNull()
   })
 
+  it('one’s own message doesn’t take somebody away from where that press leads', async () => {
+    await open(lines(100), timelineButtonsFacet.of({id: 'there', show: () => ({text: 'There', label: 'There'}), run: ({goTo}) => goTo(line(50))}) as never)
+    await tell('pointerdown')
+    await load([...lines(100), line(100, {mine: true, eventId: null, status: 'sending'})])
+    await load([...lines(100), line(100, {mine: true})])
+    await press('There')
+    expect(rows().at(-1)!.getAttribute('data-event')).toBe('$100')
+    expect(isOnScreen(50)).toBe(true)
+  })
+
   it('one’s own message is gone to again when it’s sent once more', async () => {
     const own = (status: Message['status']) => load([...lines(100), line(100, {mine: true, eventId: null, status})])
     await open(lines(100))
