@@ -12,7 +12,7 @@ working here:
 inner loop:
 - after merging `main` into your branch: `pnpm install --frozen-lockfile && pnpm engine:fetch`.
 - after each edit and before each commit: `pnpm quick`, a few seconds. Types, lint, and the unit tests of what the branch changes. Name browser scenarios to run those too: `pnpm quick reading core`. One test file: `pnpm vitest run <path>`.
-- everything else runs on GitHub: push, and it takes about two and a half minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail. Run one browser test at a time.
+- everything else runs on GitHub: push, and it takes about two and a half minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
 - read the last line of `pnpm quick` and `pnpm check` (`quick: PASS`, or `FAIL` with what failed); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--only <scenario>] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. `@Claude` in the group chat alone: `pnpm build && pnpm test:claude`. Both run the real Worker here, with stand-ins for the services outside.
@@ -45,7 +45,7 @@ testing:
 - wait on outcomes, never on time. A test that fails at random has a cause: find it, don't run it again.
 
 git:
-- work in a worktree, on a branch from a freshly fetched `origin/main` (the local one can be old). Only the lead commits in the main checkout.
+- work in a worktree, on a branch from a freshly fetched `origin/main`. Only the lead commits in the main checkout.
 - before you start, look for open pull requests and issues on the same problem or files.
 - a pull request's description has `## What changed` (two to five plain sentences on what people will notice) and `## Not tested`. Claude quotes both in the group chat, and that's what the owner approves.
 - once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, with [reviewing.md](docs/reviewing.md) in the briefs, fix what it confirms, and only then call it done. A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
