@@ -578,7 +578,7 @@ describe('an early approval that ended stays ended', () => {
       await look()
     })
     await look()
-    await world.nextMinute()
+    for (let minute = 0; minute < 3; minute++) await world.nextMinute()
     expect(world.merges).toEqual([])
     expect(world.bodies().filter(body => body.includes('I haven’t merged it'))).toHaveLength(1)
   })
