@@ -6,6 +6,7 @@ import {isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
+import {unreadFromIn} from './unreadFrom'
 
 const SHARING_KEY = 'achat.sharing'
 const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
@@ -108,6 +109,39 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     else await timeline.markRead({room_id: roomId, event_id: eventId, thread_root: threadId})
   }
 
+  /** The first message after what was read last. */
+  const firstSinceRead = async (roomId: string, threadId: string | null): Promise<string | null> => {
+    const room = timelineOf(roomId, threadId)
+    const counts = countsIn(threadId)
+    const all = () => room.items.find(item => !item.is_own && counts(item))
+    await room.opened
+    // As in a new one, which has only the message it's about.
+    if (threadId !== null && room.reachedStart && !all()) return null
+    const {receipt, here} = await lastRead(roomId, threadId)
+    const from = receipt ?? here
+    if (!from) return null
+    let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
+    // Not waited for at first: the messages may show it sooner.
+    // If nobody knows when it was sent, what was read here is all there is to go by.
+    const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
+    const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+    const search = () => {
+      const found = firstUnread(room.items, latest(), counts)
+      // With a thread's first message come all the others, so nothing is left to wait for.
+      const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadId)
+      return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
+    }
+    let found: ReturnType<typeof search>
+    do {
+      if (!await loadBackTo(room, () => search().known)) await timed
+      found = search()
+    } while (found.item && !isIn(await room.threadOf(found.item).catch(() => null), threadId))
+    if (found.known) return found.item?.event_id ?? null
+    // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
+    if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
+    throw new Error('What was read last is too far back.')
+  }
+
   /** The same in a thread as in its room. */
   const shared = {
     typing: roomId => typing.get(roomId) ?? NOBODY,
@@ -135,33 +169,15 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     ...shared,
     firstUnread: async roomId => {
       const threadId = threadIn(roomId)
-      const room = timelineOf(roomId, threadId)
-      const counts = countsIn(threadId)
-      await room.opened
-      const {receipt, here} = await lastRead(roomId, threadId)
-      const from = receipt ?? here
-      if (!from) return null
-      let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
-      // Not waited for at first: the messages may show it sooner.
-      // If nobody knows when it was sent, what was read here is all there is to go by.
-      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
-      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      const all = () => room.items.find(item => !item.is_own && counts(item))
-      const search = () => {
-        const found = firstUnread(room.items, latest(), counts)
-        // With a thread's first message come all the others, so nothing is left to wait for.
-        const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadId)
-        return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
-      }
-      let found: ReturnType<typeof search>
-      do {
-        if (!await loadBackTo(room, () => search().known)) await timed
-        found = search()
-      } while (found.item && !isIn(await room.threadOf(found.item).catch(() => null), threadId))
-      if (found.known) return found.item?.event_id ?? null
-      // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
-      if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
-      throw new Error('What was read last is too far back.')
+      const since = await firstSinceRead(roomId, threadId)
+      const marked = threadId === null ? await unreadFromIn(core.engine, roomId) : null
+      if (marked === null) return since
+      const room = timelineOf(roomId, null)
+      const indexOfMarked = () => room.items.findIndex(({event_id}) => event_id === marked)
+      if (!await loadBackTo(room, () => indexOfMarked() >= 0)) return since
+      // What nobody has read yet can be further up. Beginning below it would count it as read.
+      const from = indexOfMarked()
+      return room.items.find((item, i) => item.event_id !== null && (item.event_id === since || (i >= from && countsIn(null)(item))))?.event_id ?? null
     },
     missed: roomId => missedIn(timelineOf(roomId, threadIn(roomId))),
     markRead: async (roomId, upTo?: Message) => {
@@ -174,7 +190,8 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       for (const item of seen.toReversed()) {
         if (item.event_id === null || !isIn(await open!.threadOf(item), threadId)) continue
         const isPassed = indexOf(readHere.get(placeOf(roomId, threadId))?.eventId) > indexOf(item.event_id) // while this one was asking
-        return isPassed ? undefined : markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
+        if (isPassed && (threadId !== null || await unreadFromIn(core.engine, roomId) === null)) return
+        return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
       }
       if (seen.length) return // and so far nobody has seen anything but threads
       await engineKnows()

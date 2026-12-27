@@ -1,13 +1,15 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChatData, useExtensions, useKept, useWholeChat} from '@/app/context'
+import {useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
+import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {useOrder} from './useOrder'
 
 export const SCREEN = 'extensions'
 /** Of a room, for those that it carries. */
@@ -16,21 +18,28 @@ const MOST_OF_NAME = 60
 /** Where code waits that isn't added yet. */
 const [PART, PLACE] = ['extension', 'own']
 
-/** Again whenever the account's list changes, too. */
+/** Again whenever the account's list changes, too. It stays what it is during a tap, because buttons stand below all of it. */
 const useOwn = () => {
   const {own} = useExtensions()
-  return useChatData(chat => ({own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff()}), [own, own.whole()])
+  return useStill(useChatData(chat => ({
+    own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff(), list: own.list(), inRooms: own.ofRooms.on(),
+  }), [own, own.whole()]))
 }
 
+/** Mostly it's told a moment later. Until then it may not even take room, or everything below would jump at each start. */
+const UNTOLD_MS = 3000
+
+/** Below all else, because it can come and go while somebody is about to tap something. */
 export const Untold = () => {
   const {readable, isUntold} = useOwn()
-  return isUntold && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
+  const isLate = useStill(useLasting(isUntold, UNTOLD_MS))
+  return isUntold && isLate && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
     : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>
 }
 
 const EVERYWHERE = 'In all of achat'
 const useRoomNames = () => {
-  const rooms = useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), [])
+  const rooms = useStill(useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), []))
   const isAmbiguous = (name: string) => rooms.filter(room => room.name === name).length > 1
   return {
     rooms,
@@ -44,7 +53,7 @@ const useRoomNames = () => {
 
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} /></> : EVERYWHERE}</p>
+  return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : EVERYWHERE}</p>
 }
 
 const OfRoom = ({roomId}: {roomId: string}) => {
@@ -75,14 +84,15 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
+const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
   const chat = useWholeChat()
   const [offering, setOffering] = useState(false)
   const {busy, error, attempt} = useAttempt()
-  const [shown, setShown] = useState<{hash: string; source: string} | null>(null)
+  const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
+  const shown = useStill(seen) // what's new is shown by itself
   const {nameOf} = useRoomNames()
-  const state = own.state(id)
+  const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRun(id)})
   const isNew = state.kind === 'new'
   const isOn = !OFF.includes(state.kind)
   const code = shown?.hash === hash ? shown.source : null
@@ -99,12 +109,12 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
       <Named name={name} />
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
-      {!isOn && own.hasRun(id) && <StillRuns />}
+      {!isOn && hasRun && <StillRuns />}
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(id, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
+        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
@@ -131,7 +141,8 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
 const Asked = ({list}: {list: OwnExtensionList}) => {
   const {own} = useExtensions()
   const {busy, error, attempt} = useAttempt()
-  const [codes, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
+  const [found, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
+  const codes = useStill(found)
   const look = () => attempt(async () => {
     const found = await Promise.all(list.items.map(extension => own.codeAsked(extension).then(source => [[extension.id, source] as const], () => [])))
     setCodes(new Map(found.flat()))
@@ -153,7 +164,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
       <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff())}>Not on this device</button>}
+        {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff(list))}>Not on this device</button>}
         <button className="primary" disabled={busy || !codes} onClick={() => void attempt(() => own.accept(list, new Set(codes!.keys())))}>Use them here too</button>
       </div>
     </div>
@@ -192,7 +203,7 @@ const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
 /** Unlike below a message, it's said here for everybody who isn't verified: what's at stake is more than one message. */
 const Unverified = ({id, name}: {id: string; name: string}) => {
   const chat = useWholeChat()
-  const trust = useChatData(c => c.identities.of(id)?.trust, [id])
+  const trust = useStill(useChatData(c => c.identities.of(id)?.trust, [id]))
   useEffect(() => { chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
   return trust !== 'verified' && <p><b>You haven’t verified <Theirs text={name} />.</b> Someone else could have sent this in their name.</p>
 }
@@ -258,10 +269,9 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
 /** Those of conversations that are on. The conversation may not have one any more, or the person may have left it, so they can be
  *  turned off here too. */
 const OnInRooms = () => {
-  const {own} = useOwn()
+  const {own, inRooms: on} = useOwn()
   const {nameOf} = useRoomNames()
   const {error, attempt} = useAttempt()
-  const on = own.ofRooms.on()
   return on.length > 0 && (
     <section>
       <h3>From conversations</h3>
@@ -279,26 +289,25 @@ const OnInRooms = () => {
 
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
-  const {own, readable, asking} = useOwn()
+  const {readable, asking, list} = useOwn()
   const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
-  const list = own.list()
+  const inOrder = useOrder(list)
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && !asking && readable && ' You have none.'}</p>
-      <Untold />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent ? <Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
         : <button className="secondary" onClick={() => setUnsent({source: '', replacing: null, rooms: null})}>Add an extension</button>}
-      {list.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
+      {inOrder.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       <OnInRooms />
       <p className="quiet"><SafeStart safe={safe} /></p>
+      <Untold />
     </div>
   )
 }
 
 export const OwnSetting = () => {
-  const {own} = useOwn()
-  const list = own.list()
+  const {own, list} = useOwn()
   const on = list.filter(({id}) => own.state(id).kind === 'on').length
   return (
     <SettingsSection title="Extensions">

@@ -124,5 +124,5 @@ export const searchMessagesFeature = [
     applies: () => readRoute(location.hash).panel !== 'search',
     run: ({roomId, threadId, open}) => open(panelHref(roomId, 'search', undefined, threadId)),
   }),
-  panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, Component: SearchRoom}),
+  panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, beside: true, Component: SearchRoom}),
 ]

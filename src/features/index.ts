@@ -6,6 +6,7 @@ import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
 import {facesFeature} from './faces'
 import {groupingFeature} from './grouping'
+import {happeningsFeature} from './happenings'
 import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
@@ -34,6 +35,7 @@ import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unreadElsewhereFeature} from './unreadElsewhere'
+import {unreadFromFeature} from './unreadFrom'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -50,6 +52,7 @@ export const features: AppExtension[] = [
   extensionsFeature,
   facesFeature,
   groupingFeature,
+  happeningsFeature,
   keyboardFeature,
   mediaFeature,
   mentionsFeature,
@@ -77,6 +80,7 @@ export const features: AppExtension[] = [
   threadsFeature,
   transcriptionFeature,
   unreadElsewhereFeature,
+  unreadFromFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,

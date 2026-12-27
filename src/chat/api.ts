@@ -45,6 +45,10 @@ export interface RoomSummary {
   preview: string
   /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
   unsent: boolean
+  /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
+  replaced: boolean
+  /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
+  leftBehind: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -186,6 +190,26 @@ export interface Message {
   content: Readonly<Record<string, unknown>>
 }
 
+/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never unread, and never the last one. */
+export interface Happening {
+  /** For telling them apart in this list, like a message's. */
+  id: string
+  /** `unclear`: somebody deleted what it was, and `person` may have joined or left. `named` is for the chat. `encrypted`:
+   *  encryption was turned on. How the chat was set up isn't in here. */
+  kind: 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+  at: number
+  /** Whom it's about. The same as `by` where nobody else had a hand in it. */
+  person: HappeningPerson
+  by: HappeningPerson
+  /** The chat's new name, on one line and cut short. Null when it was taken away, and for all other kinds. */
+  name: string | null
+  /** The `id` of the message in `messages` before it, null if there's none. */
+  after: string | null
+}
+/** The name is on one line and cut short, and with the id where they could be mistaken for someone else. Anybody can call
+ *  themselves what reads like a sentence, so it belongs in quotes. */
+export type HappeningPerson = Pick<Person, 'id' | 'name' | 'me'>
+
 export interface Person {
   id: string
   /** With the id where they could be mistaken for someone else. */
@@ -238,6 +262,18 @@ export interface Invitation {
   /** Whether you share a room with whoever sent it. */
   known: boolean
   reason: string
+}
+
+/** What was said when a room was closed for a newer one. */
+export interface Replacement {
+  /** Null if that names no room. */
+  next: Pick<RoomAddress, 'address' | 'via'> | null
+  /** Who said so. Anyone who may close a room can name any other one. */
+  by: Person
+  /** Whether you're in the new one already. */
+  joined: boolean
+  /** Whether the new one says that it replaces this one. Null while you're in it and that isn't known yet. */
+  confirmed: boolean | null
 }
 
 /** A small program that a room carries for everyone in it. */
@@ -402,6 +438,8 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
+  /** Who came and went, and the like, among what `messages` has loaded (src/chat/happenings.ts). Nothing in a thread. */
+  happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
   media(message: Message): Promise<Blob>
@@ -428,7 +466,7 @@ export interface ChatApi {
   }
   /** src/chat/reading.ts */
   reading: {
-    /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
+    /** Loads back to the first message you haven't read, or from which the room was marked as unread, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
@@ -534,13 +572,15 @@ export interface ChatApi {
     /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
      *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
+    /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {
-    unread(roomId: string): Promise<void>
+    /** It opens there again if `from` has the server's id of a message, on this person's other devices too. */
+    unread(roomId: string, from?: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
     /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */
@@ -658,6 +698,13 @@ export interface ChatApi {
     join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
+  }
+  /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
+  replaced: {
+    /** What the one who closed it says. Null if it's open, and until it's known. */
+    by(roomId: string): Replacement | null
+    /** The room that goes on in this one: both say so, and you're in both. */
+    before(roomId: string): string | null
   }
   /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
   ownProfile: {

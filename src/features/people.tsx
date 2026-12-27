@@ -1,7 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {menuOf, useAction, useActions, usePlaceIn} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept, useStill} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
@@ -10,6 +10,7 @@ import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/
 import {onPlainClick} from './onPlainClick'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
+import {placeWord} from './placeWord'
 import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
 import './people.css'
@@ -30,7 +31,9 @@ const LEAVE = 'leave'
 export const leave = async ({room, chat}: Subjects['room']) => {
   const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
     ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
-  if (!confirm(`${warning}Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
+  const question = room.direct ? `Remove the chat “${room.name}”? You leave it, so you won’t get what’s written there any more, and may not be able to read it again. Whoever else is in it keeps it, and sees that you left.`
+    : `Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`
+  if (!confirm(`${warning}${question}`)) return
   await chat.joining.leave(room.id)
   if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
@@ -52,7 +55,7 @@ const Notifications = ({room}: {room: RoomSummary}) => {
         ))}
       </div>
       {room.notify === 'mentions' && room.encrypted && (
-        <p className="quiet">The room list shows mentions. Your phone isn’t told about them yet, because the server can’t see them in an encrypted room.</p>
+        <p className="quiet">The list of chats shows mentions. Your phone isn’t told about them yet, because the server can’t see them in encrypted messages.</p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </fieldset>
@@ -95,7 +98,7 @@ export const useEditing = (roomId: string): {editing: Editing | null; edit: () =
 }
 
 /** For a space too, which is a room to the server. */
-export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose, onDone}: Editing & {isSpace?: boolean; room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>}) => {
+export const Edit = ({room, isSpace = false, isDirect = false, details, onChange, chosen, onChoose, onDone}: Editing & {isSpace?: boolean; isDirect?: boolean; room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
   const [removes, setRemoves] = useState(false)
@@ -111,7 +114,7 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
       event.preventDefault()
       void save()
     }}>
-      <label>Name<input required={isSpace} pattern={isSpace ? '.*\\S.*' : undefined} value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
+      <label>{isDirect ? 'Name of this chat' : 'Name'}<input required={isSpace} pattern={isSpace ? '.*\\S.*' : undefined} value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
       <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy} onChange={e => {
         setRemoves(false)
@@ -123,7 +126,7 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
         setRemoves(e.target.checked)
         onChoose(null)
       }} />Remove the picture</label>}
-      <p className="quiet">The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
+      <p className="quiet">{isDirect && 'Others in this chat see these, too. '}The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="secondary" onClick={onDone}>Cancel</button>
@@ -154,7 +157,7 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
   const canReturn = banned.filter(allowed.unban)
   return (
     <section aria-label="People">
-      <h3>{people.filter(({invited}) => !invited).length} in this room</h3>
+      <h3>{room.direct ? 'In' : `${people.filter(({invited}) => !invited).length} in`} this {placeWord(room)}</h3>
       <ul className="people">
         {allowed.invite && invite && <li><a className="person-row" href={panelHref(room.id, 'invite')} onClick={onPlainClick(() => void invite().catch((e: Error) => onError(e.message)))}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
         {people.map(rowOf)}
@@ -197,19 +200,21 @@ const whoCanRead = ({encrypted}: RoomSummary) => {
 const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => void}) => {
   const at = {room, chat: useChat()}
   const leaveRoom = useAction('room', LEAVE, {at, start: () => at})
-  return leaveRoom && <button className="leave" onClick={() => void leaveRoom().catch((e: Error) => onError(e.message))}>Leave this room</button>
+  return leaveRoom && <button className="leave" onClick={() => void leaveRoom().catch((e: Error) => onError(e.message))}>{room.direct ? 'Remove' : 'Leave'} this {placeWord(room)}</button>
 }
 
 const About = ({roomId}: {roomId: string}) => {
-  const room = useChatData(c => c.room(roomId), [roomId])
+  // Below all of this is what leaves the room.
+  const room = useStill(useChatData(c => c.room(roomId), [roomId]))
+  const before = useStill(useChatData(c => c.replaced.before(roomId), [roomId]))
   const panels = useFacet(panelsFacet)
-  const {known, error} = useRoomPeople(roomId)
+  const {known, error} = useStill(useRoomPeople(roomId))
   const [problem, setProblem] = useState('')
   const {editing, edit} = useEditing(roomId)
   if (!room) return null
   return (
     <div className="room-details">
-      {editing ? <Edit room={room} {...editing} /> : (
+      {editing ? <Edit room={room} isDirect={room.direct} {...editing} /> : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
@@ -217,6 +222,7 @@ const About = ({roomId}: {roomId: string}) => {
           <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
+            {before && <a className="chip" href={roomHref(before)}>Older messages</a>}
             {known?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>
@@ -259,12 +265,12 @@ export const COPY_ID = 'copy-person-id'
 
 export const peopleFeature = [
   actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
-  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
-  panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
+  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, beside: true, Component: About}),
+  panelsFacet.of({id: 'invite', title: 'Add people', beside: true, Component: Invite}),
   actionsFacet.of({
     about: 'openRoom', id: 'invite', label: 'Add people', searchWords: 'invite',
     run: async ({roomId, threadId, chat, open}) => {
-      if (!(await chat.roomSettings.allowed(roomId)).invite) throw new Error('You can’t add people to this room.')
+      if (!(await chat.roomSettings.allowed(roomId)).invite) throw new Error('You can’t add people here.')
       open(panelHref(roomId, 'invite', undefined, threadId))
     },
   }),
@@ -273,11 +279,11 @@ export const peopleFeature = [
   }),
   actionsFacet.of({about: 'person', id: COPY_ID, label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
   actionsFacet.of({
-    about: 'person', id: 'remove', label: ({person}) => (person.invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
+    about: 'person', id: 'remove', label: ({person, room}) => (person.invited ? 'Take back the invitation' : `Remove from this ${placeWord(room)}`), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
     run: async ({person, chat, room}) => {
       if (!person.invited && !confirm(`Remove ${person.name} (${person.id}) from “${room.name}”?`)) return
       await chat.people.remove(room.id, person.id)
     },
   }),
-  actionsFacet.of({about: 'room', id: LEAVE, label: 'Leave', destructive: true, applies: ({room}) => !room.invited, run: leave}),
+  actionsFacet.of({about: 'room', id: LEAVE, searchWords: 'leave delete', label: ({room}) => (room.direct ? 'Remove chat' : 'Leave'), destructive: true, applies: ({room}) => !room.invited, run: leave}),
 ]
