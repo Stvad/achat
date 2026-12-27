@@ -3,10 +3,11 @@ import {composersOf, useChat, useChatData, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, panelHref, roomHref} from '@/app/route'
 import type {Message} from '@/chat/api'
+import {isMarked} from '@/chat/words'
 import {isText, mayGoInBox, mentionedIn} from '../messageActions'
 import {hide} from '../keptFile'
 import {useAttempt} from '../useAttempt'
-import {isMarked, nameOf} from './covered'
+import {nameOf} from './covered'
 import {stagingOf} from './staging'
 
 const KINDS = ['m.image', 'm.video', 'm.file']

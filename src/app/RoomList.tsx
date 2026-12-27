@@ -34,7 +34,10 @@ const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
   const draft = useDraft(room.id).text.trim()
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
-  const failed = useChatData(({outbox}) => outbox.failed(room.id).slice(0, 1).map(calledBy)[0], [room.id])
+  const failed = useChatData(({outbox}) => {
+    const [first] = outbox.failed(room.id)
+    return first && calledBy(first)
+  }, [room.id])
   const isLate = useLasting(room.unsent, PATIENCE_MS)
   if (room.invited) return {text: 'You’re invited'}
   if (failed !== undefined) return {label: 'Not sent', text: failed}

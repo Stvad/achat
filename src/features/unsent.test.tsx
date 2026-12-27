@@ -48,10 +48,10 @@ it('says above the text box what wasn’t sent, and what waits for it', async ()
 })
 
 it('doesn’t name a photo or video that was hidden', async () => {
-  const hidden = {attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Partial<Message>
-  await show([message('they-marry.jpg', 'failed', {...hidden, kind: 'm.image'})])
+  const hiddenAs = (filename: string) => ({attachment: {filename, spoiler: ''}}) as Partial<Message>
+  await show([message('they-marry.jpg', 'failed', {...hiddenAs('they-marry.jpg'), kind: 'm.image'})])
   expect(words()).toBe('“Hidden photo” wasn’t sent.')
-  await show([message('they-marry.mp4', 'failed', {...hidden, kind: 'm.video'})])
+  await show([message('they-marry.mp4', 'failed', {...hiddenAs('they-marry.mp4'), kind: 'm.video'})])
   expect(words()).toBe('“Hidden video” wasn’t sent.')
 })
 
@@ -102,6 +102,11 @@ describe('a change that the server refused', () => {
     expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
     composersOf(chat).setText('!r', 'see you th')
     expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('says what was typed under a hidden photo', async () => {
+    await show([{...change, kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message], {refusedText})
+    expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
   })
 
   it('can only be edited if sending it again would undo something', async () => {

@@ -103,6 +103,32 @@ it('covers a video that plays when an edit hides it, and doesn’t go on by itse
   expect(page.querySelector('video')).not.toBeNull()
 })
 
+it('goes on playing a video of your own that you uncovered while it was on its way', async () => {
+  media.mockResolvedValue(new Blob(['x']))
+  const mine = {...file('11', 'm.video', ''), transactionId: 'txn'}
+  await show({...mine, eventId: null, status: 'sending'})
+  await tap()
+  await tap()
+  const playing = page.querySelector('video')
+  expect(playing).not.toBeNull()
+  await show(mine)
+  expect(page.querySelector('video')).toBe(playing)
+})
+
+it('doesn’t name one that couldn’t be shown before an edit hid it', async () => {
+  media.mockResolvedValue(new Blob(['x']))
+  const chosen = {'m.video': 'video', 'm.image': 'img'}
+  for (const [i, kind] of (['m.video', 'm.image'] as const).entries()) {
+    await show(file(`${12 + i}`, kind, null))
+    if (kind === 'm.video') await tap()
+    await act(async () => void page.querySelector(chosen[kind])!.dispatchEvent(new Event('error', {bubbles: true})))
+    expect(page.textContent).toContain('can’t be')
+    await show(file(`${12 + i}`, kind, ''))
+    expect(page.innerHTML).not.toContain('they-marry')
+    expect(page.textContent).toContain('Hidden')
+  }
+})
+
 it('goes on showing it beside the chat, and covers it again once they leave the chat', async () => {
   const hidden = file('5', 'm.image', '')
   await show(hidden)

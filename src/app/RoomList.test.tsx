@@ -65,7 +65,7 @@ describe('under a room’s name', () => {
     const runtime = resolveFacetRuntimeSync(roomWordsFeature)
     const drafts = createDevice().reopen()
     const chat = {
-      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
+      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
     } as unknown as ChatApi
     const layers = createLayers(runtime)
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
