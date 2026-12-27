@@ -15,6 +15,9 @@ interface Context {
 }
 
 const MERGE = '/merge/'
+/** Not kept, or a browser that asks for a file in the seconds of a deploy, when a server can still have the version
+ *  before, would never ask again. By itself it would get the headers of files that never change (public/_headers). */
+const missing = () => new Response('There’s nothing here.', {status: 404, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}})
 const MAX_BODY = 4096
 /** An event has up to 64 KiB, and six times that where JSON escapes it all. A homeserver whose call is
  *  refused repeats it for a day, and holds back everything that came after it. */
@@ -78,7 +81,10 @@ export default {
       const door = openDoor(env)
       return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : new Response(null, {status: 404})
     }
-    if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
+    if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
+      const file = await env.ASSETS.fetch(request)
+      return file.status === 404 ? missing() : file
+    }
     const {status, body} = await answer(request, env, context, url)
     const isFile = body instanceof ReadableStream
     return new Response(isFile ? body : body ? JSON.stringify(body) : null, {

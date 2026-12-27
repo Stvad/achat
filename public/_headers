@@ -7,6 +7,9 @@
 /sw.js
   Cache-Control: no-cache
 
+/start.js
+  Cache-Control: no-store
+
 /sw/*
   Cache-Control: no-cache
 

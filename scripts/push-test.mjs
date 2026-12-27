@@ -135,10 +135,13 @@ const run = async () => {
     return service.pushes.slice(before)
   }
 
-  const [home, unknown] = await Promise.all([fetch(url), fetch(`${url}/no/such/page`, {headers: {'sec-fetch-mode': 'navigate'}})])
-  for (const response of [home, unknown]) {
-    assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'none'/)
-    assert.match(await response.text(), /<div id="root">/)
+  const home = await fetch(url)
+  assert.match(home.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+  assert.match(await home.text(), /<div id="root">/)
+  // What public/_headers says about files that never change must not have a browser keep that there is none.
+  for (const path of ['/assets/index-gone1234.js', '/assets/sable_wasm_bg-gone1234.wasm', '/sw/gone.js', '/gone.png', '/no/such/page', '/merge']) {
+    const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
+    assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
   const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
   assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')

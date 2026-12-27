@@ -4,7 +4,7 @@
 
 ## Choice
 
-Static files on Cloudflare Workers at a `workers.dev` address.
+Static files on Cloudflare Workers at a `workers.dev` address. What isn't there is a 404 that nobody keeps (`worker/index.ts`), never achat's page: browsers kept that as the file ([377](https://github.com/Stvad/achat/issues/377)).
 
 ## Why not GitHub Pages
 

@@ -109,12 +109,12 @@ const coming = new Map()
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
   if (coming.has(path)) return coming.get(path)
-  // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
-  // in the browser's own cache, would break the file for good if another deploy brings it back.
+  // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
+  // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const answer = fetch(path, {cache: 'no-cache'})
   const kept = answer.then(async response => {
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
-    if (isPage) void tellMissing()
+    if (isPage || response.status === 404) void tellMissing()
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
     await (await caches.open(CACHE)).put(path, response.clone())
   })
