@@ -15,7 +15,7 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
   const {api, quoteIn, linkedIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
   const linked = (roomId = '!r:x') => linkedIn(roomId, answer, new Map())
-  return {quote, linked, loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: []} as never)}
+  return {quote, linked, loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: linked()} as never)}
 }
 
 it('quotes a loaded original as it is now, with its own warning', () => {
@@ -304,6 +304,12 @@ describe('messages that one links to', () => {
   it('are never those of another room, nor what it answers anyway', () => {
     expect(setUp({answer: linking(['!other:x/$q', '%23r:x/$q', '!r:x'])}).linked()).toEqual([])
     expect(setUp({answer: linking(['!r:x/$q', '!r:x/$z'], {in_reply_to: {event_id: '$q'}})}).linked().map(({id}) => id)).toEqual(['$z'])
+  })
+
+  it('are looked up together with what it answers', async () => {
+    const {quote, linked, load} = setUp({answer: linking(['!r:x/$z', '!r:x/$a'], {in_reply_to: {event_id: '$q'}})})
+    await load()
+    expect([quote(), ...linked()].map(each => [each?.id, each?.state]), 'and it doesn’t show itself').toEqual([['$q', 'known'], ['$z', 'known']])
   })
 
   it('are each there once, and only a few', () => {

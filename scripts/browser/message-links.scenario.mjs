@@ -34,6 +34,7 @@ export const run = async ({page, gate, app, alice, bob, roomId, signIn, unlock, 
   const link = await until('the link to be copied', () => page.evaluate(() => window.copied))
   const [, room, message] = new URL(link).hash.split('?')[0].split('/').map(decodeURIComponent)
   assert.deepEqual([new URL(link).host, room, message], ['matrix.to', roomId, planId])
+  assert.equal(new URL(link).hash.split('?')[1], 'via=localhost', 'for whoever isn’t in the room, a server that knows it')
   step('the menu of a message copies a link to it')
 
   await box.fill(`as we said: ${link}`)

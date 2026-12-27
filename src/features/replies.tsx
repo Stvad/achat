@@ -1,5 +1,5 @@
-import {useEffect} from 'react'
-import {useChat, useJump} from '@/app/context'
+import {useEffect, useEffectEvent} from 'react'
+import {useChat, useChatData, useJump} from '@/app/context'
 import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extensionPoints'
 import type {Message, Quote, TrustIssue} from '@/chat/api'
 import './replies.css'
@@ -21,23 +21,30 @@ export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quot
   )
 }
 
-/** Loads these of a message's quotes while it's shown. */
-export const useQuotes = (message: Message, quotes: readonly Quote[]) => {
+/** Loads these of a message's quotes while it's shown. A component, because most messages have none. */
+export const LoadQuotes = ({message, quotes}: {message: Message; quotes: readonly Quote[]}) => {
   const chat = useChat()
+  const isLive = useChatData(c => c.live(), [])
   const ids = quotes.map(({id}) => id).join(' ')
-  useEffect(() => {
-    if (ids) chat.replies.load(message).catch(() => {}) // It stays as it is, and can still be tapped.
-    // Once for each time they're shown, not again whenever something else about the message changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat, ids])
+  const load = useEffectEvent(() => { chat.replies.load(message).catch(() => {}) }) // It stays as it is, and can still be tapped.
+  const retry = useEffectEvent(() => { if (quotes.some(({state}) => state === 'unknown')) load() })
+  // Once for each time they're shown, not again whenever something else about the message changes.
+  useEffect(() => load(), [chat, ids])
+  useEffect(() => { if (isLive) retry() }, [isLive])
+  return null
 }
 
 const QuotedMessage = ({message}: {message: Message}) => {
   const quote = message.replyTo
-  useQuotes(message, quote ? [quote] : [])
   if (!quote) return null
-  if (quote.state === 'gone') return <p className="quote quiet">The original message isn’t available</p>
-  return <QuoteButton roomId={message.roomId} quote={quote} label="Show the original message" />
+  return (
+    <>
+      <LoadQuotes message={message} quotes={[quote]} />
+      {quote.state === 'gone'
+        ? <p className="quote quiet">The original message isn’t available</p>
+        : <QuoteButton roomId={message.roomId} quote={quote} label="Show the original message" />}
+    </>
+  )
 }
 
 export const repliesFeature = [

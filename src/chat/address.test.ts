@@ -24,5 +24,8 @@ it('finds the messages that a text links to, but not in hidden words or what it 
   expect(messagesLinkedIn(`see <b>${link(first)}</b> and ${link(second)}`)).toEqual([{roomId: '!r:x.org', eventId: '$a'}, {roomId: '!other', eventId: '$b'}])
   expect(messagesLinkedIn(`<span data-mx-spoiler><b>${link(first)}</b></span><mx-reply><blockquote>${link(second)}</blockquote></mx-reply>`)).toEqual([])
   expect(messagesLinkedIn(['@bea:x.org', '#lake:x.org', '!r:x.org', '!r:x.org/a%', '!r:x.org/$a%20b', `!r:x.org/$${'a'.repeat(300)}`].map(id => link(`https://matrix.to/#/${id}`)).join(' '))).toEqual([])
-  for (const html of [undefined, null, 3, '', first]) expect(messagesLinkedIn(html)).toEqual([])
+  for (const html of [undefined, null, 3, '']) expect(messagesLinkedIn(html)).toEqual([])
+  // As in an edit that's on its way.
+  expect(messagesLinkedIn(null, `(see ${first}).`)).toEqual([{roomId: '!r:x.org', eventId: '$a'}])
+  expect(messagesLinkedIn(`<b>see</b> ${second}<br>and <code>${first}</code>`)).toEqual([{roomId: '!other', eventId: '$b'}])
 })

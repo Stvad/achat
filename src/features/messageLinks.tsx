@@ -1,12 +1,17 @@
 import {actionsFacet, messageExtrasFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
-import {QuoteButton, useQuotes} from './replies'
+import {LoadQuotes, QuoteButton} from './replies'
 
 /** The messages of the same room that this one links to. One that can't be shown to this person stays only a link. */
 const LinkedMessages = ({message}: {message: Message}) => {
   const {roomId, linked} = message
-  useQuotes(message, linked)
-  return linked.filter(({state}) => state === 'known').map(quote => <QuoteButton key={quote.id} roomId={roomId} quote={quote} label="Show the linked message" />)
+  if (!linked.length) return null
+  return (
+    <>
+      <LoadQuotes message={message} quotes={linked} />
+      {linked.filter(({state}) => state === 'known').map(quote => <QuoteButton key={quote.id} roomId={roomId} quote={quote} label="Show the linked message" />)}
+    </>
+  )
 }
 
 export const messageLinksFeature = [

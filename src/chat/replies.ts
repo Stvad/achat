@@ -104,10 +104,13 @@ const editedWords = (original: Found, edit: Found): string | null => {
 /** A message can have as many links as fit in it, and each of these may have to be fetched. */
 const MOST_LINKED = 3
 /** Remembered, because mentions are links too, and this is asked of every message whenever one changes. */
-const linksOf = remembered(({content}: TimelineItemView) => messagesLinkedIn((content as {html?: unknown}).html))
+const linksOf = remembered(({content}: TimelineItemView) => {
+  const {html, caption, body} = content as {html?: unknown; caption?: string | null; body?: string}
+  return messagesLinkedIn(html, caption ?? body)
+})
 /** Only those of the same room, which everyone who reads this is in. */
 const linkedOf = (roomId: string, item: TimelineItemView): readonly string[] =>
-  [...new Set(linksOf(item).filter(link => link.roomId === roomId && link.eventId !== item.in_reply_to?.event_id).map(({eventId}) => eventId))].slice(0, MOST_LINKED)
+  [...new Set(linksOf(item).filter(link => link.roomId === roomId && link.eventId !== item.in_reply_to?.event_id && link.eventId !== item.event_id).map(({eventId}) => eventId))].slice(0, MOST_LINKED)
 
 const SEVEREST = ['warning', 'note', 'sign'] as const
 const severest = (issues: readonly (TrustIssue | null)[]): TrustIssue | null =>
