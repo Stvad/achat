@@ -26,8 +26,8 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
-/** Waits until `client` has heard of a change of someone's devices or keys. Synapse can forget to tell it,
- *  when somebody else's first keys were being written meanwhile, until anything else happens to it (#201). */
+/** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
+ *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
 export const untilHeard = (client, what, check) => {
   let wakeAt = Date.now() + 2000
   return until(what, async () => {
@@ -35,8 +35,8 @@ export const untilHeard = (client, what, check) => {
     if (value || Date.now() < wakeAt) return value
     wakeAt = Date.now() + 2000
     await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
-      method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}),
-    })
+      method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
+    }).catch(() => {}) // the wait goes on, and says what it waited for
   })
 }
 

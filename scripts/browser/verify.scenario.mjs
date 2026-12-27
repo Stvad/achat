@@ -18,7 +18,7 @@ export const run = async world => {
   await page.getByRole('button', {name: 'Ask my other devices'}).click()
   await page.getByText('Waiting for your other device').waitFor()
   await shot('waiting')
-  const request = await until('the other device to be asked', () => asked[0])
+  const request = await untilHeard(alice, 'the other device to be asked', () => asked[0])
   assert.equal(request.otherDeviceId, first)
   await request.accept()
   const verifier = await until('the comparison', () => request.verifier)
