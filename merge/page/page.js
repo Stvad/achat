@@ -146,7 +146,7 @@ const showPull = async number => {
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, hasMore, files, parts, problem, since, isRunning, isApproved} = change
+    const {title, what, notTested, hasMore, files, parts, review, problem, since, isRunning, isApproved} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
@@ -158,6 +158,7 @@ const showPull = async number => {
       make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,
+      review ? make('p', {}, `Note that ${review}.`) : null,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.

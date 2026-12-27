@@ -35,7 +35,7 @@ describe('what the page shows', () => {
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
         commit: 'aaa', since: Date.now(), version: `aaa-${approve!.changes}-${approve!.words}`,
-        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, problem: null, isRunning: false, isApproved: false,
+        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, review: null, problem: null, isRunning: false, isApproved: false,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},
       approve: {pull: 12, sha: 'aaa', changes: expect.stringMatching(/^[0-9a-f]{64}$/), words: expect.stringMatching(/^[0-9a-f]{64}$/)},
