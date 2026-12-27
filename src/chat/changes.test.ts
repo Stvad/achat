@@ -5,12 +5,19 @@ import {createChanges} from './changes'
 import type {ChatCore} from './core'
 
 const message = {id: '1', eventId: '$x', roomId: '!r:x', mine: true, status: 'sent', attachment: {}, kind: 'm.audio'} as Message
-const unseen = {mayDeleteOthers: () => false, begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}})}
+const unseen = {begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}}), mayWrite: () => true, mayDeleteOthers: () => false}
 const withItem = (content: object | null) => {
   const edit = vi.fn(async () => null)
   const core = {engine: {rpc: {messages: {edit}}}, item: () => content && ({content} as TimelineItemView)} as unknown as ChatCore
   return {edit, changes: createChanges(core, unseen)}
 }
+
+it.each([[true, 'redact'], [false, 'sendRedaction']] as const)('deletes at once also while nothing else goes out (may write: %s)', async (may, call) => {
+  const messages = {redact: vi.fn(async () => null), sendRedaction: vi.fn(async () => '$y')}
+  await createChanges({engine: {rpc: {messages}}} as unknown as ChatCore, {...unseen, mayWrite: () => may}).delete(message)
+  expect(messages[call]).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x'})
+  expect(messages.redact.mock.calls.length + messages.sendRedaction.mock.calls.length).toBe(1)
+})
 
 it('adds text to a file that has none', async () => {
   const {edit, changes} = withItem({kind: 'audio', caption: null})
@@ -101,7 +108,7 @@ describe('a deletion that the server refuses', () => {
       listeners.forEach(listener => listener(messageId))
       await new Promise(resolve => setTimeout(resolve))
     }
-    return {...messages, changes, refused, refuse, end}
+    return {...messages, engine, changes, refused, refuse, end}
   }
 
   it('is told with its message, but not one of a reaction or the like', async () => {
@@ -115,6 +122,17 @@ describe('a deletion that the server refuses', () => {
     end()
     await refuse()
     expect(refused).toHaveBeenCalledOnce()
+  })
+
+  it('is told once if it was sent past what’s held back: by failing', async () => {
+    const {engine, refused, refuse} = start()
+    const sendRedaction = vi.fn(async () => { throw new Error('Not allowed') })
+    Object.assign(engine.rpc.messages, {sendRedaction})
+    const changes = createChanges({engine} as unknown as ChatCore, {...unseen, mayWrite: () => false})
+    changes.onDeleteRefused(refused)
+    await expect(changes.delete(message)).rejects.toThrow('Not allowed')
+    await refuse()
+    expect(refused).not.toHaveBeenCalled()
   })
 
   it('isn’t told if the message is deleted after all, by somebody else for example', async () => {

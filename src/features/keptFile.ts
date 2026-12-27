@@ -1,4 +1,5 @@
 import type {Drafts} from '@/chat/api'
+import {hiddenName} from '@/chat/words'
 
 /** A file as `chat.drafts` keeps it: its bytes, because browsers don't keep a file itself in a private window. */
 type KeptFile = Pick<File, 'name' | 'type' | 'lastModified'> & {bytes: ArrayBuffer; hidden: boolean}
@@ -10,8 +11,8 @@ export const hide = (file: File): File => {
   return file
 }
 export const isHidden = (file: File): boolean => hidden.has(file)
-/** What to call it on the screen: its name can give away what's in it. */
-export const shownName = (file: File): string => !isHidden(file) ? file.name : file.type.startsWith('video/') ? 'Hidden video' : 'Hidden photo'
+/** What to call it on the screen. */
+export const shownName = (file: File): string => (isHidden(file) ? hiddenName(file.type.startsWith('video/')) : file.name)
 
 /** Answers as `files.keep` does. */
 export const keepFile = async (files: Drafts['files'], part: string, place: string, id: number, file: File): Promise<boolean> => {

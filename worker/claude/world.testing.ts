@@ -27,6 +27,27 @@ interface Sent {
 export const SESSION = 'https://claude.ai/code/session_1'
 export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 2, 0, 8])
 
+/** A comment of the automatic reviewer as GitHub gives it (from 27 December 2026). It moves `commit_id` along with what's pushed. */
+export const finding = (id: number, {priority = 1, title = 'Something is wrong', text = 'It breaks.', path = 'src/a.ts', line = 3, sha = 'aaa'} = {}) => ({
+  id: 5_000 + id, user: {login: 'chatgpt-codex-connector[bot]', id: 199175422, type: 'Bot'}, path, line: null, original_line: line, original_commit_id: sha, commit_id: 'moved',
+  body: `**<sub><sub>![P${priority} Badge](https://img.shields.io/badge/P${priority}-orange?style=flat)</sub></sub>  ${title}**\n\n${text}\n\nUseful? React with 👍 / 👎.\n\n<!-- codex-code-review-finding:v1 -->`,
+})
+
+/** GitHub's GraphQL, for `REVIEWS` in github.ts. Each comment is in a review of its own unless it says in which. */
+const reviewsOf = (comments: object[], query: string, author: unknown) => {
+  const page = (all: object[]) => ({pageInfo: {hasNextPage: all.length > 100}, nodes: all.slice(0, 100)})
+  const reviews = new Map<unknown, {user: {login: string; id: number; type: string}; nodes: object[]}>()
+  for (const {user, pull_request_review_id: review, ...comment} of comments as {user: {login: string; id: number; type: string}; [name: string]: unknown}[]) {
+    if (query.includes('author: $author') && user.login !== author) continue
+    const key = review ?? comment
+    reviews.set(key, {user, nodes: [...reviews.get(key)?.nodes ?? [], {
+      databaseId: comment.id, body: comment.body, path: comment.path, line: comment.line, originalLine: comment.original_line,
+      originalCommit: {oid: comment.original_commit_id}, replyTo: comment.in_reply_to_id ? {databaseId: comment.in_reply_to_id} : null,
+    }]})
+  }
+  return {data: {repository: {pullRequest: {reviews: page([...reviews.values()].map(({user, nodes}) => ({author: user.type === 'Bot' ? {databaseId: user.id} : {}, comments: page(nodes)})))}}}}
+}
+
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   let queries = 0
@@ -58,6 +79,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
     checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
+    /** On lines of the pull request, the oldest first. */
+    comments: [] as object[],
+    /** `all but errors`: what was asked for is there, and errors too. */
+    graphqlFails: false as boolean | 'all but errors',
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
@@ -274,6 +299,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
+    if (url === 'https://api.github.com/graphql') {
+      const {query, variables} = JSON.parse(String(init.body)) as {query: string; variables: {number?: number; author?: string}}
+      if (world.githubError) return json({}, world.githubError)
+      // It answers so to what it can't find, and to its own failures.
+      if (world.graphqlFails === true || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
+      return json({...reviewsOf(world.comments, query, variables.author), ...(world.graphqlFails && {errors: [{message: 'Something went wrong'}]})})
+    }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
       const start = world.starts.shift()

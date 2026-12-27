@@ -39,7 +39,9 @@ export const useBlobUrl = (key: string | null, load: () => Promise<Blob | null>,
     })
     return () => {
       left = true
-      if (url) URL.revokeObjectURL(url)
+      if (!url) return
+      URL.revokeObjectURL(url)
+      setState({key: null}) // or it would be given out again if the same is wanted later
     }
   }, [key, attempt])
   const {retry} = state

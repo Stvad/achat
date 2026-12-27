@@ -83,16 +83,27 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByRole('button', {name: 'Play their-dance.mp4'}).waitFor()
   step('a tap shows it everywhere, without opening or playing it')
 
-  await (await pressLong(page, page.getByRole('button', {name: 'Open they-marry.png'}))).getByRole('button', {name: 'Forward'}).click()
-  await page.locator('.pick', {hasText: 'Secret plans'}).click()
-  const dialog = page.getByRole('dialog', {name: 'Send files'})
-  await dialog.getByText('Hidden photo').waitFor()
+  const send = page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true})
+  const forward = async () => {
+    await (await pressLong(page, page.getByRole('button', {name: 'Open they-marry.png'}))).getByRole('button', {name: 'Forward'}).click()
+    await page.locator('.pick', {hasText: 'Secret plans'}).click()
+    await page.getByRole('dialog', {name: 'Send files'}).getByText('Hidden photo').waitFor()
+  }
+  await forward()
   await shot('forward')
-  await dialog.getByRole('button', {name: 'Send', exact: true}).click()
+  await send.click()
   await page.getByRole('button', {name: 'Show the hidden photo', exact: true}).waitFor()
   step('one that’s forwarded stays hidden for whoever gets it')
 
+  await forward()
+  gate.sendsToForbid = 1
+  await send.click()
+  await page.getByRole('status').getByText('“Hidden photo” wasn’t sent').waitFor()
   await page.goto(`${app}/#/`)
+  await page.getByRole('link', {name: /Secret plans/}).getByText('Hidden photo').waitFor()
+  assert.equal(await page.getByText('they-marry').count(), 0)
+  step('nor is it named when it can’t be sent')
+
   await openRoom(page, /Secret plans/)
   await show.waitFor()
   step('leaving the chat covers it again')

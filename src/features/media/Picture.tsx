@@ -51,7 +51,7 @@ export const Picture = ({message}: {message: Message}) => {
   const {threads} = useChat()
   const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
-  if (broken) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
+  if (broken && !preview.isCovered) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
   if (preview.failed) return <><p className="quiet">This picture couldn’t be loaded.</p><button className="chip" onClick={preview.retry}>Try again</button> <SaveFile message={message} /></>
   const sticker = message.kind === 'm.sticker'
   const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
@@ -67,9 +67,10 @@ export const Video = ({message}: {message: Message}) => {
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
   const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), {version: addressOf(message)})
+  if (wanted && preview.isCovered) setWanted(false) // an edit can hide it while it plays
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
-  if (broken || hasFailed(error, message)) {
+  if (!preview.isCovered && (broken || hasFailed(error, message))) {
     return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
   }
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}
