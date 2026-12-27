@@ -26,20 +26,24 @@ const menu = (message: Message, actions: readonly MessageAction[] = all) => {
 }
 
 it.each<[string, Message, string[]]>([
-  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Remind me']],
-  ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Remind me']],
-  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Remind me', 'Delete for everyone']],
-  ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Remind me', 'Remove text', 'Delete for everyone']],
-  ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Remind me']],
+  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Copy link', 'Remind me']],
+  ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Copy link', 'Remind me']],
+  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Copy link', 'Remind me', 'Delete for everyone']],
+  ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Copy link', 'Remind me', 'Remove text', 'Delete for everyone']],
+  ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Copy link', 'Remind me']],
   ['what wasn’t sent', {...words, mine: true, status: 'failed', eventId: null}, ['Try again', 'Copy text', 'Don’t send']],
 ])('offers for %s: %s', (_, message, expected) => {
   expect(menu(message)).toEqual(expected)
 })
 
-it('keeps the order of the others when an extension switches one off', () => {
-  const ids = (actions: readonly MessageAction[]) => inOrder(actions).filter(({destructive}) => !destructive).map(({id}) => id)
-  const order = ids(all)
-  for (const gone of order.filter(id => !['reply', 'retry'].includes(id))) { // the one goes by the other, and is hardly ever there with it
-    expect(ids(all.filter(({id}) => id !== gone)), gone).toEqual(order.filter(id => id !== gone))
-  }
+const ids = (actions: readonly MessageAction[]) => inOrder(actions).filter(({destructive}) => !destructive).map(({id}) => id)
+const order = ids(all)
+it.each(order)('keeps the order of the others when an extension switches off “%s”', gone => {
+  expect(ids(all.filter(({id}) => id !== gone))).toEqual(order.filter(id => id !== gone))
+})
+
+it.each(order)('puts what an extension adds right before or after “%s”, if it says so', id => {
+  const added = (place: object) => ids([...all, {about: 'message', id: 'mine', label: 'Mine', run: () => {}, ...place}])
+  expect(added({after: id})).toEqual(order.toSpliced(order.indexOf(id) + 1, 0, 'mine'))
+  expect(added({before: id})).toEqual(order.toSpliced(order.indexOf(id), 0, 'mine'))
 })
