@@ -97,15 +97,14 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   const box = page.getByLabel('Message', {exact: true})
   const texts = () => bob.getRoom(otherId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(({msgtype}) => msgtype === 'm.text')
   const before = texts().length
-  await page.goto(`${app}#/room/${encodeURIComponent(roomId)}`)
-  await bob.sendTextMessage(roomId, 'the ferry goes at nine\nand @room has to be there')
-  const text = page.locator('.message', {hasText: 'the ferry goes at nine'})
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the ferry goes at nine\nand @room has to be there', 'm.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: threadId}}})
+  const text = thread.locator('.message', {hasText: 'the ferry goes at nine'})
   await (await pressLong(page, text.locator('.bubble'))).getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByRole('button', {name: /Family/}).click()
   await until('the text box', async () => await box.inputValue() === '> the ferry goes at nine\n> and @room has to be there\n')
   await shot('text-ready')
   assert.equal(texts().length, before, 'nothing may go out without asking')
-  await box.press('Control+End')
+  await box.focus() // as keys do, so that the cursor is where it was put
   await box.pressSequentially('says Bob')
   await page.getByRole('button', {name: 'Send', exact: true}).click()
   const words = await until('Bob to get it there', () => texts().length > before && texts().at(-1))

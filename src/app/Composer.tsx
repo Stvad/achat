@@ -46,7 +46,8 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     focusedFor.current = mode
   }, [mode])
   const [cursor, setCursor] = useState(text.length)
-  const [moveTo, setMoveTo] = useState<number | null>(null)
+  /** At first after what's there already, where a browser leaves it before that. */
+  const [moveTo, setMoveTo] = useState<number | null>(text.length)
   useLayoutEffect(() => {
     if (moveTo === null) return
     box.current!.setSelectionRange(moveTo, moveTo)

@@ -2,7 +2,7 @@ import {useEffect, useRef} from 'react'
 import {composersOf, useChat, useChatData, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, panelHref, roomHref} from '@/app/route'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
 import {isText, mayGoInBox} from '../messageActions'
 import {useAttempt} from '../useAttempt'
 import {stagingOf} from './staging'
@@ -30,11 +30,6 @@ export const quoted = (text: string) => text.split(/\r\n?|[\n\u2028\u2029]/).map
 export const FORWARD = 'forward'
 export const openForward = ({roomId, eventId, threadId}: Message) => { location.hash = panelHref(roomId, FORWARD, eventId!, threadId) }
 
-/** Unless someone would rather not, because a text would lose some of its formatting. */
-export const forward = (message: Message, chat: ChatApi) => {
-  if (!isText(message) || mayGoInBox(message, chat, 'Forward it anyway?')) openForward(message)
-}
-
 /** Picking a conversation only puts it there, ready to send. Words of somebody else must not go out as this
  *  person's own, so a text becomes a quote, and those under a file stay behind. */
 export const Forward = ({roomId, argument}: {roomId: string; argument: string | null}) => {
@@ -52,7 +47,9 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   }, [forwardable])
   if (!forwardable) return <p className="quiet pad">This isn’t loaded. Go back and forward it from the conversation.</p>
   const pickForText = (target: string) => {
-    composersOf(wholeChat).restore(target, {body: message.mine ? message.body : quoted(message.body)}, null)
+    const body = message.mine ? message.body : quoted(message.body)
+    if (!mayGoInBox({...message, body}, chat, 'Forward it anyway?')) return
+    composersOf(wholeChat).restore(target, {body}, null)
     goInstead(roomHref(target))
   }
   const pickForFile = (target: string) => void attempt(async () => {

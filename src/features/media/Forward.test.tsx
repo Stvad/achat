@@ -7,11 +7,11 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../../shared/markdown'
 import {losesFormatting} from '@/chat/formatting'
-import {canForward, forward, Forward, quoted} from './Forward'
+import {canForward, Forward, quoted} from './Forward'
 import {stagingOf} from './staging'
 
 const picture = {id: '1', eventId: '$1', roomId: 'a', kind: 'm.image', caption: 'their words', attachment: {filename: 'lake.jpg'}} as Message
-const text = {...picture, kind: 'm.text', body: 'one\n\ntwo @room', caption: null, attachment: null} as Message
+const text = {...picture, kind: 'm.text', body: 'one\n\ntwo @room', caption: null, attachment: null, content: {}} as Message
 const FROM = '#/room/a/forward/%241'
 let shown: Message[]
 let changed: () => void
@@ -38,6 +38,7 @@ beforeEach(async () => {
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
     attachments: {refusal: async () => null, location: {look: async () => 'none'}, send: vi.fn()},
     drafts: createDevice().reopen(),
+    changes: {losesFormatting},
   } as unknown as ChatApi
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
@@ -126,19 +127,18 @@ it('says why it failed, and lets you pick again', async () => {
   expect(location.hash).toBe(FROM)
 })
 
-it('asks first if a text would lose formatting, such as what hides some words', () => {
+it.each([
+  ['hidden words', 'it was him', 'it was <span data-mx-spoiler>him</span>'],
+  ['code, which a quote has no room for', '```\nx\n```', '<pre><code>x\n</code></pre>'],
+])('asks before a text goes that would lose %s', async (_, body, html) => {
   const ask = vi.fn(() => false)
   vi.stubGlobal('confirm', ask)
-  const inside = {changes: {losesFormatting}} as unknown as ChatApi
-  const hidden = {...text, body: 'it was him', content: {html: 'it was <span data-mx-spoiler>him</span>'}} as unknown as Message
-  location.hash = '#/room/a'
-  forward(hidden, inside)
-  expect([ask.mock.calls.length, location.hash]).toEqual([1, '#/room/a'])
+  await change([{...text, body, content: {html}}])
+  await pickB()
+  expect([ask.mock.calls.length, composersOf(chat).read('b').text, location.hash]).toEqual([1, '', FROM])
   ask.mockReturnValue(true)
-  forward(hidden, inside)
-  expect(location.hash).toBe(FROM)
-  forward({...picture, caption: 'him', content: hidden.content}, inside)
-  expect(ask, 'the words under a picture stay behind').toHaveBeenCalledTimes(2)
+  await pickB()
+  expect(composersOf(chat).read('b').text).toBe(quoted(body))
 })
 
 it('is offered for pictures, videos, files and texts that have been sent', () => {

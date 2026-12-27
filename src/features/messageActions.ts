@@ -5,7 +5,7 @@ import {mentionsOf} from './text/Formatted'
 const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 /** Whether it's words and nothing else, rather than a file with some. */
 export const isText = ({kind, body}: Message) => WRITTEN.includes(kind) && body !== ''
-export const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
+const textOf = (message: Message) => message.caption ?? (isText(message) ? message.body : '')
 
 interface Editing {
   /** The `composerModesFacet` contribution that sends it. */
