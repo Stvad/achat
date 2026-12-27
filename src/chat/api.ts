@@ -34,6 +34,8 @@ export interface RoomSummary {
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
+  /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. */
+  newOnlyInThreads: number
   /** By hand, to come back to. */
   markedUnread: boolean
   notify: NotifyMode

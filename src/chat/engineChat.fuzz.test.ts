@@ -197,7 +197,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       feeds.forEach(({answer}) => answer?.())
       await vi.advanceTimersByTimeAsync(1000)
       expect(heard, 'the last change is announced').toEqual(look())
-      expect(chat.rooms()).toMatchObject(rooms.source.list.filter(isShown).map(one => ({...toRoom(one), quietNews: expect.any(Boolean)})))
+      expect(chat.rooms()).toMatchObject(rooms.source.list.filter(isShown).map(one => ({...toRoom(one), quietNews: expect.any(Boolean), newOnlyInThreads: expect.any(Number)})))
       expect(kept.size, 'places left long ago cost nothing').toBeLessThanOrEqual(5)
 
       const fresh = open()
