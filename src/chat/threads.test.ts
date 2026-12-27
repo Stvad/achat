@@ -370,6 +370,24 @@ describe('after a while', () => {
     chat.dispose()
   })
 
+  it('finds a reply after what was read here once the server has heard of that, though its time is before', async () => {
+    const given: Given = {inbox: [notified('$ahead', 9), notified('$two', 4)], receipts: {}, counted: {unread: 0, notifying: 0, highlight: 0}}
+    const {chat} = await setUp(given, false)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+    await chat.threads.markAllRead(ROOM)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    for (let i = 0; i < 2; i++) { // it takes a while
+      later()
+      await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+      expect(chat.threads.unread(ROOM)).toBe(0)
+    }
+    Object.assign(given.receipts!, {thread: '$ahead', threadAt: 9})
+    Object.assign(given.counted!, {unread: 1, notifying: 1})
+    later()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    chat.dispose()
+  })
+
   it('asks again for older threads with something new when the server couldn’t say', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const summed = item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})
@@ -637,6 +655,32 @@ it('marks a thread read up to its last reply, though an earlier one says that it
   await chat.threads.markAllRead(ROOM)
   expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
   await vi.waitFor(() => expect(chat.threads.unread(ROOM), 'nor does it wait for the server').toBe(0))
+})
+
+it('still counts the replies before one that was deleted, though nothing here shows them', async () => {
+  const last = (id: string, at: number) => item('0', {...root, thread_summary: {num_replies: 2, latest_event_id: id, latest_timestamp: at, latest_sender: '@b:x'}})
+  const given: Given = {room: [aside, two], receipts: {thread: '$mine'}, counted: {unread: 2, notifying: 0, highlight: 0}, roots: [last('$two', 4)]}
+  const {chat, emit} = await setUp(given, false)
+  await vi.waitFor(() => expect(chat.messages(ROOM)).toHaveLength(1))
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+  given.counted!.unread = 1
+  given.roots!.splice(0, 1, last('$one', 2))
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 1, value: item('2', {event_id: '$two', content: {kind: 'redacted'}})}]})
+  chat.messages(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
+it('doesn’t begin to count replies from before this device showed threads apart when what was read turns out to be older', async () => {
+  const ahead = item('5', {event_id: '$ahead', timestamp: 5, ...inThread})
+  const {chat, emit} = await setUp({room: [one, aside], inbox: [notified('$ahead', 5)]}, false)
+  chat.messages(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await chat.threads.markAllRead(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_front', value: ahead}]})
+  chat.messages(ROOM)
+  await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  expect(chat.threads.unread(ROOM)).toBe(0)
 })
 
 it('shows nothing new any more in a thread whose replies were all deleted before they were seen', async () => {

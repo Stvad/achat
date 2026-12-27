@@ -155,12 +155,14 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const tally = (after: ReadUpTo): News => {
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
         const isAllLoaded = hasAllAfter(items, threadId, after)
-        const later = replies.filter(reply => comesAfter(reply, after) && !(isAllLoaded && reply.inPassing))
+        // What's from before the beginning stays old, also if it turns out to come after what was read here.
+        const later = replies.filter(reply => comesAfter(reply, after) && (receipt !== null || reply.at > beginning) && !(isAllLoaded && reply.inPassing))
         return {unread: later.length, notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
       const counted: News = known && receipt !== null ? {unread: unreadIn(roomId, known, items), notifying: known.notifying, mentions: known.highlight} : tally({eventId: null, at: beginning})
       // The server's answer to what was read here takes a while. After that, only the engine knows the order: a time can be wrong.
       const isAnswered = here?.at == null || receipt === here.eventId || comesAfter({eventId: receipt, at: known?.receipt_timestamp ?? null}, here)
+      if (!isAnswered) unsure.add(roomId)
       const left = isAnswered ? counted : tally(here)
       const result = {unread: Math.min(counted.unread, left.unread), notifying: Math.min(counted.notifying, left.notifying), mentions: Math.min(counted.mentions, left.mentions)}
       return result.unread > 0 ? [[threadId, result] as const] : []
@@ -226,6 +228,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const known = loaded.get(roomId) ?? new Map<string, Reply>()
     loaded.set(roomId, known)
     const gone = new Set(items.flatMap(({content, event_id}) => (content.kind === 'redacted' && event_id !== null && !deleted.has(event_id) ? [event_id] : [])))
+    const isReplyGone = gone.size > 0 && repliesIn(roomId).some(({eventId}) => gone.has(eventId))
     gone.forEach(id => deleted.add(id))
     let isOther = false
     items.forEach(item => {
@@ -238,10 +241,10 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     if (isOther || gone.size > 0) learnt(roomId)
     const newest = items.findLast(({event_id}) => event_id !== null)?.event_id
     if (!newest) return
-    // At first, and after missing too much to have it all, there can be replies further back that nothing here shows.
+    // At first, after missing too much to have it all, and before a reply that was deleted, there can be some further back that nothing here shows.
     const last = newestSeen.get(roomId)
     newestSeen.set(roomId, newest)
-    if (last !== undefined && items.some(({event_id}) => event_id === last)) return
+    if (last !== undefined && items.some(({event_id}) => event_id === last) && !isReplyGone) return
     lookFurther(roomId)
   }
 
