@@ -10,11 +10,14 @@ export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].
   write('soon ')
 }})]`
 const WEATHER = `/** @name Weather */
-export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+export default ({actionsFacet}) => [actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
+  open('#/room/' + encodeURIComponent(chat.rooms().find(({name}) => name === 'Anchor').id))
+  show({label: 'There', Component: () => 'It is here'})
+}}), actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
   while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   show({label: 'Sunny', Component: () => 'Sunny all day'})
   document.body.dataset.done = Number(document.body.dataset.done ?? 0) + 1
-}})`
+}})]`
 
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const roomNamed = async name => {
@@ -402,5 +405,19 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.type('!')
   assert.equal(await box.inputValue(), `hm${long}!`, 'and they go on writing after that')
   step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
+  await box.fill('')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('boat')
+  await keyboard.press('Enter')
+  await isIn('Boat')
+  await keyboard.press(`${mod}+Shift+y`)
+  const there = page.getByRole('dialog', {name: 'There'})
+  await there.waitFor()
+  await page.locator('main h2', {hasText: 'Anchor'}).waitFor()
+  await keyboard.press('Escape')
+  await isIn('Anchor')
+  await keyboard.type('here')
+  assert.match(await box.inputValue(), /here/)
+  step('after an action that goes somewhere and shows something there, one writes on in that conversation')
   await page.context().close()
 }

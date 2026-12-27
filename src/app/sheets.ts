@@ -10,9 +10,12 @@ export interface Shown extends SheetToShow {
   address: string
 }
 
-/** What an action wanted to show or to do, when the person was at something else by then. `by` is the same for all that one action wanted. */
+/** What an action wanted to show or to do, when the person was at something else by then. `by` is the same for all that it wanted
+ *  that time, `action` also when it's done again with keys, and `what` tells one thing it wanted from another. */
 export interface Missed {
   by: symbol
+  action: string | null
+  what: string
   words: string
   offer?: {button: string; see: () => void}
 }
@@ -23,8 +26,17 @@ export const createSheets = () => {
   let shown: Shown | null = null
   let count = 0
   let missed: Missed & {nth: number} | null = null
+  /** The last one, once it was seen or its time was over. */
+  let over: Missed | null = null
+  const isSame = (one: Missed | null, other: Missed) => one?.by === other.by && one.what === other.what
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
+  const dismiss = () => {
+    if (!missed) return
+    over = missed
+    missed = null
+    tell()
+  }
   const failures = new Set<(error: unknown) => void>()
   const set = (next: Shown | null) => {
     shown = next
@@ -37,11 +49,16 @@ export const createSheets = () => {
     },
     shown: () => shown,
     missed: () => missed,
-    /** Only the last one is kept. Null once it was seen or its time is over. */
-    miss: (what: Missed | null) => {
-      missed = what && {...what, nth: ++count}
+    /** Only the last one is kept. An action that goes on wanting the same isn't heard again, even if a sheet has something else in it by then. */
+    miss: (what: Missed) => {
+      if (isSame(over, what)) return
+      missed = {...what, nth: missed && isSame(missed, what) ? missed.nth : ++count}
       tell()
     },
+    /** It was seen, or its time is over. */
+    dismiss,
+    /** The same action has shown the same by now. */
+    cameAnyway: ({action, what}: Pick<Missed, 'action' | 'what'>) => { if (action !== null && missed?.action === action && missed.what === what) dismiss() },
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
     openerFor: (by: Shown['by']) => {
       const nth = ++count
