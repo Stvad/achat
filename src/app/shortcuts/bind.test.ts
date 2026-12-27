@@ -19,7 +19,7 @@ const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINE
 const [ON_MESSAGE, WRITING] = [place({messageId: 'one'}), place({writing: {} as Writing})]
 const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = [], before}: {before?: Own[]; main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
   const fixed = main.map((action): Action & Fixed => ({...action, about: 'app', fixed: true}) as Action & Fixed)
-  const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, before, true)
+  const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, true, before)
   return {all, pressed: (keys: string | Press, at = place()) => {
     const found = pick(having(all, typeof keys === 'string' ? press(keys) : keys, true), at)
     return found && `${found.action.id}${found.ofRoom ? ' of the room' : ''}`

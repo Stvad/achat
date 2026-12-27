@@ -22,7 +22,7 @@ export {askTogether} from '../extensions/guard'
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
   const [actions, keys, before] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId), useRoomFacet(actionsFacet, null)]
-  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}, before), [actions, keys, before])
+  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}, isMac(), before), [actions, keys, before])
 }
 
 /** The first keys of an action of achat's own. */

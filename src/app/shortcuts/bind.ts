@@ -56,7 +56,7 @@ const combinationsOf = ({id, about}: KeyAction, keys: Wanted, byRoom: boolean, m
  * to find the way out of every room with the same keys. Then those of a room's extensions, then the rest. Keys that someone
  * chose go before those an action came with. `own` is what the room has no hand in, and `before` what there is without the room.
  */
-export const bind = (own: Contributed, room: Contributed, before: readonly (Action & Fixed)[] = own.actions, mac = isMac()): readonly Bound[] => {
+export const bind = (own: Contributed, room: Contributed, mac = isMac(), before: readonly (Action & Fixed)[] = own.actions): readonly Bound[] => {
   const isRoomsToChange = (action: KeyAction) => !action.fixed && openToOf(actionsFacet, action) === 'room'
   const roomsKeys = (action: KeyAction) => (isRoomsToChange(action) ? room.keys.findLast(({id}) => id === action.id) : undefined)
   /** A person chose keys for what they knew, not for something of the room's that has the same id beside it. */
