@@ -13,16 +13,26 @@ const membershipOf = async (rpc: ChatCore['engine']['rpc'], member: {room_id: st
   return said ? said.content?.membership : (await rpc.members.member(member).catch(() => null))?.membership
 }
 
+/** Asked again while it's still finding out, the engine would make a second chat with someone. */
+const once = (find: (personId: string) => Promise<string>) => {
+  const finding = new Map<string, Promise<string>>()
+  return (personId: string) => {
+    const now = finding.get(personId) ?? find(personId).finally(() => finding.delete(personId))
+    finding.set(personId, now)
+    return now
+  }
+}
+
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] => ({
   addressIn,
-  direct: async personId => {
+  direct: once(async personId => {
     const invitation = rooms().find(room => room.state === 'invited' && personIn(room) === personId)
     if (invitation) return invitation.room_id
     const roomId = await rpc.rooms.createDm({user_id: personId, encrypt_new: true})
     // It finds the old chat even when the other person has left it, where nobody would read what's written.
     if (await membershipOf(rpc, {room_id: roomId, user_id: personId}) === 'leave') await rpc.rooms.invite({room_id: roomId, user_id: personId})
     return roomId
-  },
+  }),
   group: ({name, people, encrypted}) =>
     rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true}),
   invitation: async roomId => {
