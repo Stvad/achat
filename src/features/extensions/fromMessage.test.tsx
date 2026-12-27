@@ -41,6 +41,10 @@ afterEach(async () => {
   location.hash = ''
   vi.unstubAllGlobals()
 })
+const keepCopies = () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+}
 /** Draws the message, and after its button the page about the code, up to where it can be turned on. */
 const show = async (body: string, over: Partial<Message> = {}) => {
   const chat = {
@@ -81,8 +85,7 @@ it('has the sender’s id on a line of its own, where no name can pass for it', 
 })
 
 it('goes on saying whose it was once it’s added', async () => {
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  keepCopies()
   await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
   await press('Turn on')
   const ofOne = () => [...button('Send it to somebody')!.closest('section')!.querySelectorAll('figure.claim')].map(({textContent}) => textContent).filter(words => words!.includes('message of'))
@@ -95,6 +98,19 @@ it('goes on saying whose it was once it’s added', async () => {
   await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
   await settle()
   expect(ofOne(), 'typed by oneself').toEqual([])
+})
+
+it.each<[string, Identity['trust'] | null, Partial<Message>, boolean]>([
+  ['verified', 'verified', {}, false], ['oneself', null, {mine: true}, false],
+  ['not verified', 'unverified', {}, true], ['without keys', 'none', {}, true], ['not known yet', null, {}, true],
+  ['verified, but the message has a warning', 'verified', {trustIssue: {text: 'Not encrypted', level: 'warning'}}, true],
+])('goes on saying whether it’s sure who sent it, for somebody %s', async (_, now, over, isInDoubt) => {
+  keepCopies()
+  trust = now
+  await show(block(CODE), over)
+  await press('Turn on')
+  expect(button('Send it to somebody')).toBeDefined()
+  expect(page.textContent!.includes('couldn’t tell whether they really sent it')).toBe(isInDoubt)
 })
 
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {

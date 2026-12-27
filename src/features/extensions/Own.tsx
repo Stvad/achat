@@ -202,12 +202,14 @@ interface Unsent {
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-/** Unlike below a message, it's said here for everybody who isn't verified: what's at stake is more than one message. */
-const Unverified = ({id, name}: {id: string; name: string}) => {
+/** Unlike below a message, it counts here for everybody who isn't verified, also while that isn't known: what's at stake is more
+ *  than one message. */
+const useIsUnverified = (from: Unsent['from']): boolean => {
   const chat = useWholeChat()
-  const trust = useStill(useChatData(c => c.identities.of(id)?.trust, [id]))
-  useEffect(() => { chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
-  return trust !== 'verified' && <p><b>You haven’t verified <Theirs text={name} />.</b> Someone else could have sent this in their name.</p>
+  const id = from && !from.mine ? from.id : null
+  const trust = useStill(useChatData(c => (id === null ? 'verified' : c.identities.of(id)?.trust), [id]))
+  useEffect(() => { if (id !== null) chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
+  return trust !== 'verified'
 }
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
@@ -218,7 +220,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
-  const whose = from ? {id: from.id, name: from.name.slice(0, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue} : null
+  const isUnverified = useIsUnverified(from)
+  const whose = from ? {id: from.id, name: from.name.slice(0, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
   const before = own.list().find(({id}) => id === replacing)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
@@ -238,7 +241,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Whose from={whose} />
       {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {from?.encrypted && !from.mine && !from.trustIssue && <Unverified id={from.id} name={from.name.slice(0, MOST_OF_NAME)} />}
+      {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
       <Code source={source} />
       {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
       <Danger />

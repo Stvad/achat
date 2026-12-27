@@ -309,7 +309,7 @@ export interface OwnExtension {
   /** As its author calls it. */
   name: string
   /** Who sent the message that this code is from, as they were called then, and whether the person changed the code since. Not
-   *  sure if the server could have made that message. Null if it isn't from one, or that isn't known. */
+   *  sure if somebody else could have made that message, such as the server. Null if it isn't from one, or that isn't known. */
   from: {id: string; name: string; isChanged: boolean; isSure: boolean} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
