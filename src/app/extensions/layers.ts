@@ -39,12 +39,13 @@ const mayTouch = (point: Change['point'], kind: Kind, there: Item) => !there.fix
 const isMeant = (which: Which, {id, about}: Item) => (typeof which === 'string' ? which === ALL || which === id : which.about === about)
 const nameOf = (which: Which) => (typeof which === 'string' ? which : `about: ${which.about}`)
 
-/** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed,
- *  of another kind, or not for such an extension. The place it asks for itself doesn't count, or it could go before what comes later. */
+/** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed
+ *  or not for such an extension, or of achat's own that's about something else. The place it asks for itself doesn't count, or it could go before what comes later. */
 const add = (kind: Kind) => (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
   const at = all.findIndex(({value}) => value.id === one.value.id)
   if (at < 0) return [...all, {...one, precedence: undefined}]
-  if (!mayTouch(pointOf(one), kind, all[at].value) || all[at].value.about !== one.value.about) {
+  const isOurs = !all[at].tell
+  if (!mayTouch(pointOf(one), kind, all[at].value) || (isOurs && all[at].value.about !== one.value.about)) {
     one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }

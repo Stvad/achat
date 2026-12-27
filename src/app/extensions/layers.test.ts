@@ -216,6 +216,14 @@ it('doesn’t let an extension take the place of something it’s not for, or of
   expect(labels(layers)).toContain('Go')
 })
 
+it('lets a person’s own extension have an id that one of the room took for something else', () => {
+  const layers = startWithAll()
+  layers.set('one', theirs, {contributions: [{...actionsFacet.of(action('wave', 'theirs')), tell}], changes: []})
+  layers.set('mine', yours, {contributions: [actionsFacet.of({...leave, id: 'wave', label: 'mine'})], changes: []})
+  expect(labels(layers).filter(label => ['mine', 'theirs'].includes(label))).toEqual(['mine'])
+  expect(tell.mock.calls).toEqual([['Another extension adds “wave” too, and that one counts.']])
+})
+
 it('lets only a person’s own extension change what only those may use, and none make it something else', () => {
   const layers = startWithAll()
   layers.set('one', theirs, {contributions: [], changes: [change('leave', relabel('Go'))]})
