@@ -10,6 +10,8 @@ const FENCE = /^([ \t]*)(`{3,}|~{3,})/
 const LANGUAGE = /^[\w+#-]+$/
 /** A message can be cut off on its way without a sign of it. */
 const END = /^\s*\/\/ ?End\.?\s*$/i
+/** The same in any quotation. */
+const ENDS = /^((?:│|>)?\s*\/\/ ?End\.?)\s*$/gim
 
 /** All that are in the text of a message: each in a block of code, from its name to a last line “// End”. */
 export const extensionsIn = (text: string): string[] => {
@@ -32,6 +34,9 @@ export const extensionsIn = (text: string): string[] => {
   }
   return found
 }
+
+/** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
+export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 
 /** What a message says itself besides what it quotes. Null if it quotes nothing, or that's all. */
 export const besidesQuotes = (text: string): string | null => {

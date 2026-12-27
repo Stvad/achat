@@ -1,4 +1,6 @@
+import fc from 'fast-check'
 import {describe as group, expect, it} from 'vitest'
+import {extensionsIn} from '../../shared/extension'
 import type {Pull} from './github'
 import {describe, partsOf, wordsOf} from './report'
 
@@ -21,6 +23,17 @@ group('what whoever approves gets to read', () => {
     ['a comment and a picture', '## What changed\nOne.\n<!-- a remark -->\n![Before](https://x.org/a.png)\n\n## Other\nTwo.', 'One.\n<!-- a remark -->\n![Before](https://x.org/a.png)\n\n## Other\nTwo.', '(it doesn’t say)'],
     ['other parts, which stay out', '## Why\nThree.\n\n## What changed\nOne.\n\n## How\nTwo.\n\n## Not tested\nA phone.', 'One.', 'A phone.'],
   ])('has all of both parts with %s', (_, body, changed, untested) => expect(partsOf(pull(body))).toMatchObject({changed, untested}))
+
+  it('never has an extension that achat would offer to turn on: anybody can have written this, and nothing here says who', () => {
+    const code = '```js\n/** @name Quiet */\nexport default () => []\n// End\n```'
+    expect(extensionsIn(code)).toHaveLength(1)
+    for (const body of [`## What changed\n${code}`, `## What changed\nOne.\n\n## Not tested\n${code}`, code]) {
+      expect(shown(body)).toContain('/** @name Quiet */')
+      expect(extensionsIn(shown(body))).toEqual([])
+    }
+    const lines = fc.array(fc.constantFrom('```', '```js', '~~~', '/** @name Quiet */', '// End', '//end.', '  // END  ', '> ```', '> // End', '│ // End', '│ ```', 'x()', '## What changed', '## Not tested', '', '\u2028// End', '\t```'), {maxLength: 14})
+    fc.assert(fc.property(lines, all => expect(extensionsIn(shown(all.join('\n')))).toEqual([])), {numRuns: 2000})
+  })
 
   it('ends in “…” when it’s cut, and another end is still another text', () => {
     const body = `## What changed\n${'word '.repeat(400)}`
