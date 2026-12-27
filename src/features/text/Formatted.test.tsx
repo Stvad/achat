@@ -2,8 +2,10 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
 import {Formatted, isOnlyWords, mentionedUser, mentionsOf} from './Formatted'
 
+const route = vi.hoisted(() => ({threadId: null as string | null}))
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
-const shown = (html: string) => renderToStaticMarkup(<Formatted html={html} />)
+vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => route}))
+const shown = (html: string) => renderToStaticMarkup(<Formatted roomId="!r" html={html} />)
 
 it('keeps formatting, lists, code and links', () => {
   const same = '<strong>a</strong> <em>b</em><ul><li>one</li></ul><pre><code>x &lt; y\n</code></pre><blockquote>q</blockquote>'
@@ -69,17 +71,23 @@ it('spells out an address in letters that look like others', () => {
 })
 
 it('shows people as people, and me differently', () => {
-  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toBe('<span class="mention" title="@bob:x.org">Bob</span>')
-  expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toBe('<span class="mention me" title="@me:x.org">@Me</span>')
+  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toBe('<a class="mention" href="#/room/!r/person/%40bob%3Ax.org" title="@bob:x.org" draggable="false" data-hold="true">Bob</a>')
+  expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toContain('<a class="mention me" href="#/room/!r/person/%40me%3Ax.org"')
   expect(mentionedUser('https://matrix.to/#/!room:x.org')).toBeNull()
   expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
   expect(mentionsOf('<a href="matrix:u/bob:x.org" data-bare-user-id="">@bob:x.org</a>'), 'an id written out mentions nobody').toEqual([])
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })
 
+it('opens the person who’s mentioned over the thread that’s open', () => {
+  route.threadId = '$t'
+  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toContain('href="#/room/!r/thread/%24t/person/%40bob%3Ax.org"')
+  route.threadId = null
+})
+
 it('shows @room as a mention to those it told', () => {
   const marked = '<span data-mx-room-mention>@room</span>'
-  const told = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)
+  const told = (html: string) => renderToStaticMarkup(<Formatted roomId="!r" html={html} isLoud />)
   expect(told(`hi ${marked}`)).toBe('hi <span class="mention me">@room</span>')
   expect(shown(`hi ${marked}`), 'from who may not, it’s a word').toBe('hi @room')
   expect(told(`<blockquote>${marked}</blockquote>`), 'nor does a quote tell anyone').toBe('<blockquote>@room</blockquote>')
