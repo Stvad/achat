@@ -69,6 +69,12 @@ it.each(['+48.8582+002.2945/', '-33.8568+151.2153+005.000/'])('takes the place o
   expect(await withoutLocation(after)).toBe(after)
 })
 
+it.each(['+48.8582+002.2945/', '+48.8582+2.2945/', '+48+002/', '+48.8582+002.2945', '+035.2', '+035.000+48.8582+002.2945'])('takes out all of what comes right after a place that has no end (%s)', async next => {
+  const both = `+48.8582+002.2945${next}`
+  const after = await withoutLocation(new File([box('ftyp', 'isom'), box('mdat', `before ${both} after`)], 'a.mp4', {type: 'video/mp4'}))
+  expect(await text(after)).toBe(await text(new Blob([box('ftyp', 'isom'), box('mdat', `before ${' '.repeat(both.length)} after`)])))
+})
+
 it('takes out a place that a video has as numbers', async () => {
   const place = box('loci', '\0\0\0\0\x15\x47name\0\0' + '\0\x02\x4b\x64' + '\0\x30\x5b\x22' + '\0\x23\0\0' + 'earth\0\0')
   const movie = box('moov', `before ${String.fromCharCode(...place)} after, by the way loci`)
