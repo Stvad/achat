@@ -1,11 +1,13 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
+import type {Shared} from './shared'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
+export type {SharedItem, SharedKind} from './shared'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -185,6 +187,9 @@ export interface Message {
   /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
+
+/** What's needed to load a message's file. */
+export type FileOf = Pick<Message, 'kind' | 'attachment' | 'content'>
 
 export interface Person {
   id: string
@@ -402,9 +407,11 @@ export interface ChatApi {
   messages(roomId: string): readonly Message[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
-  media(message: Message): Promise<Blob>
+  media(message: FileOf): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
+  shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
   places: Places
   /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */

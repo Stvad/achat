@@ -92,6 +92,7 @@ export const ACCESS = {
   },
   roomExtensions: 'closed', ownExtensions: 'closed',
   search: {messages: 'open', index: 'open'},
+  shared: {list: 'open', trustIssue: 'message'},
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}

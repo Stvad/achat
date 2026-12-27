@@ -1,0 +1,149 @@
+import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useChat} from '@/app/context'
+import {panelsFacet} from '@/app/extensionPoints'
+import {goInstead, messageHref, panelHref} from '@/app/route'
+import type {SharedItem, SharedKind, TrustIssue} from '@/chat/api'
+import {formatSize} from '../format'
+import {useBlobUrl} from '../media/useBlobUrl'
+import {PictureViewer} from '../media/Viewer'
+import {Reach} from '../searchMessages'
+import {useNearView} from '../useNearView'
+import {useShared} from './pages'
+import './shared.css'
+
+const LIST = 'shared'
+const PHOTO = 'shared-photo'
+
+const KINDS: Record<SharedKind, {label: string; none: string}> = {
+  photos: {label: 'Photos', none: 'No photos or videos yet.'},
+  files: {label: 'Files', none: 'No files yet.'},
+  links: {label: 'Links', none: 'No links yet.'},
+}
+const isKind = (written: string | null): written is SharedKind => written !== null && Object.hasOwn(KINDS, written)
+
+const month = new Intl.DateTimeFormat([], {year: 'numeric', month: 'long'})
+const day = new Intl.DateTimeFormat([], {year: 'numeric', month: 'short', day: 'numeric'})
+
+/** Those of one month next to each other, in the order they come. */
+export const byMonth = (items: readonly SharedItem[]): readonly {name: string; items: readonly SharedItem[]}[] => {
+  const months: {name: string; items: SharedItem[]}[] = []
+  for (const item of items) {
+    const name = month.format(item.sentAt)
+    if (months.at(-1)?.name !== name) months.push({name, items: []})
+    months.at(-1)!.items.push(item)
+  }
+  return months
+}
+
+const Tile = ({item}: {item: SharedItem}) => {
+  const chat = useChat()
+  const [ref, near] = useNearView<HTMLAnchorElement>()
+  const {url, error} = useBlobUrl(near ? item.id : null, () => chat.attachments.preview(item), {online: true})
+  const [broken, setBroken] = useState(false)
+  const isVideo = item.kind === 'm.video'
+  return (
+    <li>
+      <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id)} aria-label={`${isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
+        {url && !broken ? <img src={url} alt="" draggable={false} onError={() => setBroken(true)} /> : (broken || error) && <span className="quiet">{item.body}</span>}
+        {isVideo && <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>}
+      </a>
+    </li>
+  )
+}
+
+/** Leads to the message, where one can save the file or follow the link, and where it stands if it can't be trusted. */
+const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}}: {item: SharedItem}) => (
+  <li>
+    <a href={messageHref(roomId, eventId)}>
+      {(attachment ? [body] : links).map(each => <span key={each} className="what">{each.replace(/^https?:\/\/(www\.)?/, '')}</span>)}
+      <small className="quiet">{[senderName, day.format(sentAt), ...(attachment?.size ? [formatSize(attachment.size)] : [])].join(' · ')}</small>
+    </a>
+  </li>
+)
+
+/** Reads further back once someone gets here. Needs a new `key` for the next time. */
+const End = ({grow}: {grow: () => void}) => {
+  const [ref, near] = useNearView<HTMLParagraphElement>()
+  useEffect(() => { if (near) grow() }, [near, grow])
+  return <p className="quiet pad" ref={ref}>Loading more…</p>
+}
+
+const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
+  const page = useShared(roomId, kind)
+  if (!page) return <p className="quiet pad">Loading…</p>
+  const {items, more, depth, grow, error} = page
+  return (
+    <>
+      {error && <p className="error pad" role="alert">{error}</p>}
+      {byMonth(items).map(({name, items: those}) => (
+        <section key={name}>
+          <h3>{name}</h3>
+          <ul className={kind === 'photos' ? 'tiles' : 'rows'}>{those.map(item => (kind === 'photos' ? <Tile key={item.id} item={item} /> : <Row key={item.id} item={item} />))}</ul>
+        </section>
+      ))}
+      {!items.length && !more && !error && <p className="quiet pad">{KINDS[kind].none}</p>}
+      {more && <End key={depth} grow={grow} />}
+    </>
+  )
+}
+
+const places = new Map<string, number>()
+/** Where someone was in each list, for when they come back from a photo or a message. */
+const KeepsPlace = ({of, children}: {of: string; children: ReactNode}) => {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current!.scrollTop = places.get(of) ?? 0 }, [of])
+  return <div className="shared-files" ref={ref} onScroll={({currentTarget}) => places.set(of, currentTarget.scrollTop)}>{children}</div>
+}
+
+const SharedPage = ({roomId, argument}: {roomId: string; argument: string | null}) => {
+  const {threads: {here}} = useChat()
+  const kind = isKind(argument) ? argument : 'photos'
+  return (
+    <KeepsPlace of={`${kind} ${roomId}`}>
+      <div className="segments" role="radiogroup" aria-label="What to show">
+        {(Object.keys(KINDS) as SharedKind[]).map(each => (
+          // In place of the address before, so that going back leaves the page.
+          <label key={each}><input type="radio" name="shared" checked={kind === each} onChange={() => goInstead(panelHref(roomId, LIST, each, here))} />{KINDS[each].label}</label>
+        ))}
+      </div>
+      <Reach answered />
+      <List key={kind} roomId={roomId} kind={kind} />
+    </KeepsPlace>
+  )
+}
+
+/** All photos of the chat, not only those that are loaded in it. */
+const SharedPhoto = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
+  const chat = useChat()
+  const page = useShared(roomId, 'photos')
+  const photos = (page?.items ?? []).filter(({kind}) => kind === 'm.image').toReversed()
+  const at = photos.findIndex(({id}) => id === argument)
+  const {more = false, grow} = page ?? {}
+  // Also if it isn't there yet, as after opening its address anew.
+  useEffect(() => { if (at <= 0 && more) grow?.() }, [at, more, grow])
+  const photo = photos[at] as SharedItem | undefined
+  const [checked, setChecked] = useState<{id: string; issue: TrustIssue | null} | null>(null)
+  const latest = useRef(photo)
+  useEffect(() => void (latest.current = photo))
+  const id = photo?.id
+  useEffect(() => {
+    if (id === undefined) return
+    let left = false
+    void chat.shared.trustIssue(latest.current!).then(issue => left || setChecked({id, issue}))
+    return () => { left = true }
+  }, [chat, id])
+  if (!photo && (!page || more)) return <p className="quiet pad viewer">Loading…</p>
+  return (
+    <PictureViewer
+      pictures={photos.map(item => ({...item, eventId: item.id, transactionId: null, caption: null, trustIssue: checked?.id === item.id ? checked.issue : null}))}
+      argument={argument} hrefOf={next => panelHref(roomId, PHOTO, next, chat.threads.here)} onClose={onClose}
+    >
+      {photo && <a className="chip" href={messageHref(roomId, photo.eventId)}>Show in chat</a>}
+    </PictureViewer>
+  )
+}
+
+export const sharedFeature = [
+  panelsFacet.of({id: LIST, title: 'Photos and files', fromAbout: true, Component: SharedPage}),
+  panelsFacet.of({id: PHOTO, title: 'Photo', Component: SharedPhoto}),
+]

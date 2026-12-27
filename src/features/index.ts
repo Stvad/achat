@@ -27,6 +27,7 @@ import {roomMarksFeature} from './roomMarks'
 import {roomWordsFeature} from './roomWords'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
+import {sharedFeature} from './shared'
 import {shareTargetFeature} from './shareTarget'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
@@ -71,6 +72,7 @@ export const features: AppExtension[] = [
   roomWordsFeature,
   searchPeopleFeature,
   searchMessagesFeature,
+  sharedFeature,
   shareTargetFeature,
   spacesFeature,
   startChatFeature,

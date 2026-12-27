@@ -1,0 +1,108 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import type {ChatApi, SharedItem} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {byMonth} from '.'
+import {useShared} from './pages'
+
+const photo = (id: number) => ({id: `$${id}`, sentAt: 0}) as SharedItem
+/** What this device knows, the newest first. */
+let known: SharedItem[]
+let answers: (() => void)[]
+let isHeld: boolean
+let version = 0
+let changed: () => void
+let chat: ChatApi
+let shown: ReturnType<typeof useShared>
+let root: Root
+const List = () => {
+  shown = useShared('!r:x', 'photos')
+  return null
+}
+const show = () => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List /></AppProvider>))
+const learn = (items: SharedItem[]) => act(async () => {
+  known = items
+  version++
+  changed()
+})
+const grow = () => act(async () => shown!.grow())
+const answer = (at: number) => act(async () => answers[at]())
+const upTo = (count: number) => Array.from({length: count}, (_, i) => photo(count - i))
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  known = upTo(200)
+  answers = []
+  isHeld = false
+  chat = {
+    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, search: {index: () => ({messages: version})},
+    shared: {list: async (_room: string, _kind: string, limit: number) => {
+      const now = {items: known.slice(0, limit), more: known.length > limit}
+      if (isHeld) await new Promise<void>(resolve => answers.push(resolve))
+      return now
+    }},
+  } as unknown as ChatApi
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+it('reads one page more for each wish, however often that’s said meanwhile', async () => {
+  await show()
+  expect(shown).toMatchObject({items: {length: 60}, more: true, depth: 60})
+  await act(async () => { shown!.grow(); shown!.grow() })
+  await grow()
+  expect(shown!.items).toHaveLength(180)
+  await grow()
+  expect(shown).toMatchObject({items: {length: 200}, more: false})
+})
+
+it('shows what this device learns meanwhile, also older ones, and keeps what was read', async () => {
+  known = [photo(5)]
+  await show()
+  await learn([photo(6), photo(5), photo(4)])
+  expect(shown!.items.map(({id}) => id)).toEqual(['$6', '$5', '$4'])
+  await learn(upTo(200))
+  await grow()
+  await learn(upTo(201))
+  expect(shown).toMatchObject({items: {length: 120, 0: {id: '$201'}}})
+})
+
+it('shows each answer while newer ones are still awaited, but none after a newer one', async () => {
+  isHeld = true
+  known = [photo(1)]
+  await show()
+  await learn([photo(2)])
+  await learn([photo(3)])
+  await answer(0)
+  expect(shown!.items[0].id).toBe('$1')
+  await answer(2)
+  await answer(1)
+  expect(shown!.items[0].id).toBe('$3')
+})
+
+it('has the same list at once for who comes back', async () => {
+  await show()
+  await grow()
+  await act(async () => root.unmount())
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  isHeld = true
+  await show()
+  expect(shown!.items).toHaveLength(120)
+})
+
+it('says why it can’t be read, and keeps what was', async () => {
+  await show()
+  chat.shared.list = async () => { throw new Error('No storage') }
+  await learn(known)
+  expect(shown).toMatchObject({items: {length: 60}, error: 'No storage'})
+})
+
+it('puts those of one month together, and the same month of another year apart', () => {
+  const at = (id: string, year: number, month: number) => ({id, sentAt: new Date(year, month, 15).getTime()}) as SharedItem
+  expect(byMonth([at('a', 2026, 11), at('b', 2026, 11), at('c', 2026, 10), at('d', 2025, 11)]).map(({items}) => items.map(({id}) => id))).toEqual([['a', 'b'], ['c'], ['d']])
+})
