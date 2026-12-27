@@ -196,10 +196,11 @@ export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
 let turn: Promise<unknown> = Promise.resolve()
 /** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
-export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
+export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me: string, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
+    await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))

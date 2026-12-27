@@ -6,6 +6,7 @@ import {clearReadNotifications, closeWhatSaysTooMuch, unreadPlaces} from '../src
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
 const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
+const ME = '@me:x'
 const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -17,7 +18,7 @@ afterEach(() => {
 
 /** The real files, on a device that keeps the notifications it shows. */
 const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
-  const kept = {'/rooms': rooms, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
+  const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
   const history = []
@@ -945,6 +946,50 @@ describe('the number of messages in the title', () => {
     delete data.count
     await say(push, 'three')
     expect(now(GROUP)[0]).toBe('Dinner (3)')
+  })
+})
+
+describe('a message that mentions this person', () => {
+  const mention = (body, ...userIds) => event({msgtype: 'm.text', body, 'm.mentions': {user_ids: userIds}})
+  const LINE = 'You were mentioned'
+
+  it('says so above the messages, for as long as it’s one of them', async () => {
+    const {push, now, tell} = device()
+    await push({eventId: '$1', ...text('Hi')})
+    await push({eventId: '$2', ...mention('Can you cook?', ANN.id, ME)})
+    for (let i = 3; i <= 9; i++) await push({eventId: `$${i}`, ...text(`${i}.`)})
+    expect(now(GROUP)[1].split('\n').slice(0, 2), 'also once it’s too long ago for the text').toEqual([LINE, 'Bob: 4.'])
+    await tell(GROUP, ['$9'], 8)
+    expect(now(GROUP)[1]).toContain(LINE)
+    await tell(GROUP, ['$9'], 7)
+    expect(now(GROUP)[1]).not.toContain(LINE)
+  })
+
+  it('is one in an encrypted room too', async () => {
+    const {push, now} = device({decryptMessage: async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: 'At 7?', 'm.mentions': {user_ids: [ME]}}})})
+    await push({roomId: SECRET, ...encrypted()})
+    expect(now(SECRET)).toEqual(['Plans', `${LINE}\nBob: At 7?`])
+  })
+
+  it('is no news in a chat with one person, where each answer counts as one', async () => {
+    const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+    await push({roomId: CHAT, ...mention('Yes!', ME)})
+    expect(now(CHAT)).toEqual(['Bob', 'Yes!'])
+  })
+
+  it('isn’t one where others are, or where that’s not for the notification to say', async () => {
+    for (const [over, message] of [[{}, mention('Hi', ANN.id)], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': {room: true}})], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': {user_ids: ME}})], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': null})],
+      [{show: 'name'}, mention('Hi', ME)], [{rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {show: 'name'}}}}, mention('Hi', ME)], [{rooms: {}}, mention('Hi', ME)]]) {
+      const {push, now} = device(over)
+      await push(message)
+      expect(now(GROUP)[1], JSON.stringify([over, message])).not.toContain(LINE)
+    }
+  })
+
+  it('can’t be made up by somebody who writes the same', async () => {
+    const {push, now} = device()
+    await push(text(`${LINE}\n${LINE}`))
+    expect(now(GROUP)[1]).toBe(from('Bob', LINE, LINE))
   })
 })
 

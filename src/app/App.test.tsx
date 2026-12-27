@@ -17,7 +17,7 @@ vi.mock('@/chat/engineChat', () => ({
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
     drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null},
-    reading: {sharing: () => ({reading: true, typing: true})},
+    reading: {sharing: () => ({reading: true, typing: true})}, people: {me: '@me:x'},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
       register: async ({key}: {key: string}) => void registered.add(key),

@@ -57,6 +57,13 @@ describe('the Matrix push gateway', () => {
       event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', format: 'org.matrix.custom.html', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
   })
 
+  it('passes on who is mentioned, of many only the first', async () => {
+    const mentions = async (value: unknown) => ((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'Hi', 'm.mentions': value}})).event!.content as Record<string, unknown>)['m.mentions']
+    expect(await mentions({user_ids: ['@ann:x', 7, '', '@cem:x'], room: true})).toEqual({user_ids: ['@ann:x', '@cem:x']})
+    expect(await mentions({user_ids: Array.from({length: 500}, (_, i) => `@${i}:x`)})).toEqual({user_ids: Array.from({length: 10}, (_, i) => `@${i}:x`)})
+    for (const nobody of [{}, null, 'x', {user_ids: '@ann:x'}, {user_ids: []}]) expect(await mentions(nobody)).toBeUndefined()
+  })
+
   it('passes on an encrypted message as it is, for the device to read', async () => {
     const content = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
     expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, threadId, sender, room, event: {type: 'm.room.encrypted', content}})
