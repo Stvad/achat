@@ -204,7 +204,6 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       return
     }
     toldStuckAt = performance.now()
-    // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
     if (!nonsense[ROOMS] && !nonsense[KEYS]) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
   }, answered => { heard = answered })
 

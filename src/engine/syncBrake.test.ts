@@ -29,13 +29,17 @@ const setUp = () => {
     if (state === 'stuck') told.push(state)
     else messages.state = state
   })
-  /** With `lastRoom` as on the way down the list, where the server isn't to wait. After a failure the engine begins there. */
-  const sync = (position: string | number, connection = 'room-list', signal?: AbortSignal, lastRoom?: number, timeout = lastRoom ? 0 : 30_000) =>
-    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}&timeout=${timeout}`, {
-      method: 'POST', body: JSON.stringify({conn_id: connection, lists: lastRoom && {all_rooms: {ranges: [[0, lastRoom]]}}}), signal,
-    })
   /** What the engine asks whenever a sync failed, also one whose answer it couldn't use. */
   const fails = () => fetch('https://x/_matrix/client/versions')
+  /** With `lastRoom` as on the way down the list, where the server isn't to wait. After a failure the engine begins there. */
+  const sync = async (position: string | number, connection = 'room-list', signal?: AbortSignal, lastRoom?: number, timeout = lastRoom ? 0 : 30_000) => {
+    const answer = fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}&timeout=${timeout}`, {
+      method: 'POST', body: JSON.stringify({conn_id: connection, lists: lastRoom && {all_rooms: {ranges: [[0, lastRoom]]}}}), signal,
+    })
+    const isFine = await answer.then(({ok}) => ok, () => !!signal?.aborted) // what it gave up itself is no failure
+    if (!isFine) await fails()
+    return answer
+  }
   /** As an engine does that can't use the answers: at once, until the time is over. */
   const repeat = async (ms: number, position: string | number = 1, lastRoom?: number) => {
     const end = Date.now() + ms
