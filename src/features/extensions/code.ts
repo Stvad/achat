@@ -25,7 +25,8 @@ const inCommon = (most: number, isSame: (nth: number) => boolean): number => {
 }
 /** Whether at least a third of some code is left after somebody changed it: whole lines wherever they are now, or what's before and after
  *  the one place that changed. */
-export const isMuchLeft = (before: string, now: string): boolean => {
+export const isMuchLeft = (original: string, changed: string): boolean => {
+  const [before, now] = [original.trim(), changed.trim()]
   const linesOf = (text: string) => text.split('\n').map(line => line.trim())
   const lengthOf = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length, 0)
   const [lines, there] = [linesOf(before), new Set(linesOf(now))]
