@@ -1,12 +1,12 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {actionsFacet, noticesFacet, type Action} from '../extensionPoints'
+import {resolveFacetRuntimeSync, type AppExtension} from '@/facets/facet.js'
+import {actionsFacet, change as changeOwn, noticesFacet, type Action, type MessageAction, type PersonAction, type RoomAction, type Subjects, type Which} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers, type Change, type Reach} from './layers'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
 const plain = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
-const action = (id: string, label = id): Action => ({id, about: 'message', label, run: () => {}})
+const action = (id: string, label = id): MessageAction => ({id, about: 'message', label, run: () => {}})
 const own = [
   actionsFacet.of(action('copy')),
   actionsFacet.of({...action('warn'), fixed: true}),
@@ -14,12 +14,12 @@ const own = [
 ]
 const start = () => createLayers(resolveFacetRuntimeSync(own))
 type Layers = ReturnType<typeof start>
-const labels = (layers: Layers, roomId: string | null = ROOM) => layers.read(actionsFacet, roomId).map(({label}) => label)
+const labels = (layers: Layers, roomId: string | null = ROOM) => layers.read(actionsFacet, roomId).map(({label}) => label as string)
 const theirs: Reach = {kind: 'room', rooms: [ROOM]}
 const yours: Reach = {kind: 'person', rooms: null}
 const tell = vi.fn()
 beforeEach(() => tell.mockClear())
-const change = (id: string, how: Change['how'], guard = plain): Change => ({point: actionsFacet, id, how, guard, tell})
+const change = (id: Which, how: Change['how'], guard = plain): Change => ({point: actionsFacet, which: id, how, guard, tell})
 const relabel = (label: string) => (original: object) => ({...original, label})
 
 it('shows what a room’s extension adds in that room only, and nothing once it’s gone', () => {
@@ -48,7 +48,7 @@ it('replaces in place, also what comes after the others', () => {
 it('lets one be changed or switched off, and the next one change the result', () => {
   const layers = start()
   layers.set('a', theirs, {contributions: [], changes: [change('copy', relabel('Copy it')), change('late', () => null)]})
-  layers.set('b', theirs, {contributions: [], changes: [change('copy', original => ({...original, label: `${(original as Action).label}!`}))]})
+  layers.set('b', theirs, {contributions: [], changes: [change('copy', original => ({...original, label: `${(original as MessageAction).label}!`}))]})
   expect(labels(layers)).toEqual(['Copy it!', 'warn'])
 })
 
@@ -194,4 +194,84 @@ it('gives the same list until something changes, and says when', () => {
   expect(heard).toHaveBeenCalledOnce()
   expect(layers.read(actionsFacet, ROOM)).not.toBe(before)
   expect(layers.read(noticesFacet, ROOM), 'what it doesn’t concern stays').toBe(notices)
+})
+
+const leave: RoomAction = {id: 'leave', about: 'room', label: 'Leave', run: () => {}}
+const kick: PersonAction = {id: 'kick', about: 'person', label: 'Remove', run: () => {}}
+const startWithAll = (...more: AppExtension[]) => createLayers(resolveFacetRuntimeSync([own, actionsFacet.of(leave), actionsFacet.of(kick), more]))
+
+it('doesn’t let an extension take the place of something it’s not for, or of another kind, by its id', () => {
+  const layers = startWithAll()
+  const before = layers.read(actionsFacet, ROOM)
+  for (const added of [action('leave', 'mine'), {...leave, label: 'mine'}]) {
+    tell.mockClear()
+    layers.set('one', theirs, {contributions: [{...actionsFacet.of(added), tell}], changes: []})
+    expect(layers.read(actionsFacet, ROOM)).toEqual(before)
+    expect(tell).toHaveBeenCalledWith('“leave” can’t be replaced.')
+  }
+  layers.drop('one')
+  layers.set('mine', yours, {contributions: [{...actionsFacet.of(action('leave', 'mine')), tell}], changes: []})
+  expect(layers.read(actionsFacet, ROOM), 'nor a person’s own of another kind').toEqual(before)
+  layers.set('mine', yours, {contributions: [actionsFacet.of({...leave, label: 'Go'})], changes: []})
+  expect(labels(layers)).toContain('Go')
+})
+
+it('lets only a person’s own extension change what only those may use, and none make it something else', () => {
+  const layers = startWithAll()
+  layers.set('one', theirs, {contributions: [], changes: [change('leave', relabel('Go'))]})
+  expect(labels(layers)).toContain('Leave')
+  expect(tell.mock.calls).toEqual([['“leave” can’t be changed.']])
+  layers.drop('one')
+  layers.set('mine', yours, {contributions: [], changes: [change('leave', relabel('Go')), change('copy', original => ({...original, about: 'room'}))]})
+  expect(labels(layers)).toContain('Go')
+  expect(layers.read(actionsFacet, ROOM).find(({id}) => id === 'copy')?.about).toBe('message')
+  expect(tell).toHaveBeenLastCalledWith('It couldn’t change “copy”: it can’t become something else')
+})
+
+it('changes many at once, but only those that it could change one by one', () => {
+  const marked = (original: object) => ({...original, label: `${(original as MessageAction).label}!`})
+  const after = (reach: Reach, which: Which) => {
+    const layers = startWithAll()
+    layers.set('one', reach, {contributions: [], changes: [change(which, marked)]})
+    return labels(layers).join()
+  }
+  expect(after(theirs, '*')).toBe('copy!,warn,Leave,Remove,late!')
+  expect(after(yours, '*')).toBe('copy!,warn,Leave!,Remove!,late!')
+  expect(after(theirs, {about: 'message'})).toBe('copy!,warn,Leave,Remove,late!')
+  expect(after(yours, {about: 'room'})).toBe('copy,warn,Leave!,Remove,late')
+  expect(tell).not.toHaveBeenCalled()
+  expect(after(theirs, {about: 'room'})).toBe('copy,warn,Leave,Remove,late')
+  expect(after(yours, {about: 'weather'})).toBe('copy,warn,Leave,Remove,late')
+  expect(tell.mock.calls).toEqual([['“about: room” can’t be changed.'], ['There’s no “about: weather” that it could change.']])
+})
+
+it('changes with achat’s own features first, also what’s fixed, and each gets what the one before made of it', () => {
+  const adding = (sign: string) => (original: Action) => ({...original, label: `${original.label as string}${sign}`})
+  const layers = startWithAll(
+    changeOwn(actionsFacet, 'warn', adding('1')), changeOwn(actionsFacet, {about: 'message'}, adding('2')), changeOwn(actionsFacet, 'kick', () => null), changeOwn(actionsFacet, 'copy', adding('0'), {precedence: -1}),
+  )
+  expect(labels(layers, null)).toEqual(['copy02', 'warn12', 'Leave', 'late2'])
+  layers.set('mine', yours, {contributions: [], changes: [change('*', original => adding('4')(original as Action))]})
+  layers.set('room', theirs, {contributions: [], changes: [change('*', original => adding('3')(original as Action))]})
+  expect(labels(layers)).toEqual(['copy0234', 'warn12', 'Leave4', 'late234'])
+  expect(layers.read(actionsFacet, ROOM).find(({id}) => id === 'warn')).toMatchObject({fixed: true, about: 'message'})
+  expect(layers.read(actionsFacet, ROOM)).toBe(layers.read(actionsFacet, ROOM))
+})
+
+it('counts only an extension’s own time against it, not that of what it changes', () => {
+  const onSlow = vi.fn()
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow, onBroken: () => {}})
+  const layers = createLayers(resolveFacetRuntimeSync([actionsFacet.of({...action('copy'), applies: () => { now += 500; return true }})]))
+  let own = 0
+  const around = (original: object) => ({...original, applies: (at: Subjects['message']) => { now += own; return (original as MessageAction).applies!(at) }})
+  layers.set('one', yours, {contributions: [], changes: [change('copy', around, guard), change('copy', around, guard)]})
+  const ask = () => (layers.read(actionsFacet, ROOM)[0] as MessageAction).applies!({} as never)
+  for (let i = 0; i < 3; i++) expect(ask()).toBe(true)
+  expect(onSlow).not.toHaveBeenCalled()
+  own = 150 // twice, because it’s around itself
+  for (let i = 0; i < 2; i++) ask()
+  expect(onSlow).toHaveBeenCalledOnce()
+  vi.restoreAllMocks()
 })

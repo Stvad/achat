@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import type {Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {messageRenderersFacet, panelsFacet, pickRenderer} from './extensionPoints'
+import {messageRenderersFacet, openToOf, panelsFacet, pickRenderer} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
 import {POINTS} from './extensions/offer'
@@ -60,13 +60,13 @@ it('has a point that says who may use it for everything features contribute, wit
   }
 })
 
-it('takes a change to anything that features contribute, unless it’s fixed', () => {
+it('takes a change to anything that features contribute, unless it’s fixed or closed', () => {
   const layers = createLayers(resolveFacetRuntimeSync(features))
-  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true}) => ({point, id, fixed})))
+  const all = Object.values(POINTS).flatMap(point => layers.read(point).map((item: {id: string; fixed?: true}) => ({point, id: item.id, closed: item.fixed || openToOf(point, item) === 'none'})))
   const problems: string[] = []
-  layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
+  layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, which: id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
   Object.values(POINTS).forEach(point => layers.read(point))
-  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed ? [`“${id}” can’t be changed.`] : [])).toSorted())
+  expect(problems.toSorted()).toEqual(all.flatMap(({id, closed}) => (closed ? [`“${id}” can’t be changed.`] : [])).toSorted())
 })
 
 it('doesn’t let an extension take away the page where it’s switched off', () => {
@@ -74,7 +74,7 @@ it('doesn’t let an extension take away the page where it’s switched off', ()
   const layers = createLayers(resolveFacetRuntimeSync(features))
   layers.set('one', {kind: 'person', rooms: null}, {
     contributions: [panelsFacet.of({id: 'extensions', title: 'Nothing here', Component: () => null})],
-    changes: [{point: panelsFacet, id: 'extensions', how: () => null, guard, tell: () => {}}],
+    changes: [{point: panelsFacet, which: 'extensions', how: () => null, guard, tell: () => {}}],
   })
   expect(layers.read(panelsFacet, '!a:x').find(({id}) => id === 'extensions')?.title).toBe('Extensions')
   warn.mockRestore()

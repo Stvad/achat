@@ -1,11 +1,27 @@
-import {judge, type Action, type MessagePlace, type OnMessage} from './extensionPoints'
+import type {SheetAction} from './ActionSheet'
+import {useFacet} from './context'
+import {actionsFacet, judge, type About, type Action, type ActionOn, type Place, type Subjects} from './extensionPoints'
+import {inOrder} from './inOrder'
 
-export const doesApply = (action: Action, {message, chat}: OnMessage): boolean => judge(() => action.applies?.({message, chat}) ?? true)
-export const applicable = (actions: readonly Action[], at: OnMessage): readonly Action[] => actions.filter(action => doesApply(action, at))
+export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
-/** The one way to run an action, from a menu, a swipe or keys. Rejects with the reason if it doesn't work. What it was
- *  offered for can have changed meanwhile. */
-export const runAction = async (action: Action, at: MessagePlace): Promise<void> => {
+export const actionsAbout = <Of extends About>(actions: readonly Action[], about: Of): readonly ActionAbout<Of>[] =>
+  actions.filter((action): action is ActionAbout<Of> => action.about === about)
+/** Those there are where it's drawn, with everything that others made of them. Not kept anywhere, or it would miss a change. */
+export const useActions = <Of extends About>(about: Of): readonly ActionAbout<Of>[] => actionsAbout(useFacet(actionsFacet), about)
+
+export const doesApply = <Of extends About>(action: ActionOn<Of>, at: Subjects[Of]): boolean => judge(() => action.applies?.(at) ?? true)
+export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of]): string => (typeof label === 'function' ? label(at) : label)
+
+/** The one way to run an action, from a menu, a swipe, keys or a button. Rejects with the reason if it doesn't work. What it
+ *  was offered for can have changed meanwhile. */
+export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Place<Of>): Promise<void> => {
   if (!doesApply(action, at)) throw new Error('That isn’t possible any more.')
   await action.run(at)
 }
+
+/** For an `ActionSheet`: those that apply, in their order. `placeOf` gives what they can use, which can include closing it. */
+export const menuOf = <Of extends About>(actions: readonly ActionOn<Of>[], at: Subjects[Of], placeOf: (close: () => void) => Place<Of>): readonly SheetAction[] =>
+  inOrder(actions).filter(action => doesApply(action, at)).map(action => ({
+    id: action.id, label: labelOf(action, at), destructive: action.destructive, run: close => runAction(action, placeOf(close)),
+  }))

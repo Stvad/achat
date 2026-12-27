@@ -56,6 +56,25 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   let acting = 0
   /** What it sent because of that. The person should hear when it fails, also if the extension doesn't wait for it. */
   let sending: Promise<unknown>[] = []
+  /** Whose code runs, and how long the extension's has. What it calls of achat's, or of another one's, is not its fault. */
+  let isTheirs = false
+  let since = 0
+  let theirTime = 0
+  const running = <Answer,>(theirs: boolean, act: () => Answer): Answer => {
+    const before = isTheirs
+    const turnTo = (next: boolean) => {
+      const now = performance.now()
+      if (isTheirs) theirTime += now - since
+      since = now
+      isTheirs = next
+    }
+    turnTo(theirs)
+    try {
+      return act()
+    } finally {
+      turnTo(before)
+    }
+  }
   /** What it was called with, by what it really got. */
   const wholes = new WeakMap<object, unknown>()
   const limitedChats = new WeakMap<object, object>()
@@ -80,14 +99,14 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   }
   /** Also when its code calls achat's, and that calls its code again: then the outer one speaks for both. */
   const run = <Answer,>(act: () => Answer, onTook: (ms: number) => void = () => {}): Answer => {
-    if (isInside) return act()
-    const started = performance.now()
+    if (isInside) return running(true, act)
+    const before = theirTime
     isInside = true
     try {
-      return watched(act)
+      return watched(() => running(true, act))
     } finally {
       isInside = false
-      onTook(performance.now() - started)
+      onTook(theirTime - before)
     }
   }
   const attempt = (act: () => unknown) => {
@@ -145,7 +164,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))) : value]
+      return [part, isAct ? (...given: unknown[]) => running(false, () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat)))))) : value]
     })) as typeof original,
   }
   return {
