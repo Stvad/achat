@@ -1,11 +1,11 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
-import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
+import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
-import {readClaims} from './code'
-import {OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
+import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
@@ -177,6 +177,7 @@ const Active = ({roomId}: {roomId: string}) => {
 
 export const extensionsFeature = [
   roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
+  messageExtrasFacet.of({fixed: true, id: 'extension-in-message', place: 'bottom', Component: InMessage}),
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
   screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', Component: OwnExtensions}),
   noticesFacet.of({fixed: true, id: 'extensions-elsewhere', Component: OwnNotice}),
