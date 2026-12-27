@@ -1,3 +1,4 @@
+import type {ChatApi, Message} from '@/chat/api'
 import {hasTone, savedSkinTone, withTone} from './skinTone'
 
 /** Until enough others have been used. */
@@ -11,11 +12,17 @@ const unmarked = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
 export const bare = (emoji: string) => unmarked(withTone(emoji, 0))
 /** Yours of the same emoji, in the form in which each was sent: taking one back needs that. In any tone, so there can be several. */
 const ofItsKind = (mine: readonly string[], key: string) => mine.filter(each => bare(each) === bare(key))
-/** What to put or take back when somebody picks an emoji in a tone: the same one goes, one in another tone gives way. */
+/** What to put or take back when somebody picks an emoji in a tone: the same one goes, one in another tone gives way.
+ *  The new one first, so that none is lost if that fails. */
 export const togglesFor = (mine: readonly string[], key: string): string[] => {
   const variants = ofItsKind(mine, key)
   const same = variants.find(each => unmarked(each) === unmarked(key))
-  return same ? [same] : [...variants, key]
+  return same ? [same] : [key, ...variants]
+}
+export const yours = ({reactions}: Message) => reactions.filter(({mine}) => mine).map(({key}) => key)
+/** The rest isn't touched once one fails. */
+export const pickToned = async ({reactions}: Pick<ChatApi, 'reactions'>, message: Message, key: string): Promise<void> => {
+  for (const each of togglesFor(yours(message), key)) await reactions.toggle(message, each)
 }
 /** The one of yours that a quick reaction stands for. */
 export const asSent = (mine: readonly string[], key: string): string | undefined => {

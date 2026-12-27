@@ -1,5 +1,6 @@
-import {beforeEach, expect, it} from 'vitest'
-import {asSent, DEFAULTS, forgetQuickReactions, place, quickReactions, togglesFor} from './quick'
+import {beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {asSent, DEFAULTS, forgetQuickReactions, pickToned, place, quickReactions, togglesFor} from './quick'
 import {saveSkinTone} from './skinTone'
 
 beforeEach(() => localStorage.clear())
@@ -30,9 +31,22 @@ it('counts an emoji once in all tones, and shows the one used last', () => {
 
 it('takes back the very one that was picked, also beside another tone', () => {
   expect(togglesFor(['👏🏽', '👏'], '👏🏽')).toEqual(['👏🏽'])
-  expect(togglesFor(['👏', '🎉'], '👏🏽')).toEqual(['👏', '👏🏽'])
+  expect(togglesFor(['👏', '🎉'], '👏🏽')).toEqual(['👏🏽', '👏'])
   expect(togglesFor(['❤'], '❤️')).toEqual(['❤'])
   expect([asSent(['👏🏽', '👏'], '👏🏽'), asSent(['👏🏿', '🎉'], '👏🏽'), asSent(['🎉'], '👏🏽')]).toEqual(['👏🏽', '👏🏿', undefined])
+})
+
+it('puts the new tone before it takes yours in another one back, which stays if that fails', async () => {
+  const message = {reactions: [{key: '👏', mine: true}, {key: '👏🏿', mine: false}, {key: '🎉', mine: true}]} as unknown as Message
+  const toggle = vi.fn<ChatApi['reactions']['toggle']>(async () => {})
+  const chat = {reactions: {toggle}} as unknown as ChatApi
+  const toggled = () => toggle.mock.calls.map(([, key]) => key)
+  await pickToned(chat, message, '👏🏽')
+  expect(toggled()).toEqual(['👏🏽', '👏'])
+  toggle.mockClear()
+  toggle.mockRejectedValueOnce(new Error('offline'))
+  await expect(pickToned(chat, message, '👏🏽')).rejects.toThrow('offline')
+  expect(toggled()).toEqual(['👏🏽'])
 })
 
 it('leaves out what isn’t one emoji', () => {

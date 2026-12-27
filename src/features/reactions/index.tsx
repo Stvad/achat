@@ -5,7 +5,7 @@ import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {useNames} from '../names'
-import {asSent, quickReactions, togglesFor} from './quick'
+import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
 const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
@@ -22,11 +22,6 @@ const loadEarly = () => {
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
-
-const yours = ({reactions}: Message) => reactions.filter(({mine}) => mine).map(({key}) => key)
-const pickToned = async ({reactions}: ChatApi, message: Message, key: string) => {
-  for (const each of togglesFor(yours(message), key)) await reactions.toggle(message, each)
-}
 
 const WhoReacted = ({message}: {message: Message}) => {
   const names = useNames(message.roomId)
