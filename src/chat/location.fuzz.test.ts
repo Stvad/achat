@@ -137,7 +137,7 @@ const boxType = fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 
 /** What isn't sound or picture can say where it was, whatever kind of box it's in. */
 const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(boxType, wrap, parts).map(([type, wrapped, all]): Part => {
   const before = wrapped(type)(all.before)
-  return {before, after: ['mdat', 'free'].includes(type) ? before : wrapped(type)(all.after)}
+  return {before, after: type === 'mdat' ? before : wrapped(type)(all.after)}
 })
 /** Its size can't be true, so it isn't known to be sound or picture whatever it says. */
 const brokenBox = fc.tuple(boxType, fc.oneof(

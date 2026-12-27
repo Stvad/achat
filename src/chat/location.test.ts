@@ -212,6 +212,15 @@ it('finds the place in raw photos, and in HEIC from programs that leave out the 
   }
 })
 
+it('knows a photo when neither the browser nor the name says so', async () => {
+  const xmp = '<x exif:GPSLatitude="48,51.5N"/>'
+  for (const bytes of [jpeg, heic, await png(await pngText('compressed', 'XML:com.adobe.xmp', xmp)).arrayBuffer(), joined(latin1('RIFF\0\0\0\0WEBPEXIF\x01\x02\0\0'), exif)]) {
+    const file = new File([bytes], 'photo')
+    expect(await hasLocation(file)).toBe(true)
+    await expectClean(await withoutLocation(file))
+  }
+})
+
 it('finds the place in a PNG, and in EXIF that an editor put into a video', async () => {
   const png = new File(['....eXIf', exif], 'a.png', {type: 'image/png'})
   const video = new File([box('moov', 'nothing'), box('uuid', 'Exif\0\0' + String.fromCharCode(...exif))], 'a.mp4', {type: 'video/mp4'})
@@ -478,9 +487,63 @@ it('is quick about a file that was made to take long', async () => {
 
 it('says so when a video has a track for the place, as action cameras write', async () => {
   const movie = (kind: string) => new File([box('ftyp', 'isom'), box('moov', String.fromCharCode(...box(kind, '\0\0\0\0\0\0\0\x01')))], 'a.mp4', {type: 'video/mp4'})
-  for (const kind of ['gpmd', 'camm', 'rtmd', 'djmd']) expect(await mayStillTell(movie(kind)), kind).toBe(true)
+  for (const kind of ['gpmd', 'camm', 'rtmd', 'djmd', 'tx3g']) expect(await mayStillTell(movie(kind)), kind).toBe(true)
   expect(await mayStillTell(movie('avc1'))).toBe(false)
+  expect(await mayStillTell(new File([movie('gpmd')], 'a.jpg', {type: 'image/jpeg'})), 'whatever it’s called').toBe(true)
   expect(await mayStillTell(new File([box('moov', 'the word gpmd')], 'a.mp4', {type: 'video/mp4'}))).toBe(false)
+})
+
+/** How files of other kinds begin. */
+const transport = (packet: number, before = 0) => latin1(('\0'.repeat(before) + 'G@\x11\x10\0' + '\xff'.repeat(packet - before - 5)).repeat(4))
+const matroska = (kind: string) => joined(Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0xa3, 0x42, 0x86, 0x81, 1), Uint8Array.of(0x42, 0x82, 0x80 + kind.length), latin1(kind))
+
+it.each(['ftypisom', 'ftypqt  ', 'moov', 'wide', 'mdat'])('knows a phone’s video when neither the browser nor the name says so (%s)', async kind => {
+  const video = (place: string) => new File([box(kind.slice(0, 4), kind.slice(4)), box('moov', `xyz ${place} after`)], 'video')
+  const after = await withoutLocation(video('+48.8582+002.2945/'))
+  expect(await text(after)).toBe(await text(video(' '.repeat(18))))
+  await expectClean(after)
+})
+
+it('knows a photo that is called a video', async () => {
+  for (const brand of ['heic', 'mif1', 'miaf', 'avif', 'avis', '1pic']) {
+    for (const file of [new File([box('ftyp', brand), box('mdat', 'Exif\0\0' + String.fromCharCode(...exif))], 'a.mp4'), new File([box('ftyp', brand), box('mdat', 'Exif\0\0' + String.fromCharCode(...exif))], 'a', {type: 'video/mp4'})]) {
+      expect(await hasLocation(file), brand).toBe(true)
+      await expectClean(await withoutLocation(file))
+    }
+  }
+})
+
+it('finds a place in what a program left as unused', async () => {
+  expect(await hasLocation(new File([box('ftyp', 'isom'), box('free', '+48.8582+002.2945/')], 'a.mp4'))).toBe(true)
+})
+
+it('says so about every kind of video that it can’t read', async () => {
+  const kinds = {mkv: matroska('matroska'), mts: transport(192, 4), m2t: transport(188), avi: latin1('RIFF\x01\x02\x03\x04AVI LIST')}
+  for (const [name, bytes] of Object.entries(kinds)) {
+    for (const file of [new File([bytes], 'a'), new File([bytes], `a.${name}`), new File([bytes], 'a', {type: 'video/x-something'}), new File([bytes], 'a.ts', {type: 'video/mp2t'})]) expect(await mayStillTell(file), name).toBe(true)
+  }
+  for (const name of ['a.wmv', 'a.asf', 'a.MPG', 'a.mpeg', 'a.flv', 'a.mxf', 'a.ogv']) expect(await mayStillTell(new File(['something'], name)), name).toBe(true)
+  expect(await mayStillTell(new File(['something'], 'a', {type: 'video/x-new'}))).toBe(true)
+})
+
+it('asks about a WebM only if it says something about a place, as one does that was made from a phone’s video', async () => {
+  const webm = (said: string) => new File([matroska('webm'), 'x'.repeat(5e6), said, 'x'.repeat(5e6)], 'a.webm', {type: 'video/webm'})
+  for (const said of ['ENCODER', 'gPs', 'gPsx']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
+  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude']) expect(await mayStillTell(webm(said)), said).toBe(true)
+  // Wherever that is, although it's read piece by piece.
+  const [length, from] = [matroska('webm').length, 2 ** 22 - 9]
+  for (let at = from; at < from + 12; at++) expect(await mayStillTell(new File([matroska('webm'), 'x'.repeat(at - length), 'LOCATION', 'x'.repeat(99)], 'a'))).toBe(true)
+})
+
+it('takes no other file for a video', async () => {
+  const code = new File(['Go('.repeat(300)], 'a.ts', {type: 'video/mp2t'}) // what some computers say about TypeScript
+  const module = new File(['export default {}'], 'vite.config.mts')
+  const strings = ['metadata', 'free shipping', 'wide screens'].map(word => new File([uint32(word.length), word, ' +48.8582+002.2945/'], 'save.dat', {type: 'application/octet-stream'}))
+  const genes = new File([('G' + 'ACGT'.repeat(47).slice(1)).repeat(4)], 'genes')
+  const words = ['The free one, and moov: +48.8582+002.2945/', 'G'.repeat(9), '\n   free +48.8582+002.2945/'].map(all => new File([all], 'a'))
+  for (const file of [code, module, ...strings, genes, ...words, new File([], 'a.mkv'), new File([], 'a', {type: 'video/mp4'})]) {
+    expect(await takeOutLocation(file), file.name).toEqual({file, unclear: false})
+  }
 })
 
 it('gives a redrawn photo the place of the one it was made from, and nothing else', async () => {
