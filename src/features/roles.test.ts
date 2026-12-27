@@ -2,7 +2,7 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {personActionsFacet, type PersonPlace} from '@/app/extensionPoints'
 import type {ChatApi, Power, Role, RoomPerson, RoomSummary} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {peopleFeature} from './people'
+import {leave, peopleFeature} from './people'
 import {rolesFeature, setRole, whatChanges} from './roles'
 
 const ADMIN: Power[] = ['remove', 'ban', 'delete', 'change', 'roles']
@@ -78,4 +78,23 @@ it.each([['ban', 'ban'], ['unban', 'unban'], ['remove', 'remove']] as const)('as
     expect(act).toHaveBeenCalledTimes(times)
   }
   expect(act).toHaveBeenCalledWith('!r:x', '@bea:x')
+})
+
+it('warns the last admin of a group before they leave the others without one', async () => {
+  const asked = async (others: Partial<RoomPerson>[], {mine = 100, direct = false, inRoom = null as (() => Promise<never>) | null} = {}) => {
+    const confirm = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const people = [{...me, level: mine}, ...others.map(other => ({...bea, ...other}))]
+    const chat = {people: {inRoom: inRoom ?? (async () => people)}, roomSettings: {powers: async () => ({level}: RoomPerson) => (level >= 100 ? ADMIN : [])}} as unknown as ChatApi
+    await leave({id: '!r:x', name: 'Lake', direct} as RoomSummary, {chat})
+    expect(confirm.mock.calls[0][0]).toContain('Leave “Lake”?')
+    return confirm.mock.calls[0][0].includes('make someone else an admin first')
+  }
+  expect(await asked([{level: 50}])).toBe(true)
+  expect(await asked([{level: 50}, {level: 100, invited: true}]), 'who isn’t there yet may never come').toBe(true)
+  expect(await asked([{level: 50}, {level: 100}])).toBe(false)
+  expect(await asked([{level: 50}], {mine: 50}), 'who wasn’t one').toBe(false)
+  expect(await asked([])).toBe(false)
+  expect(await asked([{level: 50}], {direct: true})).toBe(false)
+  expect(await asked([], {inRoom: () => Promise.reject(new Error('offline'))}), 'one can always leave').toBe(false)
 })

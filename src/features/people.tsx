@@ -13,9 +13,20 @@ import './people.css'
 
 type Allowed = PersonPlace['allowed']
 
+/** Whether others stay behind in a group where nobody could change roles any more, or give anyone the right to. */
+const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<boolean> => {
+  if (room.direct) return false
+  const [people, powers] = await Promise.all([chat.people.inRoom(room.id), chat.roomSettings.powers(room.id)])
+  const others = people.filter(({me, invited}) => !me && !invited)
+  const isAdmin = (person: RoomPerson) => powers(person).includes('roles')
+  return others.length > 0 && people.some(person => person.me && isAdmin(person)) && !others.some(isAdmin)
+}
+
 /** Leaving can't be undone in a private room, so it says what's lost. */
-const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
-  if (!confirm(`Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
+export const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
+  const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
+    ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
+  if (!confirm(`${warning}Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
   await chat.joining.leave(room.id)
   if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
