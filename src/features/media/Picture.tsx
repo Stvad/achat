@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import {panelHref} from '@/app/route'
+import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message} from '@/chat/api'
 import {usePlayer} from '../voice/usePlayer'
 import {formatDuration, formatSize} from '../format'
@@ -94,6 +95,10 @@ export const FileMessage = ({message}: {message: Message}) => {
   return <><SaveFile message={message} />{size && <small className="quiet"> {formatSize(size)}</small>}</>
 }
 
+/** When the last upload was cancelled. The messages are aligned at the bottom, so the one above comes under the finger. The list
+ *  itself can't have `useSettled`, because it changes all the time. */
+let cancelledAt = -Infinity
+
 /** Under your own file while it's on its way. */
 export const Upload = ({message}: {message: Message}) => {
   const chat = useChat()
@@ -104,7 +109,11 @@ export const Upload = ({message}: {message: Message}) => {
   return (
     <span className="upload">
       <progress max={1} value={share} aria-label="Uploading" />
-      <button className="chip" onClick={() => void chat.outbox.drop(message).catch((e: Error) => setError(e.message))}>Cancel</button>
+      <button className="chip" onClick={({timeStamp}) => {
+        if (timeStamp - cancelledAt < SECOND_TAP_MS) return
+        cancelledAt = timeStamp
+        chat.outbox.drop(message).catch((e: Error) => setError(e.message))
+      }}>Cancel</button>
       {error && <span className="error" role="alert">{error}</span>}
     </span>
   )

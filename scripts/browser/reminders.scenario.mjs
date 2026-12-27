@@ -63,6 +63,19 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   const dueInRoom = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
   await dueInRoom.waitFor()
   await shot('due-in-room')
+  await until('it to take taps', () => dueInRoom.evaluate(banner => !banner.parentElement.hasAttribute('data-settling')))
+  // While what's in there takes no taps, after something in it came or went, they must not reach the conversation behind it.
+  assert.deepEqual(await dueInRoom.evaluate(banner => {
+    const holder = banner.parentElement
+    const [button, {left, top, width, height}] = [banner.querySelector('button'), banner.getBoundingClientRect()]
+    const spot = button.getBoundingClientRect()
+    const at = (x, y) => document.elementFromPoint(x, y)
+    const before = button.contains(at(spot.x + spot.width / 2, spot.y + spot.height / 2))
+    holder.setAttribute('data-settling', '')
+    const during = [at(spot.x + spot.width / 2, spot.y + spot.height / 2), at(left + width / 2, top + height / 2)].map(hit => hit === banner)
+    holder.removeAttribute('data-settling')
+    return [before, ...during]
+  }), [true, true, true])
   step('when it’s due it shows, and leads to the message')
 
   await dueInRoom.getByRole('button', {name: 'Change time'}).click()

@@ -5,6 +5,7 @@ import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useToday} from '@/app/When'
+import {useSettled} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -61,10 +62,11 @@ const Due = () => {
 
 const AllReminders = () => {
   const {all, now} = useReminders()
+  const settled = useSettled<HTMLUListElement>()
   if (!all) return <p className="quiet pad">Your reminders can’t be read yet. They need your recovery key, and a connection the first time.</p>
   if (!all.length) return <p className="quiet pad">No reminders. Hold a message and choose “Remind me”.</p>
   return (
-    <ul className="reminders">
+    <ul className="reminders" {...settled}>
       {all.map(reminder => (
         <li key={reminder.id}>
           <Reminded reminder={reminder} />

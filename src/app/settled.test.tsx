@@ -1,0 +1,93 @@
+import {act, useState} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {Settled, useSettled} from './settled'
+import {startTapping} from './settled.testing'
+
+let page: HTMLElement
+let root: Root
+let clock: ReturnType<typeof startTapping>
+beforeEach(() => {
+  clock = startTapping()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+const show = (what: React.ReactNode) => act(async () => root.render(what))
+const pass = (ms: number) => clock.pass(ms)
+const tap = (name = 'Yes', touched?: number) => clock.tap([...page.querySelectorAll('button, a')].find(({textContent}) => textContent === name), touched)
+
+it('drops a press right after another question took the place of the one that was answered', async () => {
+  const answered: string[] = []
+  const Questions = () => {
+    const [left, setLeft] = useState(['one', 'two', 'three'])
+    return <Settled>{left.slice(0, 1).map(each => <p key={each}>{each}<button onClick={() => { answered.push(each); setLeft(left.slice(1)) }}>Yes</button></p>)}</Settled>
+  }
+  await show(<Questions />)
+  await tap()
+  expect(answered, 'one that has just come could be under a finger that meant something else').toEqual([])
+  await pass(500)
+  await tap()
+  await tap()
+  await pass(200)
+  await tap()
+  expect(answered).toEqual(['one'])
+  await pass(500)
+  await tap()
+  expect(answered).toEqual(['one', 'two'])
+})
+
+it('holds for a link beside the buttons too, and lets everything outside alone', async () => {
+  const outside = vi.fn()
+  await show(<><Settled><p><a href="#there">There</a></p><a href="#all">All of it</a></Settled><button onClick={outside}>Outside</button></>)
+  expect(await tap('There')).toBe(false)
+  expect(await tap('All of it'), 'that isn’t an answer to anything').toBe(true)
+  await tap('Outside')
+  expect(outside).toHaveBeenCalledTimes(1)
+  await pass(500)
+  expect(await tap('There')).toBe(true)
+})
+
+it('goes by when the finger touched, however late the page gets to it', async () => {
+  const pressed = vi.fn()
+  await show(<Settled><button onClick={pressed}>Yes</button></Settled>)
+  const touched = clock.now() + 100
+  await pass(5000) // the page was busy, so the time is over by now
+  await tap('Yes', touched)
+  expect(pressed).not.toHaveBeenCalled()
+  await tap()
+  expect(pressed).toHaveBeenCalledTimes(1)
+})
+
+it('leaves a sheet alone that was opened from in there', async () => {
+  const pressed = vi.fn()
+  await show(<Settled><p><dialog open><button onClick={pressed}>Yes</button></dialog></p></Settled>)
+  await tap()
+  expect(pressed).toHaveBeenCalledTimes(1)
+})
+
+it('goes on working where what holds the buttons comes later', async () => {
+  const pressed = vi.fn()
+  const Steps = ({step}: {step: string | null}) => {
+    const settled = useSettled<HTMLDivElement>()
+    return step && <div {...settled}><button key={step} onClick={pressed}>{step}</button></div>
+  }
+  await show(<Steps step={null} />)
+  await pass(500)
+  for (const step of ['Cancel', 'They match']) {
+    pressed.mockClear()
+    await show(<Steps step={step} />)
+    await tap(step)
+    expect(pressed).not.toHaveBeenCalled()
+    await pass(500)
+    await tap(step)
+    expect(pressed).toHaveBeenCalledTimes(1)
+  }
+})

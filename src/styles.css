@@ -56,6 +56,13 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 .back { display: none; margin-left: -.6rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
+/* src/app/settled.tsx */
+.settled { display: contents; }
+/* Where the holder has no size of its own, what's directly in it catches the tap, or that would go to what's behind. */
+[data-settling]:where(:not(.settled, .room-banners)) > *, [data-settling] > * * { pointer-events: none; }
+/* Sheets opened from in there, but not what is settling in such a sheet itself. */
+[data-settling] dialog, [data-settling] dialog *, [data-settling] textarea { pointer-events: auto; }
+[data-settling] dialog [data-settling] * { pointer-events: none; }
 .banner + .banner { border-top: 1px solid var(--line); }
 .banner label { flex: 1 1 100%; }
 
