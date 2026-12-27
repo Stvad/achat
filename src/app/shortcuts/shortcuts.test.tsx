@@ -1,18 +1,20 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {leaveOlderPlace} from '../leave'
-import {aroundHref, panelHref, readRoute, recoveryHref, roomHref} from '../route'
+import {aroundHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
+import {createSheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
-import {hereAt} from './place'
+import {hereAt, whileHere} from './place'
+import {isSecondEnter} from './typing'
 import {shellShortcuts} from './shell'
 
 // What keys do in a page that has the shell's landmarks, without a real conversation.
@@ -21,9 +23,10 @@ const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
 const chat = {
   subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
-  threads: {here: null}, around: {here: null, in: (): ChatApi => chat}, rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
+  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat}, around: {here: null, in: (): ChatApi => chat},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 } as unknown as ChatApi
+const threadChat = {...chat, threads: {here: '$t'}} as unknown as ChatApi
 let ready: PromiseWithResolvers<void>
 const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
@@ -32,6 +35,21 @@ const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
   actionsFacet.of({about: 'openRoom', id: 'again', label: 'Again', keys: 'Mod+y', repeats: true, run: ({roomId}) => done(`again in ${roomId}`)}),
   actionsFacet.of({about: 'message', id: 'again-on', label: 'Again on a message', keys: 'Mod+y', repeats: true, run: ({message}) => done(`again on ${message.id}`)}),
+  actionsFacet.of({about: 'app', id: 'anywhere', label: 'Anywhere', keys: 'Mod+i', repeats: true, run: ({chat: given, open, roomId}) => {
+    done(`app ${given === chat}`)
+    if (roomId === ROOM) open(roomHref(NEXT))
+  }}),
+  actionsFacet.of({about: 'room', id: 'any', label: 'Any', keys: 'Mod+m', run: ({chat: given}) => done(`room ${given === chat}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'open', label: 'Open', keys: 'Mod+n', run: ({chat: given, threadId}) => done(`open ${given === chat} ${threadId}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'both', label: 'Both', keys: 'Mod+p', run: async ({open, show}) => {
+    open(roomHref(NEXT))
+    await ready.promise
+    show({label: 'There', Component: () => <p>…</p>})
+  }}),
+  actionsFacet.of({about: 'app', id: 'elsewhere', label: 'Elsewhere', keys: 'Mod+b', run: async ({open}) => {
+    await ready.promise
+    open(roomHref(ROOM))
+  }}),
   actionsFacet.of({about: 'openRoom', id: 'away', label: 'Away', keys: 'Mod+u', run: async ({open}) => {
     await ready.promise
     open(roomHref(ROOM))
@@ -58,6 +76,7 @@ const Page = ({sheet}: {sheet: boolean}) => {
         <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
         <footer className="composer"><textarea /></footer>
       </section>
+      <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
       {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
       <Shortcuts />
     </>
@@ -67,7 +86,7 @@ const Page = ({sheet}: {sheet: boolean}) => {
 const restored = vi.fn()
 const placeHere = () => hereAt({
   target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
-  viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored} as unknown as Composers}),
+  viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored, start: () => {}} as unknown as Composers}),
 })
 
 let root: Root
@@ -80,6 +99,10 @@ const press = async (key: string, more: KeyboardEventInit = {}, isReal = true) =
   return event.defaultPrevented
 }
 const focused = () => document.activeElement?.textContent
+/** As the browser says of typing, pasting, cutting, dictation and signs with AltGr alike. */
+const write = (isReal = true) => act(async () => {
+  document.activeElement!.dispatchEvent(Object.defineProperty(new Event('input', {bubbles: true}), 'isTrusted', {value: isReal}))
+})
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -359,4 +382,194 @@ it('leads nobody away, and opens nothing, where they have gone since', async () 
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   expect(document.querySelector('dialog')).toBeNull()
+})
+
+const threadBox = () => document.querySelector<HTMLTextAreaElement>('.thread textarea')!
+it('goes on while keys are held not from a room into its thread, and anywhere with what’s about all of achat', async () => {
+  location.hash = threadHref(ROOM, '$t')
+  box().focus()
+  await press('y', {ctrlKey: true})
+  threadBox().focus()
+  await press('y', {ctrlKey: true, repeat: true})
+  expect(done).toHaveBeenCalledTimes(1)
+  await press('i', {ctrlKey: true})
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  await press('i', {ctrlKey: true, repeat: true})
+  expect(done).toHaveBeenCalledTimes(3)
+})
+
+it('gives what’s about the conversation the chat of its thread, and what’s about any or all of achat the whole one', async () => {
+  location.hash = threadHref(ROOM, '$t')
+  threadBox().focus()
+  for (const key of ['n', 'm', 'i']) await press(key, {ctrlKey: true})
+  expect(done.mock.calls.flat()).toEqual(['open false $t', 'room true', 'app true'])
+})
+
+/** The browser tells of a new address a moment later. Call it before that changes. */
+const told = () => {
+  const change = new Promise(resolve => addEventListener('hashchange', resolve, {once: true}))
+  return () => act(() => change)
+}
+const goTo = async (href: string) => {
+  const isTold = told()
+  location.hash = href
+  await isTold()
+}
+it('opens something late in the same conversation, also after a thread was opened, and where the action led itself', async () => {
+  await press('l', {ctrlKey: true})
+  await goTo(threadHref(ROOM, '$t'))
+  await act(async () => ready.resolve())
+  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('Later')
+  await goTo(roomHref(ROOM))
+  expect(document.querySelector('dialog'), 'and it goes with the next address').toBeNull()
+  ready = Promise.withResolvers()
+  const isThere = told()
+  await press('p', {ctrlKey: true})
+  await isThere()
+  await act(async () => ready.resolve())
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('There')
+})
+
+it('leaves the focus to whoever writes somewhere else by the time it writes', () => {
+  const {means} = placeHere()
+  threadBox().focus()
+  means.write('late')
+  expect(document.activeElement).toBe(threadBox())
+  expect([box().value, threadBox().value]).toEqual(['late', ''])
+  means.write('r')
+  expect([box().value, box().selectionStart], 'after the words before').toEqual(['later', 5])
+  box().setSelectionRange(0, 0)
+  means.write('a bit ')
+  means.write('too ')
+  expect([box().value, box().selectionStart]).toEqual(['a bit too later', 10])
+  means.compose({id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message})
+  expect(document.activeElement, 'nor does a mode take it').toBe(threadBox())
+  document.querySelector<HTMLElement>('nav a')!.focus()
+  means.write('!')
+  expect(document.activeElement, 'but not to a link').toBe(box())
+})
+
+it('puts the text box in a mode in the conversation on the screen, whatever its message says', () => {
+  const start = vi.fn()
+  const {means} = hereAt({
+    target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
+    viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
+  })
+  const mode = {id: 'reply', label: 'Replying', message: {roomId: NEXT} as Message}
+  means.compose(mode)
+  expect(start).toHaveBeenCalledWith(ROOM, mode)
+})
+
+it('opens nothing late over something else that’s open, or while someone writes', async () => {
+  const labels = () => [...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))
+  await press('l', {ctrlKey: true})
+  await press('u', {ctrlKey: true})
+  await press('k', {ctrlKey: true})
+  await act(async () => ready.resolve())
+  expect(labels(), 'another sheet').toEqual(['Sheet'])
+  await press('k', {ctrlKey: true})
+  ready = Promise.withResolvers()
+  await press('l', {ctrlKey: true})
+  await render(true)
+  await act(async () => ready.resolve())
+  expect(labels(), 'a menu').toEqual(['Open'])
+  await render()
+  ready = Promise.withResolvers()
+  box().focus()
+  await press('l', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  expect(labels(), 'writing').toEqual([])
+  ready = Promise.withResolvers()
+  await press('l', {ctrlKey: true})
+  for (const key of ['Shift', 'ArrowLeft', 'Escape']) await press(key)
+  await write(false)
+  await act(async () => ready.resolve())
+  expect(labels(), 'keys that write nothing').toEqual(['Later'])
+})
+
+it('opens something late also for somebody who moved a slider', async () => {
+  const slider = document.body.appendChild(Object.assign(document.createElement('input'), {type: 'range'}))
+  slider.focus()
+  await press('l', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Later')
+})
+
+it('puts the text box in no other mode late, while someone writes', async () => {
+  const start = vi.fn()
+  const here = hereAt({
+    target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
+    viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
+  })
+  const mode = {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}
+  const means = whileHere(here.means, createSheets())
+  means.compose(mode)
+  expect(start).toHaveBeenCalledOnce()
+  await write()
+  means.compose(mode)
+  expect(start).toHaveBeenCalledOnce()
+})
+
+it('takes no Enter for the text box that comes right after one for a sheet', async () => {
+  await press('k', {ctrlKey: true})
+  const dialog = document.querySelector('dialog')!
+  const enter = (at: number, target: Element, key = 'Enter') => {
+    const event = Object.defineProperties(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}), {isTrusted: {value: true}, timeStamp: {value: at}})
+    const wasSecond = isSecondEnter(event)
+    target.dispatchEvent(event)
+    return wasSecond
+  }
+  await act(async () => void enter(1000, dialog))
+  expect(enter(1200, box())).toBe(true)
+  await act(async () => void enter(2000, dialog))
+  expect(enter(2500, box()), 'a moment later').toBe(false)
+  await act(async () => void enter(3000, dialog))
+  enter(3050, box(), 'k')
+  expect(enter(3100, box()), 'after writing something').toBe(false)
+})
+
+it('leads nobody away late from one screen to another, such as where a new recovery key is', async () => {
+  location.hash = settingsHref
+  await press('b', {ctrlKey: true})
+  await goTo(recoveryHref)
+  await act(async () => ready.resolve())
+  expect(location.hash).toBe(recoveryHref)
+})
+
+it('takes no second Enter for a sheet that the first one opened', async () => {
+  const pressed = vi.fn()
+  const Choice = () => <button autoFocus onClick={pressed}>Send it</button>
+  const enter = (at: number) => act(async () => {
+    const event = Object.defineProperties(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}), {isTrusted: {value: true}, timeStamp: {value: at}})
+    if ((document.querySelector('dialog button') ?? box()).dispatchEvent(event)) document.querySelector<HTMLElement>('dialog button')?.click() // as a browser does
+  })
+  const now = vi.spyOn(performance, 'now')
+  now.mockReturnValue(1000)
+  await enter(1000)
+  now.mockReturnValue(1100)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page sheet={false} /><Sheet label="Choice" onClose={() => {}}>{() => <Choice />}</Sheet></AppProvider>))
+  await enter(1200)
+  expect(pressed).not.toHaveBeenCalled()
+  await enter(1700)
+  expect(pressed).toHaveBeenCalledOnce()
+  await enter(1800)
+  expect(pressed, 'a sheet that was there before takes both').toHaveBeenCalledTimes(2)
+})
+
+it('opens something late also after the action itself wrote', async () => {
+  onTestFinished(() => { delete (document as Partial<Document>).execCommand })
+  document.execCommand = (_, __, words) => { // which the browser takes for typing
+    box().value = words!
+    box().dispatchEvent(Object.defineProperty(new Event('input', {bubbles: true}), 'isTrusted', {value: true}))
+    return true
+  }
+  box().focus()
+  const means = whileHere(placeHere().means, createSheets())
+  means.write('words')
+  expect(box().value).toBe('words')
+  means.open(roomHref(NEXT))
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
 })

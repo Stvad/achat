@@ -1,6 +1,6 @@
 // The menu on a message, panels, and sending when the server is busy.
 import assert from 'node:assert/strict'
-import {inConversation, menuOf, openRoom, until} from './fixture.mjs'
+import {inConversation, menuOf, openRoom, plainText, until} from './fixture.mjs'
 
 /** Holds a finger on the screen for real, so the browser sends everything that follows from it. */
 const hold = async (context, page, target, ms) => {
@@ -49,13 +49,23 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await until('the mistake to arrive', () => page.locator('.message[data-status=sent]', {hasText: 'sent by mistake'}).count())
   const menu = await menuOf(page, 'sent by mistake')
   assert.equal((await menu.locator('ul button').allInnerTexts()).at(-1), 'Delete for everyone', 'what can’t be undone comes last')
+  await menu.locator('.quote', {hasText: 'sent by mistake'}).getByText('You', {exact: true}).waitFor()
   await shot('menu')
   page.once('dialog', dialog => dialog.accept())
   await menu.getByRole('button', {name: 'Delete for everyone'}).click()
-  await page.getByRole('listitem').getByText('sent by mistake').waitFor({state: 'detached'})
+  await page.locator('.bubble', {hasText: 'sent by mistake'}).waitFor({state: 'detached'})
   assert.equal(await (await menuOf(page, 'a friend’s words')).getByRole('button', {name: 'Edit'}).count(), 0, 'only your own messages can be edited')
   await page.keyboard.press('Escape')
   step('your own messages can be edited and deleted from a long press')
+
+  await bob.setDisplayName('Someone whose name goes on for longer than any line has room for')
+  await plainText(bob, roomId, 'a long story, '.repeat(60))
+  const about = (await menuOf(page, 'a long story')).locator('.quote')
+  const [warning, quote] = await Promise.all([about.getByText('Not encrypted').boundingBox(), about.boundingBox()])
+  assert.ok(warning.y + warning.height <= quote.y + quote.height && quote.height < 100, `The quote stays short, with its warning: ${JSON.stringify([warning, quote])}`)
+  await shot('menu-warning')
+  await page.keyboard.press('Escape')
+  step('the menu says which message it’s for, with its warning')
 
   gate.sendsToRefuse = 2
   await box.fill('sent while the server says to slow down')

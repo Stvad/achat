@@ -180,6 +180,8 @@ export const useApart = <Item extends object>(facet: Facet<Item, readonly Item[]
   const all = useRoomFacet(facet, roomId)
   return useMemo(() => ({own: all.filter(each => !isOfRoom(each)), ofRoom: all.filter(isOfRoom)}), [all, isOfRoom])
 }
+/** Whether the person's own extension added something, rather than achat. */
+export const useIsOfPerson = (): ((item: object) => boolean) => useApp().layers.isOfPerson
 /** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */

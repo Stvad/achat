@@ -1,17 +1,17 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData, useThreadDrafts, useWholeChat} from '@/app/context'
+import {QuoteWarning} from '@/app/QuoteWarning'
 import {threadHref} from '@/app/route'
 import {When} from '@/app/When'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
-import {QuoteWarning} from '../replies'
+import {inWords} from '@/chat/words'
 import {useAttempt} from '../useAttempt'
 import {LastReply, Participants} from './Preview'
-import {wordsOf} from './words'
 
 type Start = Message & {thread: ThreadSummary}
 
 const ThreadRow = ({start}: {start: Start}) => {
-  const {roomId, eventId, senderName, attachment, trustIssue, thread} = start
+  const {roomId, eventId, senderName, trustIssue, thread} = start
   const isNew = useChatData(chat => chat.threads.unread(roomId, eventId!) > 0, [roomId, eventId])
   const hasDraft = useThreadDrafts(roomId).has(eventId!)
   return (
@@ -19,7 +19,7 @@ const ThreadRow = ({start}: {start: Start}) => {
       <a href={threadHref(roomId, eventId!)}>
         <span className="thread-sender">{senderName}{trustIssue && <QuoteWarning issue={trustIssue} />}</span>
         <When at={thread.lastAt} className="quiet" />
-        <span className="thread-about">{wordsOf({...start, voice: attachment?.voice})}</span>
+        <span className="thread-about">{inWords(start)}</span>
         {thread.last && <LastReply last={thread.last} />}
         <span className="quiet thread-count"><Participants people={thread.people} />{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
         {thread.failed ? <span className="error">Not sent</span> : isNew && <span className="badge">New</span>}

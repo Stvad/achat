@@ -1,6 +1,7 @@
 import type {ChatApi, Message, Reminder, TrustIssue} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {createSealedList} from './sealedList'
+import {inWords} from './words'
 
 const TYPE = 'dev.achat.reminders'
 /** Enough to know it again. All of them have to fit into one 64 KB event. */
@@ -18,8 +19,8 @@ const parseReminder = (value: unknown): Reminder | null => {
 }
 
 const UNREADABLE = ['undecryptable', 'unsupported']
-const beginningOf = ({kind, caption, body}: Message) => {
-  const letters = UNREADABLE.includes(kind) ? [] : [...(caption ?? body)]
+const beginningOf = (message: Message) => {
+  const letters = UNREADABLE.includes(message.kind) ? [] : [...inWords(message)]
   return letters.length > MOST_TEXT ? `${letters.slice(0, MOST_TEXT).join('')}…` : letters.join('')
 }
 

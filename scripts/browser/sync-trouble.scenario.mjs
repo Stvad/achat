@@ -1,9 +1,17 @@
 // New messages stop arriving: because the engine is stuck, or because the server refuses. The first
 // achat gets out of by itself. The second it can only wait out, gently.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, PATIENCE, plainText, sendInThread} from './fixture.mjs'
+import {inConversation, openRoom, PATIENCE, plainText, sendInThread, until} from './fixture.mjs'
 
 const isSync = path => /\/sync\?/.test(path)
+
+/** In the engine's worker. */
+const collectGarbage = page => Promise.all(page.workers().map(worker => worker.evaluate(async () => {
+  for (let i = 0; i < 12; i++) {
+    Array.from({length: 60}, () => [new Uint8Array(2e6).fill(1), Array.from({length: 2e4}, () => ({}))])
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+})))
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await alice.createRoom({name: 'Other room', invite: [bob.getUserId()]})
@@ -19,11 +27,26 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     }
   }
   const bringsKeys = ({path, body}) => /\/room_keys\/keys/.test(path) || (isSync(path) && body.includes('"conn_id":"encryption"'))
-  gate.meddle = request => bringsKeys(request) && {before: () => keys}
   await page.goto(app)
   await signIn()
   await unlock()
+
+  let unanswered = null
+  gate.meddle = ({path, body, ended}) => {
+    if (unanswered || !isSync(path) || !/timeout=[1-9]/.test(path) || !body.includes('"conn_id":"room-list"')) return
+    unanswered = {isOver: false}
+    ended.then(() => { unanswered.isOver = true })
+    return {before: () => new Promise(() => {})}
+  }
+  await plainText(bob, other, 'so that it asks anew')
+  await until('the engine to wait for news', () => unanswered)
+  await collectGarbage(page)
+  assert.equal(unanswered.isOver, false, 'nothing had it give that up so far')
+  gate.meddle = request => bringsKeys(request) && {before: () => keys}
   await openRoom(page, /Secret plans/)
+  await until('it to give that up, to ask for the conversation', () => unanswered.isOver)
+  step('opening a conversation gives up the request that waits for news, however long that has waited')
+
   const {event_id: root} = await bob.sendTextMessage(roomId, 'what is this about?')
   await inConversation(page, 'what is this about?').waitFor()
 
