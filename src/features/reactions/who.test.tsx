@@ -10,7 +10,7 @@ import {reactionsFeature} from '.'
 
 const inRoom = vi.fn(async () => [{id: '@a', name: 'Ada', me: true}, {id: '@b', name: 'Bea', me: false}])
 const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(), people: {inRoom}} as unknown as ChatApi
-const message = {id: '1', roomId: '!r', reactions: [{key: '👏', count: 2, mine: true, by: ['@b', '@a']}, {key: '🎉', count: 1, mine: false, by: ['@gone']}]} as unknown as Message
+const message = {id: '1', roomId: '!r', reactions: [{key: '👏', count: 2, mine: true, by: ['@b', '@a']}]} as unknown as Message
 const runtime = resolveFacetRuntimeSync(reactionsFeature)
 const [{Component}] = runtime.read(messageExtrasFacet)
 
@@ -18,6 +18,7 @@ let page: HTMLElement
 let root: Root
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  HTMLElement.prototype.showPopover = () => {} // not in jsdom
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={message} /></AppProvider>))
@@ -28,16 +29,27 @@ afterEach(async () => {
   inRoom.mockClear()
   vi.unstubAllGlobals()
 })
-const titles = () => [...page.querySelectorAll('button')].map(({title}) => title)
-const comeNear = (pointerType: string) => act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType})))
+const tip = () => page.querySelector('[role=tooltip]')?.textContent
+const point = (what: string, pointerType: string) => act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent(what, {bubbles: true, pointerType})))
 
-it('says who a reaction is from once a mouse is there', async () => {
-  await comeNear('mouse')
-  expect(titles()).toEqual(['Bea, You', '@gone'])
+it('says who a reaction is from while a mouse is over it', async () => {
+  expect([tip(), inRoom.mock.calls.length]).toEqual([undefined, 0])
+  await point('pointerover', 'mouse')
+  expect(tip()).toBe('Bea, You')
+  await point('pointerout', 'mouse')
+  expect(tip()).toBeUndefined()
 })
 
-it('asks for nobody’s name before that, and leaves a finger to hold it', async () => {
-  expect(inRoom).not.toHaveBeenCalled()
-  await comeNear('touch')
-  expect([inRoom.mock.calls.length, titles()]).toEqual([0, ['', '']])
+it('shows no ids while the names are on their way, but does when they can’t be had', async () => {
+  const people = Promise.withResolvers<never>()
+  inRoom.mockReturnValueOnce(people.promise)
+  await point('pointerover', 'mouse')
+  expect(tip()).toBeUndefined()
+  await act(async () => people.reject(new Error('offline')))
+  expect(tip()).toBe('@b, @a')
+})
+
+it('not for a finger, which can hold it', async () => {
+  await point('pointerover', 'touch')
+  expect(tip()).toBeUndefined()
 })

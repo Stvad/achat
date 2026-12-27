@@ -100,7 +100,13 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   step('a skin tone chosen once is used for every emoji that has one')
 
   await chip('👏').hover()
-  await until('the names under the pointer', async () => /^bob-\S+, You$/.test(await chip('👏').getAttribute('title')))
+  const tip = page.getByRole('tooltip')
+  await tip.getByText(/^bob-\S+, You$/).waitFor()
+  await shot('who-tip')
+  const {x, y, width} = await tip.boundingBox()
+  assert.ok(x >= 0 && y >= 0 && x + width <= page.viewportSize().width, 'the names must fit the screen')
+  await row.locator('.text').hover()
+  await tip.waitFor({state: 'detached'})
   step('a pointer over a reaction shows who it’s from')
 
   await pressLong(page, chip('👏'))

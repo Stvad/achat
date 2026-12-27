@@ -1,14 +1,22 @@
 import {useEffect, useState} from 'react'
 import {useChat} from '@/app/context'
 
-const NOBODY: ReadonlyMap<string, string> = new Map()
+/** Turns user ids into a list of names. For someone who left, the id has to do. */
+type Names = (ids: readonly string[]) => string
+const asIds: Names = ids => ids.join(', ')
 
-/** Turns user ids into a list of names. Until the names are known, or for someone who left, the id has to do. */
-export const useNames = (roomId: string, {wanted = true} = {}): (ids: readonly string[]) => string => {
+/** Null until they're known. The first time in a room, that can take the server more than a second. */
+export const useKnownNames = (roomId: string, {wanted = true} = {}): Names | null => {
   const chat = useChat()
-  const [names, setNames] = useState(NOBODY)
+  const [names, setNames] = useState<Names | null>(null)
   useEffect(() => {
-    if (wanted) chat.people.inRoom(roomId).then(people => setNames(new Map(people.map(({id, name, me}) => [id, me ? 'You' : name]))), () => {}) // Ids will do.
+    if (!wanted) return
+    chat.people.inRoom(roomId).then(people => {
+      const known = new Map(people.map(({id, name, me}) => [id, me ? 'You' : name]))
+      setNames(() => (ids: readonly string[]) => ids.map(id => known.get(id) ?? id).join(', '))
+    }, () => setNames(() => asIds))
   }, [chat, roomId, wanted])
-  return ids => ids.map(id => names.get(id) ?? id).join(', ')
+  return names
 }
+/** Gives ids until the names are known. */
+export const useNames = (...of: Parameters<typeof useKnownNames>): Names => useKnownNames(...of) ?? asIds

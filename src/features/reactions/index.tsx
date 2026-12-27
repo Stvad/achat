@@ -4,7 +4,7 @@ import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} 
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
-import {useNames} from '../names'
+import {useKnownNames, useNames} from '../names'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
@@ -32,22 +32,38 @@ const WhoReacted = ({message}: {message: Message}) => {
   )
 }
 
-const Chip = ({message, reaction: {key, count, mine}, title, onHold}: {message: Message; reaction: Reaction; title: string | undefined; onHold: () => void}) => {
+const GAP_PX = 4
+/** Over everything, because the conversation cuts off what goes beyond its edge. */
+const WhoTip = ({roomId, by, chip}: {roomId: string; by: readonly string[]; chip: DOMRect}) => {
+  const names = useKnownNames(roomId)
+  if (!names) return null
+  const isRight = chip.left > innerWidth / 2
+  return (
+    <span className="who-tip" role="tooltip" popover="manual" ref={tip => tip?.showPopover()}
+      style={{bottom: innerHeight - chip.top + GAP_PX, ...(isRight ? {right: innerWidth - chip.right} : {left: chip.left})}}>{names(by)}</span>
+  )
+}
+
+const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
   const chat = useChat()
   const hold = useHold(onHold)
+  const [under, setUnder] = useState<DOMRect | null>(null)
   return (
-    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} title={title} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+    <>
+      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}
+        onPointerEnter={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
+        onPointerLeave={() => setUnder(null)}>{key} {count}</button>
+      {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}
+    </>
   )
 }
 
 const Reactions = ({message}: {message: Message}) => {
   const [who, setWho] = useState(false)
-  const [hasMouse, setHasMouse] = useState(false)
-  const names = useNames(message.roomId, {wanted: hasMouse})
   if (message.reactions.length === 0) return null
   return (
-    <span className="reactions" onPointerEnter={({pointerType}) => setHasMouse(pointerType === 'mouse')}>
-      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} title={hasMouse ? names(reaction.by) : undefined} onHold={() => setWho(true)} />)}
+    <span className="reactions">
+      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} onHold={() => setWho(true)} />)}
       {who && <Sheet label="Who reacted" onClose={() => setWho(false)}>{() => <WhoReacted message={message} />}</Sheet>}
     </span>
   )
