@@ -210,9 +210,9 @@ const blankCanonLists = (bytes: Uint8Array, text: string): boolean =>
     return true
   }).length > 0
 
-/** Tracks of their own in which cameras by GoPro, Sony, DJI and others can write where they were all along, some as
- *  subtitles. Those are among the sound and pictures, so they stay. */
-const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|tx3g)/
+/** Tracks of their own that can say where the camera was all along: those of GoPro, Sony, DJI, dashcams and others, any with text,
+ *  and an iPhone's if it's about the place. They are among the sound and pictures, so they stay. */
+const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|gps )|hdlr[^]{8}(?:text|sbtl|subt|clcp)|keydmdta[\w.-]{0,80}location/
 
 interface Look {
   found: boolean
@@ -292,6 +292,8 @@ const fromPicture = async (file: Blob): Promise<Cleaned> => {
 
 /** The box that holds the pictures and sound, which can be hundreds of megabytes. */
 const CONTENT = 'mdat'
+/** The rest is far smaller, unless the file was cut off or has a lot of unused room. A phone may not have the memory. */
+const MOST_SEARCHED = 2 ** 26
 
 /** Everything but what's in such boxes. What lies between two of them is searched as one, because a wrong size
  *  can end a box in the middle of a place. */
@@ -305,6 +307,11 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
     unclear ||= look.unclear
     parts.push(bytes)
   }
+  const skipTo = async (end: number) => {
+    await search(at)
+    parts.push(file.slice(at, end))
+    searched = end
+  }
   while (at + 8 <= file.size) {
     const head = new DataView(await file.slice(at, at + 16).arrayBuffer())
     const short = head.getUint32(0)
@@ -314,12 +321,15 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
     const end = at + size
     // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
     if (size < (isLong ? 16 : 8) || end > file.size) break
-    if (asText(new Uint8Array(head.buffer, 4, 4)) === CONTENT) {
-      await search(at)
-      parts.push(file.slice(at, end))
-      searched = end
-    }
+    const isContent = asText(new Uint8Array(head.buffer, 4, 4)) === CONTENT
+    const isTooLarge = !isContent && end - searched > MOST_SEARCHED
+    unclear ||= isTooLarge
+    if (isContent || isTooLarge) await skipTo(end)
     at = end
+  }
+  if (file.size - searched > MOST_SEARCHED) {
+    unclear = true
+    await skipTo(file.size)
   }
   await search(file.size)
   return {parts: found ? parts : null, unclear}
@@ -327,7 +337,7 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
 
 const PIECE = 2 ** 22
 /** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
-const PLACE = new RegExp(`${COORDINATES.source}|location|gps ?[(_-]?(?:lat|lon|pos|coord|\\d)|latitude|longt?itude`, 'i')
+const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps[ _-]?(?:lat|lon|pos|coord)|gps ?\\(-?\\d|latitude|longt?itude`, 'i')
 /** Longer than any of these. */
 const OVERLAP = 64
 /** For WebM, which browsers record the screen in. No camera does, but a program that makes one from a phone's video
@@ -353,10 +363,12 @@ const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^
 const VIDEO = /^[^]{4}(?:ftyp|moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx)/
 /** Those that no other file begins with: “free” can be a word, after its length. */
 const SURELY_VIDEO = new RegExp(String.raw`^(?:[\0-\x1f][^]{3}(?:ftyp|moov|mdat)|\0{3}\x08wide)`)
+/** Videos, whatever the file is called. An HEIC can say that it's of such a kind too, but then lists its own after it. */
+const NO_PICTURE = /^(?:[^]E\xdf\xa3|[^]{4}(?:moov|mdat|wide|ftyp(?:iso|mp4|avc1|M4V|3g|qt |MSNV|XAVC)))(?![^]{0,200}(?:mi[fa]|msf1|hei|hev|avi[fs]))/
 const WEBM = /^[^]E\xdf\xa3[^]{0,60}?B[^]{2}webm/
-/** Matroska, AVI, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes, in some
- *  with four more before it. Text has no zeros. */
-const UNREAD_VIDEO = /^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)/
+/** Matroska, AVI, WMV, FLV, MPG, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes,
+ *  in some with four more before it. Text has no zeros. */
+const UNREAD_VIDEO = new RegExp(String.raw`^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |0&\xb2u|FLV\x01|\0\0\x01\xba|(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)`)
 const HEAD = 512
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
 const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|wmv|asf|mpe?g|flv|mxf|ogv)$/i
@@ -369,7 +381,7 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
   const begins = (...marks: RegExp[]) => marks.some(mark => mark.test(head))
   // How it begins comes first: a photo can be called a video, and a place in it is where a video has its pictures.
-  const isPicture = begins(SURELY_PICTURE, RAW) || is('image/', PICTURE_NAMES)
+  const isPicture = begins(SURELY_PICTURE, RAW) || (is('image/', PICTURE_NAMES) && !begins(NO_PICTURE))
   if (!isPicture && (is('video/', VIDEO_NAMES) || begins(SURELY_VIDEO, UNREAD_VIDEO))) {
     if (begins(WEBM)) return {parts: null, unclear: await mentionsPlace(file)}
     return begins(VIDEO) ? fromVideo(file) : {parts: null, unclear: file.size > 0}

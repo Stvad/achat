@@ -142,7 +142,7 @@ it('changes one role at a time in a room, because the second would undo the firs
 
 it.each([
   ['read', 'nothing was changed', ({fullState}: ReturnType<typeof server>) => fullState.mockReturnValueOnce(new Promise(() => {}))],
-  ['change', 'isn’t known whether the role of ann', ({sendEvent}: ReturnType<typeof server>) => sendEvent.mockReturnValueOnce(new Promise(() => {}))],
+  ['change', 'would undo any role you change here before then', ({sendEvent}: ReturnType<typeof server>) => sendEvent.mockReturnValueOnce(new Promise(() => {}))],
 ] as const)('says so when the server never answers the request to %s it, and goes on with the next', async (_, message, hangs) => {
   vi.useFakeTimers()
   const world = server({})
