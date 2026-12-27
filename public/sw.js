@@ -203,12 +203,14 @@ const keepShared = async request => {
 // the hash of the code. Nothing else may be answered here: not the network, not the app's page.
 const EXTENSIONS = 'achat-extensions-v1'
 
+/** For the page to load as a script. In a window or frame it can do nothing, and ask for nothing (`HEADERS`). */
+const NOT_A_PAGE = {...HEADERS, 'Content-Type': 'text/javascript', 'Content-Security-Policy': "default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; sandbox", 'Cross-Origin-Opener-Policy': 'same-origin'}
 const extension = async pathname => {
   const code = await (await (await caches.open(EXTENSIONS)).match(pathname))?.arrayBuffer()
   const hash = code && [...new Uint8Array(await crypto.subtle.digest('SHA-256', code))].map(byte => byte.toString(16).padStart(2, '0')).join('')
   return hash && pathname.endsWith(`/${hash}.js`)
-    ? new Response(code, {headers: {'Content-Type': 'text/javascript'}})
-    : new Response(null, {status: 404})
+    ? new Response(code, {headers: NOT_A_PAGE})
+    : new Response(null, {status: 404, headers: NOT_A_PAGE})
 }
 
 self.addEventListener('fetch', event => {

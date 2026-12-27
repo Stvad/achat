@@ -109,6 +109,8 @@ describe('an extension', () => {
     await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise)})
     const response = await answer
     expect(server.fetch, 'the network must never be asked').not.toHaveBeenCalled()
+    expect(response.headers.get('permissions-policy')).toContain('publickey-credentials-get=()')
+    expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'.*sandbox/)
     return {status: response.status, type: response.headers.get('content-type'), text: await response.text()}
   }
   it('is answered from what was approved', async () => {
