@@ -138,3 +138,15 @@ it('forgets a place when another one is lost', async () => {
   await find()
   expect(goTo).not.toHaveBeenCalled()
 })
+
+it('goes back to the second one also when the server refuses by then', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  isHeldUp = true
+  lost = {eventId: '$7', top: 50}
+  search = Promise.withResolvers()
+  await draw()
+  expect(lost).toBeNull()
+  await find()
+  expect(goTo).toHaveBeenCalledExactlyOnceWith(document.querySelector('[data-id="7"]'), 50)
+})
