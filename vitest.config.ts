@@ -3,7 +3,7 @@ import app from './vite.config.ts'
 
 process.env.LC_ALL = 'en_US.UTF-8' // for dates in words, whatever this computer speaks
 
-// Apart from what builds the app, because the owner's ✅ is enough for a change to the tests (docs/decisions/0008-deploying.md).
+// Apart from what builds the app, so that a change to the tests isn't taken for one to what goes live.
 export default mergeConfig(app, defineConfig({
   test: {
     environment: 'happy-dom',

@@ -1,12 +1,12 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {OwnExtension} from '@/chat/api'
+import type {ChatApi, OwnExtension, RoomExtension} from '@/chat/api'
 import type {ChatCore} from '@/chat/core'
 import {fakeEngine} from '@/chat/engine.testing'
 import {createOwnExtensions} from '@/chat/ownExtensions'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {fuzz} from '@/fuzz.testing'
-import {isSame, merge} from './merge'
+import {isOn, isSame, merge} from './merge'
 import {createAccount} from './own.testing'
 import {createExtensions} from './running'
 
@@ -15,9 +15,10 @@ import {createExtensions} from './running'
 
 const LIST = 'dev.achat.extensions'
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'hear', 'hear', 'hear', 'wait', 'wait', 'refuse'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'hear', 'hear', 'hear', 'wait', 'wait', 'refuse', 'yes', 'yes', 'no', 'no', 'new version'),
   device: fc.nat(1), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), count: fc.integer({min: 1, max: 4}),
 })
+const ROOM = '!a:x'
 const wait = async (times = 10) => { for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve)) }
 
 fuzz('two devices that change things at once both end up with all of it', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
@@ -26,6 +27,9 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
   /** Everything that was saved in the account, in that order. */
   const saved: {type: string; state: 'sealed' | 'plain'; content: unknown}[] = []
   let refuses = false
+  /** Of the extension that a room carries. */
+  let version = 1
+  const carried = () => ({id: 'poll', eventId: `$${version}`, addedBy: '@bob:x'})
   const createDevice = (userId: string) => {
     let heard = 0
     const listeners = new Set<() => void>()
@@ -49,9 +53,9 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect({ownExtensions, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))})
+    const disconnect = extensions.connect({ownExtensions, roomExtensions: {load: async (_: string, {eventId}: RoomExtension) => ({source: eventId})} as ChatApi['roomExtensions'], subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))})
     return {
-      own: extensions.own,
+      own: extensions.own, extensions,
       hear: (count = Infinity) => {
         heard = Math.min(saved.length, heard + count)
         emit({type: 'account_data_changed', event_type: LIST})
@@ -74,12 +78,20 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     await tablet.own.accept(tablet.own.asking()!, new Set(['first']))
     await hearAll()
     const decided = new Map<string, OwnExtension>()
-    for (const {act, device, id, source, count} of steps) {
-      const {own, hear} = devices[device]
+    const enter = () => devices.forEach(({extensions}) => extensions.follow(ROOM, [carried()]))
+    enter()
+    for (const {act, device, id: ofOwn, source, count} of steps) {
+      const {own, extensions, hear} = devices[device]
+      const id = act === 'yes' || act === 'no' ? `${ROOM} poll` : ofOwn
       const hash = own.list().find(each => each.id === id)?.hash
       if (act === 'hear') hear(count)
       else if (act === 'wait') await wait(count)
       else if (act === 'refuse') refuses = !refuses
+      else if (act === 'new version') {
+        version++
+        enter()
+      } else if (act === 'yes') await extensions.turnOn(ROOM, carried(), `$${version}`)
+      else if (act === 'no') extensions.turnOff(ROOM, carried())
       else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
       else if (hash === undefined) continue
       else if (act === 'on') own.turnOn(id, hash)
@@ -87,20 +99,29 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       else if (act === 'remove') own.remove(id)
       else own.setRooms(id, ['!a:x'])
       const now = own.whole().find(each => each.id === id)
-      if (!['hear', 'wait', 'refuse'].includes(act)) decided.set(id, decided.has(id) ? merge(decided.get(id)!, now!) : now!)
+      if (!['hear', 'wait', 'refuse', 'new version'].includes(act)) decided.set(id, decided.has(id) ? merge(decided.get(id)!, now!) : now!)
     }
     refuses = false
     dispatchEvent(new Event('online'))
-    for (let i = 0; i < 8; i++) await hearAll()
-    const before = saved.length
-    for (let i = 0; i < 4; i++) await hearAll()
-    expect(saved.length, 'quiet at last').toBe(before)
-    for (const {own} of devices) {
+    let quiet = 0
+    for (let round = 0; round < 60 && quiet < 4; round++) {
+      const before = saved.length
+      await hearAll()
+      for (const {own} of devices) await own.settled()
+      quiet = saved.length === before ? quiet + 1 : 0
+    }
+    expect(quiet, 'quiet at last').toBe(4)
+    const last = decided.get(`${ROOM} poll`)
+    const expected = !last ? 'new' : last.carried!.eventId !== carried().eventId ? 'changed' : isOn(last) && last.hash ? 'failed' : 'off' // its code does nothing
+    for (const {own, extensions} of devices) {
+      // A yes that comes in an older list has to be asked about: the server could have made that up from old ones.
+      const {kind} = extensions.state(ROOM, carried())
+      if (!(expected === 'failed' && kind === 'new')) expect(kind).toBe(expected)
       for (const [id, extension] of decided) expect(isSame(own.whole().find(each => each.id === id), extension), id).toBe(true)
       expect(own.isUntold()).toBe(false)
     }
     const list = saved.findLast(({type}) => type === LIST)!.content as {extensions: OwnExtension[]}
-    for (const {hash, removed, name} of list.extensions) if (!removed) expect(saved.findLast(({type}) => type.endsWith(hash))?.state, `the code of ${name}`).toBe('sealed')
+    for (const {hash, removed, name, carried: about} of list.extensions) if (!removed && !about) expect(saved.findLast(({type}) => type.endsWith(hash))?.state, `the code of ${name}`).toBe('sealed')
   } finally {
     devices.forEach(({close}) => close())
     vi.unstubAllGlobals()

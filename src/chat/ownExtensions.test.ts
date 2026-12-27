@@ -25,7 +25,7 @@ const setUp = (kept = new Map<string, Kept>()) => {
   } as unknown as ChatCore)
   return {kept, setSealedData, device}
 }
-const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', name: 'a', hash: 'h', rooms: null, removed: false, changes: 1, on: true, switches: 1, ...over})
+const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', hash: 'h', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
 const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
   await vi.waitFor(() => expect(own.list()).not.toBeUndefined())
   return own.list()
@@ -60,10 +60,12 @@ it('gives code by its hash, and none that the server could have written', async 
 })
 
 it('leaves out entries it can’t make sense of, above all about where they may run', async () => {
-  const odd = [null, extension({id: ''}), {...extension(), on: 'yes'}, {...extension(), hash: null}, {...extension(), rooms: undefined}, {...extension(), rooms: 'all'}, {...extension(), rooms: [7]},
-    {...extension(), changes: -1}, {...extension(), switches: 1.5}, {...extension(), removed: undefined}]
-  const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [...odd, extension()]}}]]))
-  expect((await read(device()))?.items).toEqual([extension()])
+  const odd = [null, extension({id: ''}), {...extension(), hash: null}, {...extension(), rooms: undefined}, {...extension(), rooms: 'all'}, {...extension(), rooms: [7]},
+    {...extension(), changes: -1}, ...[undefined, [], {phone: 1}, {phone: [1, 2]}, {phone: [1.5, 1]}, {phone: [1]}].map(offs => ({...extension(), offs})), {...extension(), removed: undefined},
+    ...[undefined, 'x', {roomId: '!a:x', id: 'poll'}, {roomId: '', id: 'poll', eventId: '$1'}].map(carried => ({...extension(), carried}))]
+  const ofRoom = extension({id: 'two', carried: {roomId: '!a:x', id: 'poll', eventId: '$1'}, rooms: ['!a:x']})
+  const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [...odd, extension(), ofRoom]}}]]))
+  expect((await read(device()))?.items).toEqual([extension(), ofRoom])
 })
 
 it('refuses what’s too long', async () => {

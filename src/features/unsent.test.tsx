@@ -1,0 +1,79 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {roomStatusFacet} from '@/app/extensionPoints'
+import type {ChatApi, Message} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {unsentFeature} from './unsent'
+
+let page: HTMLElement
+let root: Root
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, status, notSentBecause: null, ...over}) as Message
+const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
+  const chat = {
+    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here},
+    outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
+  } as unknown as ChatApi
+  const runtime = resolveFacetRuntimeSync(unsentFeature)
+  const [{Component}] = runtime.read(roomStatusFacet)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component roomId="!r" /></AppProvider>))
+  await act(async () => void vi.advanceTimersByTime(2000))
+  return chat
+}
+const words = () => page.querySelector('p')?.textContent
+const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+
+it('says above the text box what wasn’t sent, and what waits for it', async () => {
+  await show([message('hike.mp4', 'failed'), message('look at this', 'sending')])
+  expect(words()).toBe('“hike.mp4” wasn’t sent. What you wrote after it waits.')
+  await show([message('hike.mp4', 'failed', {notSentBecause: 'This device isn’t verified yet'}), message('b', 'failed'), message('c', 'sent')])
+  expect(words()).toBe('“hike.mp4” wasn’t sent: This device isn’t verified yet. Nor was one more.')
+  await show([message('a', 'failed'), message('b', 'failed'), message('c', 'failed')])
+  expect(words()).toBe('“a” wasn’t sent. Nor were 2 more.')
+})
+
+it('says where it was written if that’s elsewhere', async () => {
+  const [inRoom, inThread] = [message('a', 'failed'), message('a', 'failed', {threadId: '$t'})]
+  await show([inThread])
+  expect(words()).toBe('“a” wasn’t sent in a thread.')
+  await show([inThread], {}, '$t')
+  expect(words()).toBe('“a” wasn’t sent.')
+  await show([inRoom], {}, '$t')
+  expect(words()).toBe('“a” wasn’t sent in the room.')
+})
+
+it('names a long text by its beginning', async () => {
+  await show([message(`${'🗼'.repeat(59)}  and on and on`, 'failed')])
+  expect(words()).toBe(`“${'🗼'.repeat(59)}…” wasn’t sent.`)
+})
+
+it('says nothing while everything goes out or goes on trying', async () => {
+  await show([message('a', 'waiting'), message('b', 'sending'), message('c', 'sent')])
+  expect(page.textContent).toBe('')
+})
+
+it('tries again or gives up the one it names, and says when that doesn’t work', async () => {
+  const failed = message('hike.mp4', 'failed')
+  const {outbox} = await show([failed, message('b', 'failed')], {drop: vi.fn(async () => { throw new Error('Too late, it has just been sent.') })})
+  await press('Try again')
+  expect(outbox.retry).toHaveBeenCalledWith(failed)
+  await press('Don’t send')
+  expect(outbox.drop).toHaveBeenCalledWith(failed)
+  expect(page.querySelector('[role=alert]')?.textContent).toBe('Too late, it has just been sent.')
+  await show([message('b', 'failed')])
+  expect(page.querySelector('[role=alert]'), 'that was about the one before').toBeNull()
+})

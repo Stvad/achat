@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useFacet, useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {mainShortcutsFacet, messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -20,22 +20,22 @@ const ofAction = ({id, label, keys = [], applies, run}: MessageAction): Shortcut
   run: ({message, chat, compose}) => run(message!, {chat, compose}),
 })
 
-const split = <Item,>(all: readonly Item[], everywhere: readonly Item[]) => ({own: all.filter(each => everywhere.includes(each)), ofRoom: all.filter(each => !everywhere.includes(each))})
+/** What there is without the room, and what its extensions bring. What they take away is in neither. */
+const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
+  const [usual, here] = [useRoomFacet(point, null) as readonly Item[], useRoomFacet(point, roomId) as readonly Item[]]
+  return useMemo(() => ({usual, own: here.filter(each => usual.includes(each)), ofRoom: here.filter(each => !usual.includes(each))}), [usual, here])
+}
 
 /** Every shortcut there is right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
-  const [actions, allActions] = [useFacet(messageActionsFacet), useRoomFacet(messageActionsFacet, roomId)]
-  const [shortcuts, allShortcuts] = [useFacet(shortcutsFacet), useRoomFacet(shortcutsFacet, roomId)]
-  const [keys, allKeys] = [useFacet(shortcutKeysFacet), useRoomFacet(shortcutKeysFacet, roomId)]
-  return useMemo(() => {
-    // What a room's extension changed counts as the room's. What it switched off is in neither.
-    const [actionsHere, shortcutsHere, keysHere] = [split(allActions, actions), split(allShortcuts, shortcuts), split(allKeys, keys)]
-    return bind(
-      {shortcuts: [...actionsHere.own.map(ofAction), ...shortcutsHere.own], keys: keysHere.own},
-      {shortcuts: [...actionsHere.ofRoom.map(ofAction), ...shortcutsHere.ofRoom], keys: keysHere.ofRoom},
-    )
-  }, [actions, shortcuts, keys, allActions, allShortcuts, allKeys])
+  const main = useRoomFacet(mainShortcutsFacet, null)
+  const [actions, shortcuts, keys] = [useApart(messageActionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
+  return useMemo(() => bind(
+    main,
+    {shortcuts: [...actions.own.map(ofAction), ...shortcuts.own], keys: keys.usual},
+    {shortcuts: [...actions.ofRoom.map(ofAction), ...shortcuts.ofRoom], keys: keys.ofRoom},
+  ), [main, actions, shortcuts, keys])
 }
 
 /** The first keys of a shortcut of achat's own, or of a message action, by its id. */
@@ -69,6 +69,9 @@ export const Shortcuts = () => {
     const onKeyDown = (event: KeyboardEvent) => {
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
       if (event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
+      // first press opened. The space bar presses only when it's let go.
+      if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const {shortcuts, shown} = now.current
       const having = pressed(shortcuts, event)
       if (!having.length) return

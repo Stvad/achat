@@ -1,32 +1,42 @@
-// A ✅ on a request's pull request while its checks still run. It's kept for exactly what the message
-// showed, and merges that once they've passed. Whatever happens in between ends it: first in the
-// database, so that nothing that fails after that can bring it back, and then in the chat.
+// The owner's approval of a request's pull request while its checks still run, with a passkey. It's kept
+// for exactly what was signed, and merges that once they've passed. Whatever happens in between ends it:
+// first in the database, so that nothing that fails after that can bring it back, and then in the chat.
 import type {Approved} from '../../merge/door'
 import {quotedBy, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
-import {parseApproval} from './request'
 import {around} from './report'
 import type {Run} from './runs'
-import {approverOf, mayMerge} from './touched'
+import {whyNoButton} from './touched'
 
-export interface Tick {
-  /** The reaction. */
-  id: string
-  message_id: string
-  person: string
-  at: number
-}
-export interface Approval extends Tick {
+export interface Signature {
   pull: number
+  /** The message that asked. */
+  message_id: string
+  passkey: string
+  /** The name of the device whose passkey signed. */
+  device: string
   about: string
+  /** The last thing in the room when it was given. */
+  after_id: string
 }
 /** What the checks and a merge say, once they say something. */
 export type State = 'passed' | 'failed' | 'conflict' | null
 
 /** Stands for all that somebody approves. */
 export const keyOf = ({sha, changes, words}: Approved) => [sha, changes, words].join('-')
+
+/** How we note what a message that asks for approval says. The messages of the version that asked for a ✅ are noted
+ *  without the word in the middle, so each is said anew at the next look. */
+export const askedOf = (now: Approved, outcome: 'running' | 'approved' | 'passed') => `${keyOf(now)}-passkey-${outcome}`
+
+/** The owner's approval of exactly this, as long as the message that asked for it counts. That is compared, because
+ *  an older version, if we go back to it for a while, ends messages and leaves this. */
+export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id: offer}: Proposal, now: Approved): Promise<Signature | null> => {
+  const signature = offer === null ? null : await proposals.signature(number)
+  return signature?.about === keyOf(now) && signature.message_id === offer ? signature : null
+}
 
 /** Only the checks can still change what becomes of it. A draft is still being reviewed. */
 export const onlyWaitsForChecks = (pull: Pull, checks: Checks): boolean => pull.isOurs && !pull.draft && checks.state === 'running'
@@ -44,16 +54,16 @@ export const whyOver = ({reported, ended_because: ended}: Proposal, pull: Pull, 
     : state === 'failed' ? 'its checks failed'
     : state === 'conflict' ? 'it doesn’t fit with other changes made since'
     : !reported.startsWith(keyOf(now)) ? 'its description or what merging it does has changed'
-    : changes && !approverOf(changes) ? 'a ✅ can no longer merge it'
+    : changes && whyNoButton(changes) ? 'the button can no longer merge it'
     : null)
 
-/** Ends what an early message asked for, and every ✅ on it, for good. Safe to repeat. */
+/** Ends what an early message asked for, and an approval of that, for good. Safe to repeat. */
 export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string): Promise<Proposal> => {
   const {number, offer_id: offer} = proposal
   if (proposal.ended_because === null && !await desk.proposals.endOffer(proposal, why)) throw new Error('Another look was faster')
   // Only now, because from here on none can be added.
-  const approvals = await desk.proposals.approvals(number)
-  if (approvals.length) await tellAsker(desk, run, `${number}-${approvals.at(-1)!.id}-over`, `I haven’t merged it, because ${why}. So the ✅ no longer counts. I’ll ask for a new one when there’s something to approve.`, approvals.map(({person}) => person))
+  const signature = await desk.proposals.signature(number)
+  if (signature) await tellAsker(desk, run, `${number}-${signature.after_id}-over`, `I haven’t merged it, because ${why}. So the owner’s approval no longer counts. I’ll ask for a new one when there’s something to approve.`, [desk.settings.owner])
   // Without its words if they can't be had: until this is through, nothing is asked anew.
   if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`,
     around(number, await quotedBy(desk, offer).catch(() => ''), `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`))
@@ -107,27 +117,21 @@ const connectThread = ({matrix}: Desk, thread: string) => {
   }
 }
 
-/** Goes back through the room to the latest of these that is still there and enough for `changes`. `objected`:
- *  somebody has said something in the thread since, whoever it is and in whatever way, and that may be a
- *  no. It's read from the room, because not everything that's said there is for us. */
-export const judge = async (desk: Desk, thread: string, ticks: Tick[], changes: Changes): Promise<'approved' | 'objected' | null> => {
+/** Whether somebody has said something in the thread after that point, whoever it is and in whatever way: it may
+ *  be a no. It's read from the room, because not everything that's said there is for us. */
+export const hasObjection = async (desk: Desk, thread: string, after: string): Promise<boolean> => {
   const {matrix, settings} = desk
-  const left = new Map(ticks.map(tick => [tick.id, tick]))
   const inThread = connectThread(desk, thread)
-  let [isObjected, from]: [boolean, string | null] = [false, null]
+  let from: string | null = null
   for (let page = 0; page < PAGES; page++) {
     const {events, older} = await matrix.messages(from)
     inThread.saw(events)
     for (const event of events) {
-      const tick = left.get(event.id)
-      if (tick) {
-        left.delete(tick.id)
-        if (parseApproval(event) === tick.message_id && mayMerge(settings.people.get(tick.person), changes)) return isObjected ? 'objected' : 'approved'
-        if (!left.size) return null
-      } else isObjected ||= event.type === 'm.room.message' && event.sender !== settings.claude && await inThread.has(event)
+      if (event.id === after) return false
+      if (event.type === 'm.room.message' && event.sender !== settings.claude && await inThread.has(event)) return true
     }
-    if (older === null) throw new Error('A ✅ isn’t in the room yet')
+    if (older === null) throw new Error('The room doesn’t show all that was there before')
     from = older
   }
-  return 'objected' // or perhaps not, but there's too much to read
+  return true // or perhaps not, but there's too much to read
 }

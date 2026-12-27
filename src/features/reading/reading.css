@@ -1,5 +1,9 @@
 .seen { padding: .1rem .75rem 0; color: var(--quiet); font-size: .7rem; }
-.typing { padding: .15rem 1.25rem; color: var(--quiet); font-size: .8rem; }
+/* Over the space under the last message, so that nothing being read moves when someone starts or stops.
+   Further up it lies over messages, which can still be touched. */
+.typing { position: relative; display: flex; height: 1.4rem; margin-top: -1.4rem; padding: 0 1.25rem; background: var(--bg); color: var(--quiet); font-size: .8rem; line-height: 1.4rem; white-space: pre; pointer-events: none; }
+.typing > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.typing > :last-child { flex: none; }
 label.share { display: flex; align-items: start; gap: .6rem; }
 .share b { display: block; color: var(--ink); font-weight: 600; }
 .share input { flex: none; width: 20px; height: 20px; margin: .1rem 0; accent-color: var(--accent); }

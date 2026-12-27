@@ -5,12 +5,15 @@ import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
-import type {ChatCore} from './core'
+import {createNewestEdits} from './newestEdits'
+import {remembered, type ChatCore} from './core'
 import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
+import {guardSending} from './guardSending'
 import {createHistory} from './history'
+import {createIdentities} from './identities'
 import {createJoining} from './joining'
 import {toOutgoing} from '../../shared/markdown'
 import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
@@ -21,31 +24,25 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createVerification} from './verification'
+import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
 /** Rooms and threads kept up to date after leaving them, so going back is instant. */
 const KEPT_OPEN = 5
-
-/** The engine replaces an item when it changes, so one that is the same object has the same result. */
-const remembered = <From extends object, To>(convert: (from: From) => To) => {
-  const known = new WeakMap<From, To>()
-  return (from: From): To => {
-    if (!known.has(from)) known.set(from, convert(from))
-    return known.get(from)!
-  }
-}
 
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
@@ -124,7 +121,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const openRoom = (roomId: string) => openIn(roomId, null)
 
-  const core: ChatCore = {
+  /** Can send whatever happens, which only what's needed to verify someone may. */
+  const unguarded: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, id, eventId}) => {
       // One that a draft kept is from an earlier page, where the engine counted from the start too.
@@ -132,6 +130,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ?? thread ?? null
     },
   }
+  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
@@ -150,11 +150,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isEncrypted,
   })
   const since = createThreadsSince(core, session.deviceId)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
-  const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
+  const live = createLive(core)
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
     shownRooms = null
     void changed(roomId)
   }})
+  const edits = createNewestEdits(core)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -165,13 +167,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const items = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
+    const engineItems = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
+    const items = engineItems.map(edits.shown)
     const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
-    const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
+    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
@@ -189,12 +192,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
+  const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
     version: () => version,
+    live: live.isLive,
     ready: () => ready || rooms.length > 0,
     rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
     room: roomId => {
@@ -204,26 +209,29 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
     places: createPlaces(core),
     drafts: createDrafts(session.userId),
     replies: replies.api,
-    outbox: createOutbox(core),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item)}),
     reactions: createReactions(core),
     reminders: createReminders(core),
-    changes: createChanges(core),
+    changes: createChanges(core, edits),
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),
     verification: createVerification(core),
     people: createPeople(core),
-    joining: createJoining(core),
+    joining,
+    identities,
+    verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
     ownExtensions: createOwnExtensions(core),
     arrivals: createArrivals(core),
+    ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),

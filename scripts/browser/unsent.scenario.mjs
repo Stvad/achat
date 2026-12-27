@@ -10,7 +10,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const box = page.getByLabel('Message', {exact: true})
   const send = async text => {
     await box.fill(text)
-    await page.getByRole('button', {name: 'Send'}).click()
+    await page.getByRole('button', {name: 'Send', exact: true}).click()
   }
   const events = () => bob.getRoom(roomId).getLiveTimeline().getEvents()
   const got = text => events().filter(e => e.getContent().body === text).length
@@ -26,7 +26,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.reload()
   await failed.getByRole('button', {name: 'Not sent'}).click()
   await shot('menu')
-  await page.getByRole('button', {name: 'Try again'}).click()
+  await page.getByRole('dialog').getByRole('button', {name: 'Try again'}).click()
   await until('the second try to arrive', () => got('refused at first') === 1)
   await failed.waitFor({state: 'detached'})
   step('a refused message says so, holds up no others, and can be tried again, also after achat was closed')
@@ -34,7 +34,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   gate.sendsToForbid = 1
   await send('better not')
   await failed.getByRole('button', {name: 'Not sent'}).click()
-  await page.getByRole('button', {name: 'Don’t send'}).click()
+  await page.getByRole('dialog').getByRole('button', {name: 'Don’t send'}).click()
   await failed.waitFor({state: 'detached'})
   await page.reload()
   await inConversation(page, 'sent after it').waitFor()

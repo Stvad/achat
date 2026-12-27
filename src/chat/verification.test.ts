@@ -181,6 +181,56 @@ it('goes on when the engine tells of a request before it has answered', async ()
   expect(calls).toEqual(['emoji mine1'])
 })
 
+it.each(['is being called off', 'has been answered'])('goes by its second request, although news of the first comes when that %s', async when => {
+  const {verification, encryption, hear} = await device(NEEDS)
+  const own = (id: string) => hear(id, {phase: 'requested', is_self: true, initiated_by_us: true})
+  await verification.join()
+  let calledOff = () => {}
+  let answer = () => {}
+  encryption.cancelVerification.mockReturnValueOnce(new Promise(resolve => { calledOff = () => resolve(null) }))
+  const again = verification.join()
+  await settle()
+  if (when === 'is being called off') await own('mine1')
+  const {requestVerification} = encryption
+  const ask = requestVerification.getMockImplementation()!
+  requestVerification.mockImplementationOnce(params => new Promise(resolve => { answer = () => resolve(ask(params)) }))
+  calledOff()
+  await settle()
+  await own('mine1')
+  await hear('mine1', EMOJI)
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  answer()
+  await again
+  await hear('mine2', EMOJI)
+  expect(verification.current()).toMatchObject({step: 'compare'})
+  await verification.match()
+  expect(encryption.confirmVerification).toHaveBeenLastCalledWith({user_id: ME, flow_id: 'mine2'})
+})
+
+it('goes by its second request, although news of the first comes before the engine has answered that', async () => {
+  const {verification, encryption, hear} = await device(NEEDS)
+  let answer = () => {}
+  encryption.requestVerification.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve('mine0') }))
+  void verification.join()
+  await settle()
+  const again = verification.join()
+  await hear('mine0', {phase: 'requested', is_self: true, initiated_by_us: true})
+  answer()
+  await again
+  expect(encryption.cancelVerification).toHaveBeenCalledWith(expect.objectContaining({flow_id: 'mine0'}))
+  await hear('mine1', EMOJI)
+  expect(verification.current()).toMatchObject({step: 'compare'})
+})
+
+it('doesn’t take up a request again that was declined', async () => {
+  const {verification, encryption, hearRequest} = await device(NEEDS)
+  await hearRequest('theirs')
+  verification.decline()
+  await verification.join()
+  await hearRequest('theirs')
+  expect([verification.asked(), encryption.acceptVerification.mock.calls.length]).toEqual([null, 0])
+})
+
 it('says so when the others can’t be asked', async () => {
   const {verification, encryption} = await device(NEEDS)
   encryption.requestVerification.mockRejectedValueOnce(new Error('unavailable'))
@@ -219,6 +269,21 @@ it('asks again only after a request that was still on its way is called off', as
   answer('slow')
   await again
   expect(calls).toEqual(['cancel slow', 'request PHONE'])
+})
+
+it('asks again only after everything before is called off, not just the last of it', async () => {
+  const {verification, calls, encryption, hearRequest} = await device(NEEDS)
+  let answer: (id: string) => void = () => {}
+  encryption.requestVerification.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  void verification.join()
+  await settle()
+  await hearRequest('theirs')
+  const again = verification.join()
+  await settle()
+  expect(calls).toEqual(['accept theirs', 'cancel theirs'])
+  answer('slow')
+  await again
+  expect(calls).toEqual(['accept theirs', 'cancel theirs', 'cancel slow', 'request'])
 })
 
 it('lets nothing take the place of emoji that are on the screen', async () => {
@@ -369,4 +434,20 @@ it('doesn’t ask once more if the keys went while the engine refused', async ()
   refuse(REFUSED)
   await expect(started).rejects.toThrow('can’t be asked right now')
   expect(calls).toEqual([])
+})
+
+it('doesn’t take a request that was left for the one that follows it', async () => {
+  const {verification, encryption, hear} = await device(HOLDS)
+  let send!: (id: string) => void
+  encryption.requestVerification.mockReturnValueOnce(new Promise(resolve => { send = resolve }))
+  void verification.start('PHONE')
+  await settle()
+  verification.stop()
+  void verification.start('PHONE')
+  await hear('left', {phase: 'requested', is_self: false, initiated_by_us: true})
+  await hear('left', {phase: 'cancelled', reason: ''})
+  send('left')
+  await settle()
+  await hear('mine1', EMOJI)
+  expect(verification.current()?.step).toBe('compare')
 })

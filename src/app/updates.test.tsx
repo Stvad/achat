@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {useUpdateReady} from './updates'
+import {noteStarted, useUpdateReady} from './updates'
 
 const Notice = () => useUpdateReady() ? 'ready' : 'none'
 const byVite = () => dispatchEvent(new Event('vite:preloadError'))
@@ -46,4 +46,11 @@ it('hears of a missing part from the service worker, which sees those that Vite 
 it('doesn’t take being offline for a new version', async () => {
   expect(await afterMissingPart(async () => { throw new TypeError('Load failed') })).toBe('none')
   expect(await afterMissingPart(pageWith('/assets/index-old.js'))).toBe('none')
+})
+
+it('tells the service worker which version has started', async () => {
+  const active = {postMessage: vi.fn()}
+  vi.stubGlobal('navigator', {serviceWorker: {ready: Promise.resolve({active})}})
+  noteStarted()
+  await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledExactlyOnceWith({started: '/assets/index-old.js'}))
 })

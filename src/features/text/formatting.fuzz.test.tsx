@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import {toOutgoing} from '../../../shared/markdown'
 import {fuzz} from '@/fuzz.testing'
-import {Formatted, mentionsOf} from './Formatted'
+import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
@@ -44,15 +44,32 @@ fuzz('draws nothing of a stranger’s HTML but harmless formatting', 400, fc.pro
   for (const {userId, text} of mentionsOf(html)) expect([userId[0], text !== '']).toEqual(['@', true])
 }))
 
+fuzz('takes nothing for mere words that is drawn as more, such as a list, whatever strangers wrote', 400, fc.property(soup, html => {
+  if (isOnlyWords(html)) expect(draw(html).querySelector('blockquote, div, h1, h2, h3, h4, h5, h6, hr, li, ol, p, pre, table, td, th, tr, ul')).toBeNull()
+}))
+
 // Links whose words are an address, disguised in ways that nobody would see.
-const invisible = fc.constantFrom('', '', '', '\u200B', '\u200D', '\u2060', '\uFE0F', '\u00AD', '\u034F', '<!-- -->', '<b></b>', '<span></span>', '<style>x</style>', '<script>y</script>')
+const invisible = fc.constantFrom('', '', '', '\u200B', '\u200D', '\u2060', '\uFE0F', '\u00AD', '\u034F', '<!-- -->', '<b></b>', '<span></span>', '<style>x</style>', '<script>y</script>', '\u200A', '\u2009', '</a><a href="https://evil.example/">', '\u0335')
 const wrap = fc.constantFrom<(text: string) => string>(text => text, text => `<b>${text}</b>`, text => `<span data-mx-spoiler>${text}</span>`, text => `&#${text.codePointAt(0)};`, text => text.toUpperCase(),
-  text => (/[a-z]/.test(text) ? String.fromCodePoint(text.codePointAt(0)! + 0xFEE0) : text), text => (text === '.' ? '\uFF0E' : text), text => (text === '.' ? '\u3002' : text), text => (text === '.' ? '\u2024' : text))
-const disguised = (address: string) => fc.tuple(...[...address].map(letter => fc.tuple(wrap, invisible).map(([how, after]) => how(letter) + after))).map(all => all.join(''))
+  text => (/[a-z]/.test(text) ? String.fromCodePoint(text.codePointAt(0)! + 0xFEE0) : text))
+/** What Unicode lists as easily taken for a full stop, and full stops of other scripts. */
+const dot = fc.constantFrom(...'.\u2024\uFF0E\uFE52\u3002\uFF61\u0701\u0702\uA60E\u{10A50}\u0660\u06F0\uA4F8\u{1D16D}\u06D4\u2E3C\u2219')
+const disguised = (address: string) => fc.tuple(...[...address].map(letter => fc.tuple(letter === '.' ? fc.oneof(fc.constant('.'), dot) : wrap.map(how => how(letter)), invisible).map(all => all.join('')))).map(all => all.join(''))
 
 fuzz('says where a link goes when its words are another address, however they are written', 300, fc.property(
   disguised('bank.example'), fc.constantFrom('', 'https://', 'Log in at ', 'evil.example ', 'evil.example@', 'https://evil.example@', '\u202E'), fc.constantFrom('', '/login', ' now', '!', '@evil.example'), (address, before, after) => {
     expect(draw(`<a href="https://evil.example/">${before}${address}${after}</a>`).textContent).toMatch(/ \(evil\.example\)$/)
+  }))
+
+// Words that name no address, and the one the link leads to, as people write them.
+const word = fc.constantFrom('words', 'l\u2019eau', 'col\u00B7legi', 'wi-fi', 'rock\u2019n\u2019roll', 'and/or', 'main\u2192prod', '2\u00BD', '20\u00B0C', '1920\u00D71080', '10\u00F72', 'x\u2264y', '\u03C0\u22483', '3\u221A2', 'F\u266Fm', 'Qur\u02BEan', 'Ka\u02BFba', '\u043C\u02B9\u044F', '9:30', '3.5', 'I\u2764\uFE0FNY', 'hi\u{1F600}there', 'wait\u2026what', 'e\u0301te\u0301', 'na\u0308i\u0308ve',
+  'PDF\u043A\u0430', '\u043F\u02BC\u044F\u0442\u044C', 'GitHub\u306EPR', 'GitHub\u3001PR', '\u30B5\u30FC\u30D0\u30FC', '\uD55C\uAD6D\uC5B4', '\u0662\u0660\u0662\u0664', '\u0635\u0628\u0627\u062D\u060C\u0646\u0648\u0631', '\u05E6\u05D4\u05F4\u05DC', '\u0E15\u0E48\u0E32\u0E07\u0E46\u0E19\u0E32', 'x.org', 'https://x.org/a_b.html', 'X.org')
+const edges = fc.constantFrom(['', ''], ['', ''], ['', '.'], ['', ','], ['(', ')'], ['\u201C', '\u201D'], ['\u00AB\u202F', '\u202F\u00BB'], ['', '\u202F!'], ['', '?!'], ['*', '*'])
+
+fuzz('adds nothing to a link with ordinary words, or with the address it leads to', 200, fc.property(
+  fc.array(fc.tuple(word, edges), {minLength: 1, maxLength: 4}), edges, (all, [open, close]) => {
+    const words = all.map(([word, [before, after]]) => before + word + after).join(' ')
+    expect(draw(`${open}<a href="https://x.org/">${words}</a>${close}`).textContent).toBe(open + words + close)
   }))
 
 fuzz('spells out an address with look-alike letters', 50, fc.property(fc.array(fc.constantFrom('b', 'n', '\u0430', '\u043E', '\u0435'), {minLength: 1, maxLength: 6}), letters => {

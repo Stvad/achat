@@ -99,13 +99,63 @@ it('keeps everything in the box when a reply is cancelled after something didn�
   expect(composers.read('a').text).toBe('didn’t send\ntyped since')
 })
 
-it('doesn’t lose a change under way when a swipe starts a reply', () => {
+it('brings a change under way back as that change, when a swipe started a reply', () => {
   const composers = createComposers()
   composers.setText('a', 'my draft')
   composers.start('a', edit)
   composers.setText('a', 'new words')
   composers.start('a', reply)
-  expect(composers.read('a')).toMatchObject({text: 'new words\nmy draft', mode: reply})
+  expect(composers.read('a')).toMatchObject({text: 'my draft', mode: reply})
+  composers.finish('a')
+  expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
+  composers.finish('a')
+  expect(composers.read('a')).toMatchObject({text: 'my draft', mode: null})
+})
+
+it('brings an answer back as that answer, when a message was changed in between', async () => {
+  const composers = createComposers()
+  composers.start('a', reply)
+  composers.setText('a', 'yes')
+  composers.start('a', edit)
+  await composers.send('a', arrives)
+  expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
+})
+
+it('shows what was written for an answer when someone goes back to it from a change', () => {
+  const composers = createComposers()
+  composers.start('a', reply)
+  composers.setText('a', 'yes')
+  composers.start('a', edit)
+  composers.start('a', reply)
+  expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
+  composers.finish('a')
+  expect(composers.read('a'), 'once').toMatchObject({text: 'yes', mode: null})
+})
+
+it('doesn’t send an answer that failed to somebody else, who is being answered by then', async () => {
+  const composers = createComposers()
+  const other = mode('reply', {message: {...message, eventId: '$2'}, label: 'someone else'})
+  composers.start('a', reply)
+  composers.setText('a', 'yes')
+  const failing = composers.send('a', fails)
+  composers.start('a', other)
+  composers.setText('a', 'no')
+  await failing.catch(() => {})
+  expect(composers.read('a')).toMatchObject({text: 'no', mode: other})
+  await composers.send('a', arrives)
+  expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
+})
+
+it('brings back an answer that failed as an answer, once a change to another message is done', async () => {
+  const composers = createComposers()
+  composers.start('a', reply)
+  composers.setText('a', 'yes')
+  const failing = composers.send('a', fails)
+  composers.start('a', edit)
+  await failing.catch(() => {})
+  expect(composers.read('a').text).toBe('old words')
+  composers.finish('a')
+  expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
 })
 
 // From here on: what's there after achat closed at that moment, without a word.
@@ -211,4 +261,15 @@ it('sends from a thread what’s written there, and puts it back there if that f
   await thread.send('a', act)
   expect(act).toHaveBeenCalledWith(expect.objectContaining({body: 'yes'}), null)
   expect([thread.read('a').text, composers.read('a').text]).toEqual(['', 'no'])
+})
+
+it('gives the same drafts in threads until something is written, for all the messages that ask', () => {
+  const composers = createComposers()
+  composers.in('$t').setText('a', 'in a thread')
+  const before = composers.inThreads('a')
+  expect([...before]).toEqual([['$t', 'in a thread']])
+  composers.setText('a', 'not in a thread')
+  expect(composers.inThreads('a')).toBe(before)
+  composers.in('$t').setText('a', 'more')
+  expect([...composers.inThreads('a')]).toEqual([['$t', 'more']])
 })

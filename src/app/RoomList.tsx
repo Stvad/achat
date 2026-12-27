@@ -3,7 +3,7 @@ import type {RoomSummary} from '@/chat/api'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts} from './context'
+import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
@@ -12,6 +12,7 @@ import {roomHref} from './route'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
+import {useLasting} from './useLasting'
 import {When} from './When'
 
 const Badge = ({room}: {room: RoomSummary}) => {
@@ -22,12 +23,17 @@ const Badge = ({room}: {room: RoomSummary}) => {
   return null
 }
 
+/** Everything takes a moment to be sent. */
+const PATIENCE_MS = 5000
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   // Someone may think it was sent, for example if the phone closed achat right then.
   const draft = useDraft(room.id).text.trim()
+  const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
+  const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
+  const waits = useLasting(room.unsent, PATIENCE_MS)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -38,7 +44,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
@@ -50,7 +56,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
 /** Not inside its row: the browser closes a dialog that moves, and rows move whenever a message arrives. */
 const RoomMenu = ({room, onClose}: {room: RoomSummary; onClose: () => void}) => {
   const chat = useChat()
-  const items = pickActions(useFacet(roomMenuFacet), room, chat).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
+  const items = pickActions(useFacet(roomMenuFacet), room, chat)
   return (
     <ActionSheet label="Room options" heading={room.name} onClose={onClose}
       actions={items.map(item => ({id: item.id, label: item.label(room), destructive: item.destructive, run: () => item.run(room, {chat})}))} />
@@ -114,6 +120,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
           ))}
         </div>
       )}
+      {filter?.about && !query.trim() && <a className="about-filter" href={filter.about.href}>{filter.about.label} ›</a>}
       <div className="rooms-area">
         <div className="rooms-scroller">
           <ul className="rooms">

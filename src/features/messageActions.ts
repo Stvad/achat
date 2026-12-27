@@ -15,8 +15,9 @@ export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the te
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
 export const rewrite = ({id, label}: Editing, message: Message, {chat, compose}: Parameters<MessageAction['run']>[1]) => {
-  if (chat.changes.losesFormatting(message) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
-  compose({id, message, label, text: textOf(message), mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []})
+  const mentions = typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []
+  if (chat.changes.losesFormatting(message, mentions) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
+  compose({id, message, label, text: textOf(message), mentions})
 }
 
 const editingOf = (message: Message, chat: ChatApi) => (chat.changes.canEdit(message) ? EDIT : message.caption !== null && chat.changes.canCaption(message) ? EDIT_CAPTION : null)

@@ -1,5 +1,5 @@
 import {vi} from 'vitest'
-import type {ChatApi, OwnExtensionList} from '@/chat/api'
+import type {ChatApi, ExtensionCode, OwnExtensionList} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
@@ -10,8 +10,10 @@ export const createAccount = () => {
   /** Every list the account has had. The newest is the last. */
   const lists: (OwnExtensionList | null)[] = [null]
   const code = new Map<string, string>()
+  /** The code in the messages of a room, by the server's id. */
+  const inRoom = new Map<string, string>()
   const server = {
-    lists, code,
+    lists, code, inRoom,
     online: true,
     /** What happens between a device asking to change the list and that being done. Once. */
     meanwhile: async () => {},
@@ -56,14 +58,25 @@ export const createAccount = () => {
       },
       forget: async hash => void code.delete(hash), dropUnreadable: async () => {},
     },
-  } satisfies Pick<ChatApi, 'ownExtensions' | 'subscribe'>
+    roomExtensions: {
+      load: async (_, {eventId}) => {
+        await Promise.resolve()
+        need()
+        const source = inRoom.get(eventId)
+        if (source === undefined) throw new Error('not there')
+        return {source} as ExtensionCode
+      },
+    } as ChatApi['roomExtensions'],
+  } satisfies Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>
 
   let close = () => {}
   let settled = async () => {}
   /** Until the device in use has done what it could. What was started then still has to load. */
   const settle = async () => {
-    await settled()
-    for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve))
+    for (let i = 0; i < 3; i++) {
+      await settled()
+      await new Promise(resolve => setImmediate(resolve))
+    }
   }
   const createDevice = () => {
     const [stored, kept] = [new Map<string, string>(), new Map<string, string>()]

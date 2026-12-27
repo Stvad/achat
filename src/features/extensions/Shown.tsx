@@ -26,6 +26,7 @@ export const WORDS = {
   missing: 'On, but its code hasn’t arrived on this device yet.',
   on: 'On.',
 }
+export const DANGER = 'It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it.'
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** Words that aren't achat's. */

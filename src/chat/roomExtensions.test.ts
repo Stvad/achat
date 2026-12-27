@@ -71,7 +71,7 @@ it('reads what a room carries once it’s open, and follows what others change',
   expect(fullState, 'which can be megabytes').not.toHaveBeenCalled()
 })
 
-it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [{...pointer('a'), sender: undefined}]])(
+it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [pointer('a b')], [pointer('"'.repeat(20))], [pointer('a'.repeat(65))], [{...pointer('a'), sender: undefined}]])(
   'takes %j from someone else for nothing', async raw => {
     const {extensions, eventsRaw, events} = start()
     eventsRaw.mockResolvedValue([raw])
@@ -225,6 +225,18 @@ it('says so when it was added but can’t be read back', async () => {
   const {extensions, fullState} = start()
   fullState.mockRejectedValue(new Error('offline'))
   await expect(extensions.put(ROOM, {name: 'Links', source: 'x'})).rejects.toThrow('That’s done, but')
+})
+
+it('adds one extension, not two, when someone tries again after an error', async () => {
+  const {extensions, fullState, sendEvent} = start()
+  fullState.mockRejectedValueOnce(new Error('offline'))
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'})).rejects.toThrow('That’s done, but')
+  await extensions.put('!other:x', {name: 'Links', source: 'x'})
+  await extensions.put(ROOM, {name: 'Links', source: 'x'})
+  await extensions.put(ROOM, {name: 'Links', source: 'x'})
+  const [first, , again, another] = (sendEvent.mock.calls as unknown as [{state_key: string}][]).map(([{state_key}]) => state_key)
+  expect(again).toBe(first)
+  expect(another, 'the same code again, on purpose').not.toBe(first)
 })
 
 it('refuses code that’s too long before sending anything', async () => {

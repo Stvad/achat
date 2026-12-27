@@ -3,7 +3,7 @@
 // commit, or the pull request that it came from (docs/decisions/0008-deploying.md). In any doubt it may not.
 //   node scripts/already-checked.mjs <commit before the merge> <the merge>
 // deploy.yml runs this as it is live, so that no change can speak for itself. And it imports
-// nothing of ours: a ✅ in the chat can merge changes to other files, but not to this one.
+// nothing of ours, so that whoever reads a change to another file needn't think of this.
 import {appendFileSync} from 'node:fs'
 
 const OWNER = 'Stvad'
@@ -35,8 +35,10 @@ const findChange = async ({merged, read, readLive}) => {
 
 /** Whether all of these passed at the first try, and one of them was for `event`. That none left anything out
  *  is what the last job of check.yml sees to. */
-const havePassed = ({workflow_runs: runs, total_count: count}, event) =>
-  count === runs.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
+const havePassed = ({workflow_runs: all, total_count: count}, event) => {
+  const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // as it is for a draft
+  return count === all.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
+}
 
 /** Why the checks of the commit itself aren't enough, or null. */
 const findOwn = async ({merged, read}) => {

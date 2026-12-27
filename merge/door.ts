@@ -4,7 +4,7 @@ import type {Database} from '../worker/database'
 import {sha256, toBase64Url, toBytes, type Bytes} from './bytes'
 import {createChallenge, readChallenge, type Action} from './challenge'
 import {readNew, readSigned} from './passkey'
-import {connectStore} from './store'
+import {connectStore, type Device} from './store'
 
 /** What somebody approves: a commit, what merging it changes, and what the pull request says about itself. */
 export type Approved = Omit<Action & {do: 'merge'}, 'do'>
@@ -20,19 +20,27 @@ export interface View {
     title: string
     what: string
     notTested: string
+    /** Whether its description says more than these two. */
+    hasMore: boolean
     files: {path: string; added: number; removed: number}[]
     /** The sensitive parts it changes. Finishes "it changes …". */
     parts: string[]
     /** Why the button can't merge it. */
     problem: string | null
+    /** Its checks still run, so approving it has it merged once they pass. */
+    isRunning: boolean
+    /** That has been done. */
+    isApproved: boolean
   }
 }
+/** The device whose passkey signed it. */
+export type By = Pick<Device, 'id' | 'name'>
 /** The part of achat's Worker that knows about pull requests, and has the key to GitHub. */
 export interface Main {
   /** Asks nobody else, because anyone can open the page. */
   show(pull: number): Promise<{view: View; approve: Approved | null} | null>
-  /** Merges exactly that, or says why not. */
-  merge(approved: Approved, device: string): Promise<string | null>
+  /** Merges exactly that, now or once its checks have passed, or says why not. */
+  merge(approved: Approved, by: By): Promise<string | null>
   /** Says something in the chat, to the owner. `occasion` keeps it from being said twice. */
   tell(occasion: string, words: string): Promise<void>
 }
@@ -95,7 +103,7 @@ const connect = ({page, db, main, now}: Door) => {
     switch (action.do) {
       case 'merge': {
         const {pull, sha, changes, words} = action
-        const why = await main.merge({pull, sha, changes, words}, device.name)
+        const why = await main.merge({pull, sha, changes, words}, {id: device.id, name: device.name})
         return why === null ? {status: 200, body: {}} : problem(409, why)
       }
       case 'devices': return {status: 200, body: await devices(device.id)}

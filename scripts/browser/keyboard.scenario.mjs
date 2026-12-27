@@ -21,7 +21,9 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()
-  await until('the rooms in their order', async () => (await page.locator('.room-name').allTextContents()).slice(0, 3).join() === 'Anchor,Boat,Canoe')
+  // Just after signing in, the list has the rooms before it knows their last messages, and so their order.
+  await until('the rooms in their order', async () => (await page.locator('.rooms .preview').allTextContents()).slice(0, 3).join() === 'welcome to Anchor,welcome to Boat,welcome to Canoe'
+    && !(await page.locator('.rooms time').allTextContents()).includes(''))
 
   const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform)) ? 'Meta' : 'Control'
   const {keyboard} = page
@@ -78,9 +80,23 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await isIn('Boat')
   step('⌘K finds a conversation or a message, and without a word leads back to the one before')
 
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
+  await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
+  await keyboard.down('Enter')
+  const write = page.getByRole('region', {name: 'Join'}).getByRole('button', {name: 'Send a message'})
+  await until('the focus on what would start a chat', () => write.evaluate(element => element === document.activeElement).catch(() => false))
+  for (let i = 0; i < 3; i++) await keyboard.down('Enter')
+  await keyboard.up('Enter')
+  await write.waitFor()
+  assert.equal(await page.getByRole('region', {name: 'Join'}).getByRole('alert').count(), 0)
+  await keyboard.press('Escape')
+  await isIn('Boat')
+  step('holding Enter goes to a person, and doesn’t start a chat with them')
+
   await bob.sendTextMessage(canoe, 'are you there?')
-  await page.locator('.rooms li.unread', {hasText: 'Canoe'}).waitFor()
-  await keyboard.press('Alt+Shift+ArrowUp') // it's above by now
+  await page.locator('.rooms li.unread:first-child', {hasText: 'Canoe'}).waitFor() // it can be unread before it moves up
+  await keyboard.press('Alt+Shift+ArrowUp')
   await isIn('Canoe')
   step('⌥⇧ with an arrow goes to what’s unread')
 
@@ -110,7 +126,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await box.inputValue(), 'so nice')
   await keyboard.press(`${mod}+b`)
   await keyboard.press(`${mod}+z`)
-  assert.equal(await box.inputValue(), 'so nice', 'undo takes it back')
+  // Playwright's WebKit on a Mac undoes everything at once, in a page without achat too.
+  if (process.platform !== 'darwin' || context.browser().browserType().name() !== 'webkit') assert.equal(await box.inputValue(), 'so nice', 'undo takes it back')
   await keyboard.press(`${mod}+a`)
   await keyboard.press('Backspace')
   step('keys make words bold, and undo takes that back')
@@ -133,8 +150,11 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await main.getByRole('button', {name: '🚀 1'}).waitFor()
   await until('the message to have the focus again', async () => /are you there/.test(await focused()))
   assert.equal(await page.getByRole('dialog').count(), 0, 'the Enter that picked it must not open the menu')
-  await keyboard.press('Enter')
+  for (let i = 0; i < 4; i++) await keyboard.down('Enter') // held a moment too long
   await page.getByRole('dialog', {name: 'Message options'}).waitFor()
+  await keyboard.down('Enter')
+  await keyboard.up('Enter')
+  assert.equal(await main.locator('.reactions button').count(), 1, 'holding Enter must not press what’s in the menu')
   await shot('menu', page)
   await keyboard.press('Escape')
   await until('the focus to be back', async () => /are you there/.test(await focused()))
