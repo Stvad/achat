@@ -163,6 +163,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   assert.equal(await back.count(), 0)
   await new Promise(resolve => setTimeout(resolve, 500)) // eslint-disable-line tests/no-waiting -- or it would be the second half of a double tap
   await newest.click()
+  const wentToNewest = Date.now()
   await onScreen(row('meanwhile 11.'))
   await until('the button to go', async () => (await newest.count()) === 0)
   step('after a quote, the button leads back to where you were, and then to the newest message')
@@ -176,6 +177,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await onScreen(row('meanwhile 0.'))
   await back.waitFor()
   await shot('way-back')
+  // On a fast computer all of this takes less than `SECOND_TAP_MS`, and "Back" has come only since then.
+  await until('the next press not to count as a double tap', () => Date.now() - wentToNewest > 400)
   await back.click()
   await until('that quote to be where it was', async () => Math.abs((await nearQuote.boundingBox()).y - loadedFrom) < 2)
   step('also when its original is loaded')
