@@ -4,7 +4,7 @@ import type {RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/gene
 import {fuzz, share} from '@/fuzz.testing'
 import {fakeEngine, item as message} from './engine.testing'
 import {createEngineChat} from './engineChat'
-import {isMessage, messageId, repliesTo, toMessage} from './message'
+import {isLocked, isMessage, messageId, repliesTo, toMessage} from './message'
 import {isShown, toRoom} from './rooms'
 import {placeOf} from './timeline'
 
@@ -222,10 +222,20 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         expect(seen, place).toEqual(await all(fresh))
         const {messages} = seen
         // Beside that a plain reading of the engine's list, for what both could have wrong.
-        const items = feeds.get(place)!.source.list.filter(one => threadId !== null || repliesTo(one) === null)
         const inRoom = feeds.get(roomId as Place)!.source.list
+        const inPlace = feeds.get(place)!.source.list
         /** A deleted message is only shown where a thread begins. The engine often tells only the room that it's gone. */
         const isStart = ({event_id}: TimelineItemView) => event_id !== null && (threadId === null ? inRoom.some(one => repliesTo(one) === event_id && isMessage(one)) : event_id === threadId)
+        // A thread begins with what it's about, also while only the room has that. It stays the same row. But not if the room
+        // knows of a reply, or of something that can't be decrypted, that the thread lacks. The newest may be missing, if the thread
+        // has others already, or if it's one's own and shows there as being sent.
+        const known = inRoom.slice(inRoom.findIndex(isStart) + 1).filter(one => one.event_id !== null && (repliesTo(one) === threadId || isLocked(one)))
+        const has = ({event_id}: TimelineItemView) => inPlace.some(one => one.event_id === event_id)
+        const lacksNewest = known.length > 0 && !has(known.at(-1)!)
+        const mayLack = inPlace.some(({event_id}) => event_id !== null) || (inPlace.length > 0 && known.at(-1)?.is_own)
+        const hasGap = known.slice(0, -1).some(one => !has(one)) || (lacksNewest && !mayLack)
+        const items = threadId === null ? inPlace.filter(one => repliesTo(one) === null)
+          : [...(inPlace.some(isStart) || hasGap ? [] : inRoom.filter(isStart)), ...inPlace].map(one => (isStart(one) ? {...one, id: 'start'} : one))
         const isDeleted = (item: TimelineItemView) => [item, ...(isStart(item) ? inRoom : [])].some(one => one.event_id === item.event_id && one.content.kind === 'redacted')
         /** The two others have the same name, which matters only once both wrote. */
         const isMixedUp = new Set([...inRoom, ...items].flatMap(({sender}) => (sender === ME ? [] : sender))).size > 1

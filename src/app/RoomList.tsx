@@ -2,9 +2,9 @@ import {memo, useLayoutEffect, useMemo, useState} from 'react'
 import type {RoomSummary} from '@/chat/api'
 import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
-import {arrangeRooms} from './arrangeRooms'
+import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
+import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useRoomsWithDrafts, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {roomFiltersFacet, roomListButtonsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
@@ -118,7 +118,13 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const filter = filters.find(({id}) => id === filterId)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
-  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query, filter?.isLast), [rooms, filter, query])
+  const chat = useChat()
+  const drafts = useRoomsWithDrafts()
+  const {main, low} = useMemo(() => {
+    if (query.trim()) return arrangeRooms(rooms, query)
+    const listed = withoutLeftBehind(rooms, ({id}) => id === selected || drafts.has(id) || chat.outbox.failed(id).length > 0)
+    return arrangeRooms(filter ? listed.filter(filter.matches) : listed, '', filter?.isLast)
+  }, [chat, rooms, filter, query, drafts, selected])
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])

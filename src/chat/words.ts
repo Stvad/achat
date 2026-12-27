@@ -1,4 +1,5 @@
 import type {LatestEventKind} from '@/engine/generated/protocol'
+import {PERSON_ID} from './address'
 import type {Message} from './api'
 import {remembered} from './core'
 
@@ -11,6 +12,18 @@ export const parseFormatted = (html: string): HTMLElement => {
   // Pictures in the text are custom emoji, which would have to be loaded. Their names will do.
   body.querySelectorAll('img').forEach(image => image.replaceWith(image.getAttribute('alt') || image.getAttribute('title') || ''))
   return body
+}
+
+/** The person a link stands for, in either of the two ways Matrix writes that. */
+export const mentionedUser = (href: string): string | null => {
+  try {
+    const [, id] = /^https:\/\/matrix\.to\/#\/([^/?]+)/.exec(href) ?? []
+    const [, name] = /^matrix:u\/([^/?]+)/.exec(href) ?? []
+    const user = id ? decodeURIComponent(id) : name ? `@${decodeURIComponent(name)}` : ''
+    return PERSON_ID.test(user) ? user : null
+  } catch {
+    return null
+  }
 }
 
 const ON_ITS_OWN = 'br, p, div, li, blockquote, pre, tr, td, th, hr, h1, h2, h3, h4, h5, h6'

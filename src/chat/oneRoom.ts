@@ -3,7 +3,7 @@ import {handOut, isHandedOut, isKnownPicture} from './handedOut'
 
 /** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
  *  code works for a person's own extension, which has all of it. */
-export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'sendText' | 'media'> & {
+export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'happenings' | 'sendText' | 'media'> & {
   reactions: Pick<ChatApi['reactions'], 'canReact' | 'toggle'>
   people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
 }
@@ -36,6 +36,7 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
     rooms: () => chat.rooms().filter(({id}) => isHere(id)),
     room: id => (isHere(id) ? chat.room(id) : null),
     messages: id => (isHere(id) ? chat.messages(id) : []),
+    happenings: id => (isHere(id) ? chat.happenings(id) : []),
     sendText: here(([id]) => id, chat.sendText),
     media: here(ofMessage, chat.media),
     reactions: {
@@ -67,7 +68,7 @@ type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? ne
  * address needs a tap. Closed is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
  */
 export const ACCESS = {
-  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'message', sendText: 'tap',
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
@@ -85,6 +86,7 @@ export const ACCESS = {
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
   identities: {of: 'open', others: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
   joining: {addressIn: 'open', linkTo: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
+  replaced: {by: 'open', before: 'open'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open',

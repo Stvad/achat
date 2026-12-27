@@ -90,12 +90,33 @@ it('tells somebody who left from somebody who took their name, also in a thread 
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   await vi.waitFor(() => expect(chat.messages('!r:x').map(({senderName}) => senderName)).toEqual(['Bea (@left:x)', 'bea (@new:x)', 'Kim']))
   expect(chat.messages('!r:x')[2].replyTo?.senderName).toBe('Bea (@left:x)')
-  await vi.waitFor(() => expect(chat.threads.in('!r:x', '$1').messages('!r:x').map(({senderName}) => senderName)).toEqual(['Bea (@left:x)']))
-  expect(chat.threads.in('!r:x', '$1').messages('!r:x')[0].replyTo?.senderName, 'quoted from the room').toBe('bea (@new:x)')
+  await vi.waitFor(() => expect(chat.threads.in('!r:x', '$1').messages('!r:x').map(({eventId, senderName}) => [eventId, senderName])).toEqual([['$1', 'Bea (@left:x)'], ['$9', 'Bea (@left:x)']]))
+  expect(chat.threads.in('!r:x', '$1').messages('!r:x')[1].replyTo?.senderName, 'quoted from the room').toBe('bea (@new:x)')
   const [first] = chat.messages('!r:x')
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: item('4', now)}]})
   await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(4))
   expect(chat.messages('!r:x')[0], 'or every row would be drawn again').toBe(first)
+  chat.dispose()
+})
+
+it('shows what a new thread is about at once, without waiting for the server', async () => {
+  const never = () => new Promise(() => {})
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, refreshThread: never, paginate: never,
+      subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 3, items: []} : {subscription: 2, items: [item('1'), item('2')]}),
+      unreadDiagnostics: never,
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  chat.messages('!r:x')
+  await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(2))
+  const thread = chat.threads.in('!r:x', '$1')
+  expect(thread.messages('!r:x').map(({eventId}) => eventId)).toEqual(['$1'])
+  expect(thread.history.hasOlder('!r:x')).toBe(false)
+  expect(await thread.reading.firstUnread('!r:x')).toBeNull()
+  expect(thread.history.isBehind('!r:x'), 'so nothing counts as read yet').toBe(true)
   chat.dispose()
 })
 

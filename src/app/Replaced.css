@@ -1,0 +1,5 @@
+.replaced { display: grid; flex: none; gap: .5rem; max-height: 60vh; overflow-y: auto; padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); font-size: .9rem; overflow-wrap: anywhere; }
+.replaced blockquote { max-height: 8rem; overflow-y: auto; padding: .5rem .75rem; border-radius: 10px; background: var(--bg); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.replaced .primary { justify-self: start; min-width: min(10rem, 100%); }
+.new-room { display: flex; align-items: center; gap: .75rem; }
+.new-room p { display: grid; gap: .1rem; min-width: 0; }

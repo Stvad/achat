@@ -40,6 +40,17 @@ it('gives the engine time to save its login, but ends one that never finishes', 
   expect(terminate).toHaveBeenCalled()
 })
 
+it('passes on that the device has a connection again', () => {
+  const postMessage = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = postMessage
+    terminate = vi.fn()
+  })
+  startEngine()
+  dispatchEvent(new Event('online'))
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({id: 1, request: {kind: 'online'}}, [])
+})
+
 it('keeps what it hears of edits until somebody listens', () => {
   const workers: {onmessage?: (event: object) => void}[] = []
   vi.stubGlobal('Worker', class { constructor() { workers.push(this) } })

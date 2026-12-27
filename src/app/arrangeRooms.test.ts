@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import type {RoomSummary} from '@/chat/api'
-import {arrangeRooms} from './arrangeRooms'
+import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
 
 const room = (name: string, lastActivity: number, over: Partial<RoomSummary> = {}) => ({id: name, name, lastActivity, ...over}) as RoomSummary
 const rooms = [
@@ -24,4 +24,10 @@ it('finds a room by any part of its name wherever it’s kept, names that start 
   const {main, low} = arrangeRooms([room('Family news', 9), room('Newcomers', 1, {lowPriority: true}), room('Work', 5)], ' NEW ')
   expect(names(main)).toEqual(['Newcomers', 'Family news'])
   expect(low).toEqual([])
+})
+
+it('leaves out what was replaced, but not where something is new, or waits unsent', () => {
+  const old = (name: string, over: Partial<RoomSummary> = {}) => room(name, 1, {leftBehind: true, ...over})
+  const all = [room('New', 9), old('Old'), old('Unread', {unread: 1}), old('Mentioned', {mentions: 1}), old('Quiet', {quietNews: true}), old('Marked', {markedUnread: true}), old('Failed', {unsent: 'failed'}), old('Draft')]
+  expect(names(withoutLeftBehind(all, ({id}) => id === 'Draft'))).toEqual(names(all.filter(({id}) => id !== 'Old')))
 })

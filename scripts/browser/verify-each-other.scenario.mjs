@@ -22,7 +22,8 @@ export const run = async world => {
   for (const [client, who] of [[alice, bob], [bob, alice]]) await client.setAccountData('m.direct', {[who.getUserId()]: [direct]})
   await Promise.all([page, other].map(async on => {
     await on.getByRole('button', {name: 'People', exact: true}).click()
-    await on.locator(`a[href*="${encodeURIComponent(direct)}"]`).first().waitFor()
+    // The invitation is there too, and doesn't say yet whose chat it is.
+    await on.locator(`a[href*="${encodeURIComponent(direct)}"]`, {hasNotText: 'You’re invited'}).first().waitFor()
   }))
 
   const asks = [await open(page, bob), await open(other, alice)]

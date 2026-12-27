@@ -13,8 +13,10 @@ const verify = async (alice, bob, roomId) => {
   await mine.startVerification('m.sas.v1')
   await Promise.all([mine, theirs].map(async request => {
     const verifier = await until('the comparison', () => request.verifier)
-    verifier.on('show_sas', sas => void sas.confirm())
-    await verifier.verify()
+    const shown = new Promise(resolve => verifier.on('show_sas', resolve))
+    const verified = verifier.verify()
+    await (verifier.getShowSasCallbacks() ?? await shown).confirm() // they can have been there first
+    await verified
   }))
 }
 
