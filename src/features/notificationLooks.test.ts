@@ -88,6 +88,26 @@ it('keeps what those wanted that can’t say so now, and nothing of others', () 
   expect(now({})).toEqual(now())
 })
 
+it('keeps what one made of another’s wish, whichever of the two doesn’t run', () => {
+  const [calls, hides]: Extension[] = [
+    ({notificationLooksFacet: looks}) => looks.of({id: 'name', look: () => ({title: 'Lake'})}),
+    ({notificationLooksFacet: looks, change}) => change(looks, 'name', one => ({...one, look: () => ({show: 'nothing', title: 'Lake'})})),
+  ]
+  const both = start()
+  both.add('own a', calls)
+  both.add('own b', hides)
+  const {look, looks} = settleLooks(both.looksOf([A]).get(A.id)!)
+  expect(look).toEqual({show: 'nothing', title: 'Lake'})
+  for (const [there, waiting] of [['own a', 'own b'], ['own b', 'own a']]) {
+    const {add, looksOf, state} = start()
+    add(there, there === 'own a' ? calls : hides)
+    state.waiting = [waiting]
+    expect(settleLooks(looksOf([A]).get(A.id)!, looks).look, `without ${waiting}`).toEqual(look)
+    state.waiting = []
+    expect(settleLooks(looksOf([A]).get(A.id)!, looks).look?.show, `${waiting} is off`).toBeUndefined()
+  }
+})
+
 it('is only for a person’s own', () => {
   const guard = createGuard({onlyIn: A.id, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const one = {id: 'one', look: () => null}

@@ -2,12 +2,12 @@ import {askTogether} from '@/app/shortcuts'
 import {notificationLooksFacet, type Contributed, type NotificationLook, type NotificationLooks} from '@/app/extensionPoints'
 import type {RoomSummary} from '@/chat/api'
 
-/** By the key of the extension that wants it. */
+/** By the keys of the extensions that had a hand in it, one per line. */
 export type Looks = Readonly<Record<string, NotificationLook>>
 /** What was said about a room. */
 export interface Said {
   looks: Looks
-  /** Those that may want something, and can't say so now. */
+  /** The keys of those that may want something, and can't say so now. */
   unsaid: readonly string[]
 }
 
@@ -32,14 +32,15 @@ export const createLooks = (points: Pick<Contributed, 'read' | 'broughtBy' | 'wa
     const looks: Record<string, NotificationLook> = {}
     const unsaid: string[] = []
     for (const one of by) {
-      const key = points.broughtBy(one) ?? ''
+      const hands = points.broughtBy(one)
+      const key = hands.join('\n')
       try {
         const look = one.look(room)
-        if (look === undefined) unsaid.push(key)
+        if (look === undefined) unsaid.push(...hands)
         else if (look) looks[key] = together([looks[key] ?? null, look])!
       } catch (error) {
         console.warn(`“${one.id}” couldn’t say how notifications look`, error)
-        unsaid.push(key)
+        unsaid.push(...hands)
       }
     }
     const now = {by, looks, unsaid}
@@ -55,10 +56,10 @@ export const createLooks = (points: Pick<Contributed, 'read' | 'broughtBy' | 'wa
 /** What counts of a room, with what was wanted `before` by those that can't say now whether that has changed. Or a notification
  *  that comes just while achat starts would show what it shouldn't. */
 export const settleLooks = ({looks, unsaid}: Said, before: Looks = {}): {look: NotificationLook | null; looks: Looks} => {
-  const waiting = new Set(unsaid)
-  const keys = [...new Set([...Object.keys(looks), ...waiting])].sort()
+  const isWaiting = (key: string) => key.split('\n').some(hand => unsaid.includes(hand))
+  const keys = [...new Set([...Object.keys(looks), ...Object.keys(before).filter(isWaiting)])].sort()
   const settled = Object.fromEntries(keys.flatMap(key => {
-    const look = together([(waiting.has(key) && before[key]) || null, looks[key] ?? null])
+    const look = together([(isWaiting(key) && before[key]) || null, looks[key] ?? null])
     return look ? [[key, look]] : []
   }))
   return {look: together(Object.values(settled)), looks: settled}

@@ -427,7 +427,7 @@ it('says which of a person’s own that they have on don’t run: all at first, 
   await extensions.own.put({name: 'Two', source: 'better', rooms: [ROOM]}, 'two')
   await settle()
   expect(waiting(extensions)).toEqual([])
-  expect(extensions.contributed.read(textLinksFacet, ROOM).map(extensions.contributed.broughtBy)).toEqual(['own two']) // both have the same id
+  expect(extensions.contributed.read(textLinksFacet, ROOM).map(extensions.contributed.broughtBy)).toEqual([['own two']]) // both have the same id
   const next = start().extensions
   expect([waiting(next), waiting(next, OTHER)], 'they haven’t begun').toEqual([['own one', 'own two'], ['own one']])
   next.connect(chat)

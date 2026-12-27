@@ -68,8 +68,8 @@ export const createLayers = (base: FacetRuntime) => {
   const ownWishes = base.read(wishesFacet)
   /** What a room's extension added or changed, whatever was made of it after that. */
   const ofRooms = new WeakSet<object>()
-  /** What a person's own extension added, and the key of that. */
-  const ofPerson = new WeakMap<object, string>()
+  /** What a person's own extension added, and the keys of all of theirs that had a hand in it. */
+  const ofPerson = new WeakMap<object, readonly string[]>()
 
   const make = ({how, guard, point, tell}: Change, original: Item): Item | null => {
     const say = (error: unknown) => tell(`It couldn’t change “${original.id}”: ${(error as Error | null)?.message ?? String(error)}`)
@@ -116,7 +116,7 @@ export const createLayers = (base: FacetRuntime) => {
       const value = once(change, one.value, makeIt)
       return value ? [value === one.value ? one : {...one, value}] : []
     })
-  const applyTheirs = (kind: Kind) => (all: readonly Contribution[], change: Change) => {
+  const applyTheirs = (kind: Kind) => (all: readonly Contribution[], [change, key]: readonly [Change, string]) => {
     const {which, point, tell} = change
     const may = (item: Item) => mayTouch(point, kind, item)
     const meant = all.filter(({value}) => isMeant(which, value))
@@ -125,8 +125,8 @@ export const createLayers = (base: FacetRuntime) => {
     return apply(all, change, may, (it, original) => {
       const result = make(it, original)
       if (result && (kind === 'room' ? result !== original : ofRooms.has(original))) ofRooms.add(result)
-      const by = ofPerson.get(original)
-      if (result && by !== undefined) ofPerson.set(result, by)
+      const hands = ofPerson.get(original)
+      if (result && result !== original && hands) ofPerson.set(result, [...hands, key])
       return result
     })
   }
@@ -140,10 +140,10 @@ export const createLayers = (base: FacetRuntime) => {
       // All that they add first, so that one can change what another adds.
       const added = those.flatMap(({contributions, key}) => {
         const own = (contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId)
-        own.forEach(({value}) => (kind === 'room' ? ofRooms.add(value) : ofPerson.set(value, key)))
+        own.forEach(({value}) => (kind === 'room' ? ofRooms.add(value) : ofPerson.set(value, [key])))
         return own
       })
-      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(applyTheirs(kind), added.reduce(add(kind), before))
+      return those.flatMap(({changes, key}) => changes.map(change => [change, key] as const)).filter(([{point}]) => point.id === facetId).reduce(applyTheirs(kind), added.reduce(add(kind), before))
     }, ownWishes.filter(({point}) => point.id === facetId).reduce((before, wish) => apply(before, wish, () => true, makeOwn), all))
   }
 
@@ -167,8 +167,8 @@ export const createLayers = (base: FacetRuntime) => {
     isOfRoom: (item: object) => ofRooms.has(item),
     /** Whether they added it, rather than changed something of achat's. */
     isOfPerson: (item: object) => ofPerson.has(item),
-    /** The key of the person's own extension that added it. */
-    broughtBy: (item: object): string | undefined => ofPerson.get(item),
+    /** The keys of the person's own extensions that added and changed it, if they added it. */
+    broughtBy: (item: object): readonly string[] => ofPerson.get(item) ?? [],
     /** Replaces what `key` brought before. */
     set: (key: string, reach: Reach, brought: Brought) => {
       const before = layers.get(key)
