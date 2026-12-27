@@ -204,6 +204,13 @@ describe('having loaded', () => {
     await vi.waitFor(() => expect(chat.ready()).toBe(true))
   })
 
+  it('shows the chats that were kept without waiting for the server', async () => {
+    const {chat, sync, list} = start()
+    sync('syncing')
+    list([{room_id: '!r:x', name: 'Holiday plans'}])
+    await vi.waitFor(() => expect(chat.ready()).toBe(true))
+  })
+
   it('waits for the server when nothing was kept', async () => {
     const {chat, sync, list} = start()
     await Promise.resolve()
@@ -216,8 +223,13 @@ describe('having loaded', () => {
 
   it('doesn’t wait for a list that can’t be had', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const {chat, sync} = start(async () => { throw new Error('no') })
+    const {promise, reject} = Promise.withResolvers<never>()
+    const {chat, sync} = start(() => promise)
     sync('live')
-    await vi.waitFor(() => expect(chat.ready()).toBe(true))
+    const seen: boolean[] = []
+    chat.subscribe(() => seen.push(chat.ready()))
+    await vi.waitFor(() => expect(seen).toContain(false))
+    reject(new Error('no'))
+    await vi.waitFor(() => expect(seen.at(-1), 'and whoever shows it hears of it').toBe(true))
   })
 })
