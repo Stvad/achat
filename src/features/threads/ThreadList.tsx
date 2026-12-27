@@ -59,24 +59,29 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
   const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart)
     .toSorted((a, b) => b.thread.lastAt - a.thread.lastAt), [listed, loaded])
   const drafts = useThreadDrafts(roomId)
-  /** So that what the room says is new or half written can always be found here. */
-  const unlisted = listed ? [...new Set([...news.map(({threadId}) => threadId), ...drafts.keys()])].filter(threadId => !threads.some(({eventId}) => eventId === threadId)) : []
+  /** So that what the room says is new or half written can always be found here. A draft without news has no time, and comes first. */
+  const unlisted = listed ? [...new Map([...[...drafts.keys()].map(threadId => [threadId, Infinity] as const), ...news.map(({threadId, at}) => [threadId, at] as const)])]
+    .filter(([threadId]) => !threads.some(({eventId}) => eventId === threadId)).map(([threadId, at]) => ({threadId, at})) : []
+  const rows = [...unlisted, ...threads.map(start => ({start, at: start.thread.lastAt}))].toSorted((a, b) => (a.at === b.at ? 0 : b.at - a.at))
+  /** Not after a failure: the button tries again. */
+  const looksFurther = unlisted.length > 0 && !!listed?.more && !error
+  useEffect(() => {
+    if (looksFurther && !busy) void showMore()
+  })
   return (
     <div className="thread-list">
-      {failed && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
-      {error && <p className="error pad" role="alert">{error}</p>}
+      {(failed || error) && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
       {!threads.length && !unlisted.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
       <ul>
-        {unlisted.map(threadId => (
-          <li key={threadId}>
-            <a href={threadHref(roomId, threadId)}>
-              <span className="thread-sender">Another thread</span>
-              {news.some(one => one.threadId === threadId) && <span className="badge">New</span>}
-              {drafts.has(threadId) && <span className="thread-about"><b>Draft{drafts.get(threadId) && ':'}</b> {drafts.get(threadId)}</span>}
+        {rows.map(row => ('start' in row ? <ThreadRow key={row.start.eventId} start={row.start} /> : (
+          <li key={row.threadId}>
+            <a href={threadHref(roomId, row.threadId)}>
+              <span className="thread-sender">{looksFurther ? 'Loading…' : 'Another thread'}</span>
+              {news.some(one => one.threadId === row.threadId) && <span className="badge">New</span>}
+              {drafts.has(row.threadId) && <span className="thread-about"><b>Draft{drafts.get(row.threadId) && ':'}</b> {drafts.get(row.threadId)}</span>}
             </a>
           </li>
-        ))}
-        {threads.map(start => <ThreadRow key={start.eventId} start={start} />)}
+        )))}
       </ul>
       {listed?.more && <button className="chip" disabled={busy} onClick={() => void showMore()}>{busy ? 'Loading…' : 'Older threads'}</button>}
     </div>
