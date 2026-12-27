@@ -24,7 +24,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true}))
+const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -32,8 +32,11 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
-      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      encryption: {
+        status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
+        signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
+      },
     }}
   },
 }))
@@ -187,6 +190,30 @@ describe('when syncing gets into trouble', () => {
     expect(engines.length).toBe(before)
   })
 
+  it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
+    'says before signing out what becomes of the messages, if they are backed up: %s', async (backedUp, words) => {
+      account.backedUp = backedUp
+      await open('#/screen/settings')
+      const confirm = vi.fn(() => false)
+      vi.stubGlobal('confirm', confirm)
+      await press('Sign out')
+      await settle()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
+    })
+
+  it('names whose messages go too', async () => {
+    account.backedUp = true
+    account.others = [{account_id: 'a2', user_id: '@ann:x'}]
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    await open('#/screen/settings')
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await press('Sign out')
+    await settle()
+    account.others = []
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/@ann:x was signed in here before, and their messages and keys are deleted too.*\n\nYour messages come back/s))
+  })
+
   it('waits with that until someone has finished recording', async () => {
     await open()
     const {stayOpen} = await import('./stayOpen')
@@ -322,6 +349,8 @@ describe('without Settings open', () => {
     needsTap = false
     await press('Turn on')
     await settle()
+    expect(banners(), 'someone who turned them on sees that it worked').toEqual(['Notifications are on. They also come while achat is closed.'])
+    await press('OK')
     expect(banners()).toEqual([])
   })
 

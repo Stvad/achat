@@ -96,10 +96,11 @@ export const useJump = () => {
     else location.hash = to
   }, [wholeChat, here])
 }
-/** For the room's view: where someone asked to go, and what to call once there. */
+/** For the room's view: where someone asked to go, what to call once there, and to go to a message that's in this
+ *  view for certain. Elsewhere it's `useJump`. */
 export const useJumpTarget = (roomId: string) => {
   const {jumps} = useApp()
-  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done}
+  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done, ask: jumps.ask}
 }
 /** For controls beside the text box that send something themselves: the message being answered, and
  *  what to call once the answer is on its way. What's typed stays. */

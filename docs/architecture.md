@@ -124,7 +124,9 @@ The engine misses changes to this kind of state in a gap in syncing, for example
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
-The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured on a phone.
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
+
+So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
 ### Threads
 
