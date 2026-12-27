@@ -1,7 +1,7 @@
 import type {ChatApi, Message, OutgoingText} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
-import type {NewestEdits} from './newestEdits'
+import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
 import {toOutgoing} from '../../shared/markdown'
 
@@ -29,8 +29,8 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     return sent
   }
   const said = (message: Message): string | null => {
-    const now = item(message)?.content
-    return now ? ('caption' in now ? now.caption : 'body' in now ? now.body : null) : null
+    const now = item(message)
+    return (now && textOf(now)) ?? null
   }
   /** The engine tells whoever the original didn't mention. So what an edit before this one said would be told again. */
   const toEdit = async (message: Message, text: OutgoingText, before: readonly (string | null)[]) => {
@@ -39,14 +39,19 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
     return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
-  const change = async (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
+  const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
     const failed = begin(message, text)
-    await inTurn(message, async now => {
-      await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
-      return text.body
-    }).catch((error: unknown) => {
-      failed()
-      throw error
+    return inTurn(message, async now => {
+      const tooLong = setTimeout(failed, SENT_WITHIN_MS)
+      try {
+        await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
+        return text.body
+      } catch (error) {
+        failed()
+        throw error
+      } finally {
+        clearTimeout(tooLong)
+      }
     })
   }
   return {
