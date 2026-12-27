@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
-import {change} from './shortcuts/place'
+import {replace} from './shortcuts/place'
 
 interface Offer {
   /** The text before the cursor that these are for. */
@@ -12,7 +12,7 @@ interface Offer {
 
 export interface Cursor {
   at: number
-  /** The whole text, if the cursor is there because of typing. Null after undoing something, or moving the cursor. */
+  /** The whole text, if the cursor is there because someone typed a letter. Null after anything else: undoing, moving the cursor, pasting. */
   typed: string | null
 }
 
@@ -23,7 +23,6 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   const suggesters = useFacet(composerSuggestersFacet)
   const {text} = useDraft(roomId)
   const before = text.slice(0, at)
-  const isTyped = typed === text
   const [offer, setOffer] = useState<Offer | null>(null)
   const [marked, setMarked] = useState(0)
 
@@ -35,8 +34,14 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     if (mention) composers.mention(roomId, mention)
     taken.current = before
     const cursor = from + words.length
-    change(box.current!, {text: value.slice(0, from) + words + value.slice(before.length), start: cursor, end: cursor})
+    // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
+    replace(box.current!, from, before.length, words)
+    box.current!.setSelectionRange(cursor, cursor)
   }, [box, composers, roomId])
+
+  /** Not a reason to look again: after Escape, that would offer the same again. */
+  const isTyped = useRef(false)
+  useEffect(() => { isTyped.current = typed === text })
 
   useEffect(() => {
     let stale = false
@@ -45,7 +50,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       for (const {trigger, suggest} of suggesters.toReversed()) {
         const match = trigger.exec(before)
         const all = match ? await suggest(match, roomId, chat).catch(() => []) : []
-        const suggestions = isTyped ? all : all.filter(({atOnce}) => !atOnce)
+        const suggestions = isTyped.current ? all : all.filter(({atOnce}) => !atOnce)
         if (stale || suggestions.length) return match && {before, from: match.index, suggestions}
       }
       return null
@@ -58,7 +63,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       if (whole && document.activeElement === box.current) take(found!, whole)
     })
     return () => { stale = true }
-  }, [chat, roomId, suggesters, before, isTyped, box, take])
+  }, [chat, roomId, suggesters, before, box, take])
 
   // The ones for what was there before would replace the wrong text.
   const current = offer?.before === before ? offer : null

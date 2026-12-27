@@ -32,8 +32,8 @@ it('offers emoji after a colon and two letters', async () => {
   expect((await offers(':tad'))[0]).toEqual({id: '🎉', label: '🎉', detail: ':tada:', text: '🎉'})
   expect(await taking('done :+1')).toBe('done 👍')
   expect(await taking('one\n:tada')).toBe('one\n🎉')
-  for (const before of ['(', '**', '🎉', '❤️', '👍🏽', '🇩🇪']) expect(await taking(`${before}:tada`), before).toBe(`${before}🎉`)
-  for (const text of [':', ':D', ':P', ' :t', ':)']) expect(await offers(text), text).toEqual([])
+  for (const before of ['(', '**', '🎉', '❤️', '👍🏽', '🇩🇪', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿']) expect(await taking(`${before}:tada`), before).toBe(`${before}🎉`)
+  for (const text of [':', ':D', ':P', ' :t', ':)', ':-D', ':-P', ':-o', ':-3', ':--', ':__', ':-/', '| :--', '| :---', 'name?:string', 'f():string']) expect(await offers(text), text).toEqual([])
 })
 
 it.each(['10:30', 'at 10:ta', 'https://tada', 'https://x.org/(:tada', 'https://x.org/🎉:tada', 'localhost:tada', 'std::tada', 'note:tada', 'at 9 :30', 'für:tada', 'x_:tada', ':täda'])('leaves “%s” alone', async text => {
@@ -44,7 +44,8 @@ it.each(['10:30', 'at 10:ta', 'https://tada', 'https://x.org/(:tada', 'https://x
 it('takes a name written to its end by itself', async () => {
   expect(await offers('yes :tada:')).toEqual([{id: '🎉', label: '🎉', detail: ':tada:', text: '🎉', atOnce: true}])
   expect(await taking('no :x:')).toBe('no ❌')
-  for (const text of [':tad:', ':30:', '::tada:', ':tada::', 'a:tada:']) expect(await offers(text), text).toEqual([])
+  for (const before of ['yes!', 'so…', '“', '[', '🎉']) expect(await taking(`${before}:tada:`), before).toBe(`${before}🎉`)
+  for (const text of [':tad:', '| :---:', ':30:', '::tada:', ':tada::', 'a:tada:']) expect(await offers(text), text).toEqual([])
 })
 
 it('leaves code alone', async () => {

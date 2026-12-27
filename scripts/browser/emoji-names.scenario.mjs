@@ -55,12 +55,24 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
     await keyboard.press('Backspace')
     await isWritten('yes :tada:')
     assert.equal(await options.count(), 0)
+    for (let i = 0; i < ':tada:'.length; i++) await keyboard.press('Shift+ArrowLeft')
+    await keyboard.press(`${mod}+b`)
+    await isWritten('yes **:tada:**')
+    await keyboard.press(`${mod}+b`)
+    await isWritten('yes :tada:')
+    await keyboard.press('ArrowRight')
+    await keyboard.type('!')
+    await isWritten('yes :tada:!')
   }
   await box.fill('')
   step('a name written to its end becomes the emoji, and undo takes that back for good')
 
   await box.pressSequentially('`:tada:` and :fire:')
   await isWritten('`:tada:` and 🔥')
+  await box.fill('')
+  await keyboard.type(':tada: :fire: ok :tada:') // as fast as it goes
+  await keyboard.press('Enter')
+  await until('Bob to get the emoji', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === '🎉 🔥 ok 🎉'))
   await box.fill('')
   step('not in code')
 }

@@ -92,11 +92,12 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={({target, nativeEvent}) => {
-          const {inputType} = nativeEvent as InputEvent
+          const {inputType, data} = nativeEvent as InputEvent
           sent.current.typed = true
           composers.setText(roomId, target.value)
           if (inputType === 'historyUndo') suggestions.onUndo(target)
-          setCursor({at: target.selectionStart, typed: inputType === 'insertText' ? target.value : null})
+          const isLetter = inputType === 'insertText' && data?.length === 1 // shortcuts put in whole words that way
+          setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
         }}
         onSelect={({currentTarget: {selectionStart: at}}) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null}))}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />

@@ -17,30 +17,38 @@ const listed = (names: Record<string, string | string[]>) => ({code}: Emoji) => 
 /** Where two emoji have the same name, it's that of the first of these. */
 const SOURCES = [listed(slack), listed(github), ({name}: Emoji) => [spelled(name)]]
 
-const byName = new Map(SOURCES.toReversed().flatMap(names => all.toReversed().flatMap(emoji => names(emoji).map(name => [name, emoji] as const))))
-const namesOf = new Map(all.map(emoji => [emoji, [...new Set(SOURCES.flatMap(names => names(emoji)))].filter(name => byName.get(name) === emoji)]))
+/** Slack has some with `-`, and nobody remembers which. */
+const joined = (name: string) => name.replace(/(?<=\w)-/g, '_')
+
+const byName = new Map(SOURCES.toReversed().flatMap(names => all.toReversed().flatMap(emoji => names(emoji).map(name => [joined(name), emoji] as const))))
+const namesOf = new Map(all.map(emoji => [emoji, [...new Set(SOURCES.flatMap(names => names(emoji).map(joined)))].filter(name => byName.get(name) === emoji)]))
 const byText = new Map(all.map(emoji => [bare(emoji.text), emoji]))
 
-export const emojiNamed = (name: string): string | undefined => byName.get(name.toLowerCase())?.text
+const find = (name: string) => byName.get(joined(name.toLowerCase()))
+export const emojiNamed = (name: string): string | undefined => find(name)?.text
 
-/** For the start of a name, or of a word that says the same. `used` has those used most first. */
+/** For the start of a name, or of a word that says the same. The first is the one that Enter takes. `used` has those used most first. */
 export const findNamed = (query: string, used: readonly string[]): readonly Named[] => {
-  const wanted = query.toLowerCase()
-  const exact = byName.get(wanted)
-  const starts = (name: string) => name.startsWith(wanted)
-  const inWords = (name: string) => `_${name}`.replaceAll('-', '_')
-  const word = inWords(wanted)
-  const hasWord = (name: string) => inWords(name).includes(word)
-  const nameFor = (emoji: Emoji) => {
+  const wanted = joined(query.toLowerCase())
+  const isTime = /^\d+$/.test(wanted)
+  const favourites = used.map(text => byText.get(bare(text)))
+  const others = new Set(findEmoji(wanted.replaceAll('_', ' ')))
+  const found = all.flatMap(emoji => {
     const names = namesOf.get(emoji)!
-    return names.find(name => name === wanted) ?? names.find(starts) ?? names.find(hasWord) ?? names[0]
+    const hasWord = [...names, emoji.words.replaceAll(' ', '_')].some(name => `_${name}_`.includes(`_${wanted}_`))
+    const place = favourites.indexOf(emoji)
+    const starting = names.find(name => name.startsWith(wanted))
+    const later = names.find(name => name.includes(`_${wanted}`))
+    // From what's meant most likely.
+    const rank = [names.includes(wanted), place >= 0 && (hasWord || starting || later), names.some(name => name.startsWith(`${wanted}_`)), starting, later, others.has(emoji)].findIndex(Boolean)
+    if (rank < 0 || (isTime && rank > 0)) return []
+    const name = names.find(name => name === wanted) ?? starting ?? later ?? names[0]
+    // The shortest is the nearest to what's written: “hear” is ❤️ before 😍, which is “heart_eyes”.
+    return [{text: emoji.text, name, order: [rank, place < 0 ? Infinity : place, starting?.length ?? 0]}]
+  })
+  const byOrder = ({order: one}: {order: number[]}, {order: other}: {order: number[]}) => {
+    const at = one.findIndex((value, i) => value !== other[i])
+    return at < 0 ? 0 : one[at] < other[at] ? -1 : 1
   }
-  const has = (test: (name: string) => boolean) => all.filter(emoji => namesOf.get(emoji)!.some(test))
-  /** The shortest is the nearest to what's written: “hear” is ❤️ before 😍, which is “heart_eyes”. */
-  const nearest = has(starts).sort((a, b) => nameFor(a).length - nameFor(b).length)
-  // Digits are mostly a time.
-  const others = /^\d+$/.test(wanted) ? [] : [...nearest, ...has(hasWord), ...findEmoji(wanted.replaceAll(/[_-]/g, ' '))]
-  const matching = new Set(others)
-  const favourites = used.flatMap(text => byText.get(bare(text)) ?? []).filter(emoji => matching.has(emoji))
-  return [...new Set([...(exact ? [exact] : []), ...favourites, ...others])].slice(0, MOST).map(emoji => ({text: emoji.text, name: nameFor(emoji)}))
+  return found.sort(byOrder).slice(0, MOST).map(({text, name}) => ({text, name}))
 }

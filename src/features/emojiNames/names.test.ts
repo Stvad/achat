@@ -5,7 +5,7 @@ const found = (query: string, used: readonly string[] = []) => findNamed(query, 
 
 it('knows the names people have from Slack and GitHub, and the emoji’s own', () => {
   for (const [name, emoji] of [['tada', '🎉'], ['party_popper', '🎉'], ['+1', '👍'], ['thumbsup', '👍'], ['heart', '❤️'], ['x', '❌'], ['100', '💯'],
-    ['thinking', '🤔'], ['thinking_face', '🤔'], ['facepalm', '🤦'], ['face_palm', '🤦'], ['flag-de', '🇩🇪'], ['TADA', '🎉'], ['pinata', '🪅']]) expect(emojiNamed(name), name).toBe(emoji)
+    ['thinking', '🤔'], ['thinking_face', '🤔'], ['facepalm', '🤦'], ['face_palm', '🤦'], ['flag-de', '🇩🇪'], ['flag_ua', '🇺🇦'], ['-1', '👎'], ['TADA', '🎉'], ['pinata', '🪅']]) expect(emojiNamed(name), name).toBe(emoji)
   expect(emojiNamed('tad')).toBeUndefined()
   expect(emojiNamed('constructor')).toBeUndefined()
 })
@@ -23,13 +23,23 @@ it('offers the one with exactly that name first, and says the name that was mean
   expect(found('fire', ['❤️‍🔥']).slice(0, 2)).toEqual(['🔥', '❤️‍🔥'])
 })
 
-it('then those used most, in that order, however they’re found', () => {
-  expect(found('hap', ['😂', '👍', '😄']).slice(0, 2)).toEqual(['😂', '😄'])
+it('then those used most, in that order, with a name that has a word like that, or the whole word among their others', () => {
+  expect(found('lol', ['👍', '😂'])[0]).toBe('😂')
+  expect(found('happy', ['😂', '👍', '😄']).slice(0, 2)).toEqual(['😂', '😄'])
+})
+
+it('then the others, and of those with only another word that starts like that, those used most', () => {
+  expect(found('fi', ['🙏', '🔥'])[0], '🙏 only has “five”').toBe('🔥')
+  expect(found('hoor', ['🎉'])[0]).toBe('🎉')
   expect(found('hear', ['💙', '\u2764']).slice(0, 2)).toEqual(['💙', '❤️'])
   expect(found('wav', ['👋🏽'])[0], 'in whatever tone').toBe('👋')
 })
 
-it('then names that start like that, before those with such a word later, and then other words for it', () => {
+it('then names that start with that word, those that start like that, those with such a word later, and then other words for it', () => {
+  expect(findNamed('no', [])[0].name).toMatch(/^no_/)
+  expect(findNamed('check', [])[0].name).toMatch(/^check_/)
+  expect(found('hea')[0], 'the shortest is the nearest').toBe('❤️')
+  expect(found('flag_d')[0]).toBe('🇩🇪')
   const smiles = found('smil')
   expect(smiles[0]).toBe('😄')
   expect(found('popper')).toEqual(['🎉'])

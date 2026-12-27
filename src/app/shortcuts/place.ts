@@ -6,25 +6,29 @@ import type {Route} from '../route'
 import type {Sheets} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 
+/** Puts words in the place of some others as typing would, so that undo takes it back. */
+export const replace = (box: HTMLTextAreaElement, from: number, to: number, words: string) => {
+  const text = box.value.slice(0, from) + words + box.value.slice(to)
+  box.focus()
+  box.setSelectionRange(from, to)
+  // Deprecated, and still the only thing that undo knows about.
+  const done = document.activeElement === box && (words ? document.execCommand?.('insertText', false, words) : document.execCommand?.('delete'))
+  if (!done || box.value !== text) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  }
+}
+
 /** Changes the text box as typing would, so that undo takes it back. It may be that something else has the focus by now. */
-export const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
+const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
   const before = box.value
   const most = Math.min(before.length, text.length)
   let same = 0
   while (same < most && before[same] === text[same]) same++
   let sameAtEnd = 0
   while (sameAtEnd < most - same && before.at(-1 - sameAtEnd) === text.at(-1 - sameAtEnd)) sameAtEnd++
-  const added = text.slice(same, text.length - sameAtEnd)
-  box.focus()
-  if (text !== before) {
-    box.setSelectionRange(same, before.length - sameAtEnd)
-    // Deprecated, and still the only thing that undo knows about.
-    const done = document.activeElement === box && (added ? document.execCommand?.('insertText', false, added) : document.execCommand?.('delete'))
-    if (!done || box.value !== text) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
-      box.dispatchEvent(new Event('input', {bubbles: true}))
-    }
-  }
+  if (text !== before) replace(box, same, before.length - sameAtEnd, text.slice(same, text.length - sameAtEnd))
+  else box.focus()
   box.setSelectionRange(start, end)
 }
 

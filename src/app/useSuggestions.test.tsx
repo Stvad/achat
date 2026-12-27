@@ -37,10 +37,10 @@ afterEach(async () => {
 })
 
 /** As the browser does it, with the cursor after `before`. */
-const change = (before: string, after = '', inputType = 'insertText') => act(async () => {
+const change = (before: string, after = '', inputType = 'insertText', data = before.at(-1)) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), before + after)
   box().setSelectionRange(before.length, before.length)
-  box().dispatchEvent(new InputEvent('input', {bubbles: true, inputType}))
+  box().dispatchEvent(new InputEvent('input', {bubbles: true, inputType, data}))
 })
 const press = (key: string) => act(async () => void box().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})))
 
@@ -54,6 +54,19 @@ it('takes what’s to be taken at once, and goes on writing after it', async () 
 it.each(['historyUndo', 'deleteContentBackward', 'insertFromPaste'])('doesn’t after %s, and offers nothing instead', async inputType => {
   await change('a :party:', '', inputType)
   expect(box().value).toBe('a :party:')
+  expect(options()).toEqual([])
+})
+
+it('doesn’t after a shortcut put it there, such as the one that takes away the marks of bold words', async () => {
+  await change('a :party:', '', 'insertText', ':party:')
+  expect(box().value).toBe('a :party:')
+})
+
+it('stays away after Escape until something else is written', async () => {
+  await change('hey @', 'you')
+  await press('Escape')
+  expect(options()).toEqual([])
+  await change('hey @', 'ou', 'deleteContentForward')
   expect(options()).toEqual([])
 })
 
