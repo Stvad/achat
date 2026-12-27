@@ -1,4 +1,5 @@
 import type {SheetAction} from './ActionSheet'
+import type {ComposerMode} from './composers'
 import {useChat, useComposers, useFacet, useRoomFacet, useSheets} from './context'
 import type {Message} from '@/chat/api'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
@@ -48,10 +49,12 @@ export const useMeans = (): (() => Means['app']) => {
   return () => whileHere({open: openByTap}, sheets)
 }
 const useMeansIn = (roomId: string): (() => Means['openRoom']) => {
-  const [composers, meansNow] = [useComposers(), useMeans()]
+  const [composers, sheets] = [useComposers(), useSheets()]
   return () => {
     const box = textBoxIn(conversationAt(null))
-    return {...meansNow(), compose: mode => composers.start(roomId, mode), write: words => writeIn(box, words, composers, roomId)}
+    return whileHere({
+      open: openByTap, compose: (mode: ComposerMode) => composers.start(roomId, mode), write: (words: string) => writeIn(box, words, composers, roomId),
+    }, sheets)
   }
 }
 /** For an action on this message. */

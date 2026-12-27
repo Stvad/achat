@@ -108,24 +108,22 @@ export const Jump = ({close}: {close: () => void}) => {
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || event.metaKey || event.ctrlKey || event.altKey) return
     const all = choices()
-    const at = all.indexOf(document.activeElement as HTMLElement)
+    const isInBox = !all.includes(document.activeElement as HTMLElement)
     const move = {ArrowDown: 1, ArrowUp: -1}[event.key]
-    /** What Enter takes from the text box. */
+    /** What Enter takes from the text box, which stands for it: the arrows go on from there, up to those that Enter leaves out. */
     const first = all.find(choice => !choice.dataset.asks)
-    /** Then the box stands for it, and the arrow goes on from there. */
-    const isOnTop = first !== undefined && first === all[0]
     if (move) {
       event.preventDefault()
-      const next = Math.min((at < 0 && isOnTop ? 0 : at) + move, all.length - 1)
-      if (next < 0 || (isOnTop && next === 0)) box.current!.focus()
-      else all[next].focus()
-    } else if (event.key === 'Enter' && at < 0) {
+      const places = first ? all.map(choice => (choice === first ? box.current! : choice)) : [box.current!, ...all]
+      const at = isInBox || document.activeElement === first ? places.indexOf(box.current!) : places.indexOf(document.activeElement as HTMLElement)
+      places[Math.max(0, Math.min(at + move, places.length - 1))].focus()
+    } else if (event.key === 'Enter' && isInBox) {
       event.preventDefault()
       const action = [...usual, ...mineUsual].find(one => first?.dataset.action === keyOf(one.action))
       // A click that code makes isn't the person's, and an extension could send nothing.
       if (action) pick(action, event.nativeEvent)
       else first?.click()
-    } else if (event.key.length === 1 && event.key !== ' ' && at >= 0) box.current!.focus() // what's typed goes there
+    } else if (event.key.length === 1 && event.key !== ' ' && !isInBox) box.current!.focus() // what's typed goes there
   }
   return (
     <div className="jump" onKeyDown={onKeyDown} onClickCapture={event => {
