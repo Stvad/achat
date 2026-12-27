@@ -108,7 +108,11 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
         setOpening(now => ({...now, searching: false, unreadFrom: id,
           view: now.view === 'theirs' ? 'theirs' : atLine && now.unreadFrom !== id ? 'onward' : 'ahead'}))
       }
-    }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
+    }, () => {
+      if (stale) return
+      // It can work once there's a connection. Otherwise nobody knows any more where to begin.
+      change(behind ? {showing: true} : {showing: true, searching: false, unreadFrom: null})
+    })
     return () => { stale = true }
     // Also again if it isn't done when the news has come: it began with what had been read before.
   }, [chat, roomId, scroller, searching, search, behind, change])

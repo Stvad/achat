@@ -196,3 +196,16 @@ it('counts it once more when it’s marked from the same message again', async (
   await touch()
   expect(readUpTo()).toEqual(['$207'])
 })
+
+it.each([true, false])('counts nothing from where it began before, while it looks for where a new mark begins, or if that fails (found: %s)', async isFound => {
+  layOut()
+  await open() // with the line at $200
+  await touch()
+  const slow = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValueOnce(slow.promise)
+  await mark()
+  await touch()
+  expect(readUpTo()).toEqual([])
+  await act(async () => (isFound ? slow.resolve('$100') : slow.reject(new Error('offline'))))
+  expect(readUpTo()).toEqual(isFound ? ['$207'] : [])
+})
