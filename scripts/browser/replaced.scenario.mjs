@@ -115,6 +115,22 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await row(/Garden.*This chat is closed/s).waitFor()
   step('files that were picked go along, and a room that only one side speaks of stays in the list')
 
+  // Whoever closes a room can name one that only looks like it.
+  const cellar = await both('Cellar')
+  await toList()
+  await row(/Cellar/).click()
+  await messageBox.fill('only for you')
+  const lookalike = await roomFor(null, {name: 'Cellar', invite: [aliceId]})
+  await close(bob, cellar, lookalike)
+  await notice.getByRole('button', {name: 'Join'}).click()
+  await notice.getByText('it doesn’t say that it belongs to this one').waitFor()
+  await notice.getByText('only for you').waitFor()
+  assert.ok(page.url().endsWith(encodeURIComponent(cellar)), 'nobody goes there by themselves')
+  await notice.getByRole('button', {name: 'Open'}).click()
+  await messageBox.waitFor()
+  assert.equal(await messageBox.inputValue(), 'only for you')
+  step('joining a room that doesn’t say it belongs to this one warns before anything goes there')
+
   // Without the old room's people in it, the server says who is let in only when asked to join.
   const lake = await both('Lake house')
   const {event_id: start} = await bob.sendTextMessage(lake, 'who brings the boat?')

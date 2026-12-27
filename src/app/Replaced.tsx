@@ -108,10 +108,10 @@ export const Replaced = ({roomId}: {roomId: string}) => {
   const isInvited = useChatData(chat => !!replaced?.next && chat.room(replaced.next.address)?.invited === true, [replaced?.next?.address])
   const nextRoom = useChatData(chat => (replaced?.next && replaced.joined ? chat.room(replaced.next.address) : null), [replaced])
   const goOn = useGoOn(roomId)
-  /** What someone joined from here. It's opened only once it's in the list: until then, and with a space for good, there's no
-   *  text box that what waits here could go to. */
+  /** What someone joined from here. It opens by itself only once it's in the list: until then, and with a space for good, there's
+   *  no text box that what waits here could go to. And only if it says that it belongs to this one, or nobody would see the warning. */
   const [joinedNow, setJoinedNow] = useState<string | null>(null)
-  const isThere = !!replaced?.joined && replaced.next?.address === joinedNow
+  const isThere = !!replaced?.joined && replaced.confirmed === true && replaced.next?.address === joinedNow
   const open = useEffectEvent(() => goOn(joinedNow!))
   useEffect(() => { if (isThere) open() }, [isThere])
   const settled = useSettled<HTMLElement>()
@@ -125,7 +125,7 @@ export const Replaced = ({roomId}: {roomId: string}) => {
       <Unsent roomId={roomId} goesAlong={!!next && (joined || here === null)} />
       {next && joined && confirmed === false && <p>You’re in the new room already, but it doesn’t say that it belongs to this one. If that surprises you, ask first.</p>}
       {next && nextRoom && <Which id={next.address} name={nextRoom.name} picture={nextRoom.picture} encrypted={nextRoom.encrypted} />}
-      {next && (joined ? <button key={next.address} className="primary" onClick={() => goOn(next.address)}>Open</button>
+      {next && (joined ? confirmed === null ? <p key="asking" className="quiet">Looking…</p> : <button key={next.address} className="primary" onClick={() => goOn(next.address)}>Open</button>
         // Beside a thread, or behind it, the room says all of this.
         : here !== null ? <a href={roomHref(roomId)}>See where</a>
           : <NewRoom key={`${next.address} ${isInvited}`} next={next} onJoined={() => setJoinedNow(next.address)} />)}

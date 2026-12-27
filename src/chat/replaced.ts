@@ -30,14 +30,16 @@ const lookedUp = <Answer,>(look: (roomId: string, before: Answer | null | undefi
     known.set(id, now)
     const ask = (triesLeft: number) => {
       if (known.get(id) !== now) return
-      look(id, now.answer).then(found => {
+      const learn = (found: Answer | null) => {
         const answer = found ?? now.answer ?? null
         if (known.get(id) !== now || JSON.stringify(answer) === JSON.stringify(now.answer)) return
         now.answer = answer
         changed()
-      }).catch(error => {
-        if (triesLeft > 1) setTimeout(ask, AGAIN_MS, triesLeft - 1)
-        else console.warn('Where a closed room goes on couldn’t be read', error)
+      }
+      look(id, now.answer).then(learn, error => {
+        if (triesLeft > 1) return void setTimeout(ask, AGAIN_MS, triesLeft - 1)
+        console.warn('Where a closed room goes on couldn’t be read', error)
+        learn(null) // so nothing waits for it, and what isn't confirmed is warned of
       })
     }
     ask(TRIES)

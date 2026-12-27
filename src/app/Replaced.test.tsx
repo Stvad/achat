@@ -37,11 +37,11 @@ const CLOSED: Replacement = {next: NEXT, by: BEA, joined: false, confirmed: fals
 const FOUND: RoomPreview = {id: '!new', name: 'Garden 2', topic: '', picture: null, people: 3, encrypted: true, space: false, access: 'open'}
 const NEW = {id: '!new', name: 'Garden 2', picture: null, encrypted: true, invited: false}
 /** `arrives` is whether the new room is in the list once it was joined. */
-const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new', arrives = true, room = NEW, isLive = {now: true}}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>; arrives?: boolean; room?: typeof NEW; isLive?: {now: boolean}} = {}) => {
+const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new', arrives = true, room = NEW, isLive = {now: true}, confirmed = true}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>; arrives?: boolean; room?: typeof NEW; isLive?: {now: boolean}; confirmed?: boolean | null} = {}) => {
   let [version, now] = [0, closed]
   const listeners = new Set<() => void>()
-  const come = () => act(async () => {
-    now = {...closed!, joined: true}
+  const come = (isConfirmed: boolean | null = confirmed) => act(async () => {
+    now = {...closed!, joined: true, confirmed: isConfirmed}
     version++
     listeners.forEach(listener => listener())
   })
@@ -159,4 +159,23 @@ it('looks again where it leads once there’s a connection', async () => {
 it('warns that the new room doesn’t belong to this one only once that’s known', async () => {
   await show({...CLOSED, joined: true, confirmed: null})
   expect(page.textContent).not.toContain('doesn’t say that it belongs')
+})
+
+it('doesn’t go by itself to a room that doesn’t say it belongs to this one, but warns first', async () => {
+  const {press, come, composers, carry} = await show(CLOSED, {confirmed: null})
+  await press('Join')
+  expect([isLeft(), button('Open')], 'not known yet').toEqual([false, undefined])
+  await come(false)
+  expect(isLeft()).toBe(false)
+  expect(page.textContent).toContain('doesn’t say that it belongs')
+  expect([composers.read('!old').text, composers.read('!new').text, carry.mock.calls.length]).toEqual(['half a thought', '', 0])
+  await press('Open')
+  expect([isLeft(), composers.read('!new').text]).toEqual([true, 'half a thought'])
+})
+
+it('goes there once it says so, also if that takes a moment', async () => {
+  const {press, come, composers} = await show(CLOSED, {confirmed: null})
+  await press('Join')
+  await come(true)
+  expect([isLeft(), composers.read('!new').text]).toEqual([true, 'half a thought'])
 })

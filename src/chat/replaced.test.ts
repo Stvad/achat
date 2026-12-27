@@ -169,3 +169,12 @@ it('keeps the name of who closed it when that can’t be looked up any more', as
   await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({next: {address: '!newer'}, by: {name: 'Bea'}}))
   chat.dispose()
 })
+
+it('counts a new room as unconfirmed when it can’t be read at all', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const room_state = {eventsRaw: async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}], event: async () => { throw new Error('broken') }}
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: false}), 4000)
+  chat.dispose()
+  vi.restoreAllMocks()
+})
