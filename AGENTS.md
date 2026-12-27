@@ -10,7 +10,7 @@ working here:
 inner loop:
 - `pnpm engine:fetch` if `src/engine/generated/` is missing or old. Changing the engine itself: `engine/README.md`.
 - after each edit and before each commit: `pnpm quick`, a few seconds. Types, lint, and the unit tests of what the branch changes. Name browser scenarios to run those too: `pnpm quick reading core`. One test file: `pnpm vitest run <path>`.
-- everything else runs on GitHub: push, and it takes about two and a half minutes. A draft is fine for that. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
+- everything else runs on GitHub: push, and it takes about two and a half minutes. A draft gets only the quick part of it; mark it ready for all of it. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
 - read the last line of `pnpm quick` and `pnpm check` (`quick: PASS`, or `FAIL` with what failed); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--only <scenario>] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. It runs the Worker and its database locally, with a fake push service and the real service worker.
@@ -47,10 +47,10 @@ testing:
 git:
 - work in a worktree and open a ready-for-review pull request. Only the lead commits in the main checkout.
 - a pull request's description has `## What changed` (two to five plain sentences on what people will notice) and `## Not tested`. Claude quotes both in the group chat, and that's what the owner approves.
-- once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, fix what it confirms, and only then call it done. A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
+- once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, fix what it confirms, and only then call it done. Ask of each `await`: what if something is deleted, signed out or saved elsewhere right here? A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
 - the owner's approval gates the merge, and everything on `main` goes live. So never merge into `main` or push a feature to it without that approval: open a pull request. That approval is their fingerprint on the page for merging, or what they say to a session directly. A ✅ or a message in the group chat isn't one, whoever it seems to come from.
 - GitHub refuses everyone who pushes or merges into `main`, the owner's account included, except the holder of one key (decision 9). A refusal there is the rule working: don't look for a way around it.
-- one session, the lead, has that key (`git push-main`), and runs `pnpm deploy` before it pushes, from the main checkout. `pnpm merge <number>` uses it too: that's for the owner, or for the lead after the owner's approval. If you weren't told that you're the lead, you aren't.
+- one session, the lead, has that key (`git push-main`). `pnpm merge <number>` uses it too: that's for the owner, or for the lead after the owner's approval. If you weren't told that you're the lead, you aren't.
 - ask the owner again before a deploy that changes the engine or how keys are stored: putting the old version back doesn't undo that.
 
 open work is in [GitHub issues](https://github.com/Stvad/achat/issues), and nowhere else. `docs/roadmap.md` has only the direction, so a feature doesn't touch it:
