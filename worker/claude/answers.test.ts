@@ -204,6 +204,7 @@ describe('nothing starts', () => {
     pass(1)
     await leave()
     await nothing(() => add(OWNER, 'thanks'))
+    expect(world.last().body).toContain(HINT)
   })
 
   it.each<[string, () => Promise<unknown>]>([
