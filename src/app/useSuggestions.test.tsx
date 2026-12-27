@@ -33,15 +33,23 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   page.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
+/** By then, what's taken at once has been. */
+const later = () => new Promise<void>(resolve => setTimeout(resolve))
+
 /** As the browser does it, with the cursor after `before`. */
-const change = (before: string, after = '', inputType = 'insertText', data = before.at(-1)) => act(async () => {
+const input = (before: string, after = '', inputType = 'insertText', data = before.at(-1)) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), before + after)
   box().setSelectionRange(before.length, before.length)
   box().dispatchEvent(new InputEvent('input', {bubbles: true, inputType, data}))
 })
+const change = async (...written: Parameters<typeof input>) => {
+  await input(...written)
+  await act(later)
+}
 const press = (key: string) => act(async () => void box().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})))
 
 it('takes what’s to be taken at once, and goes on writing after it', async () => {
@@ -49,6 +57,24 @@ it('takes what’s to be taken at once, and goes on writing after it', async () 
   expect(box().value).toBe('a PARTY z')
   expect(box().selectionStart).toBe('a PARTY'.length)
   expect(options()).toEqual([])
+})
+
+it('does it also for someone who types on at once, and leaves the cursor where they are', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: b')
+  expect(box().value).toBe('a :party: b')
+  await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY b')
+  expect(box().selectionStart).toBe('a PARTY b'.length)
+})
+
+it('doesn’t once the text is gone, for example sent', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await act(async () => composers.setText('a', 'z'))
+  await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('z')
 })
 
 it.each(['historyUndo', 'deleteContentBackward', 'insertFromPaste'])('doesn’t after %s, and offers nothing instead', async inputType => {
@@ -107,7 +133,10 @@ it.each([
   await change('a :party:')
   await goOn()
   const {value} = box()
-  await act(async () => resolve([{...PARTY, atOnce: true}]))
+  await act(async () => {
+    resolve([{...PARTY, atOnce: true}])
+    await later()
+  })
   expect(box().value).toBe(value)
   expect(value).toContain(':party:')
 })

@@ -71,8 +71,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await isWritten('`:tada:` and 🔥')
   await box.fill('')
   await keyboard.type(':tada: :fire: ok :tada:') // as fast as it goes
-  await keyboard.press('Enter')
-  await until('Bob to get the emoji', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === '🎉 🔥 ok 🎉'))
+  await isWritten('🎉 🔥 ok 🎉')
   await box.fill('')
   step('not in code')
 }

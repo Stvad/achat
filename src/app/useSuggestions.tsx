@@ -29,14 +29,13 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
   const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
-    const {value} = box.current!
-    if (!value.startsWith(before)) return
+    if (!box.current?.value.startsWith(before)) return
     if (mention) composers.mention(roomId, mention)
     taken.current = before
-    const cursor = from + words.length
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
-    replace(box.current!, from, before.length, words)
-    box.current!.setSelectionRange(cursor, cursor)
+    const cursor = Math.max(box.current.selectionStart - before.length, 0) + from + words.length // someone can have typed on
+    replace(box.current, from, before.length, words)
+    box.current.setSelectionRange(cursor, cursor)
   }, [box, composers, roomId])
 
   /** Not a reason to look again: after Escape, that would offer the same again. */
@@ -60,7 +59,8 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       const whole = found?.suggestions.find(({atOnce}) => atOnce)
       setMarked(0)
       setOffer(whole ? null : found)
-      if (whole && document.activeElement === box.current) take(found!, whole)
+      // Not while the browser is still busy with the letter: in Safari, undo would then take back everything that was typed.
+      if (whole) setTimeout(() => { if (document.activeElement === box.current) take(found!, whole) })
     })
     return () => { stale = true }
   }, [chat, roomId, suggesters, before, box, take])
