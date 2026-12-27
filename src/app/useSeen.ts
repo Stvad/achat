@@ -86,6 +86,8 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   }, [isHeld])
   /** What `position` said before the last answer. */
   const answeredFor = useRef<string | null>(null)
+  /** What was here when it was asked for the first time. */
+  const atFirst = useRef<readonly Message[] | null>(null)
   /** Since when nobody can say, though there's a connection. Without one, nothing that's held back could be told either. */
   const refusedSince = useRef<number | null>(null)
   useEffect(() => {
@@ -96,7 +98,11 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       if (read) tracker.set({...tracker.get(), read})
       latest.current() // what this lets go is told at once, because they may leave
     }
+    // An answer is about the time of the question. What has come since is unread, though nothing asks again as long as the
+    // position stays the same.
     const ask = async () => {
+      const before = chat.messages(roomId)
+      atFirst.current ??= before
       const position = await chat.reading.position(roomId).catch(() => null)
       if (stale) return
       const [now, seen] = [chat.messages(roomId), tracker.get()]
@@ -104,8 +110,10 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       if (isStillTrue) return
       await chat.reading.firstUnread(roomId).then(from => {
         if (stale) return
-        [refusedSince.current, answeredFor.current] = [null, position]
-        learn(readBefore(chat.messages(roomId), from))
+        const read = readBefore(from === null ? before : chat.messages(roomId), from)
+        refusedSince.current = null
+        answeredFor.current = read && position
+        learn(read)
       }, refused)
     }
     const refused = () => {
@@ -116,7 +124,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       const isOver = refusedSince.current !== null && Date.now() - refusedSince.current >= GIVE_UP_MS
       if (!isOver) timer = setTimeout(() => void ask(), ASK_AGAIN_MS)
       // What was known goes on being right, or too careful, also what the conversation opened at.
-      if (!seen.read) learn(unreadFrom !== null || isOver ? readBefore(now, unreadFrom) : null)
+      if (!seen.read) learn(unreadFrom !== null ? readBefore(now, unreadFrom) : isOver ? readBefore(atFirst.current!, null) : null)
       // If it's before all that's here, all of that is unread.
       else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
     }

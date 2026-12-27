@@ -1,6 +1,6 @@
 import {act, useEffect, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -398,6 +398,76 @@ it('doesn’t go on asking when nothing is held back', async () => {
   const before = positions
   await wait(10 * ASK_AGAIN_MS)
   expect(positions).toBe(before)
+})
+
+describe('what comes while achat finds out how far was read', () => {
+  it('stays new, though the answer was that nothing is unread', async () => {
+    position = 'here'
+    await open(lines(100))
+    await scrollBy(-2000)
+    const late = Promise.withResolvers<null>()
+    vi.spyOn(chat.reading, 'firstUnread').mockReturnValueOnce(late.promise)
+    ;[position, unread] = ['further', 1]
+    await load(messages)
+    messages = lines(131, [100]) // and the page hasn't heard of it yet
+    await act(async () => late.resolve(null))
+    await load(messages)
+    expect(shown()).toEqual(['@', '↓31'])
+    told = []
+    await press('↓')
+    expect(shown()).toEqual(['@'])
+    expect(told.filter(upTo => upTo !== '$99')).toEqual([])
+  })
+
+  it('stays new when the list has started over meanwhile, without all of it', async () => {
+    position = 'here'
+    await open(lines(100))
+    const late = Promise.withResolvers<null>()
+    vi.spyOn(chat.reading, 'firstUnread').mockReturnValueOnce(late.promise)
+    ;[position, unread, told] = ['further', 1, []]
+    await load(messages)
+    messages = lines(231, [150]).slice(200)
+    await act(async () => late.resolve(null))
+    expect(told).toEqual([])
+    messages = lines(231, [150]) // what the next search loads
+    await load(messages)
+    await pause()
+    expect(shown()).toEqual(['@'])
+    expect(told).not.toContain(true)
+  })
+
+  it('stays new when nobody can say it in the end', async () => {
+    ;[isOffline, jumpsTo] = [true, 5]
+    await open(lines(100))
+    await wait(ASK_AGAIN_MS)
+    await load(lines(131, [100]))
+    await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+    expect(shown()[0]).toBe('@')
+  })
+
+  it('has it asked again when the first unread message was deleted meanwhile', async () => {
+    ;[unreadFrom, position] = ['$20', 'here']
+    await open(lines(100, [60]))
+    await press('↓')
+    ;[unreadFrom, position] = ['$gone', 'further']
+    await wait(ASK_AGAIN_MS)
+    expect(shown()).toEqual(['@'])
+    unreadFrom = '$61'
+    await wait(ASK_AGAIN_MS)
+    expect(shown()).toEqual([])
+  })
+
+  it('isn’t read at the end before it’s drawn', async () => {
+    await open(lines(100))
+    told = []
+    messages = lines(131, [100])
+    await pause()
+    expect(told).not.toContain(true)
+    await load(messages)
+    await pause()
+    expect(shown()).toEqual(['@'])
+    expect(told).not.toContain(true)
+  })
 })
 
 it('ignores an answer that’s older than the last question', async () => {
