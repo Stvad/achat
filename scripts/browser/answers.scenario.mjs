@@ -67,6 +67,8 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await row.getByLabel('1 unread').waitFor()
   await bob.sendTextMessage(roomId, 'when are you back?')
   await until('the third answer', () => answers().length === 3)
+  await row.getByText('You (extension): at six').waitFor()
+  await shot('listed')
   await row.getByLabel('2 unread').waitFor()
   await sendInThread(bob, roomId, other, 'or tomorrow?')
   await until('the fourth answer', () => answers().length === 4)

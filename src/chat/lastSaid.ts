@@ -1,6 +1,7 @@
 import type {LatestEventView, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
-import {remembered, type ChatCore} from './core'
+import {nameIn} from './answers'
+import {fields, remembered, type ChatCore} from './core'
 import {loadBackTo} from './history'
 import {isInPassing} from './message'
 import {nameOf} from './names'
@@ -23,8 +24,9 @@ interface Said {
 interface Found {
   /** The engine's view of the room that this was found out for, a new one whenever anything in it changes. */
   view: RoomListItemView
+  /** Or an answer of an extension, which the engine doesn't tell from what somebody wrote. */
   isStep: boolean
-  /** The last thing said, which is the latest message itself unless that's a step. Null if it couldn't be found. */
+  /** The last thing said, which is the latest message itself unless that's a step in passing. Null if it couldn't be found. */
   said: Said | null
 }
 
@@ -42,7 +44,7 @@ export const readRaw = (event: unknown, me: string) => {
   const isEdit = related === 'm.replace'
   const isStep = msgtype === 'm.notice' && related === 'm.thread' && sender !== me
   return {
-    id: String(id), sender, at: Number(at) || 0, isStep,
+    id: String(id), sender, at: Number(at) || 0, isStep, byExtension: nameIn(fields(content)) !== null,
     edits: isEdit ? about : null,
     isSaid: !isStep && !isEdit && typeof msgtype === 'string' && msgtype !== 'm.key.verification.request',
   }
@@ -65,7 +67,7 @@ const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'b
 }
 
 /** The engine has no text for a call, for example. */
-const canBeStep = ({own, kind, body}: LatestEventView) => !own && kind === 'text' && body !== ''
+const canBeStep = ({kind, body}: LatestEventView) => kind === 'text' && body !== ''
 
 const shownIn = ({preview, lastActivity}: RoomSummary): Shown => ({preview, lastActivity})
 const withShown = remembered((room: RoomSummary) => remembered((shown: Shown): RoomSummary => ({...room, ...shown})))
@@ -100,10 +102,10 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     if (!item) throw new Error('The message couldn’t be loaded')
     return item
   }
-  const toSaid = (item: TimelineItemView, withNames: boolean, id = item.event_id!, at = item.timestamp): Said | null => {
+  const toSaid = (item: TimelineItemView, withNames: boolean, id = item.event_id!, at = item.timestamp, byExtension = false): Said | null => {
     const parts = partsOf(item)
     const sender_label = withNames ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
-    return parts && {id, eventId: item.event_id!, own: item.is_own, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}), lastActivity: possibleTime(at)}}
+    return parts && {id, eventId: item.event_id!, own: item.is_own, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}, byExtension), lastActivity: possibleTime(at)}}
   }
 
   const loadOlder = async (roomId: string, withNames: boolean): Promise<Said | null> => {
@@ -129,9 +131,11 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   }
 
   const look = async (view: RoomListItemView, latestId: string, room: RoomSummary): Promise<Found> => {
-    const itself: Found = {view, isStep: false, said: {id: latestId, eventId: latestId, own: false, shown: shownIn(room)}}
+    const itself: Found = {view, isStep: false, said: {id: latestId, eventId: latestId, own: view.latest_event!.own, shown: shownIn(room)}}
     const isLatest = ({id}: {id: string}) => id === latestId
-    if ((await stored(room.id, 1)).find(isLatest)?.isStep === false) return itself
+    const newest = (await stored(room.id, 1)).find(isLatest)
+    if (newest?.byExtension && !newest.isStep) return {view, isStep: true, said: {...itself.said!, shown: {...shownIn(room), preview: toPreview(view.latest_event!, true)}}}
+    if (newest?.isStep === false || view.latest_event!.own) return itself
     const events = await stored(room.id, NEARBY)
     // After missing some, the device can have only what came after it, such as an edit of something else.
     if (!(events.find(isLatest)?.isStep ?? isInPassing(await itemOf(room.id, latestId)))) return itself
@@ -146,8 +150,9 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
       return {view, isStep: true, said: failed.get(room.id)?.isWaiting ? null : await older(room.id, withNames)}
     }
     const {id, at} = events.find(({edits, sender}) => edits === message.id && sender === message.sender) ?? message
+    const {byExtension} = message
     if (before?.said?.id === id) return {view, isStep: true, said: {...before.said, eventId: message.id}}
-    return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), withNames, id, at) ?? await older(room.id, withNames)} // it can be deleted by now
+    return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), withNames, id, at, byExtension) ?? await older(room.id, withNames)} // it can be deleted by now
   }
 
   const lookAgain = (roomIds: readonly string[]) => {
@@ -195,7 +200,9 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   /** What was said last, if the engine's latest message is a step. */
   const saidBefore = ({room_id: roomId, latest_event: latest}: RoomListItemView): Said | null => {
     const known = found.get(roomId)
-    return latest && canBeStep(latest) && known?.isStep ? known.said : null
+    // What this person just wrote shows at once. It's never a step.
+    const isAbout = !latest?.own || known?.view.latest_event?.event_id === latest.event_id
+    return latest && canBeStep(latest) && known?.isStep && isAbout ? known.said : null
   }
   return {
     /** The same summary, with what was said last. The same object as long as nothing changes. */

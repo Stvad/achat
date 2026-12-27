@@ -73,9 +73,30 @@ it('leaves everything else as the engine has it, at the price of one stored mess
     expect(await settled()).toBe(`Bea: ${last.content.body}`)
     await settled()
     expect([events.mock.calls.map(([{limit}]) => limit), eventItems.mock.calls, changed.mock.calls]).toEqual([[1], [], []])
-    for (const latest of [{own: true, event_id: '$mine'}, {kind: 'image', event_id: '$photo'}, {event_id: null, sending: true}, {event_id: '$call', body: ''}]) await settled(latest)
+    for (const latest of [{kind: 'image', event_id: '$photo'}, {event_id: null, sending: true}, {event_id: '$call', body: ''}]) await settled(latest)
     expect(events).toHaveBeenCalledTimes(1)
   }
+})
+
+it('says so of an answer that an extension sent by itself, one’s own or somebody else’s', async () => {
+  const answer = (body: string, sender: string) => ({...said(body, {msgtype: 'm.notice', 'dev.achat.by_extension': {name: 'Away'}}), sender})
+  const {stored, settled, eventItems, shownMessage, list} = world([said('are you there?'), answer('back at eight', '@me:x')])
+  const mine = {own: true, sender_label: null}
+  expect(await settled(mine)).toBe('You (extension): back at eight')
+  expect(shownMessage()).toMatchObject({eventId: '$back at eight', own: true})
+  expect(list(mine).preview, 'the engine lists the room anew').toBe('You (extension): back at eight')
+  stored.push(answer('me too', '@b:x'))
+  expect(await settled()).toBe('Bea (extension): me too')
+  expect(eventItems, 'and nobody is asked').not.toHaveBeenCalled()
+  stored.push(step('reading'))
+  expect(await settled(), 'also with something in passing after it').toBe('Bea (extension): me too')
+  stored.push({...said('here I am'), sender: '@me:x'})
+  expect(list(mine).preview, 'at once').toBe('You: here I am')
+  expect(await settled(mine)).toBe('You: here I am')
+  await settled({...mine, event_id: '$from another device'})
+  expect(eventItems, 'nor about each of one’s own from another device').not.toHaveBeenCalled()
+  stored.push(answer('back at nine', '@b:x'))
+  expect(await settled({sender_label: null}), 'between two people nobody is named').toBe('Extension: back at nine')
 })
 
 it('stays as it is with each further step, and asks nobody for what it has shown already', async () => {

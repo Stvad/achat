@@ -7,7 +7,8 @@ const MARK = 'dev.achat.by_extension'
 const MOST_LETTERS = 2000
 const LONGEST_NAME = 60
 
-const nameIn = (content: Record<string, unknown>): string | null => {
+/** The name of the extension that sent a message by itself, or null. */
+export const nameIn = (content: Record<string, unknown>): string | null => {
   const {name} = fields(content[MARK])
   return typeof name === 'string' && name.trim() ? [...name].slice(0, LONGEST_NAME).join('') : null
 }
