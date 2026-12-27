@@ -19,6 +19,11 @@ export const run = async ({page, app, context, browserName, homeserver, alice, b
   const line = n => page.locator('.message .text', {hasText: new RegExp(`^line ${n}\\.$`)})
   const drawn = () => page.locator('.message').count()
   const undrawn = page.locator('[data-undrawn]')
+  /** What has just been drawn stays among the others for a moment, where nobody sees it (`useDeferredValue` in Timeline.tsx). */
+  const eachOnce = () => until('each to be there once', async () => {
+    const lines = await page.locator('.message, [data-undrawn]').evaluateAll(all => all.map(each => /line \d+\./.exec(each.textContent)?.[0]))
+    return lines.length === 170 && new Set(lines).size === 170
+  })
   const open = async () => {
     await openRoom(page, /Long room/)
     await until('it to open at the end', async () => !(await page.locator('.timeline[data-opening]').count()) && await line(169).count())
@@ -34,7 +39,7 @@ export const run = async ({page, app, context, browserName, homeserver, alice, b
   await open()
   await until('the text of the others', () => undrawn.count())
   assert.ok(await drawn() < 100, `drew ${await drawn()}`)
-  assert.equal(await drawn() + await undrawn.count(), 170, 'each is there once')
+  await eachOnce()
   step('opened again, it draws only the newest')
 
   if (browserName === 'chromium') { // Playwright's own `ariaSnapshot` doesn't know this way of hiding.
@@ -63,7 +68,7 @@ export const run = async ({page, app, context, browserName, homeserver, alice, b
   await onScreen(line(3))
   await shot('found')
   assert.equal(await line(3).count(), 1)
-  assert.equal(await drawn() + await undrawn.count(), 170)
+  await eachOnce()
   assert.equal(page.url(), beside, 'what’s open beside the room must stay')
   step('the browser’s own search finds what isn’t drawn, and goes there')
 }

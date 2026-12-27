@@ -11,7 +11,7 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 - **It also waits** if the request brings in somebody else's words, such as "@Claude do that" under a friend's message, a link or a mention, which can say more than apps show, or a picture, which can have somebody's words in it. So does everything else for a day after, because every session can write to every branch. Otherwise a text nobody checked could steer a change nobody looked at. A second pull request for one request waits too.
 - **A friend's request always waits.**
 - **So does a pull request that didn't start in the chat**, whatever the setting above says. The owner chose on 2026-12-26 to approve those from the chat too: their cloud sessions act with the owner's GitHub account, so GitHub's own Merge button has to stay locked.
-- **[The button](0015-merging-with-a-passkey.md) merges all of these**, except what changes `.github/`, or more files than GitHub lists: those need the owner's Mac.
+- **[The button](0015-merging-with-a-passkey.md) merges all of these**, except what changes something in `.github/` other than a workflow, or more files than GitHub lists: those need the owner's Mac.
 - **A ✅ merges nothing.** The room isn't encrypted, so whoever runs its homeserver could forge one. The owner chose on 2026-12-26: their fingerprint for whatever needs them. Whether other people may approve some changes with a ✅ is open ([348](https://github.com/Stvad/achat/issues/348)). Then it has to be a kind of change that may go live on a forged one.
 
 The message in the chat and the page say what a change touches: the checks themselves, for one, because such a change can make them pass, or the tools that deploy (`AREAS` in `touched.ts`).

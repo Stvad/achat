@@ -4,7 +4,7 @@ import type {Approved, View} from '../../merge/door'
 import type {Changes, Pull} from './github'
 import type {Proposal} from './proposals'
 import {partsOf} from './report'
-import {sensitiveParts, whyNoButton} from './touched'
+import {sensitiveParts, whyNoButton, workflowsIn} from './touched'
 import {readable} from './words'
 
 type Change = NonNullable<View['change']>
@@ -28,7 +28,7 @@ export const foundOf = (pull: Pull, changes: Changes, words: string, since: numb
     change: {
       commit: pull.sha, since, version: `${pull.sha}-${changes.fingerprint}-${words}`,
       title: plain(title), what: plain(changed), notTested: plain(untested), hasMore,
-      files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes), isRunning, isApproved: false, review: review.join(', and ') || null,
+      files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes), workflows: workflowsIn(changes.files), isRunning, isApproved: false, review: review.join(', and ') || null,
     },
     approve: {pull: pull.number, sha: pull.sha, changes: changes.fingerprint, words},
   }

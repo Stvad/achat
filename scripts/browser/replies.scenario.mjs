@@ -161,7 +161,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await newest.waitFor()
   await shot('went-back')
   assert.equal(await back.count(), 0)
-  await new Promise(resolve => setTimeout(resolve, 500)) // or it would be the second half of a double tap
+  await new Promise(resolve => setTimeout(resolve, 500)) // eslint-disable-line tests/no-waiting -- or it would be the second half of a double tap
   await newest.click()
   await onScreen(row('meanwhile 11.'))
   await until('the button to go', async () => (await newest.count()) === 0)

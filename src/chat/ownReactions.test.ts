@@ -147,6 +147,24 @@ it('takes no failure of an earlier click for one of the last', async () => {
   expect([react.mock.calls.length, isThere()]).toEqual([3, false])
 })
 
+it('takes no failure of an earlier click for one of the last also when the engine was told of that already', async () => {
+  const {own, react, elsewhere, isThere} = start({ignores: call => call === 3})
+  await own.toggle(message, '👍')
+  const {promise, reject} = Promise.withResolvers<null>()
+  react.mockImplementationOnce(() => {
+    elsewhere() // the list shows it before the answer
+    return promise
+  })
+  own.toggle(message, '👍').catch(() => {})
+  await vi.advanceTimersByTimeAsync(100)
+  const third = own.toggle(message, '👍').then(() => 'done', (error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(react, 'which did nothing').toHaveBeenCalledTimes(3)
+  reject(new Error('offline'))
+  await vi.advanceTimersByTimeAsync(5000)
+  expect([await third, react.mock.calls.length, isThere()]).toEqual(['done', 4, true])
+})
+
 it('tells it again also while an earlier call is never answered', async () => {
   const {own, react, isThere} = start({ignores: call => call === 2})
   const now = react.getMockImplementation()!

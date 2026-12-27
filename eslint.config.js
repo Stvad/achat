@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import commentHygiene from './eslint-rules/comment-hygiene.js'
+import noWaiting from './eslint-rules/no-waiting.js'
 
 const only = (allowed, message) => ({
   'no-restricted-imports': ['error', {patterns: [{regex: allowed, message}]}],
@@ -23,6 +24,12 @@ export default tseslint.config(
       'comments/no-invisible-jsdoc': 'error',
       'comments/no-review-provenance': 'error',
     },
+  },
+  {
+    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
+    plugins: {tests: noWaiting},
+    rules: {'tests/no-waiting': 'error'},
+    linterOptions: {reportUnusedDisableDirectives: 'error'},
   },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},

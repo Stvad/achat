@@ -51,6 +51,7 @@ const startGitHub = async () => {
     if (path === 'installation' || path === '/app/installations/7/access_tokens') {
       const [head, claim, signature] = request.headers.authorization.replace('Bearer ', '').split('.')
       if (!createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')) return [401, {}]
+      if (path !== 'installation' && JSON.parse(body).repositories?.join() !== 'achat') return [422, {}]
       return path === 'installation' ? [200, {id: 7}] : [201, {token: 'installation-token'}]
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
@@ -112,7 +113,7 @@ const run = async () => {
     const form = await (await fetch(page)).text()
     const [, state] = /state=(\w+)/.exec(form)
     const manifest = JSON.parse(/value="([^"]+)"/.exec(form)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
-    assert.deepEqual([manifest.hook_attributes.url, manifest.default_permissions], [`${app}/claude/github`, {contents: 'write', pull_requests: 'read', actions: 'read'}])
+    assert.deepEqual([manifest.hook_attributes.url, manifest.default_permissions], [`${app}/claude/github`, {contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}])
     await fetch(`${manifest.redirect_url}?code=wrong&state=someone-elses`)
     await fetch(`${manifest.redirect_url}?code=the-code&state=${state}`)
   }

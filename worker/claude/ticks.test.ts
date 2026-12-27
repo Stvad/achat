@@ -71,7 +71,7 @@ describe('the owner’s ✅ is answered', () => {
   })
 
   it.each([
-    ['only the owner’s computer can merge', () => { world.files = [{filename: '.github/workflows/check.yml', additions: 1, deletions: 0}] }],
+    ['only the owner’s computer can merge', () => { world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}] }],
     ['there’s no page for', () => { world.env.MERGE_PAGE = undefined }],
   ])('with that, for what %s', async (_, prepare) => {
     prepare()
