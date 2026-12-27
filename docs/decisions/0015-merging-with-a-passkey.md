@@ -7,7 +7,7 @@ A ✅ in the group chat can be forged by the homeserver, because the room isn't 
 ## How it works
 
 - **The page** (`merge/page/`) shows a pull request: what it touches, what it says about itself, its files. All of that is from our database, where the last look at the pull request put it, because anyone can open the page.
-- **The button waits until the change can be seen.** Its number, title and sensitive parts stand right at the button, and it works once all of that has been in view for a second, in the window that's in use. A tap before that brings it into view. If a window is too small for that, the page says so and shows no button.
+- **The button waits until the change can be seen.** Its number, title and sensitive parts stand right at the button, a long title cut after three lines, and of the parts only their number if the names don't fit. It works once all of that has been in view for a second, in the window that's in use. A tap before that brings it into view. If a window is too small for that, the page says so and shows no button.
 - **What gets signed** names one action and what it's for: the commit, a fingerprint of what merging it changes, and one of its title and description. It comes from the server, counts once, and for five minutes. `merge/door.ts` does what was signed, whatever else the page says.
 - **Then the Worker looks everything up again** (`seeIfSame` in `worker/claude/results.ts`): did the checks pass, does merging it still change exactly that. If not, it merges nothing and says why. Right before merging it asks once more whether `main` is still the same and whether the device may still merge. If the checks still run and the chat has asked about it, the approval is kept until they've passed ([decision 8](0008-deploying.md)).
 - **Nothing is hidden from a reader on GitHub.** Its page of a pull request compares branches, which can leave out part of what a merge brings. So the Worker compares both, and doesn't merge it if that changes something that the page doesn't show. Bringing the branch up to date with `main` puts that right. The link goes to the commit that gets merged, and the page says so if there's another one since it was last read.
@@ -32,11 +32,20 @@ At first it was at achat's address, below `/merge/`, because the owner wanted th
 - **A link in one of Claude's messages opens the page on top of achat**, and closing it leads back to where the owner was.
 - **It isn't put live by itself.** `merge/host.ts` hardly ever changes, and only the owner's Mac deploys it ([how](../asking-claude.md#merging-with-a-fingerprint)). The page itself goes live with achat.
 
-What code in achat can still do is show a page that looks like this one, or open the real one. A fingerprint given to a copy signs nothing that counts here, and the real one shows the real change, and when its code last changed. It also says so if there's something new since it was last open on that device, but opening it is enough to use that up. **A question for the fingerprint is still only right on that page**, and the page says so.
+What code in achat can still do is show a page that looks like this one, or open the real one. A fingerprint given to a copy signs nothing that counts here, and the real one shows the real change, and when its code last changed. It also says so if there's something new since it was last open on that device, but opening it is enough to use that up. Another window can lie on top of it and cover the title, and no page can notice that. So look at the whole window before confirming. **A question for the fingerprint is still only right on that page**, and the page says so.
 
 ## What it may merge
 
-Whatever passed its checks, except how checks and deploys run (`.github/`): GitHub refuses that to our app. The owner agreed on 2026-12-26 to give the app that permission once the button has merged something. `whyNoButton` in `worker/claude/touched.ts` is the line to change then.
+Whatever passed its checks, except what's in `.github/` beside the workflows, such as the steps that they share, and more files than GitHub lists. Those need the owner's Mac (`whyNoButton` in `worker/claude/touched.ts`).
+
+**Workflows too, since 2026-12-27.** Those are the files that GitHub runs (`.github/workflows/`). The owner gave our app the permission for them, and said "go for it" to merging them with the button. What holds for them:
+
+- **Only with the passkey**, whatever else may merge by itself one day. `sensitiveParts` makes any change in `.github/` wait, and `merge` in `worker/claude/github.ts` doesn't even try one without the owner's approval.
+- **The Worker's everyday token leaves the permission out**, so that GitHub should refuse to merge such a pull request with it, whatever goes wrong here. (It can put a workflow on a branch of its own, to see what a merge changes. That worked before the app had the permission, too.) Only merging what the owner approved asks for a token that has it: for a change to a workflow, and when GitHub takes something else for one, because the main branch has changed a workflow since that branch began. Both open only this repository. That doesn't help against somebody who has taken over the Worker, because the app's key can ask for more.
+- **The page says it twice**, at the top and in the box that has to be in view before the button works: that this changes what GitHub runs, which files, and that such a file can get at the secrets for deploying. Only if the names don't fit into the box is their number there instead.
+- **"All checks passed" says less here.** A pull request is checked by the workflow that it brings, so one that changes `check.yml` can make itself pass. The page says that, too. Read such files on GitHub before merging.
+- **It can't get at the key for deploying before it's merged.** That opens only for `main` ([decision 8](0008-deploying.md#how-main-goes-live)).
+- **If GitHub refuses after all**, the page says which permission is missing.
 
 ## What's left
 

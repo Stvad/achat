@@ -27,6 +27,27 @@ interface Sent {
 export const SESSION = 'https://claude.ai/code/session_1'
 export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 2, 0, 8])
 
+/** A comment of the automatic reviewer as GitHub gives it (from 27 December 2026). It moves `commit_id` along with what's pushed. */
+export const finding = (id: number, {priority = 1, title = 'Something is wrong', text = 'It breaks.', path = 'src/a.ts', line = 3, sha = 'aaa'} = {}) => ({
+  id: 5_000 + id, user: {login: 'chatgpt-codex-connector[bot]', id: 199175422, type: 'Bot'}, path, line: null, original_line: line, original_commit_id: sha, commit_id: 'moved',
+  body: `**<sub><sub>![P${priority} Badge](https://img.shields.io/badge/P${priority}-orange?style=flat)</sub></sub>  ${title}**\n\n${text}\n\nUseful? React with 👍 / 👎.\n\n<!-- codex-code-review-finding:v1 -->`,
+})
+
+/** GitHub's GraphQL, for `REVIEWS` in github.ts. Each comment is in a review of its own unless it says in which. */
+const reviewsOf = (comments: object[], query: string, author: unknown) => {
+  const page = (all: object[]) => ({pageInfo: {hasNextPage: all.length > 100}, nodes: all.slice(0, 100)})
+  const reviews = new Map<unknown, {user: {login: string; id: number; type: string}; nodes: object[]}>()
+  for (const {user, pull_request_review_id: review, ...comment} of comments as {user: {login: string; id: number; type: string}; [name: string]: unknown}[]) {
+    if (query.includes('author: $author') && user.login !== author) continue
+    const key = review ?? comment
+    reviews.set(key, {user, nodes: [...reviews.get(key)?.nodes ?? [], {
+      databaseId: comment.id, body: comment.body, path: comment.path, line: comment.line, originalLine: comment.original_line,
+      originalCommit: {oid: comment.original_commit_id}, replyTo: comment.in_reply_to_id ? {databaseId: comment.in_reply_to_id} : null,
+    }]})
+  }
+  return {data: {repository: {pullRequest: {reviews: page([...reviews.values()].map(({user, nodes}) => ({author: user.type === 'Bot' ? {databaseId: user.id} : {}, comments: page(nodes)})))}}}}
+}
+
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   let queries = 0
@@ -58,6 +79,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
     checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
+    /** On lines of the pull request, the oldest first. */
+    comments: [] as object[],
+    /** `all but errors`: what was asked for is there, and errors too. */
+    graphqlFails: false as boolean | 'all but errors',
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
@@ -78,8 +103,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     strangers: [] as object[],
     /** Other pull requests, all like `pull`. */
     others: [] as {number?: number}[],
-    /** How often the app asked for a token. */
-    tokens: 0,
+    /** What each merge says in the main branch, below its title. */
+    commitWords: [] as string[],
+    /** What each token that the Worker asked for may do. */
+    tokens: [] as Record<string, string>[],
+    /** The main branch has changed one that `pull` still has as it was. GitHub then takes a merge for a change to it. */
+    hasOldWorkflow: false,
+    /** Whether the owner has let our app change workflows. */
+    mayChangeWorkflows: true,
     /** What's live: a commit, and all those it contains. */
     live: '' as string,
     contained: [] as string[],
@@ -240,9 +271,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
-      const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
+      const {sha, merge_method: method_, commit_title: title, commit_message: words} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string; commit_message: string}
+      const isWide = (init.headers as Record<string, string>).Authorization === 'Bearer installation-workflows'
+      const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
+      if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
+      if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
       if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
       world.titles.push(title)
+      world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
       const answer = world.mergeAnswers.shift()
       if (answer) return json({}, answer)
@@ -270,10 +306,22 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (url === 'https://api.github.com/app/installations/7/access_tokens') {
       const [head, claim, signature] = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '').split('.')
       const isApp = createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')
-      world.tokens++
-      return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
+      if (!isApp || JSON.parse(Buffer.from(claim, 'base64url').toString()).iss !== 5) return json({}, 401)
+      const {permissions, repositories} = JSON.parse(String(init.body)) as {permissions: Record<string, string>; repositories?: string[]}
+      // Without that it would be for every repository that the app is ever let into.
+      if (repositories?.join() !== 'achat') return json({message: 'There is at least one repository that does not exist or is not accessible to the parent installation.'}, 422)
+      if (permissions.workflows && !world.mayChangeWorkflows) return json({message: 'The permissions requested are not granted to this installation.'}, 422)
+      world.tokens.push(permissions)
+      return json({token: permissions.workflows ? 'installation-workflows' : 'installation'}, 201)
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
+    if (url === 'https://api.github.com/graphql') {
+      const {query, variables} = JSON.parse(String(init.body)) as {query: string; variables: {number?: number; author?: string}}
+      if (world.githubError) return json({}, world.githubError)
+      // It answers so to what it can't find, and to its own failures.
+      if (world.graphqlFails === true || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
+      return json({...reviewsOf(world.comments, query, variables.author), ...(world.graphqlFails && {errors: [{message: 'Something went wrong'}]})})
+    }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
       const start = world.starts.shift()

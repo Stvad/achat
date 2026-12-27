@@ -1,14 +1,20 @@
-import {expect, it, vi} from 'vitest'
-import {arrivedHref, arrivedIn, followNotificationTaps, goInstead, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, screenHref, threadHref} from './route'
+import {describe, expect, it, vi} from 'vitest'
+import {leaveOlderPlace, wayBack} from './leave'
+import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref} from './route'
 
 it('reads back every link it makes', () => {
-  const nothing = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
+  const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
   expect(readRoute(roomHref('!a/b:x.org'))).toEqual({...nothing, roomId: '!a/b:x.org'})
   expect(readRoute(panelHref('!a/b:x.org', 'people'))).toEqual({...nothing, roomId: '!a/b:x.org', panel: 'people'})
   expect(readRoute(panelHref('!a:x.org', 'photo', '$e/1'))).toEqual({...nothing, roomId: '!a:x.org', panel: 'photo', argument: '$e/1'})
   expect(readRoute(threadHref('!a:x.org', '$t/1'))).toEqual({...nothing, roomId: '!a:x.org', threadId: '$t/1'})
   expect(readRoute(panelHref('!a:x.org', 'photo', '$e/1', '$t/1'))).toEqual({...nothing, roomId: '!a:x.org', threadId: '$t/1', panel: 'photo', argument: '$e/1'})
   expect(readRoute(screenHref('join', '#a/b:x.org'))).toEqual({...nothing, screen: 'join', argument: '#a/b:x.org'})
+  const old = aroundHref(panelHref('!a:x.org', 'photo', '$e/1', '$t/1'), '$o/1')
+  expect(readRoute(old)).toEqual({...nothing, roomId: '!a:x.org', around: '$o/1', threadId: '$t/1', panel: 'photo', argument: '$e/1'})
+  expect(readRoute(aroundHref(old, '$p')).around).toBe('$p')
+  expect(aroundHref(old, null)).toBe(panelHref('!a:x.org', 'photo', '$e/1', '$t/1'))
+  expect(aroundHref(screenHref('join'), '$o')).toBe(screenHref('join'))
 })
 
 it('goes to the room list for anything else', () => {
@@ -22,16 +28,70 @@ it('tells a link to a message from one to where a message arrived', () => {
   expect([messageIn(arrived), arrivedIn(arrived)]).toEqual([null, '$e/1'])
 })
 
+/** As a browser does it for a link. The test's own keeps the state of the place before. */
+const open = (href: string) => {
+  history.pushState(null, '', href)
+  dispatchEvent(new HashChangeEvent('hashchange'))
+}
+
+describe('an older place', () => {
+  const [room, old] = [roomHref('!a:x'), aroundHref(roomHref('!a:x'), '$o')]
+  it('stays under what opens over it, and only there', () => {
+    const from = (start: string, href: string) => {
+      open(start)
+      open(href)
+      return location.hash
+    }
+    const [thread, photo] = [threadHref('!a:x', '$t'), panelHref('!a:x', 'photo', '$e', '$t')]
+    expect(from(old, thread)).toBe(aroundHref(thread, '$o'))
+    expect(from(aroundHref(thread, '$o'), photo)).toBe(aroundHref(photo, '$o'))
+    for (const elsewhere of [room, messageHref('!a:x', '$e'), arrivedHref('!a:x', '$e'), threadHref('!b:x', '$t'), aroundHref(thread, '$p'), '#/']) expect(from(old, elsewhere)).toBe(elsewhere)
+    expect(from(room, thread)).toBe(thread)
+    open(aroundHref(photo, '$o'))
+    goInstead(panelHref('!a:x', 'photo', '$next', '$t'))
+    expect(routeNow(), 'as when swiping to the next photo').toMatchObject({around: '$o', argument: '$next'})
+    leaveOlderPlace()
+    expect(location.hash).toBe(panelHref('!a:x', 'photo', '$next', '$t'))
+  })
+
+  it('is known at once, before the browser tells of a new address', () => {
+    open(old)
+    history.pushState(null, '', threadHref('!a:x', '$t'))
+    expect(routeNow()).toMatchObject({around: '$o', threadId: '$t'})
+    dispatchEvent(new HashChangeEvent('hashchange'))
+    expect(routeNow()).toMatchObject({around: '$o', threadId: '$t'})
+  })
+
+  it('is where closing what’s over it leads, and what’s newest is one step back if that was there before', () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    const stepsBack = (leave: () => unknown) => {
+      back.mockClear()
+      leave()
+      return back.mock.calls.length
+    }
+    const way = wayBack('!a:x', '$t', '$o')
+    open(room)
+    open(old)
+    open(threadHref('!a:x', '$t'))
+    expect(stepsBack(way.fromThread)).toBe(1)
+    open(room)
+    open(aroundHref(threadHref('!a:x', '$t'), '$o'))
+    expect(stepsBack(way.fromThread)).toBe(0)
+    expect(location.hash).toBe(old)
+    expect(stepsBack(leaveOlderPlace)).toBe(1)
+    open(panelHref('!a:x', 'search'))
+    open(old)
+    expect(stepsBack(leaveOlderPlace)).toBe(0)
+    expect(location.hash).toBe(room)
+    back.mockRestore()
+  })
+})
+
 it('knows where going back leads, also from a place that was visited before', () => {
   const shown = (href: string, from: string, how: (href: string) => void) => {
     how(href)
     expect(location.hash).toBe(href)
     expect(routeBefore()).toEqual(readRoute(from))
-  }
-  // As a browser does it for a link. The test's own keeps the state of the place before.
-  const open = (href: string) => {
-    history.pushState(null, '', href)
-    dispatchEvent(new HashChangeEvent('hashchange'))
   }
   const [room, first, second] = [roomHref('!a:x'), threadHref('!a:x', '$1'), threadHref('!a:x', '$2')]
   open('#/')
@@ -57,4 +117,10 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
   expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
   vi.unstubAllGlobals()
+})
+
+it('knows which addresses lead on by themselves', () => {
+  const does = (href: string) => leadsOn(readRoute(href))
+  expect([messageHref('!a:x', '$m'), arrivedHref('!a:x', '$m')].map(does)).toEqual([true, true])
+  expect([roomHref('!a:x'), panelHref('!a:x', 'about')].map(does)).toEqual([false, false])
 })

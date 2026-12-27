@@ -264,7 +264,7 @@ describe('after a new push', () => {
 })
 
 it('says so when it was merged from the owner’s computer', async () => {
-  world.files = [{filename: '.github/workflows/check.yml', additions: 1, deletions: 0}]
+  world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}]
   await open()
   await world.finishChecks('success')
   expect(world.last()).toMatchObject({body: expect.stringContaining('needs the owner’s computer'), content: {'m.mentions': {user_ids: [OWNER]}}})

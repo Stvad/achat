@@ -1,7 +1,7 @@
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {Settled, useSettled} from './settled'
+import {dropSecondTap, Settled, useSettled} from './settled'
 import {startTapping} from './settled.testing'
 
 let page: HTMLElement
@@ -113,4 +113,19 @@ it('goes on working where what holds the buttons comes later', async () => {
     await tap(step)
     expect(pressed).toHaveBeenCalledTimes(1)
   }
+})
+
+it('drops only a second tap in the same place, after one on something that goes away', () => {
+  const heard = vi.fn()
+  const button = document.body.appendChild(document.createElement('button'))
+  button.addEventListener('click', heard)
+  const click = (timeStamp: number, clientX: number) => {
+    const event = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX, clientY: 300}), 'timeStamp', {value: timeStamp})
+    button.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  dropSecondTap({timeStamp: 1000, clientX: 200, clientY: 300})
+  expect([click(1150, 212), heard.mock.calls.length], 'nor would a link lead away').toEqual([true, 0])
+  expect([click(1150, 20), click(1500, 200), heard.mock.calls.length]).toEqual([false, false, 2])
+  button.remove()
 })

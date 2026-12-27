@@ -1,13 +1,14 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
+import {useChat, useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
+import {useOrder} from './useOrder'
 import {Answering, SentBy} from './Answering'
-import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -22,10 +23,13 @@ interface Shown {
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
-  const encrypted = useChatData(c => c.room(roomId)?.encrypted, [roomId])
+  const wholeChat = useWholeChat()
+  const encrypted = useStill(useChatData(c => c.room(roomId)?.encrypted, [roomId]))
   const extensions = useExtensions()
-  const [shown, setShown] = useState<Shown | null>(null)
-  const [problem, setProblem] = useState('')
+  const [loaded, setShown] = useState<Shown | null>(null)
+  const shown = useStill(loaded)
+  const [failure, setProblem] = useState('')
+  const problem = useStill(failure)
   const {busy, error, attempt} = useAttempt()
   const load = async () => {
     setProblem('')
@@ -40,7 +44,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
-  const state = extensions.state(roomId, hasNewer ? shown.extension : extension)
+  const {state, hasRun} = useStill({state: extensions.state(roomId, hasNewer ? shown.extension : extension), hasRun: extensions.hasRun(roomId, extension)})
   const isOn = !hasNewer && !OFF.includes(state.kind)
   /** Otherwise it's what the server has. */
   const isCopy = isOn && !!shown && shown.approved !== null
@@ -55,13 +59,17 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     // The copy is gone, so this is what turning it on again would be about.
     if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source)})
   })
+  const makeOwn = () => {
+    const {writtenBy, writer, encrypted, trustIssue} = shown!.code
+    fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!}, insteadOf: {roomId, id: extension.id}})
+  }
   return (
     <section>
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
       {description && <Claim title="What its author says">{description}</Claim>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
       <Notes state={state} />
-      {!isOn && extensions.hasRun(roomId, extension) && <StillRuns />}
+      {!isOn && hasRun && <StillRuns />}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
         {!shown.code.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
@@ -86,6 +94,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
         </div>
       </>}
+      {/* Not what the server has changed since: nobody could tell who that's from. */}
+      {name && shown && !hasNewer && !shown.swapped && <div className="choices"><button className="chip" onClick={makeOwn}>Make it yours</button></div>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
@@ -131,25 +141,24 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
 const RoomExtensions = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const {safe} = useExtensions()
-  const carried = useCarried(roomId)
-  /** In the order they came here, so that a new one doesn't push another's buttons under a finger. */
-  const [order] = useState(() => new Set<string>())
-  carried.forEach(({id}) => order.add(id))
-  const [mayChange, setMayChange] = useState(false)
+  const carried = useStill(useCarried(roomId))
+  const inOrder = useOrder(carried)
+  const [may, setMayChange] = useState(false)
+  const mayChange = useStill(may)
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
-    chat.roomSettings.allowed(roomId).then(({change}) => setMayChange(change), () => setMayChange(true))
+    chat.roomExtensions.mayChange(roomId).then(setMayChange, () => setMayChange(true))
   }, [chat, roomId])
   if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
-      <Untold />
-      {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
+      {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
       <p className="quiet"><SafeStart safe={safe} /></p>
+      <Untold />
     </div>
   )
 }
@@ -184,6 +193,6 @@ export const extensionsFeature = [
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
   screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', Component: OwnExtensions}),
   noticesFacet.of({fixed: true, id: 'extensions-elsewhere', Component: OwnNotice}),
-  panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, Component: RoomExtensions}),
+  panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, beside: true, Component: RoomExtensions}),
   roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),
 ]

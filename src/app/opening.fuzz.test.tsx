@@ -117,6 +117,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS + LANDING_MS))
     expect(opening.showing, 'nobody waits for longer').toBe(true)
   } finally {
+    dispatchEvent(new Event('pointercancel')) // or the next one would begin with a finger down
     await act(async () => root.unmount())
     document.body.replaceChildren()
     vi.useRealTimers()

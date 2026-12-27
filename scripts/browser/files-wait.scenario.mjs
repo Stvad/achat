@@ -100,6 +100,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await context.setOffline(true)
   await sendFile('regret.bin', Buffer.alloc(1000, 1))
   await say('not held up')
+  await message('not held up').waitFor() // it moves the file's "Cancel" up
   await message('regret.bin').getByText('Not sent yet. Trying again…').waitFor() // from then on it asks
   page.once('dialog', dialog => dialog.accept())
   await message('regret.bin').getByRole('button', {name: 'Cancel'}).click()
@@ -123,7 +124,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await row.getByText('Not sent: hike.bin').waitFor()
   await shot('refused-in-list')
   await page.reload()
-  await row.getByText('Not sent yet:').waitFor({timeout: 15_000})
+  await row.getByText('Not sent: You: look at this', {exact: true}).waitFor({timeout: 15_000}) // which waits behind the refused one
   await openRoom(page, /Secret plans/)
   page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()

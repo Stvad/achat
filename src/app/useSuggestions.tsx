@@ -3,10 +3,15 @@ import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
 import {replace} from './shortcuts/place'
 
-interface Offer {
-  /** The text before the cursor that these are for. */
+interface Place {
+  /** The text before the cursor. */
   before: string
+  /** Where in there the words begin that a suggestion takes the place of. */
   from: number
+}
+interface Offer extends Place {
+  /** What found the word that these are for. */
+  trigger: Pick<RegExp, 'exec'>
   suggestions: readonly ComposerSuggestion[]
 }
 
@@ -32,16 +37,24 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   const typedOn = useRef<string | null>(null)
   useEffect(() => { isTyped.current = typed === text || typedOn.current === text })
 
+  /** Found, and about to be taken. What's taken before them moves or ends them. */
+  const waiting = useRef(new Set<Place>())
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
-  const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
+  const take = useCallback(({before, from}: Place, {text: words, mention}: ComposerSuggestion) => {
     if (!box.current?.value.startsWith(before)) return
     if (mention) composers.mention(roomId, mention)
     taken.current = before
+    const now = before.slice(0, from) + words
+    for (const place of waiting.current) {
+      if (!place.before.startsWith(before)) continue
+      if (place.from < before.length) waiting.current.delete(place) // the same, found twice
+      else Object.assign(place, {before: now + place.before.slice(before.length), from: place.from + now.length - before.length})
+    }
     const {value, selectionStart} = box.current
     const more = Math.max(selectionStart - before.length, 0) // someone can have typed on
-    typedOn.current = more && isTyped.current ? before.slice(0, from) + words + value.slice(before.length) : null
-    const cursor = from + words.length + more
+    typedOn.current = more && isTyped.current ? now + value.slice(before.length) : null
+    const cursor = now.length + more
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
     replace(box.current, from, before.length, words)
     box.current.setSelectionRange(cursor, cursor)
@@ -55,7 +68,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
         const match = trigger.exec(before)
         const all = match ? await suggest(match, roomId, chat).catch(() => []) : []
         const suggestions = isTyped.current ? all : all.filter(({atOnce}) => !atOnce)
-        if (stale || suggestions.length) return match && {before, from: match.index, suggestions}
+        if (stale || suggestions.length) return match && {before, from: match.index, trigger, suggestions}
       }
       return null
     }
@@ -65,14 +78,24 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       setMarked(0)
       setOffer(whole ? null : found)
       // Not while the browser is still busy with the letter: in Safari, undo would then take back everything that was typed.
-      if (whole) setTimeout(() => { if (document.activeElement === box.current) take(found!, whole) })
+      if (!whole) return
+      const place = {before: found!.before, from: found!.from}
+      waiting.current.add(place)
+      setTimeout(() => {
+        const isWanted = waiting.current.delete(place)
+        const isAfterIt = document.activeElement === box.current && box.current!.selectionStart >= place.before.length
+        if (isWanted && isAfterIt) take(place, whole)
+      })
     })
     return () => { stale = true }
   }, [chat, roomId, suggesters, before, box, take])
 
-  // The ones for what was there before would replace the wrong text.
+  // The keys wait for the ones that fit what's there now: which one is marked changes with them.
   const current = offer?.before === before ? offer : null
-  const pick = (suggestion: ComposerSuggestion) => { if (current) take(current, suggestion) }
+  /** Also while it looks for others: whoever taps one means that one, and it takes the place of the word as it is now. */
+  const pick = (suggestion: ComposerSuggestion) => {
+    if (offer && offer.trigger.exec(before)?.index === offer.from) take({...offer, before}, suggestion)
+  }
   return {
     list: offer && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">

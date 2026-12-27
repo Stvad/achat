@@ -2,7 +2,7 @@
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
-import {text} from 'node:stream/consumers'
+import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
@@ -126,10 +126,10 @@ export const startGate = async homeserver => {
       if (++gate.pagesAsked > 1) await gate.held
     }
     const gone = Symbol('the page closed meanwhile')
-    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token, ended})
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token: gate.token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
@@ -241,6 +241,28 @@ export const sendVoice = async (client, roomId, file = readFileSync(new URL('ton
   })
 }
 
+/** A picture of a sky, each `hue` another one. */
+export const sky = (page, hue) => page.evaluate(async hue => {
+  const canvas = Object.assign(document.createElement('canvas'), {width: 400, height: 300})
+  const context = canvas.getContext('2d')
+  const colours = context.createLinearGradient(0, 0, 400, 300)
+  colours.addColorStop(0, `hsl(${hue} 80% 75%)`)
+  colours.addColorStop(1, `hsl(${hue + 90} 60% 30%)`)
+  context.fillStyle = colours
+  context.fillRect(0, 0, 400, 300)
+  return canvas.toDataURL('image/png').split(',')[1]
+}, hue).then(base64 => Buffer.from(base64, 'base64'))
+
+/** What a message has as its `file`. By hand, as in https://spec.matrix.org/latest/client-server-api/#sending-encrypted-attachments */
+export const uploadEncrypted = async (client, bytes) => {
+  const secret = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
+  const iv = new Uint8Array(16)
+  const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, secret, bytes)
+  const base64 = data => Buffer.from(data).toString('base64').replace(/=+$/, '')
+  const {content_uri: url} = await client.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
+  return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+}
+
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
 /** Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading. */
@@ -297,8 +319,12 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
+  // And a picture that's drawn while the page is being left is no picture for WebKit any more, but a "ping", which counts as a connection.
+  const tooLate = new Set()
+  page.on('request', request => { if (request.resourceType() === 'ping' && request.url().startsWith('blob:')) tooLate.add(request.url()) })
+  const isTooLate = message => [...tooLate].some(url => message.text().includes(url) || message.location().url === url)
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
-    && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
+    && !message.text().includes('/localhost/.well-known/') && !isTooLate(message) && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
@@ -338,6 +364,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
 
 /** A message in the open conversation. Its room's row in the list can show the same words. */
 export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
+
+/** The quiet lines between messages. */
+export const happenedIn = async page => (await page.locator('.happened').allInnerTexts()).map(line => line.replace(/\s+/g, ' '))
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
@@ -403,7 +432,8 @@ const isAllSent = async () => {
   throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
 }
 /** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
- *  server's answer, and then it's there twice for a moment after a start (#442). */
+ *  server's answer, and then it's there twice for a moment after a start (#442). Only once the message is on screen: before
+ *  that the engine doesn't have it either. */
 export const untilAllSent = page => until('everything to be sent', () => page.evaluate(isAllSent))
 
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
@@ -451,4 +481,16 @@ export const pretendPush = async (context, {browserName}) => {
       return current()
     }
   })
+}
+
+/** Adds one of the person's own, as they do, and leads to the list of rooms. */
+export const addExtension = async (page, app, code) => {
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(code)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }

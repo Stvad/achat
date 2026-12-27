@@ -13,6 +13,7 @@ export const toPerson = ({user_id: id, display_name, avatar_url}: Profile, me: s
 export const LEVEL: Record<Role, number> = {admin: 100, moderator: 50, member: 0}
 const roleOf = (level: number): RoomPerson['role'] => (level >= LEVEL.admin ? 'admin' : level >= LEVEL.moderator ? 'moderator' : null)
 
+const IN_ROOM: MembershipView[] = ['join', 'invite']
 const FOUND = 20
 /** A room's members may have to come from the server, all of them. So only the latest rooms, none that's open to
  *  everybody, a few at a time, and none that keeps the others waiting. */
@@ -65,7 +66,13 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
   }
   return {
     me: userId,
-    inRoom: roomId => membersOf(roomId, ['join', 'invite']),
+    inRoom: roomId => membersOf(roomId, IN_ROOM),
+    former: async (roomId, personId) => {
+      const [member, others] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.list({room_id: roomId, memberships: IN_ROOM})])
+      if (member?.membership !== 'leave') return null
+      const names = tellApart([member, ...others].map(({user_id: id, display_name: name}) => ({id, name})))
+      return {...toPerson(member, userId), name: names.get(personId)!}
+    },
     banned: roomId => membersOf(roomId, ['ban']),
     watch: (roomId, changed) => {
       const members = follow(engine, () => rpc.members.subscribe({room_id: roomId}), () => {}, changed)

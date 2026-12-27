@@ -1,7 +1,8 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
-import {eventIdOf, remembered, type ChatCore} from './core'
+import {atMost} from './atMost'
+import {eventIdOf, isClosed, isRefused, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
@@ -13,8 +14,9 @@ type Original = Omit<Quote, 'id'>
 const UNKNOWN: Original = {state: 'unknown', senderName: null, text: '', trustIssue: null}
 const GONE: Original = {...UNKNOWN, state: 'gone'}
 
-/** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
-const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
+/** Older clients put the words a reply answers in front of it, as lines starting with `>`, and first who said them. The engine
+ *  knows them by the same start, and takes them out of loaded messages. */
+const withoutFallback = (body: string) => body.replace(/^> (\* )?<.*\n(> .*\n)*\n?/, '')
 
 /** What the engine needs to know to answer a message, whatever is sent. It works out the thread and whom
  *  to notify by itself only for messages it has kept. */
@@ -31,7 +33,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | typeof HIDDEN | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -45,6 +47,8 @@ const parse = (source: string) => JSON.parse(source) as Source
 
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 const GALLERY = 'dm.filament.gallery'
+/** How a sender hides a file. The engine tells it of photos and videos. */
+const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
 /** As the engine takes it: any format counts, and HTML with nothing in it to show doesn't. */
 const htmlOf = (content: Content): string | null => {
@@ -56,7 +60,7 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   const [body, filename, msgtype] = [text(content?.body), text(content?.filename), text(content?.msgtype) ?? '']
   if (body === null) return null
-  const said = {body, caption: null, voice: false, html: null}
+  const said = {body, caption: null, voice: false, marked: false, html: null}
   if (type === 'm.sticker') return wordsFor({...said, kind: type})
   if (msgtype === 'm.location') return placeName(body)
   if (msgtype === GALLERY) return wordsFor({...said, kind: 'gallery', caption: body, html: htmlOf(content)})
@@ -64,7 +68,7 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   const isCaption = filename !== null && filename !== body
   return wordsFor({
     kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
-    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'],
+    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'], marked: content?.[HIDDEN] === true,
   })
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
@@ -93,8 +97,13 @@ const changedBy = ({content}: TimelineItemView): unknown => {
 }
 
 const ANSWER_MS = 30_000
+/** Others decide how many messages there are to look up, by what they pin, quote and link to. */
+const AT_ONCE = 4
+/** The engine fetches a message's key from the backup only once it couldn't decrypt it, so a look too early finds nothing to read. */
+const KEY_COMES_WITHIN_MS = [1000, 4000]
+const isLocked = (found: Found | null) => found !== null && parse(found.source).type === 'm.room.encrypted'
 /** The engine sets no limit to a request in a browser. */
-const inTime = <T>(work: Promise<T>): Promise<T> =>
+export const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })])
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
@@ -143,6 +152,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const lookedUp = new Map<string, Original>()
   /** Those that are an edit themselves. Its words can be of a message that was deleted since, or edited again. */
   const areEdits = new Set<string>()
+  /** Those that are gone only for want of a key, which can still come. */
+  const locked = new Set<string>()
   const keyOf = (roomId: string, eventId: string) => `${roomId} ${eventId}`
 
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
@@ -156,36 +167,54 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
+  /** `foundEdit` hears of its latest edit before that has been fetched. */
+  const lookUp = async (roomId: string, eventId: string, foundEdit: (editId: string) => void): Promise<{original: Original; editId: string | null; isLocked: boolean}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: false})
-    const found = await fetch(eventId)
-    const said = readSource(found.source)
-    if (!said) return {original: GONE, editId: null}
+    const found = await fetch(eventId).catch(error => {
+      if (isRefused(error)) return null // also when it's from before this person joined
+      throw error
+    })
+    const said = found && readSource(found.source)
+    if (!said) return {original: GONE, editId: null, isLocked: isLocked(found)}
     if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
     const editId = editOf(parse(found.source))
+    if (editId !== null) foundEdit(editId)
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
     const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
-    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId}
+    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId, isLocked: isLocked(edit)}
   }
 
-  /** The latest edit of each. Deleting that brings the words before it back. */
-  const editIds = new Map<string, string | null>()
+  /** The edit whose words are shown for each, and one that's being fetched. Deleting it brings the words before it back. */
+  const editIds = new Map<string, ReadonlySet<string>>()
   /** How often something of each was deleted. */
   const deletions = new Map<string, number>()
   /** One at a time for each. */
   const looking = new Map<string, Promise<void>>()
-  const look = (roomId: string, eventId: string): Promise<void> => {
+  const inTurn = atMost(AT_ONCE)
+  const waiting = new Set<ReturnType<typeof setTimeout>>()
+  core.onDispose(() => waiting.forEach(clearTimeout))
+  const look = (roomId: string, eventId: string, tries = 0): Promise<void> => {
     const key = keyOf(roomId, eventId)
     const work = async () => {
       const before = deletions.get(key)
-      const {original, editId} = await inTime(lookUp(roomId, eventId))
+      const {original, editId, isLocked: mayOpen} = await inTime(lookUp(roomId, eventId, id => editIds.set(key, new Set(editIds.get(key)).add(id))))
       if (deletions.get(key) !== before) return // it may still have the words
+      if (mayOpen && tries < KEY_COMES_WITHIN_MS.length) {
+        const timer = setTimeout(() => {
+          waiting.delete(timer)
+          look(roomId, eventId, tries + 1).catch(error => console.warn('A quote may be out of date', error))
+        }, KEY_COMES_WITHIN_MS[tries])
+        waiting.add(timer)
+        if (original === GONE) return // that isn't certain yet
+      }
       lookedUp.set(key, original)
-      editIds.set(key, editId)
+      if (mayOpen && original === GONE) locked.add(key)
+      else locked.delete(key)
+      editIds.set(key, new Set(editId === null ? [] : [editId]))
       await core.changed(roomId)
     }
-    const done = looking.get(key) ?? work().finally(() => looking.delete(key))
+    const done = looking.get(key) ?? inTurn(work).finally(() => looking.delete(key))
     looking.set(key, done)
     return done
   }
@@ -197,9 +226,9 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
-      const editId = editIds.get(key) ?? ''
-      if (!changed.has(eventId) && !changed.has(editId)) continue
-      if (deleted.has(eventId) || deleted.has(editId)) {
+      const those = [eventId, ...editIds.get(key) ?? []]
+      if (!those.some(id => changed.has(id))) continue
+      if (those.some(id => deleted.has(id))) {
         // At once, because looking can fail.
         lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
         deletions.set(key, (deletions.get(key) ?? 0) + 1)
@@ -210,11 +239,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     }
   }))
 
+  /** Neither what's loaded, nor what turned out to be gone for good. */
+  const isWorthALook = (roomId: string, id: string) => !isLoaded(roomId, id) && (lookedUp.get(keyOf(roomId, id)) !== GONE || locked.has(keyOf(roomId, id)))
+
   const api: ChatApi['replies'] = {
-    canReply: message => message.status === 'sent' && message.kind !== 'deleted',
+    canReply: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo, linked}) => {
       const quotes = replyTo ? [replyTo, ...linked] : linked
-      await Promise.all(quotes.filter(({id}) => !isLoaded(roomId, id)).map(({id}) => look(roomId, id)))
+      await Promise.all(quotes.filter(({id}) => isWorthALook(roomId, id)).map(({id}) => look(roomId, id)))
     },
   }
   type Loaded = ReadonlyMap<string | null, TimelineItemView>
@@ -229,6 +261,12 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     quoteIn: (roomId: string, item: TimelineItemView, loaded: Loaded): Quote | null => {
       const id = item.in_reply_to?.event_id
       return id ? quoteOf(roomId, id, loaded) : null
+    },
+    /** One by its id alone. */
+    quote: (roomId: string, id: string, loaded: Loaded): Quote => (areEdits.has(keyOf(roomId, id)) ? {id, ...GONE} : quoteOf(roomId, id, loaded)),
+    /** Looks up those again that aren't loaded and were looked up before, for when that may have another answer. */
+    lookAgain: (roomId: string, ids: readonly string[]) => {
+      for (const id of ids) if (lookedUp.has(keyOf(roomId, id)) && isWorthALook(roomId, id)) look(roomId, id).catch(error => console.warn('A quote may be out of date', error))
     },
     /** Those it links to. */
     linkedIn: (roomId: string, item: TimelineItemView, loaded: Loaded): readonly Quote[] =>

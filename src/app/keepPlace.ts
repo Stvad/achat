@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
-import {PATIENCE_MS, useTouched} from './opening'
+import {LANDING_MS, PATIENCE_MS, useTouched} from './opening'
 import type {Place, useSteadyScroll} from './steadyScroll'
+import {afterTaps} from './still'
 
 /** For how long the newest messages may be shown before going back would take somebody away from them. */
 export const LATE_MS = 10_000
@@ -30,7 +31,8 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   const forget = useCallback(() => setLate(null), [])
   /** Whether somebody has done something since it was lost. */
   const touched = useRef(false)
-  useEffect(() => { touched.current = false }, [lost])
+  const lostAt = useRef(0)
+  useEffect(() => { [touched.current, lostAt.current] = [false, Date.now()] }, [lost])
   const stay = useCallback(() => {
     touched.current = true
     forget()
@@ -56,9 +58,12 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       goToBottom()
     }
     if (isGone || isHeldUp) return showNewest()
-    const timer = setTimeout(showNewest, PATIENCE_MS)
+    const left = () => Math.max(0, lostAt.current + PATIENCE_MS - Date.now())
+    // One that's found in time still has to be drawn.
+    if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
+    const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
-  }, [lost, isGone, isHeldUp, doubt, goToBottom])
+  }, [lost, id, isGone, isHeldUp, doubt, goToBottom])
 
   useEffect(() => {
     if (!late) return

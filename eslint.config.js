@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import commentHygiene from './eslint-rules/comment-hygiene.js'
+import noWaiting from './eslint-rules/no-waiting.js'
 
 const only = (allowed, message) => ({
   'no-restricted-imports': ['error', {patterns: [{regex: allowed, message}]}],
@@ -24,6 +25,12 @@ export default tseslint.config(
       'comments/no-review-provenance': 'error',
     },
   },
+  {
+    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
+    plugins: {tests: noWaiting},
+    rules: {'tests/no-waiting': 'error'},
+    linterOptions: {reportUnusedDisableDirectives: 'error'},
+  },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
@@ -35,7 +42,7 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/extension$|@/chat/(api|words)$|@/app/(actions|arrangeRooms|context|dates|extensionPoints|gestures|route|save|shortcuts|stayOpen|ActionSheet|Boundary|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting)$|@/facets/)',
+      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/extension$|@/chat/(api|words)$|@/app/(actions|arrangeRooms|context|dates|extensionPoints|gestures|route|save|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting)$|@/facets/)',
       'Features may import only react, emoji data, each other, @/chat/api, @/chat/words, @/facets, and actions, arrangeRooms, context, dates, extensionPoints, gestures, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Picture, pictureText, QuoteWarning, RoomPicker, SettingsSection, Sheet, TrustSign, When, settled and useLasting from @/app, and shared/extension.',
     ),
   },

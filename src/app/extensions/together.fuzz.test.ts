@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {ChatApi, OwnExtension, RoomExtension} from '@/chat/api'
+import type {OwnExtension} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import type {ChatCore} from '@/chat/core'
 import {fakeEngine} from '@/chat/engine.testing'
 import {createOwnExtensions} from '@/chat/ownExtensions'
@@ -54,7 +55,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect({ownExtensions, roomExtensions: {list: (roomId: string) => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_: string, {eventId}: RoomExtension) => ({source: eventId})} as ChatApi['roomExtensions'], roomSettings: {isOpenToAll: () => false} as unknown as ChatApi['roomSettings'], subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))})
+    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
     return {
       own: extensions.own, extensions,
       hear: (count = Infinity) => {
@@ -85,7 +86,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       const {own, extensions, hear} = devices[device]
       const id = act === 'yes' || act === 'no' ? `${ROOM} poll` : ofOwn
       const before = own.whole().find(each => each.id === id)?.hash
-      const hash = own.list().find(each => each.id === id)?.hash
+      const shown = own.list().find(each => each.id === id)
       if (act === 'hear') hear(count)
       else if (act === 'wait') await wait(count)
       else if (act === 'refuse') refuses = !refuses
@@ -95,8 +96,8 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       } else if (act === 'yes') await extensions.turnOn(ROOM, carried(), `$${version}`)
       else if (act === 'no') extensions.turnOff(ROOM, carried())
       else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
-      else if (hash === undefined) continue
-      else if (act === 'on') own.turnOn(id, hash)
+      else if (!shown) continue
+      else if (act === 'on') own.turnOn(shown, shown.hash)
       else if (act === 'off') own.turnOff(id)
       else if (act === 'remove') own.remove(id)
       else own.setRooms(id, ['!a:x'])

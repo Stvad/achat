@@ -1,8 +1,9 @@
+import type {ChatApi} from '@/chat/api'
 import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
-import {leaveScreen, wayBack} from '../leave'
-import {readRoute, roomHref, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
+import {hasJustLeft, leaveScreen, wayBack} from '../leave'
+import {roomHref, routeNow, settingsHref} from '../route'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -40,24 +41,29 @@ const stepInMessages = (by: 1 | -1) => () => {
   else if (by > 0) textBoxIn(conversation)?.focus()
 }
 
-const route = () => readRoute(location.hash)
-const isOver = () => route().panel !== null || route().screen !== null
+const isOpen = () => routeNow().panel !== null || routeNow().screen !== null
+/** What Escape closes. A page beside the conversation is in nobody's way who writes there. */
+const isOver = () => isOpen() && !(isPageBeside() && document.activeElement?.closest('.composer'))
 /** Escape belongs to what someone writes in there first. A search can be thrown away. */
 const isInFilledField = () => {
   const field = document.activeElement
   return !!field?.matches('textarea, input:is(:not([type]), [type=text], [type=url], [type=email], [type=tel], [type=password], [type=number], [type=datetime-local])') && (field as HTMLInputElement).value !== ''
 }
-/** It's there only where it would do something. */
-const newestButton = () => conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest') ?? null
+/** Not by its button, which extensions can take away. */
+const timelineHere = () => conversationAt(document.activeElement)?.querySelector('.timeline')
+const showNewest = () => timelineHere()?.dispatchEvent(new Event(GO_TO_NEWEST))
 const isInTextBox = () => {
   const field = document.activeElement
   return !!field && field === textBoxIn(conversationAt(field))
 }
+const isFreeForEscape = () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav')
+/** Not in a thread beside it. */
+const isAtOlder = (chat: ChatApi) => chat.threads.here === null && routeNow().around !== null
 const leave = () => {
-  const from = route()
-  const {roomId, threadId, panel, screen} = from
+  const from = routeNow()
+  const {roomId, around, threadId, panel, screen} = from
   if (screen !== null) focusAt(leaveScreen(), from)
-  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId).fromThread() : wayBack(roomId, threadId).fromPanel(), from)
+  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(pageUnder()), from)
 }
 
 const MOVING = 'Getting around'
@@ -84,12 +90,12 @@ export const shellShortcuts = [
   moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
   moving({id: 'settings', label: 'Settings', keys: 'Mod+,', run: ({open}) => open(settingsHref)}),
   moving({id: 'close', notIn: ['jump'], label: 'Close what’s over the conversation', keys: 'Escape', applies: () => isOver() && !isInFilledField(), run: leave}),
-  moving({id: 'close-side', notIn: ['jump'], label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || route().threadId !== null, run: leave}),
+  moving({id: 'close-side', notIn: ['jump'], label: 'Close what’s beside the conversation or over it', keys: 'Mod+.', applies: () => isOpen() || routeNow().threadId !== null, run: leave}),
   actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-above', label: 'Message above', keys: 'ArrowUp', repeats: true, run: stepInMessages(-1)}),
   actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
   actionsFacet.of({
     about: 'message', notIn: ['menu', 'jump'], id: 'message-options', label: 'Everything else you can do with it', keys: 'Enter',
-    run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble > .more')?.click(),
+    run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble .more')?.click(),
   }),
   actionsFacet.of({
     fixed: true, about: 'message', notIn: ['menu', 'jump'], id: 'back-to-writing', label: 'Back to the text box', keys: 'Escape',
@@ -100,15 +106,22 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
-    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => !isOver() && newestButton() !== null,
-    run: () => newestButton()?.click(),
+    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => (!isOpen() || isPageBeside()) && !!timelineHere()?.hasAttribute('data-away'),
+    run: () => void showNewest(),
+  }),
+  actionsFacet.of({
+    // ⌘K has the one above, which does the same there.
+    about: 'openRoom', notIn: ['jump'], id: 'to-newest', label: 'Leave the older messages', group: 'Reading', keys: 'Escape',
+    applies: ({chat}) => isAtOlder(chat) && isFreeForEscape(),
+    run: () => void showNewest(),
   }),
   actionsFacet.of({
     // ⌘K has “Mark as read” already, which does this and is there only if something is unread.
     about: 'openRoom', notIn: ['jump'], id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
-    applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
+    applies: ({chat}) => !isAtOlder(chat) && isFreeForEscape(),
     run: async ({chat, roomId}) => {
-      newestButton()?.click()
+      if (hasJustLeft()) return
+      showNewest()
       await chat.reading.markRead(roomId)
     },
   }),

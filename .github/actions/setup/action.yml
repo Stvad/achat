@@ -13,9 +13,18 @@ runs:
       with:
         node-version: 26
         package-manager-cache: false
-    - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      with:
-        enable-cache: false
+    # Not with uv's own action: even for a fixed version that first fetches a list of all of them, and fails if it can't.
+    - shell: bash
+      run: |
+        curl --fail --silent --show-error --location --retry 5 --retry-all-errors --max-time 60 --output "$RUNNER_TEMP/uv.tar.gz" \
+          "https://github.com/astral-sh/uv/releases/download/$VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+        echo "$CHECKSUM  $RUNNER_TEMP/uv.tar.gz" | sha256sum --check
+        mkdir "$RUNNER_TEMP/uv"
+        tar --extract --gzip --strip-components 1 --file "$RUNNER_TEMP/uv.tar.gz" --directory "$RUNNER_TEMP/uv"
+        echo "$RUNNER_TEMP/uv" >> "$GITHUB_PATH"
+      env:
+        VERSION: 0.14.0
+        CHECKSUM: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 # of that very file
     - run: pnpm install --frozen-lockfile
       shell: bash
     - run: pnpm engine:fetch

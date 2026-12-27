@@ -5,7 +5,7 @@ import {Settled, useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import type {Message} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
-import {useRoomNames} from './roomNames'
+import {useRoomNames} from '../roomNames'
 import {Theirs} from './Shown'
 
 /** With more, not everyone there is someone you know well. */

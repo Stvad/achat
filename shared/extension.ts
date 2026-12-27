@@ -3,6 +3,9 @@
 /** What can't be seen, or changes the order or look of what's around it. Line ends, tabs and spaces do what they seem to. */
 export const UNSEEN = /(?![\n\t ]|\r\n)[\p{C}\p{M}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}]/gu
 
+/** For a character that can't be seen. */
+export const nameOf = (character: string): string => `U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`
+
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/
@@ -35,6 +38,16 @@ export const extensionsIn = (text: string): string[] => {
   return found
 }
 
+/** The other way round: a message with this one in it, which says nothing else. Null if it has no name, because nobody could turn it on then. */
+export const messageWith = (source: string): string | null => {
+  if (readClaims(source).name === null) return null
+  const code = source.trimEnd()
+  const whole = END.test(code.slice(code.lastIndexOf('\n') + 1)) ? code : `${code}\n// End`
+  // Longer than all of them in any line, wherever in there: what's between them can go on the way (`clean` in markdown.ts).
+  const fence = '`'.repeat(Math.max(3, ...code.split('\n').map(line => line.split('`').length)))
+  return `An extension for achat:\n\n${fence}\n${whole}\n${fence}`
+}
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 
@@ -44,6 +57,9 @@ export const besidesQuotes = (text: string): string | null => {
   return lines.some(line => QUOTED.test(line)) ? lines.filter(line => !QUOTED.test(line)).join('\n').trim() || null : null
 }
 
+/** Its first characters, none of them in half: the engine can't save that. */
+export const beginningOf = (text: string, most: number): string => [...text].slice(0, most).join('')
+
 const LONGEST = {name: 60, description: 300}
 
 /** What an extension says about itself in the comment it begins with, as in extensions/github-issues.js. Written by its author, who can claim anything. */
@@ -51,7 +67,8 @@ export const readClaims = (source: string): {name: string | null; description: s
   const comment = /^\s*\/\*\*?([^]*?)\*\//.exec(source)?.[1] ?? ''
   const claim = (tag: keyof typeof LONGEST) => {
     const text = new RegExp(`^[ \\t*]*@${tag}[ \\t]+(.+)$`, 'm').exec(comment)?.[1].replace(UNSEEN, '').trim() ?? ''
-    return text.length > LONGEST[tag] ? `${text.slice(0, LONGEST[tag])}…` : text || null
+    const beginning = beginningOf(text, LONGEST[tag])
+    return beginning === text ? text || null : `${beginning}…`
   }
   return {name: claim('name'), description: claim('description')}
 }

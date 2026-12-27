@@ -24,6 +24,8 @@ const agree = async ({own}: Awaited<ReturnType<ReturnType<typeof account.createD
   await own.accept(asked, new Set(asked.items.map(({id}) => id)))
   await settle()
 }
+/** As the page about extensions has it on the screen. */
+const shownIn = ({own}: Pick<Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>, 'own'>, id = 'one') => own.list().find(each => each.id === id)!
 /** Two devices that share a list with one extension, `one`. */
 const sharing = async () => {
   const [phone, tablet] = [account.createDevice(), account.createDevice()]
@@ -43,6 +45,57 @@ it('runs what the person turned on, everywhere or only in the rooms they named',
   await settle()
   expect([runs(ROOM), runs(OTHER)]).toEqual([['all'], ['all', 'here']])
   expect(own.isUntold()).toBe(false)
+})
+
+it('knows on all devices whose one was, until there’s code from somebody else', async () => {
+  const {phone, tablet} = await sharing()
+  const ann = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
+  await (await phone.open()).own.put({...put('hers'), from: ann}, 'one')
+  await settle()
+  const {own} = await tablet.open()
+  expect(shownIn({own}).from).toEqual(ann)
+  own.setRooms('one', [ROOM])
+  own.turnOff('one')
+  await settle()
+  expect(shownIn(await phone.open())).toMatchObject({from: ann, rooms: [ROOM]})
+  await (await tablet.open()).own.put(put('typed'), 'one')
+  await settle()
+  expect(shownIn(await phone.open()).from).toBeNull()
+  const last = await tablet.open()
+  await last.own.put({...put('hers'), from: ann}, 'one')
+  last.own.remove('one')
+  await settle()
+  expect(JSON.stringify(account.server.lists.at(-1)), 'nor does the account keep it').not.toContain('Ann')
+})
+
+it('gets a list well that couldn’t be saved, because a kept name has half of a character in it', async () => {
+  const {update} = account.chat.ownExtensions
+  vi.spyOn(account.chat.ownExtensions, 'update').mockImplementation(make => update(now => {
+    const next = make(now)
+    if (next?.items.some(({name}) => !name.isWellFormed())) throw new Error('unexpected end of hex escape') // as the engine
+    return next
+  }))
+  const device = account.createDevice()
+  const before = await device.open()
+  await before.own.put({...put('code'), name: 'Thumbs \ud83d…'}, 'one')
+  await settle()
+  expect(account.server.lists).toEqual([null])
+  const {own, runs} = await device.open()
+  await own.put(put('second'), 'two')
+  own.turnOff('one')
+  await settle()
+  expect(runs()).toEqual(['second'])
+  expect(account.server.lists.at(-1)!.items.map(({name, offs}) => [name, isOn({offs})])).toEqual([['Thumbs \ufffd…', false], ['second', true]])
+})
+
+it('keeps them in their order, whichever is changed', async () => {
+  const {own} = await account.createDevice().open()
+  await own.put(put('first'), 'one')
+  await own.put(put('second'), 'two')
+  own.turnOff('one')
+  own.setRooms('one', [ROOM])
+  await own.put(put('newer'), 'one')
+  expect(own.list().map(({name}) => name)).toEqual(['newer', 'second'])
 })
 
 it('starts from its own copy, without a connection', async () => {
@@ -97,7 +150,7 @@ it('doesn’t tell other devices to run what the person hasn’t decided about',
   const second = await tablet.open()
   expect(second.own.list().map(({id}) => id)).toEqual(['one'])
   const third = await phone.open()
-  third.own.turnOn('zero', unknown.hash)
+  third.own.turnOn(shownIn(third, 'zero'), unknown.hash)
   await settle()
   expect((await tablet.open()).own.list().map(({id}) => id).sort()).toEqual(['one', 'zero'])
 })
@@ -165,10 +218,41 @@ it('leaves off one whose code couldn’t be shown, until it has been', async () 
   own.setRooms('one', null) // anything that makes it look again
   await settle()
   expect([runs(), own.state('one').kind]).toEqual([[], 'new'])
-  expect(() => own.turnOn('one', 'something else')).toThrow('changed meanwhile')
-  own.turnOn('one', await hashOf(source))
+  expect(() => own.turnOn(shownIn({own}), 'something else')).toThrow('changed meanwhile')
+  own.turnOn(shownIn({own}), await hashOf(source))
   await settle()
   expect(runs()).toEqual(['code'])
+})
+
+it.each<[string, (own: Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>['own']) => unknown]>([
+  ['new code', own => own.put(put('better'), 'one')], ['another place', own => own.setRooms('one', [ROOM])], ['an end to it', own => own.remove('one')],
+])('turns on only what was on the screen, though another device brought %s under the finger', async (_, change) => {
+  const {phone, tablet} = await sharing()
+  const before = await phone.open()
+  before.own.turnOff('one')
+  await settle()
+  const shown = shownIn(before)
+  const there = await tablet.open()
+  await settle()
+  await change(there.own)
+  there.own.turnOff('one')
+  await settle()
+  const here = await phone.open()
+  await settle()
+  expect(() => here.own.turnOn(shown, shown.hash)).toThrow('changed meanwhile')
+  expect([here.runs(), here.runs(ROOM)]).toEqual([[], []])
+})
+
+it('puts off only the list that was on the screen', async () => {
+  const {own} = await (async () => {
+    await (await account.createDevice().open()).own.put(put('code'), 'one')
+    await settle()
+    return account.createDevice().open()
+  })()
+  own.putOff({...own.asking()!, id: 'the one before'})
+  expect(own.isPutOff()).toBe(false)
+  own.putOff(own.asking()!)
+  expect(own.isPutOff()).toBe(true)
 })
 
 it('follows what another device decides, and leaves nothing of the old code', async () => {
@@ -229,6 +313,34 @@ it('puts its copy into the account when that lost the list', async () => {
   expect([...account.server.code.values()].sort()).toEqual(['code', 'off'])
 })
 
+it.each(['the answer is lost', 'achat is closed'])('knows the list it made for its own, though %s right after it was saved', async why => {
+  const device = account.createDevice()
+  const {own} = await device.open()
+  if (why === 'achat is closed') { // it hears nothing more, as when the page is opened anew
+    const {update} = account.chat.ownExtensions
+    vi.spyOn(account.chat.ownExtensions, 'update').mockImplementationOnce(async make => { await update(make); await new Promise(() => {}) })
+  } else account.server.losesAnswer = true
+  await own.put(put('code'), 'one')
+  await vi.waitFor(() => expect(account.server.lists).toHaveLength(2))
+  const next = await device.open()
+  expect(next.own.asking()).toBeNull()
+  next.own.turnOff('one')
+  await settle()
+  expect(account.server.lists.at(-1)!.items.map(isOn), 'the others hear of it').toEqual([false])
+})
+
+it('tells the account at once also when the device can’t keep it and has no list yet', async () => {
+  account.server.online = false
+  const {own} = await account.createDevice().open()
+  await own.put(put('code'), 'one')
+  await settle()
+  account.server.online = true
+  vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {}})
+  expect(() => own.turnOff('one')).toThrow('full')
+  await settle()
+  expect(account.server.lists.at(-1)?.items.map(isOn)).toEqual([false])
+})
+
 it('switches off without a connection, and tells the others as soon as there is one', async () => {
   const {phone, tablet} = await sharing()
   account.server.online = false
@@ -275,7 +387,7 @@ it('leaves off one that achat got stuck with, on that device, until the person t
   await settle()
   const {own, runs} = await device.open({stuckIn: 'own one'})
   expect([runs(), own.state('one').kind, isOn(account.server.lists.at(-1)!.items[0])]).toEqual([['fine'], 'stuck', true])
-  own.turnOn('one')
+  own.turnOn(shownIn({own}))
   await settle()
   expect(runs()).toEqual(['code', 'fine'])
 })
@@ -518,7 +630,7 @@ it('lets one answer by itself only on this device, in that conversation, and for
   const there = await tablet.open()
   expect(by(there)).toBeNull()
   there.own.turnOff('one')
-  there.own.turnOn('one')
+  there.own.turnOn(shownIn(there))
   await settle()
   page = await phone.open()
   expect(by(page), 'though it was on again before this device heard').toBeNull()
@@ -527,15 +639,15 @@ it('lets one answer by itself only on this device, in that conversation, and for
   await settle()
   page = await phone.open()
   expect(by(page)).toBeNull()
-  page.own.turnOn('one')
+  page.own.turnOn(shownIn(page))
   expect(by(page), 'and that has to be allowed again').toBeNull()
   await allow()
   page.own.turnOff('one')
-  page.own.turnOn('one')
+  page.own.turnOn(shownIn(page))
   expect(by(page), 'also where it was turned off here').toBeNull()
   await allow()
   page = await phone.open({stuckIn: 'own one'})
-  page.own.turnOn('one')
+  page.own.turnOn(shownIn(page))
   expect(by(page), 'and where achat got stuck with it').toBeNull()
 
   await allow()
@@ -621,7 +733,7 @@ it('keeps one off that was removed while it was off, however late it was turned 
   await settle()
   const off = account.server.lists.at(-1)
   const there = await tablet.open()
-  there.own.turnOn('one')
+  there.own.turnOn(shownIn(there))
   there.own.setRooms('one', [ROOM])
   there.own.setRooms('one', null)
   await settle()
@@ -649,7 +761,7 @@ it('runs nothing that nobody looked at here, whatever older lists the server sho
   const second = lists.at(-1)
   page.own.remove('two')
   page.own.turnOff('one')
-  page.own.turnOn('one')
+  page.own.turnOn(shownIn(page))
   await settle()
   const newest = lists.at(-1)!
   // As if this device had only ever heard of the newest without it.

@@ -4,6 +4,9 @@ import {changeThisFeature} from './changeThis'
 import {devicesFeature} from './devices'
 import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
+import {facesFeature} from './faces'
+import {groupingFeature} from './grouping'
+import {happeningsFeature} from './happenings'
 import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
@@ -12,6 +15,8 @@ import {messageLinksFeature} from './messageLinks'
 import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
+import {personFeature} from './person'
+import {pinsFeature} from './pins'
 import {placesFeature} from './places'
 import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
@@ -24,13 +29,16 @@ import {roomMarksFeature} from './roomMarks'
 import {roomWordsFeature} from './roomWords'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
+import {sharedFeature} from './shared'
 import {shareTargetFeature} from './shareTarget'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
+import {timelineButtonsFeature} from './timelineButtons'
 import {transcriptionFeature} from './transcription'
 import {unreadElsewhereFeature} from './unreadElsewhere'
+import {unreadFromFeature} from './unreadFrom'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -45,6 +53,9 @@ export const features: AppExtension[] = [
   devicesFeature,
   emojiNamesFeature,
   extensionsFeature,
+  facesFeature,
+  groupingFeature,
+  happeningsFeature,
   keyboardFeature,
   mediaFeature,
   mentionsFeature,
@@ -54,6 +65,8 @@ export const features: AppExtension[] = [
   messageNotificationsFeature,
   ownProfileFeature,
   peopleFeature,
+  personFeature,
+  pinsFeature,
   placesFeature,
   pullRequestsFeature,
   pushTestFeature,
@@ -65,12 +78,15 @@ export const features: AppExtension[] = [
   roomWordsFeature,
   searchPeopleFeature,
   searchMessagesFeature,
+  sharedFeature,
   shareTargetFeature,
   spacesFeature,
   startChatFeature,
   threadsFeature,
+  timelineButtonsFeature,
   transcriptionFeature,
   unreadElsewhereFeature,
+  unreadFromFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,

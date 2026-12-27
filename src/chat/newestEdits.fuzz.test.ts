@@ -240,7 +240,15 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
     vi.useRealTimers()
   }))
 
-beforeEach(() => localStorage.clear())
+/** Whose identity has changed since they were verified. The engine sends nothing to them. */
+let changed: string[] = []
+/** What finding that out has to wait for. */
+let slowly: Promise<void> | null = null
+beforeEach(() => {
+  localStorage.clear()
+  changed = []
+  slowly = null
+})
 const kept = () => Object.keys(localStorage).filter(key => key.includes(' changes '))
 const tick = () => new Promise<void>(resolve => { setImmediate(resolve) })
 const own = (text: string, over: object = {}) => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null, ...over}})
@@ -251,7 +259,9 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   const retrySend = vi.fn(async () => null)
   const reply = item('9', {in_reply_to: {event_id: '$x'}, thread_root: '$x'})
   const {engine, emit, tellOfEdit} = fakeEngine({
-    account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit, cancelSend, retrySend},
+    account: {setReadReceipts: async () => null}, messages: {edit, cancelSend, retrySend},
+    members: {list: async () => { await slowly; return changed.map(user_id => ({user_id, display_name: null})) }, subscribe: async () => ({subscription: 3})},
+    encryption: {status: () => new Promise(() => {}), userSecurity: async () => ({verification: 'unverified', verification_violation: true, devices: []})},
     timeline: {
       eventSource: () => new Promise(() => {}),
       subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
@@ -287,7 +297,7 @@ it('looks as it will once it’s sent, and the same object stays as long as noth
   const {first, thread, set, change} = await setUp()
   await change('at **8**')
   expect(first()).toMatchObject({body: 'at **8**', edited: true, content: {html: 'at <strong>8</strong>'}})
-  expect(thread.messages(ROOM)[0].replyTo?.text, 'a quote of it in a thread').toBe('at 8')
+  expect(thread.messages(ROOM).at(-1)!.replyTo?.text, 'a quote of it in a thread').toBe('at 8')
   const before = first()
   set(1, item('2', {timestamp: 6}))
   expect(first()).toBe(before)
@@ -542,6 +552,39 @@ describe('after a restart', () => {
     expect(cancelSend).not.toHaveBeenCalled()
     await connect()
     expect(failed()).toEqual(['B'])
+  })
+
+  it('doesn’t take one for refused that the engine holds back, because somebody there has a new identity', async () => {
+    changed = ['@bea:x']
+    const {chat, first, server, set, failed, cancelSend, connect} = await restartWhileSending()
+    await connect()
+    expect([first().isChanging, failed(), cancelSend.mock.calls]).toEqual([true, [], []])
+    chat.identities.watch(ROOM)
+    await tick()
+    expect(chat.identities.mayWrite(ROOM), 'so achat asks').toBe(false)
+    server('b', 'sending', 'accepted')
+    set(0, own('B'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect([first().body, first().isChanging, kept()]).toEqual(['B', false, []])
+  })
+
+  it('nor one that goes out while that’s being found out', async () => {
+    const {first, server, cancelSend, connect} = await restartWhileSending()
+    const {promise, resolve} = Promise.withResolvers<void>()
+    slowly = promise
+    await connect()
+    server('b', 'sending')
+    resolve()
+    await tick()
+    expect([first().isChanging, cancelSend.mock.calls]).toEqual([true, []])
+  })
+
+  it('asks about everybody in a big room while one waits', async () => {
+    changed = Array.from({length: 120}, (_, i) => `@p${i}:x`)
+    const {chat} = await restart('B')
+    chat.identities.watch(ROOM)
+    await tick()
+    expect(chat.identities.mayWrite(ROOM)).toBe(false)
   })
 
   it('doesn’t let go of one that goes out again', async () => {

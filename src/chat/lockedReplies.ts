@@ -12,7 +12,8 @@ export const threadIn = (content: Record<string, unknown>): string | null => {
   return relation === 'm.thread' && typeof eventId === 'string' ? eventId || null : null
 }
 
-const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
+/** It can work later. */
+export const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
 
 export const askForThread = async (engine: Engine, roomId: string, eventId: string) =>
   threadIn(await contentOf(engine, roomId, eventId))

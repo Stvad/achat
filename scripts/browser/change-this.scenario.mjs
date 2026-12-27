@@ -1,6 +1,6 @@
 // "Change this": point at something, ask Claude, get an extension back, turn it on, and offer it to a conversation.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
 
 const CODE = `/**
  * @name No reactions
@@ -47,6 +47,48 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.locator('.message.mine', {hasText: '@Claude Please'}).waitFor()
   step('pointing at something and asking sends exactly what was shown, and nothing that was said')
 
+  await page.goto(`${app}/#/screen/settings`)
+  await page.getByRole('button', {name: 'Change something'}).click()
+  await openRoom(page, /Requests/)
+  const {width, height} = page.viewportSize()
+  for (const [name, ...size] of [['wide', 1200, 760], ['narrow', 390, 844]]) {
+    await page.setViewportSize({width: size[0], height: size[1]})
+    await page.getByRole('button', {name: 'Photos, files and more'}).click()
+    await page.getByRole('dialog', {name: 'Send', exact: true}).getByRole('button', {name: 'I’m there'}).waitFor()
+    assert.ok(await page.locator('.plus-item[data-action="files"]').count(), 'the request can say which line it was')
+    await shot(`in-a-menu-${name}`)
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state: 'detached'})
+  }
+  await chooseFiles(page, {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes')})
+  const files = page.getByRole('dialog', {name: 'Send files'})
+  await files.getByRole('button', {name: 'I’m there'}).click()
+  await files.getByText('Now tap it.').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.change-this').waitFor({state: 'detached'})
+  await files.getByText('notes.txt').waitFor()
+  await files.getByRole('button', {name: 'Cancel'}).click()
+  await files.waitFor({state: 'hidden'})
+  step('Escape ends pointing, and leaves chosen files alone')
+
+  await page.goto(`${app}/#/screen/settings`)
+  await page.getByRole('button', {name: 'Change something'}).click()
+  await openRoom(page, /Requests/)
+  await menuOf(page, '@Claude Please')
+  const menu = page.getByRole('dialog', {name: 'Message options'})
+  await menu.getByRole('button', {name: 'I’m there'}).click()
+  const remind = menu.getByRole('button', {name: 'Remind me'})
+  await remind.hover()
+  await shot('pointing-into-a-menu')
+  await remind.click()
+  assert.match(await sheet.locator('pre').innerText(), /^I pointed at `.*button\[data-action=remind\]` in a conversation,/m)
+  await sheet.getByLabel('What should be different?').fill('higher up')
+  await sheet.getByRole('button', {name: 'Send'}).click()
+  await page.locator('.message.mine', {hasText: 'higher up'}).waitFor()
+  await until('all sheets to close', async () => await page.locator('dialog[open]').count() === 0)
+  await page.setViewportSize({width, height})
+  step('and so does pointing at something in a menu, which is gone after that')
+
   await bob.sendTextMessage(requests, `${quoted(`It hides them.\n\n\`\`\`js\n${CODE}\n\`\`\``)}\n@alice:x asked for this extension. The request brings in somebody else’s words.`)
   await page.getByRole('button', {name: 'Look at this extension'}).click()
   const mine = page.getByRole('region', {name: 'Your extensions'})
@@ -64,6 +106,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await mine.getByText('achat can’t tell who wrote this').waitFor()
   await mine.getByRole('button', {name: 'Turn on'}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByText('You changed what was in a message of').waitFor()
+  await mine.getByText('achat couldn’t tell whether they really sent it.').scrollIntoViewIfNeeded()
+  await shot('added')
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Workshop/)
   await page.locator('.message', {hasText: 'a secret plan'}).waitFor()
@@ -85,14 +130,37 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   step('code with the name of one that’s there says that it takes its place, and doesn’t have to')
 
   await page.goto(`${app}/#/screen/extensions`)
-  page.once('dialog', dialog => dialog.accept())
-  await mine.getByRole('button', {name: 'Offer it to a conversation'}).click()
-  await page.getByRole('dialog', {name: 'Offer it to a conversation'}).getByRole('button', {name: /Requests/}).click()
-  await mine.getByRole('alert').getByText('Only someone who may change “Requests”').waitFor()
+  const offering = page.getByRole('dialog', {name: 'Offer it to a conversation'})
+  const offerThere = async () => {
+    await mine.getByRole('button', {name: 'Offer it to a conversation'}).click()
+    await offering.getByRole('button', {name: /Requests/}).click()
+  }
+  await offerThere()
+  await offering.getByRole('alert').getByText('You may not change which extensions “Requests” has.').waitFor()
   await bob.setPowerLevel(requests, alice.getUserId(), 50)
-  page.once('dialog', dialog => dialog.accept())
-  await mine.getByRole('button', {name: 'Offer it to a conversation'}).click()
-  await page.getByRole('dialog', {name: 'Offer it to a conversation'}).getByRole('button', {name: /Requests/}).click()
-  await until('it to be offered there', async () => (await bob.roomState(requests)).some(({type}) => type === 'dev.achat.room.extension'))
+  await bob.sendTextMessage(requests, 'you may change it now')
+  await page.getByText('you may change it now').waitFor() // so achat has heard of it
+  await offering.getByRole('button', {name: 'Another conversation'}).click()
+  await offering.getByRole('button', {name: /Requests/}).click()
+  await offering.getByText('Everyone there can look at it').waitFor()
+  const offered = async () => (await bob.roomState(requests)).filter(({type}) => type === 'dev.achat.room.extension').map(({state_key: id, content}) => [id, content.event])
+  assert.deepEqual(await offered(), [], 'nothing is sent before she says so')
+  await offering.getByRole('button', {name: 'Offer it'}).click()
+  const there = page.getByRole('region', {name: 'Extensions', exact: true})
+  await there.getByRole('heading', {name: 'No reactions'}).waitFor()
+  const [[first, message]] = await offered()
   step('it can be offered to a conversation afterwards, by someone who may change that')
+
+  await page.goto(`${app}/#/screen/extensions`)
+  await mine.getByRole('button', {name: 'New version'}).click()
+  await mine.getByLabel('Its code').fill(`${CODE}\n// better`)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await offerThere()
+  await offering.getByText('It takes the place of the one with this name').waitFor()
+  await shot('offering')
+  await offering.getByRole('button', {name: 'Offer it'}).click()
+  await until('the new version to be there', async () => (await offered())[0][1] !== message)
+  assert.deepEqual((await offered()).map(([id]) => id), [first], 'in the place of the old one')
+  step('and a new version takes its place there')
 }

@@ -41,7 +41,7 @@ fuzz('sends every edit, in the order they were typed, and doesn’t tell everyon
   const eventSource = async () => give({source: JSON.stringify({content: {}})}, changesMade[looking++ % changesMade.length].lookedUp)
   const {edit: change} = createChanges({
     engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content: {kind: 'text', body: shown}} as unknown as TimelineItemView),
-  } as unknown as ChatCore, {begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}}), mayWrite: () => true})
+  } as unknown as ChatCore, {begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}}), mayWrite: () => true, mayDeleteOthers: () => false})
   for (const [nr, {pause, everyone}] of changesMade.entries()) {
     await vi.advanceTimersByTimeAsync(pause)
     change(message, {body: `${everyone ? '@room ' : ''}at ${nr}`}).catch(() => {})

@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent} from 'react'
 import {useAnswering, useChat, useStayOpen} from '@/app/context'
+import type {TextBox} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
@@ -17,11 +18,13 @@ const LIVE_BARS = 40
 const TOO_SOON = 'Nothing was recorded yet. Keep holding until the red dot shows, or just tap.'
 
 const recorders = new WeakMap<ChatApi, Recorder>()
-const useRecorder = () => {
-  const chat = useChat()
+const recorderOf = (chat: ChatApi) => {
   if (!recorders.has(chat)) recorders.set(chat, createRecorder(chat, undefined, microphone))
   return recorders.get(chat)!
 }
+
+/** Takes a recording that waits at one text box to another. */
+export const carryRecording = (from: TextBox, to: TextBox) => recorderOf(from.chat).carry(from.roomId, recorderOf(to.chat), to.roomId)
 
 const ICONS = {
   microphone: 'M12 3a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3',
@@ -61,7 +64,7 @@ const Review = ({recorded: {id, file, durationMs, waveform}, roomId}: {recorded:
 
 /** Hold to talk and let go to send, or tap to record hands-free and listen before sending. */
 export const VoiceRecorder = ({roomId}: {roomId: string}) => {
-  const recorder = useRecorder()
+  const recorder = recorderOf(useChat())
   const player = usePlayer()
   const recording = useSyncExternalStore(recorder.subscribe, () => recorder.of(roomId))
   const {phase} = recording

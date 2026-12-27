@@ -14,11 +14,11 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 ]
 ```
 
-`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours.
+`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours, `arrows.js` words that are changed before they're sent, and `quiet-groups.js` notifications.
 
 1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
 2. **For an action, say what it's `about`:** that decides what its functions get and who may use it ([the table](architecture.md#actions)). With `after: 'copy'` or `before: 'copy'` it stands right there in the menu.
-3. **To change or hide something that's there, find its id:** search `src/features` for the class or the words, up to the `….of({id: …})` that it comes from. `change(point, id, original => …)` gives you the original. An action's `label` comes as a function: call `label(at)`, or write `` `${label}` `` where the words are always the same. It isn't text, so `label.toUpperCase()` and `label === '…'` don't work. Return what should be there instead, or `null` for nothing. What says `fixed` can't be changed.
+3. **To change or hide something that's there, find its id:** search `src/features` for the class or the words, up to the `….of({id: …})` that it comes from. `change(point, id, original => …)` gives you the original. An action's `label` comes as a function: call `label(at)`, or write `` `${label}` `` where the words are always the same. It isn't text, so `label.toUpperCase()` and `label === '…'` don't work. Return what should be there instead, or `null` for nothing. Keys that an extension of a conversation can't take, such as Escape, go on doing what they did before, also if you change what the action does. What says `fixed` can't be changed.
 4. **No JSX and no imports.** It gets `React`, `change`, `useChatData`, `panelHref` and the points, and nothing else. Hooks work only inside components.
 5. **Begin your own ids with the extension's name,** or two extensions can take each other's place.
 6. **Use achat's classes and colours** (`var(--accent)`, `var(--quiet)`), so that it fits light and dark. An extension has no stylesheet of its own: use `style`.
@@ -28,6 +28,6 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 10. **Keep it short and plain.** The person sees all of the code before turning it on.
 11. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way, and not if a message has several, because then nobody can tell which one is meant.
 
-An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`).
+An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`). If the person has it on for only some conversations, it gets only those, and what's about all of them, such as `chat.people.known` and `chat.spaces`, refuses.
 
 If there's no point for what you need, open an issue with the label "extension point".

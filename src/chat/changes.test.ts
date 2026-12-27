@@ -5,7 +5,7 @@ import {createChanges} from './changes'
 import type {ChatCore} from './core'
 
 const message = {id: '1', eventId: '$x', roomId: '!r:x', mine: true, status: 'sent', attachment: {}, kind: 'm.audio'} as Message
-const unseen = {begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}}), mayWrite: () => true}
+const unseen = {begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}}), mayWrite: () => true, mayDeleteOthers: () => false}
 const withItem = (content: object | null) => {
   const edit = vi.fn(async () => null)
   const core = {engine: {rpc: {messages: {edit}}}, item: () => content && ({content} as TimelineItemView)} as unknown as ChatCore
@@ -90,6 +90,74 @@ describe('@room in an edit', () => {
   it('is the same for the text of a photo', async () => {
     expect(await edited('at 8', '@room at 8', {isCaption: true})).toBe(true)
     expect(await edited('@room teh', '@room the', {isCaption: true})).toBe(false)
+  })
+})
+
+describe('a deletion that the server refuses', () => {
+  const start = ({redact = async () => {}, source = async () => '{"content":{"body":"x"}}'} = {}) => {
+    const listeners = new Set<(messageId: string) => void>()
+    const messages = {redact: vi.fn(redact)}
+    const engine = {rpc: {messages, timeline: {eventSource: async () => ({source: await source()})}}, onDeletionRefused: (listener: (messageId: string) => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    }}
+    const changes = createChanges({engine} as unknown as ChatCore, unseen)
+    const refused = vi.fn()
+    const end = changes.onDeleteRefused(refused)
+    const refuse = async (messageId = '$x') => {
+      listeners.forEach(listener => listener(messageId))
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    return {...messages, engine, changes, refused, refuse, end}
+  }
+
+  it('is told with its message, but not one of a reaction or the like', async () => {
+    const {changes, redact, refused, refuse, end} = start()
+    await changes.delete(message)
+    expect(redact).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x'})
+    await refuse('$reaction')
+    expect(refused).not.toHaveBeenCalled()
+    await refuse()
+    expect(refused).toHaveBeenCalledExactlyOnceWith(message)
+    end()
+    await refuse()
+    expect(refused).toHaveBeenCalledOnce()
+  })
+
+  it('is told once if it was sent past what’s held back: by failing', async () => {
+    const {engine, refused, refuse} = start()
+    const sendRedaction = vi.fn(async () => { throw new Error('Not allowed') })
+    Object.assign(engine.rpc.messages, {sendRedaction})
+    const changes = createChanges({engine} as unknown as ChatCore, {...unseen, mayWrite: () => false})
+    changes.onDeleteRefused(refused)
+    await expect(changes.delete(message)).rejects.toThrow('Not allowed')
+    await refuse()
+    expect(refused).not.toHaveBeenCalled()
+  })
+
+  it('isn’t told if the message is deleted after all, by somebody else for example', async () => {
+    const {changes, refused, refuse} = start({source: async () => '{"content":{},"unsigned":{"redacted_because":{"type":"m.room.redaction"}}}'})
+    await changes.delete(message)
+    await refuse()
+    expect(refused).not.toHaveBeenCalled()
+  })
+
+  it.each([['can’t be looked up', async () => { throw new Error('offline') }], ['makes no sense', async () => 'null']])('is told if the message %s', async (_what, source) => {
+    const {changes, refused, refuse} = start({source})
+    await changes.delete(message)
+    await refuse()
+    expect(refused).toHaveBeenCalledOnce()
+  })
+
+  it('isn’t told again if deleting said so itself', async () => {
+    const answer = Promise.withResolvers<void>()
+    const {changes, refused, refuse} = start({redact: () => answer.promise})
+    const deleted = changes.delete(message)
+    await refuse()
+    answer.reject(new Error('refused'))
+    await expect(deleted).rejects.toThrow('refused')
+    await refuse('$other')
+    expect(refused).not.toHaveBeenCalled()
   })
 })
 

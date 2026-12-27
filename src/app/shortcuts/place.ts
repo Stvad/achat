@@ -3,7 +3,7 @@ import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import {readRoute, type Route} from '../route'
-import type {Sheets, Shown} from '../sheets'
+import type {Missed, Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 import {isWrittenIn, quietly, sinceNow} from './typing'
 
@@ -55,23 +55,44 @@ const whereabouts = () => {
   return roomId ?? `screen ${screen}`
 }
 /** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
- *  `open`, `show` and `compose` do nothing: the next key would be for what they don't expect. */
+ *  `open` and `show` only offer it, and `compose` only says that it didn't start (`Missed`): the next key would be for what they
+ *  don't expect. */
 export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
-  let at = whereabouts()
-  const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
+  let [at, address] = [whereabouts(), location.hash]
+  const [me, showNow, isWriting] = [Symbol(), sheets.openerFor(by), sinceNow()]
+  const action = by && [by.id, by.here.roomId, by.here.messageId].join(' ')
+  /** It can have led there itself. */
+  const isHere = () => { [at, address] = [whereabouts(), location.hash] }
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
-  const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) return
+  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Omit<Missed, 'by' | 'action'> | null) => (given: Given) => {
+    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) {
+      const missed = offer(given)
+      return missed && sheets.miss({by: me, action, ...missed})
+    }
     act(given)
-    at = whereabouts() // it can have led there itself
+    isHere()
   }
-  return {...means, open: whileThere(means.open), show: whileThere(showNow), ...(means.compose && {compose: whileThere(means.compose)})}
+  return {
+    ...means,
+    open: whileThere(means.open, href => (href === location.hash ? null : {what: href, words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => {
+      means.open(href)
+      isHere()
+    }}})),
+    show: whileThere(sheet => {
+      sheets.cameAnyway({action, what: sheet.label})
+      showNow(sheet)
+    }, sheet => ({what: sheet.label, words: `“${sheet.label.trim() || 'Something'}” is ready.`, offer: {button: 'Show', see: () => {
+      if (whereabouts() !== at) means.open(address) // it's about the conversation there
+      showNow(sheet)
+    }}})),
+    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({what: label, words: `“${label}” didn’t start, because you were doing something else.`}))}),
+  }
 }
 
 interface Around {
   target: Element | null
   route: Route
-  viewIn(roomId: string, threadId: string | null): {chat: ChatApi; composers: Composers}
+  viewIn(roomId: string, threadId: string | null, around?: string | null): {chat: ChatApi; composers: Composers}
   wholeChat: ChatApi
   rooms: readonly string[]
 }
@@ -85,6 +106,8 @@ export interface Here {
   threadId: string | null
   /** The message that has the focus, by achat's own id. */
   messageId: string | null
+  /** Where that is, which can be around an old message. */
+  messageChat: ChatApi
   writing: Writing | null
   /** The conversations as the list shows them. */
   rooms: readonly string[]
@@ -96,13 +119,14 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   const conversation = roomId === null ? null : conversationAt(target)
   const threadId = conversation?.matches('.thread') ? route.threadId : null
   const {chat, composers} = roomId === null ? {chat: wholeChat, composers: null} : viewIn(roomId, threadId)
+  const messageChat = roomId !== null && threadId === null ? viewIn(roomId, null, route.around).chat : chat
   const box = textBoxIn(conversation)
   const text = box?.value
   const writing: Writing | null = box && box === target ? {
     text: box.value, start: box.selectionStart, end: box.selectionEnd, mode: composers!.read(roomId!).mode?.id ?? null,
   } : null
   return {
-    chat, wholeChat, roomId, threadId, writing, rooms,
+    chat, messageChat, wholeChat, roomId, threadId, writing, rooms,
     messageId: focusedRow(target)?.dataset.id ?? null,
     means: {
       open: goTo,
@@ -119,7 +143,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
 
 /** What an action is about here, or null if there's nothing like it, for example any more: it can be asked again later. */
 const SUBJECTS: {readonly [Of in About]: (here: Here) => Subjects[Of] | null} = {
-  message: ({chat, roomId, messageId}) => {
+  message: ({messageChat: chat, roomId, messageId}) => {
     const message = roomId !== null && messageId !== null && chat.messages(roomId).find(({id}) => id === messageId)
     return message ? {message, chat} : null
   },

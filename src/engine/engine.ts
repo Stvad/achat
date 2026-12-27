@@ -11,6 +11,9 @@ export class EngineError extends Error {
   readonly errcode: string | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
+  /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
+   *  the server may only be slow with this one. */
+  readonly isUnreachable: boolean
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -21,14 +24,15 @@ export class EngineError extends Error {
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
     const http = detail.report?.http // none if it isn't about a request
-    const isUnreachable = detail.code === 'unavailable' && http?.status === null
+    const hasNoAnswer = detail.code === 'unavailable' && http?.status === null
     /** The engine goes by the status alone. A firewall, a proxy or a hotel's network says 403 too, and knows nothing about Matrix. */
     const isFromElsewhere = !!http && http.errcode === null && (detail.code === 'denied' || detail.code === 'not_found')
-    super(isUnreachable ? 'There’s no connection to the server.'
+    super(hasNoAnswer ? 'There’s no connection to the server.'
       : detail.code === 'identity_changed' ? 'Someone here has a new identity since you verified them, so nothing was sent.'
         : `${method}: ${frames || detail.code || reason}`)
     this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
     this.errcode = http?.errcode ?? null
+    this.isUnreachable = hasNoAnswer || isFromElsewhere
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }
@@ -56,6 +60,8 @@ export interface Engine {
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back when an edit of a message is sent, and when the server has taken it, or won't ever. */
   onEditNews(listener: (news: EditNews) => void): () => void
+  /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
+  onDeletionRefused(listener: (eventId: string) => void): () => void
   /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
   onLoaded(listener: (percent: number) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
@@ -94,6 +100,7 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
+  const deletionListeners = new Set<(eventId: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
   const loadedListeners = new Set<(percent: number) => void>()
@@ -101,9 +108,12 @@ export const startEngine = (): Engine => {
   let lastId = 0
   let ended: string | null = null
 
+  const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
+  addEventListener('online', sayOnline)
   const end = (reason: string) => {
     if (ended) return
     ended = reason
+    removeEventListener('online', sayOnline)
     worker.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
@@ -125,6 +135,7 @@ export const startEngine = (): Engine => {
       if (!editListeners.size) earlyNews.push(data.editNews)
       return editListeners.forEach(listener => listener(data.editNews))
     }
+    if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
       return answerListeners.forEach(listener => listener(roomsAnswered))
@@ -169,6 +180,7 @@ export const startEngine = (): Engine => {
       earlyNews.splice(0).forEach(listener)
       return listen(editListeners, listener)
     },
+    onDeletionRefused: listener => listen(deletionListeners, listener),
     onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {

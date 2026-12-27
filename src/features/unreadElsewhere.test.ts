@@ -1,9 +1,10 @@
 import {expect, it} from 'vitest'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {unreadElsewhere} from './unreadElsewhere'
 
 const say = (here: string, unread: Record<string, number>) =>
-  unreadElsewhere(here, {rooms: () => Object.entries(unread).map(([id, unread]) => ({id, unread}) as RoomSummary)} as unknown as ChatApi)
+  unreadElsewhere(here, standIn({rooms: () => Object.entries(unread).map(([id, unread]) => ({id, unread}) as RoomSummary)}))
 
 it('counts what waits in other chats, and not in this one', () => {
   expect(say('b', {a: 2, b: 5, c: 1})).toEqual({text: '3', label: '3 unread in other chats'})

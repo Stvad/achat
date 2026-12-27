@@ -40,14 +40,22 @@ const sign = async challenge => {
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
 }
 
-/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`. */
+/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`, and a press
+ *  counts only from when it's ready. It never is `disabled`: that would take the focus from it. */
 const button = (label, work) => {
-  let [isBusy, isHeld] = [false, false]
-  const update = () => { element.disabled = isBusy || isHeld }
+  let [isBusy, isHeld, isTooEarly] = [false, false, false]
+  const begin = () => { isTooEarly = isBusy || isHeld }
+  const update = () => element.setAttribute('aria-disabled', isBusy || isHeld)
   const element = make('button', {type: 'button', hold: held => {
     isHeld = held
     update()
+  }, onpointerdown: begin, onkeydown: event => {
+    if (event.repeat) event.preventDefault() // or a key that's held down would press it again and again
+    else begin()
   }, onclick: async () => {
+    const counts = !(isBusy || isHeld || isTooEarly)
+    isTooEarly = false // this press is over, and the next may have no beginning, such as a screen reader's
+    if (!counts) return
     isBusy = true
     update()
     say('')
@@ -59,24 +67,39 @@ const button = (label, work) => {
     isBusy = false
     update()
   }}, label)
+  update()
   return element
 }
 
 const LOOK = 1000
+/** Also letters that look like a space. */
+const BLANKS = /[\s\u115f\u1160\u2800\u3164\uffa0]+/g
 let look = () => {}
 for (const change of ['focus', 'blur', 'resize']) addEventListener(change, () => look())
 /** What a button does and the button, which waits until all of that has been in view for a second, in the window that
- *  has the focus. A tap before that brings it into view. Without the button where the window is too small. */
-const seenFirst = (action, ...words) => {
+ *  has the focus. A tap before that brings it into view. `warnings`: the longest first, of which it shows the first
+ *  that fits. Without the button where none does. */
+const seenFirst = (action, title, warnings) => {
   const tooSmall = make('p', {}, 'This window is too small to show what you’d merge. Please make it larger, or its text smaller.')
-  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, ...words, action, tooSmall)
+  const warning = make('p', {className: 'warning', hidden: !warnings.length})
+  const why = make('p', {id: 'why', hidden: true}, 'It works once all of this has been in view for a second.')
+  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, title, warning, action, tooSmall, why)
   let [isInView, wait] = [false, 0]
+  const hold = isHeld => {
+    action.hold(isHeld)
+    if (isHeld) action.setAttribute('aria-describedby', why.id)
+    else action.removeAttribute('aria-describedby')
+  }
   look = () => {
     clearTimeout(wait)
-    action.hold(true)
+    hold(true)
     ;[action.hidden, tooSmall.hidden] = [false, true]
-    if (all.offsetHeight > innerHeight) [action.hidden, tooSmall.hidden] = [true, false]
-    else if (isInView) wait = setTimeout(() => action.hold(!document.hasFocus()), LOOK)
+    const fits = words => {
+      warning.textContent = words
+      return all.offsetHeight <= innerHeight
+    }
+    if (!(warnings.length ? warnings : ['']).some(fits)) [action.hidden, tooSmall.hidden] = [true, false]
+    else if (isInView) wait = setTimeout(() => hold(!document.hasFocus()), LOOK)
   }
   // Almost, because a part of a pixel can be missing.
   new IntersectionObserver(entries => {
@@ -88,6 +111,17 @@ const seenFirst = (action, ...words) => {
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+const SECRETS = 'Such a file can get at the secrets that achat is deployed with.'
+/** What has to be in view at the button, the longest first: with all names, or for some only how many there are. */
+const warningsFor = (parts, workflows) => {
+  if (!workflows.length && !parts.length) return []
+  const listed = (names, words, word) => [words, `${plural(names.length, word)}, listed at the top`]
+  const [all, few] = listed(parts, parts.join('; '), 'sensitive part').map(what => `Look closely: it changes ${what}.`)
+  if (!workflows.length) return [all, few]
+  const [named, counted] = listed(workflows, workflows.join(', '), 'file').map(which => `Careful: this changes what GitHub runs (${which}). ${SECRETS}`)
+  return [`${named} ${all}`, `${named} ${few}`, `${counted} ${few}`, `Careful: this changes what GitHub runs, which can get at the secrets for deploying. See the top.`]
+}
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
@@ -123,11 +157,13 @@ const showPull = async number => {
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, hasMore, files, parts, problem, since, isRunning, isApproved} = change
+    const {title, what, notTested, hasMore, files, parts, workflows = [], review, problem, since, isRunning, isApproved} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
       make('p', {}, `Its code last changed on ${new Date(since).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.`),
+      workflows.length ? make('section', {className: 'warning'}, make('h2', {}, 'Careful: this changes what GitHub runs'), ...workflows.map(path => make('p', {}, path)),
+        make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub. If that’s hard on a phone, leave it for the computer.`)) : null,
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
@@ -135,9 +171,12 @@ const showPull = async number => {
       make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,
+      review ? make('p', {}, `Note that ${review}.`) : null,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
-        make('h2', {}, `#${number}: ${title}`), parts.length ? make('div', {className: 'warning'}, make('p', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null),
+        // As it is at the top, but without gaps that could push the words out of sight.
+        make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
+        warningsFor(parts, workflows)),
     )
   }
   await load()

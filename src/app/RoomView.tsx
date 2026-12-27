@@ -2,25 +2,25 @@ import {useEffect, type ReactNode} from 'react'
 import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
+import {AroundProvider, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
-import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
+import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, type Panel} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {arrivedIn, goInstead, leadsOn, messageIn, panelHref, roomListHref, threadHref} from './route'
 import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
-/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
-const Over = ({title, of, warning, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
-  const section = useKeyboardFocus()
+/** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
+const Over = ({title, of, warning, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
+  const section = useKeyboardFocus(isCovered)
   return (
-    <section className={`panel ${className}`} aria-label={title} ref={section}>
+    <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
-        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
+        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={onBack}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
         {warning}
       </header>
@@ -29,17 +29,18 @@ const Over = ({title, of, warning, className = '', leave = '‹', onBack, childr
   )
 }
 
-const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: string; argument: string | null; onBack: () => void}) => {
-  const found = useFacet(panelsFacet).find(({id}) => id === panel)
-  return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
-}
+const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
+  <Over key={`${id}/${argument}`} panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
+)
 
-export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
+export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const banners = useFacet(roomBannersFacet)
+  const lines = useFacet(roomLinesFacet)
   const settled = useSettled<HTMLDivElement>()
-  const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
+  const panels = useFacet(panelsFacet)
+  const about = panels.findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const extensions = useExtensions()
   const theme = useTheme()
@@ -59,16 +60,20 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     void chat.threads.of(roomId, arrived).then(thread => left || goInstead(threadHref(roomId, thread)))
     return () => { left = true }
   }, [chat, jump, roomId, asked, arrived])
-  const leadsOn = asked !== null || arrived !== null
-  const way = wayBack(roomId, threadId)
+  const isPassing = leadsOn({panel, argument})
+  const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
-  const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
+  const found = panels.find(({id}) => id === panel)
+  // Not one that's under another itself: two that name each other could never be closed.
+  const under = panels.find(one => one.id === found?.under && !one.under)
+  const isPanelBeside = beside && !!found?.beside
+  const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} under={under} beside={isPanelBeside} argument={argument} onBack={() => void way.fromPanel(under?.id)} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
-    <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || undefined}>
+    <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || isPanelBeside || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <BackToRooms roomId={roomId} />
@@ -76,14 +81,15 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
         </header>
+        {isIn && <Contributions items={lines} props={{roomId}} />}
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
-        {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
-          : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
+        {room.invited ? <Invitation room={room} /> : isPassing ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+          : <Conversation roomId={roomId} around={around} covered={(!!panel && !isPanelBeside) || isUnder} textBox={!isUnder} />}
       </section>
-      {threadId === null ? panelView : (
+      {threadId === null ? <AroundProvider roomId={roomId} around={around}>{panelView}</AroundProvider> : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" of={isUnder && plainName(room.name)} warning={isUnder && <NotEncrypted room={room} href={aboutFrom(threadId)} />} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && plainName(room.name)} warning={isUnder && <NotEncrypted room={room} href={aboutFrom(threadId)} />} className="thread" isCovered={isPanelBeside} leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>

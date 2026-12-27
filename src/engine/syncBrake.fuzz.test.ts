@@ -42,6 +42,8 @@ const story = fc.record({
   checks: fc.array(fc.record({takes: fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), fails: fc.oneof({weight: 3, arbitrary: fc.constant(0)}, fc.integer({min: 1, max: 4}))}), {minLength: 1, maxLength: 5}),
   /** After how long somebody opens a room, for which the engine gives up what it asks for rooms and asks anew. */
   opens: fc.array(fc.oneof(fc.integer({min: 100, max: 100_000}), fc.integer({min: 5000, max: 28_000})), {maxLength: 12}),
+  /** After how long the device says that it has a connection again, whether that helps or not. */
+  connects: fc.array(fc.oneof(fc.integer({min: 5, max: 3000}), fc.integer({min: 100, max: 100_000})), {maxLength: 12}),
   /** Somebody goes from room to room, beginning when one of the times is over, such as an outage. */
   walks: fc.option(fc.record({after: fc.nat(3), every: fc.integer({min: 2000, max: 20_000}), times: fc.integer({min: 5, max: 60})})),
   /** After how long the clock changes, and by how much: it was set, or the device slept and nothing ran meanwhile. */
@@ -68,7 +70,7 @@ const OTHER_FAILED = new Error('the other one failed')
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const fine: Mode = {kind: 'works'}
 
-fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, walks, clock}) => {
+fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, connects, walks, clock}) => {
   vi.useFakeTimers()
   const began = performance.now()
   const wrong = new Set<string>()
@@ -107,13 +109,15 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const closedFor = () => Math.max(wasClosedFor, closedAt === null ? 0 : performance.now() - closedAt)
   let heard: boolean | null = null
   let toldStuckAt = -Infinity
-  /** Which sync got nonsense for its last answer. */
+  /** Which sync got a last answer that the engine can't read. A fresh one helps only against that. */
   const nonsense = {[ROOMS]: false, [KEYS]: false}
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
   /** How often somebody went to another room since something new came last. */
   let opened = 0
+  /** When the device said that it has a connection again. */
+  let connected: number[] = []
   const look = setInterval(() => {
     const waitsFor = performance.now() - news[ROOMS].next
     if (waitsFor > TOLD_MS && told !== 'failing') wrong.add('a message doesnâ€™t arrive, and nobody says so')
@@ -159,7 +163,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     await wait(now.kind === 'slow' ? now.after : 20)
     if (now.kind === 'unreadable' || (now.kind === 'useless' && waits)) {
-      nonsense[name] = true
+      nonsense[name] = now.kind === 'unreadable'
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
@@ -185,10 +189,12 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const query = new URL(url).searchParams
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
     if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
-    asked = [...asked.filter(at => at > performance.now() - 60_000), performance.now()]
+    const isRecent = (at: number) => at > performance.now() - 60_000
+    asked = [...asked.filter(isRecent), performance.now()]
+    connected = connected.filter(isRecent)
     // The first few go at once each time that one begins anew, and going down the list takes one for every 100 rooms. What runs
-    // away asks thousands of times. Somebody who goes to another room makes it two more.
-    if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened) wrong.add('the server is asked again and again for nothing')
+    // away asks thousands of times. Somebody who goes to another room makes it two more. With a new connection both syncs get their quick tries again.
+    if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened + 16 * connected.length) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
@@ -198,8 +204,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       return
     }
     toldStuckAt = performance.now()
-    // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
-    if (!nonsense[ROOMS] && !nonsense[KEYS] && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
+    if (!nonsense[ROOMS] && !nonsense[KEYS]) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
   }, answered => { heard = answered })
 
   let isOver = false
@@ -270,6 +275,13 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       open()
     }
   }
+  const connect = async () => {
+    for (const after of connects) {
+      await sleep(after)
+      connected.push(performance.now())
+      dispatchEvent(new Event('online'))
+    }
+  }
   const moveClock = async () => {
     for (const {after, by} of clock) {
       await sleep(after)
@@ -278,7 +290,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
   }
   try {
-    const all = Promise.all([engine(), visitor(), moveClock()])
+    const all = Promise.all([engine(), visitor(), connect(), moveClock()])
     await vi.advanceTimersByTimeAsync(over - began + RECOVERED_MS + SOON_MS)
     expect([...wrong].join('; ')).toBe('')
     expect([told, heard], 'after a while in which all works').toEqual(['fine', true])

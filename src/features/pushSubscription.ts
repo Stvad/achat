@@ -72,10 +72,10 @@ export const releaseSubscription = async (user: User, wanted = () => true): Prom
   if (wanted()) await subscription?.unsubscribe()
 }
 
-/** Takes down the notifications on screen whose tag this says yes to. */
-export const closeNotifications = async (matches: (tag: string) => boolean, wanted = () => true): Promise<void> => {
+/** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. */
+export const closeNotifications = async (matches: (tag: string, data: unknown) => boolean, wanted = () => true): Promise<void> => {
   // Safari on an iPhone has no `getNotifications` until the app is installed.
   const shown = await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []
   if (!wanted()) return
-  shown.filter(({tag}) => matches(tag)).forEach(notification => notification.close())
+  shown.filter(({tag, data}) => matches(tag, data)).forEach(notification => notification.close())
 }

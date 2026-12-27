@@ -40,6 +40,17 @@ it('gives the engine time to save its login, but ends one that never finishes', 
   expect(terminate).toHaveBeenCalled()
 })
 
+it('passes on that the device has a connection again', () => {
+  const postMessage = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = postMessage
+    terminate = vi.fn()
+  })
+  startEngine()
+  dispatchEvent(new Event('online'))
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({id: 1, request: {kind: 'online'}}, [])
+})
+
 it('keeps what it hears of edits until somebody listens', () => {
   const workers: {onmessage?: (event: object) => void}[] = []
   vi.stubGlobal('Worker', class { constructor() { workers.push(this) } })
@@ -70,10 +81,11 @@ it('says how long the server wants to be left alone, if it does', () => {
 it('takes only the server’s own refusals for one, and what a firewall or a proxy says for no answer', () => {
   const failure = (code: string, status: number, errcode: string | null) =>
     new EngineError('request', JSON.stringify({code, report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
-  expect(failure('denied', 403, 'M_FORBIDDEN')).toMatchObject({code: 'denied', errcode: 'M_FORBIDDEN'})
+  expect(failure('denied', 403, 'M_FORBIDDEN')).toMatchObject({code: 'denied', errcode: 'M_FORBIDDEN', isUnreachable: false})
   expect(failure('not_found', 404, 'M_NOT_FOUND')).toMatchObject({code: 'not_found', errcode: 'M_NOT_FOUND'})
-  expect(failure('denied', 403, null)).toMatchObject({code: 'unavailable', errcode: null})
+  expect(failure('denied', 403, null)).toMatchObject({code: 'unavailable', errcode: null, isUnreachable: true})
   expect(failure('not_found', 404, null)).toMatchObject({code: 'unavailable', errcode: null})
+  expect(new EngineError('request', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: 502, errcode: null}}})).isUnreachable, 'something answered').toBe(false)
   // The engine itself also refuses, such as a wrong recovery key.
   expect(new EngineError('request', JSON.stringify({code: 'denied', report: {frames: [], http: null}})).code).toBe('denied')
 })

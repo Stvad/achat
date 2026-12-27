@@ -25,7 +25,7 @@ const setUp = (kept = new Map<string, Kept>()) => {
   } as unknown as ChatCore)
   return {kept, setSealedData, device}
 }
-const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
+const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', from: null, hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
 const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
   await vi.waitFor(() => expect(own.list()).not.toBeUndefined())
   return own.list()
@@ -67,6 +67,24 @@ it('leaves out entries it can’t make sense of, above all about where they may 
   const ofRoom = extension({id: 'two', carried: {roomId: '!a:x', id: 'poll', eventId: '$1'}, rooms: ['!a:x']})
   const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [...odd, extension(), ofRoom]}}]]))
   expect((await read(device()))?.items).toEqual([extension(), ofRoom])
+})
+
+it('keeps an extension whatever is said of whose it was, and that only if it makes sense', async () => {
+  const from = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
+  const items = [from, undefined, 'Ann', {id: '@ann:x'}, {...from, id: ''}, {...from, isChanged: 'no'}, {...from, isSure: undefined}, {...from, more: 1}].map(from => ({...extension(), from}))
+  const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: items}}]]))
+  expect((await read(device()))?.items.map(({from}) => from)).toEqual([from, null, null, null, null, null, null, from])
+})
+
+it('starts a change from the last answer of the server before it saves, because what comes in between is overwritten', async () => {
+  const {kept, setSealedData} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, write: 'first', extensions: [extension()]}}]]))
+  const sealedData = vi.fn(async () => ({...kept.get(LIST)!, can_seal: true}))
+  const {engine} = fakeEngine({account: {setSealedData, sealedData}, session: {syncStatus: async () => ({state: 'live'})}})
+  const own = createOwnExtensions({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
+  const make = vi.fn((now: Parameters<Parameters<typeof own.update>[0]>[0]) => ({id: now!.id, revision: 2, items: now!.items}))
+  await own.update(make)
+  const [asked, made, saved] = [sealedData, make, setSealedData].map(({mock}) => mock.invocationCallOrder)
+  expect(asked.filter(at => at > made[0] && at < saved[0])).toEqual([])
 })
 
 it('refuses what’s too long', async () => {

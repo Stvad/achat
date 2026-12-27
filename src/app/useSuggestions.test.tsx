@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
 import {AppProvider, useComposers} from './context'
@@ -15,6 +15,7 @@ const Tap = () => {
 }
 let page: HTMLElement
 let answer: () => Promise<readonly ComposerSuggestion[]>
+let find: typeof answer
 const PARTY: ComposerSuggestion = {id: 'party', label: 'Party', text: 'PARTY'}
 const box = () => page.querySelector('textarea')!
 const options = () => [...page.querySelectorAll('[role=option]')].map(({textContent}) => textContent!.trim())
@@ -22,9 +23,10 @@ const options = () => [...page.querySelectorAll('[role=option]')].map(({textCont
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   answer = async () => [{...PARTY, atOnce: true}]
-  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
+  const chat = standIn()
   const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
-  const people = composerSuggestersFacet.of({id: 'people', trigger: /@$/, suggest: async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))})
+  find = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
+  const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: () => find()})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([party, people])}><Tap /><Composer roomId="a" /></AppProvider>))
@@ -50,6 +52,7 @@ const change = async (...written: Parameters<typeof input>) => {
   await input(...written)
   await act(later)
 }
+const tap = (name: string) => act(async () => [...page.querySelectorAll<HTMLElement>('[role=option]')].find(option => option.textContent!.trim() === name)!.click())
 /** Whether something was done with it, so that the browser and the shortcuts leave it alone. */
 const press = async (key: string, held: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...held})
@@ -83,6 +86,78 @@ it('takes both of two that somebody wrote before the first was taken, and undo g
   await input('a PARTY :party:', '', 'historyUndo')
   await act(async () => void vi.runAllTimers())
   expect(box().value).toBe('a PARTY :party:')
+})
+
+it('also if the browser doesn’t say that the cursor moved, or React has seen it there before', async () => {
+  const keepQuiet = (event: Event) => event.stopImmediatePropagation()
+  addEventListener('selectionchange', keepQuiet, true)
+  // As browsers do it: the cursor is after the words when they say that something was written.
+  document.execCommand = (_, __, words = '') => {
+    const {value, selectionStart: from, selectionEnd: to} = box()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), value.slice(0, from) + words + value.slice(to))
+    box().setSelectionRange(from + words.length, from + words.length)
+    box().dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: words}))
+    return true
+  }
+  onTestFinished(() => {
+    removeEventListener('selectionchange', keepQuiet, true)
+    delete (document as Partial<Document>).execCommand
+  })
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY PARTY')
+})
+
+it('takes two that wait at the same time, for somebody who’s further on by then', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: and :party:')
+  await input('a :party: and :party: b')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY and PARTY b')
+  expect(box().selectionStart).toBe('a PARTY and PARTY b'.length)
+})
+
+it('takes one only once also if what comes in its place begins like it', async () => {
+  answer = async () => [{...PARTY, text: ':party:?', atOnce: true}]
+  const queue: (() => void)[] = []
+  vi.stubGlobal('setTimeout', (act: () => void) => queue.push(act))
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 5; i++) {
+    await act(async () => queue.shift()?.())
+    await act(async () => void document.dispatchEvent(new Event('selectionchange')))
+  }
+  expect(box().value).toBe('a :party:? :party:?')
+})
+
+it('takes one that waits also if a name after it is tapped before', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input(':party:')
+  await input(':party: @')
+  await tap('Bob')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('PARTY @Bob ')
+})
+
+it('leaves one alone, and the cursor, for somebody who went back in the text meanwhile', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('some words :party:')
+  box().setSelectionRange(4, 4)
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect([box().value, box().selectionStart]).toEqual(['some words :party:', 4])
+})
+
+it('takes one only once that was found twice', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('some words :party:')
+  await act(async () => void box().dispatchEvent(new Event('blur')))
+  await input('some words :party: ')
+  await input('some words :party:') // the space is gone again
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('some words PARTY')
 })
 
 it('leaves the second alone if it was pasted by then', async () => {
@@ -137,7 +212,7 @@ it('doesn’t when someone only comes by with the cursor', async () => {
   await change('a :party: z', '', 'insertFromPaste')
   await act(async () => {
     box().setSelectionRange(9, 9)
-    box().dispatchEvent(new Event('select', {bubbles: true}))
+    document.dispatchEvent(new Event('selectionchange')) // which React goes by
   })
   expect(box().value).toBe('a :party: z')
 })
@@ -192,6 +267,26 @@ it('leaves Shift and Enter to a new line also while it looks for others', async 
   expect(options()).toHaveLength(3)
   expect(await press('Enter', {shiftKey: true})).toBe(false)
   expect(await press('Enter')).toBe(true)
+})
+
+it.each([
+  ['more letters', 'hey @b', 'hey @bo'], ['fewer', 'hey @bo', 'hey @b'], ['one that doesn’t fit', 'hey @b', 'hey @bx'],
+])('puts in the one that was tapped also while it looks for others, after %s', async (_, before, now) => {
+  await change(before, ' z')
+  find = () => new Promise(() => {})
+  await input(now, ' z')
+  await tap('Bob')
+  expect(box().value).toBe('hey @Bob  z')
+  expect(box().selectionStart).toBe('hey @Bob '.length)
+  expect(options()).toEqual([])
+})
+
+it('puts in nothing that was tapped once somebody has begun another name', async () => {
+  await change('hey @b')
+  find = () => new Promise(() => {})
+  await input('hey @b @x')
+  await tap('Bob')
+  expect(box().value).toBe('hey @b @x')
 })
 
 it('keeps the marked one in sight', async () => {

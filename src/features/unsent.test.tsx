@@ -4,7 +4,11 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf} from '@/app/context'
 import {roomStatusFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {createDevice} from '@/chat/drafts.testing'
+import {stagingOf} from './media/staging'
+import {isHidden} from './keptFile'
 import {unsentFeature} from './unsent'
 
 let page: HTMLElement
@@ -22,15 +26,17 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, status, notSentBecause: null, ...over}) as Message
-const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
+const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, kind: 'm.text', content: {}, status, notSentBecause: null, ...over}) as Message
+const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null, {isClosed = false, files = {}, replaced = {tooLate: () => []}, media = async () => new Blob(['abc'], {type: 'image/jpeg'})}: {isClosed?: boolean; files?: object; replaced?: object; media?: () => Promise<Blob>} = {}) => {
+  const drafts = createDevice().reopen()
+  const chat = standIn({
+    room: () => ({replaced: isClosed}), replaced, media, attachments: {refusal: async () => null, location: {look: async () => 'none'}}, drafts: {...drafts, files: {...drafts.files, ...files}},
+    messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
     outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
-  } as unknown as ChatApi
+  })
   const runtime = resolveFacetRuntimeSync(unsentFeature)
-  const [{Component}] = runtime.read(roomStatusFacet)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component roomId="!r" /></AppProvider>))
+  const lines = runtime.read(roomStatusFacet)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}>{lines.map(({id, Component}) => <Component key={id} roomId="!r" />)}</AppProvider>))
   await act(async () => void vi.advanceTimersByTime(2000))
   return chat
 }
@@ -44,6 +50,14 @@ it('says above the text box what wasn’t sent, and what waits for it', async ()
   expect(words()).toBe('“hike.mp4” wasn’t sent: This device isn’t verified yet. Nor was one more.')
   await show([message('a', 'failed'), message('b', 'failed'), message('c', 'failed')])
   expect(words()).toBe('“a” wasn’t sent. Nor were 2 more.')
+})
+
+it('doesn’t name a photo or video that was hidden', async () => {
+  const hiddenAs = (filename: string) => ({attachment: {filename, spoiler: ''}}) as Partial<Message>
+  await show([message('they-marry.jpg', 'failed', {...hiddenAs('they-marry.jpg'), kind: 'm.image'})])
+  expect(words()).toBe('“Hidden photo” wasn’t sent.')
+  await show([message('they-marry.mp4', 'failed', {...hiddenAs('they-marry.mp4'), kind: 'm.video'})])
+  expect(words()).toBe('“Hidden video” wasn’t sent.')
 })
 
 it('says where it was written if that’s elsewhere', async () => {
@@ -93,6 +107,11 @@ describe('a change that the server refused', () => {
     expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
     composersOf(chat).setText('!r', 'see you th')
     expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('says what was typed under a hidden photo', async () => {
+    await show([{...change, kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message], {refusedText})
+    expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
   })
 
   it('can only be edited if sending it again would undo something', async () => {
@@ -147,5 +166,136 @@ describe('a change that the server refused', () => {
     await press('Edit')
     expect(composersOf(chat).read('!r').mode).toBeNull()
     expect(composersOf(chat).in('$t').read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit-caption'}})
+  })
+})
+
+it('keeps the words of what a closed room refused as a draft, before it lets go of them', async () => {
+  const [failed, place] = [message('look @Bea', 'failed', {content: {html: 'look <a href="https://matrix.to/#/@bea:x">@Bea</a>'}}), message('the pier', 'failed', {kind: 'm.location'})]
+  await show([failed])
+  expect(page.textContent).not.toContain('Keep as a draft')
+  for (const other of [place, photo('failed', {kind: 'm.sticker'})]) {
+    await show([other], {}, null, {isClosed: true})
+    expect(page.textContent).not.toContain('Keep as a draft')
+  }
+  const drop = vi.fn(async () => { throw new Error('Too late') })
+  const chat = await show([failed], {drop}, null, {isClosed: true})
+  await press('Keep as a draft')
+  expect(drop).toHaveBeenCalledWith(failed)
+  expect(composersOf(chat).read('!r')).toMatchObject({text: 'look @Bea', mentions: [{userId: '@bea:x', text: '@Bea'}]})
+})
+
+const photo = (status: Message['status'], over: Partial<Message> = {}) =>
+  message('lake.jpg', status, {kind: 'm.image', transactionId: 't', caption: 'at last', attachment: {filename: 'lake.jpg', mime: 'image/jpeg'} as Message['attachment'], ...over})
+const stagedIn = (chat: ChatApi) => {
+  const {items, caption} = stagingOf(chat).of('!r')
+  return {files: items.map(({file: {name, type, size}}) => ({name, type, size})), caption}
+}
+const LAKE = {files: [{name: 'lake.jpg', type: 'image/jpeg', size: 3}], caption: 'at last'}
+
+it('keeps a file that a closed room refused with those that wait, and lets go of it only once it’s on the device', async () => {
+  const failed = photo('failed')
+  let onDevice = () => {}
+  const keep = vi.fn(() => new Promise<boolean>(resolve => { onDevice = () => resolve(true) }))
+  const chat = await show([failed], {}, null, {isClosed: true, files: {keep}})
+  await press('Keep as a draft')
+  await act(async () => void await vi.waitFor(() => expect(keep).toHaveBeenCalled()))
+  expect(stagedIn(chat)).toEqual(LAKE)
+  expect(chat.outbox.drop, 'until then').not.toHaveBeenCalled()
+  await press('Keep as a draft')
+  expect(stagedIn(chat), 'after a second tap').toEqual(LAKE)
+  await act(async () => root.render(null))
+  await show([failed], {}, null, {isClosed: true})
+  expect(page.querySelector('button:disabled')?.textContent, 'also for who left the room and comes back').toBe('Keep as a draft')
+  await act(async () => onDevice())
+  expect(chat.outbox.drop).toHaveBeenCalledExactlyOnceWith(failed)
+  expect(page.querySelector('button:disabled'), 'if it’s still there').toBeNull()
+})
+
+const HIDDEN = {attachment: {filename: 'lake.jpg', mime: 'image/jpeg', spoiler: ''} as Message['attachment'], caption: null}
+
+it('keeps what’s hidden in a photo hidden', async () => {
+  const chat = await show([photo('failed', {transactionId: 'hidden', ...HIDDEN})], {}, null, {isClosed: true})
+  await press('Keep as a draft')
+  await act(async () => void await vi.waitFor(() => expect(chat.outbox.drop).toHaveBeenCalled()))
+  expect(stagingOf(chat).of('!r').items.map(({file}) => isHidden(file))).toEqual([true])
+  await act(async () => root.render(null))
+  const other = await show([photo('failed', {transactionId: 'open'})], {}, null, {isClosed: true})
+  await press('Keep as a draft')
+  await act(async () => void await vi.waitFor(() => expect(other.outbox.drop).toHaveBeenCalled()))
+  expect(stagingOf(other).of('!r').items.map(({file}) => isHidden(file)), 'but only such a one').toEqual([false])
+})
+
+it('says so when a refused file can’t be read any more, and doesn’t let go of it', async () => {
+  const chat = await show([photo('failed')], {}, null, {isClosed: true, media: async () => { throw new Error('It’s gone') }})
+  await press('Keep as a draft')
+  expect(page.querySelector('[role=alert]')?.textContent).toBe('It’s gone')
+  expect(chat.outbox.drop).not.toHaveBeenCalled()
+  expect(page.querySelector('button:disabled')).toBeNull()
+})
+
+describe('what was sent after a room was closed', () => {
+  const late = (messages: readonly Message[]) => {
+    const replaced = {tooLate: () => messages, settle: vi.fn()}
+    return {replaced, open: () => show([], {}, null, {isClosed: true, replaced})}
+  }
+
+  it('is told of, one after the other, and can be left there', async () => {
+    const [first, second, last] = [message('see you at eight', 'sent'), message('bring cake', 'sent'), photo('sent')]
+    const {replaced, open} = late([first, second, last])
+    await open()
+    expect(words()).toBe('“see you at eight” was sent after this chat was closed, so maybe nobody reads it. So were 2 more.')
+    await press('Leave it')
+    expect(replaced.settle).toHaveBeenCalledExactlyOnceWith(first)
+    await press('Leave all')
+    expect(replaced.settle).toHaveBeenLastCalledWith(last)
+  })
+
+  it('isn’t named if it’s a hidden photo', async () => {
+    await late([photo('sent', HIDDEN)]).open()
+    expect(words()).toMatch(/^“Hidden photo” was sent/)
+  })
+
+  it('can go along as a draft, a file too, and isn’t told of again', async () => {
+    const words = message('see you at eight', 'sent')
+    const one = late([words])
+    const chat = await one.open()
+    await press('Keep as a draft')
+    expect(composersOf(chat).read('!r').text).toBe('see you at eight')
+    expect(one.replaced.settle).toHaveBeenCalledExactlyOnceWith(words)
+    const other = late([photo('sent')])
+    const second = await other.open()
+    await press('Keep as a draft')
+    expect(stagedIn(second)).toEqual(LAKE)
+    expect(other.replaced.settle).toHaveBeenCalledOnce()
+  })
+
+  it.each(['fits', 'doesn’t fit'])('isn’t settled before a file is on the device, however often somebody taps (it %s)', async then => {
+    const one = late([photo('sent', {id: then, transactionId: null})])
+    let onDevice = () => {}
+    const chat = await show([], {}, null, {isClosed: true, replaced: one.replaced, files: {keep: () => new Promise<boolean>(resolve => { onDevice = () => resolve(then === 'fits') })}})
+    await press('Keep as a draft')
+    await press('Keep as a draft')
+    expect(stagedIn(chat)).toEqual(LAKE)
+    expect(one.replaced.settle).not.toHaveBeenCalled()
+    await act(async () => onDevice())
+    expect(one.replaced.settle).toHaveBeenCalledTimes(then === 'fits' ? 1 : 0)
+    stagingOf(chat).clear('!r') // sent or taken out
+    await act(async () => void await vi.waitFor(() => expect(one.replaced.settle).toHaveBeenCalledOnce()))
+  })
+
+  it('can still go along while something else that has the same row in another room is being kept', async () => {
+    const files = {keep: () => new Promise<boolean>(() => {})}
+    const inRoom = async (eventId: string) => show([], {}, null, {isClosed: true, files, replaced: late([photo('sent', {id: '7', eventId, transactionId: null})]).replaced})
+    await inRoom('$here')
+    await press('Keep as a draft')
+    expect(page.querySelector('button:disabled')).not.toBeNull()
+    await act(async () => root.render(null))
+    await inRoom('$there')
+    expect(page.querySelector('button:disabled')).toBeNull()
+  })
+
+  it('has nothing to say where nothing was', async () => {
+    await late([]).open()
+    expect(page.textContent).toBe('')
   })
 })

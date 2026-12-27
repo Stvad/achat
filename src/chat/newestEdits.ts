@@ -57,8 +57,9 @@ const unpack = (value: Partial<Record<keyof ReturnType<typeof pack>, unknown>> |
 }
 
 /** The changes to messages that were typed here, until the server has them, or refuses them and somebody decides. What becomes of
- *  one is up to `nextState`. The engine shows only the first of several that wait, so the newest words are laid over the message. */
-export const createNewestEdits = (core: ChatCore, drafts: Drafts) => {
+ *  one is up to `nextState`. The engine shows only the first of several that wait, so the newest words are laid over the message.
+ *  `isHeldBack`: whether the engine sends nothing in a room until somebody has decided. */
+export const createNewestEdits = (core: ChatCore, drafts: Drafts, isHeldBack: (roomId: string) => Promise<boolean>) => {
   const {engine, engine: {rpc: {messages}}, changed, onDispose} = core
   /** Those of one message in the order they're sent. */
   let all = [...drafts.saved(PART).values()].flatMap(list => (Array.isArray(list) ? list : []).flatMap(unpack))
@@ -131,8 +132,10 @@ export const createNewestEdits = (core: ChatCore, drafts: Drafts) => {
       const rooms = core.rooms()
       if (!rooms.length) return // It isn't loaded, so nothing says that a room was left. The next start tries again.
       all.filter(change => unheard.has(change)).forEach(change => {
-        const isIn = rooms.some(room => room.room_id === change.message.roomId && room.state === 'joined')
-        happens(change, isIn ? 'silent' : 'room left')
+        const {roomId} = change.message
+        const isIn = rooms.some(room => room.room_id === roomId && room.state === 'joined')
+        if (!isIn) return happens(change, 'room left')
+        void isHeldBack(roomId).catch(() => false).then(isHeld => { if (!isHeld && unheard.has(change)) happens(change, 'silent') })
       })
     }, SILENT_MS) : undefined
   }))
@@ -179,6 +182,8 @@ export const createNewestEdits = (core: ChatCore, drafts: Drafts) => {
       const last = newest(messageId)
       return !!last && isWaiting(last)
     },
+    /** Whether one in this room hasn't gone out yet, for example because the engine holds it back. */
+    waitIn: (roomId: string): boolean => all.some(({state, message}) => isOnItsWay(state) && message.roomId === roomId),
     refusedOf,
     refusedIn: (roomId: string): Change[] => all.filter(change => change.message.roomId === roomId && refusedOf(change.message) === change),
     decide: (change: Change) => happens(change, 'decided'),

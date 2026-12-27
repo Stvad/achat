@@ -1,5 +1,6 @@
 import type {ChatApi, RoomExtension} from '@/chat/api'
 import type {FacetRuntime} from '@/facets/facet.js'
+import type {Contributed} from '../extensionPoints'
 import {createOwn} from './own'
 import {createRunner, type Load, type RunState} from './runner'
 import {takeStuck} from './watch'
@@ -31,6 +32,11 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
   return {
     safe,
     layers: runner.layers,
+    contributed: {
+      read: runner.layers.read, broughtBy: runner.layers.broughtBy, subscribe: runner.subscribe,
+      // One that waits for the person to look at its code counts, too: it can be a new version of one that had something to say.
+      waiting: roomId => own.list().filter(extension => own.isOn(extension) && (extension.rooms?.includes(roomId) ?? true) && own.state(extension.id).kind !== 'on').map(({id}) => own.keyOf(id)),
+    } satisfies Contributed,
     subscribe: runner.subscribe,
     version: runner.version,
     /** The person's own, and what they decided about those of rooms. */

@@ -5,16 +5,19 @@ import {inConversation, PASSWORD, until} from './fixture.mjs'
 
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
-export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
+export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].map(by => actionsFacet.of({about: 'openRoom', id: 'late/' + by, label: 'On my way by ' + by, run: () => {}})), actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
   while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   write('soon ')
-}})`
+}})]`
 const WEATHER = `/** @name Weather */
-export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+export default ({actionsFacet}) => [actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
+  open('#/room/' + encodeURIComponent(chat.rooms().find(({name}) => name === 'Anchor').id))
+  show({label: 'There', Component: () => 'It is here'})
+}}), actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
   while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   show({label: 'Sunny', Component: () => 'Sunny all day'})
   document.body.dataset.done = Number(document.body.dataset.done ?? 0) + 1
-}})`
+}})]`
 
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const roomNamed = async name => {
@@ -63,6 +66,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.up(mod)
   await isIn('Anchor')
   await page.locator('.place-keys').first().waitFor({state: 'detached'})
+  // The keys for what's unread would lead there otherwise. It's there before its messages are.
+  await until('Anchor to be read', async () => await page.locator('.rooms li.unread', {hasText: 'Anchor'}).count() === 0)
   step('⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write')
 
   await keyboard.press(`${mod}+k`)
@@ -81,6 +86,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('ArrowUp')
   await keyboard.press('Enter')
   await isIn('Anchor')
+  await page.locator('.rooms li:not(.unread)', {hasText: 'Anchor'}).waitFor() // or it would be the next one with something new, further down
   await keyboard.press(`${mod}+k`)
   await keyboard.type('welcome to boat')
   await jump.getByRole('region', {name: 'Messages'}).getByRole('link', {name: /Boat/}).waitFor()
@@ -259,7 +265,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await inConversation(page, 'yes, I am').waitFor({state: 'detached'})
   await inConversation(page, 'are you there?').click()
   await keyboard.press('t')
-  await new Promise(resolve => setTimeout(resolve, 300))
+  await new Promise(resolve => setTimeout(resolve, 300)) // eslint-disable-line tests/no-waiting -- nothing says that the letter did nothing
   assert.equal(await thread.count(), 0, 'a click must not make letters act on a message')
   step('and answer or delete it, but not after a click')
 
@@ -334,6 +340,24 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
   assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
   step('words that an extension writes late don’t take the focus from where somebody writes')
+
+  const size = page.viewportSize()
+  await page.setViewportSize({width: size.width, height: 600}) // as on a small laptop, where six entries fill the list
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('on my way')
+  await inJump(/On my way by bus/).waitFor()
+  const taken = jump.getByRole('link', {name: /on my way/}).first()
+  await taken.waitFor()
+  await shot('jump-few', page)
+  assert.ok(await taken.evaluate(link => {
+    const [{top, bottom}, seen] = [link.getBoundingClientRect(), link.closest('.jump-results').getBoundingClientRect()]
+    return top >= seen.top && bottom <= seen.bottom
+  }), 'what Enter takes has to be in sight, whatever extensions add')
+  await inJump('More').click()
+  await inJump(/On my way by boat/).waitFor()
+  await keyboard.press('Escape')
+  await page.setViewportSize(size)
+  step('many entries of an extension leave in sight what Enter takes')
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Add an extension'}).click()
@@ -363,6 +387,39 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
   assert.equal(await weather.count(), 0)
   assert.equal(await box.inputValue(), 'hm')
+  const offer = page.getByRole('status').locator('.missed', {hasText: '“Sunny” is ready.'})
+  await offer.waitFor()
+  const long = 'a long message '.repeat(20)
+  await keyboard.insertText(long)
+  assert.equal(await box.inputValue(), `hm${long}`, 'the line leaves the focus where it is')
+  await shot('offered-late', page)
+  const {width, height} = page.viewportSize()
+  await page.setViewportSize({width: 390, height: 780})
+  await shot('offered-late-phone', page)
+  const [line, written] = await Promise.all([offer.boundingBox(), box.boundingBox()])
+  assert.ok(line.y + line.height < written.y, 'nor does it cover what they write')
+  await page.setViewportSize({width, height})
+  await offer.getByRole('button', {name: 'Show'}).click()
+  await weather.waitFor()
+  await offer.waitFor({state: 'detached'})
+  await keyboard.press('Escape')
+  await weather.waitFor({state: 'detached'})
+  await keyboard.type('!')
+  assert.equal(await box.inputValue(), `hm${long}!`, 'and they go on writing after that')
   step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
+  await box.fill('')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('boat')
+  await keyboard.press('Enter')
+  await isIn('Boat')
+  await keyboard.press(`${mod}+Shift+y`)
+  const there = page.getByRole('dialog', {name: 'There'})
+  await there.waitFor()
+  await page.locator('main h2', {hasText: 'Anchor'}).waitFor()
+  await keyboard.press('Escape')
+  await isIn('Anchor')
+  await keyboard.type('here')
+  assert.match(await box.inputValue(), /here/)
+  step('after an action that goes somewhere and shows something there, one writes on in that conversation')
   await page.context().close()
 }

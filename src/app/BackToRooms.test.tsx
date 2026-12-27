@@ -1,8 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {BackToRooms} from './BackToRooms'
 import {AppProvider} from './context'
@@ -12,7 +11,7 @@ beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => void vi.unstubAllGlobals())
 
 const show = async (...signs: ReturnType<BackSign['sign']>[]) => {
-  const chat = {subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn()
   const page = document.createElement('div')
   const root = createRoot(page)
   const runtime = resolveFacetRuntimeSync(signs.map((sign, i) => backSignsFacet.of({id: `${i}`, sign: () => sign})))

@@ -3,13 +3,13 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {reactionsFeature} from '.'
 
 const inRoom = vi.fn(async () => [{id: '@a', name: 'Ada', me: true}, {id: '@b', name: 'Bea', me: false}])
-const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(), people: {inRoom}} as unknown as ChatApi
+const chat = standIn({people: {inRoom}})
 const message = {id: '1', roomId: '!r', reactions: [{key: '👏', count: 2, mine: true, by: ['@b', '@a']}]} as unknown as Message
 const runtime = resolveFacetRuntimeSync(reactionsFeature)
 const [{Component}] = runtime.read(messageExtrasFacet)
@@ -52,4 +52,16 @@ it('shows no ids while the names are on their way, but does when they can’t be
 it('not for a finger, which can hold it', async () => {
   await point('pointerover', 'touch')
   expect(tip()).toBeUndefined()
+})
+
+it('also when the reaction before it is taken back, and this one comes to be under the mouse', async () => {
+  const both = {...message, reactions: [{key: '🎉', count: 1, mine: true, by: ['@a']}, ...message.reactions]} as Message
+  const show = (what: Message) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={what} /></AppProvider>))
+  await show(both)
+  await point('pointerover', 'mouse')
+  expect(tip()).toBe('You')
+  await show(message)
+  // No browser says that the mouse left what isn't there any more. Chromium says that it came from what that was in.
+  await act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse', relatedTarget: page.querySelector('.reactions')})))
+  expect(tip()).toBe('Bea, You')
 })

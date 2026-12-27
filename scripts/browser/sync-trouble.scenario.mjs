@@ -9,7 +9,7 @@ const isSync = path => /\/sync\?/.test(path)
 const collectGarbage = page => Promise.all(page.workers().map(worker => worker.evaluate(async () => {
   for (let i = 0; i < 12; i++) {
     Array.from({length: 60}, () => [new Uint8Array(2e6).fill(1), Array.from({length: 2e4}, () => ({}))])
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await new Promise(resolve => setTimeout(resolve, 50)) // eslint-disable-line tests/no-waiting -- the browser needs a moment to collect it
   }
 })))
 
@@ -76,6 +76,24 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await thread.getByText('another answer').waitFor()
   assert.equal(restarts, 0, 'the engine got stuck')
   step('a key that comes late doesn’t get the engine stuck over a thread')
+
+  // As Synapse does with news about one's own keys, such as after verifying a friend, for as long as it writes somebody else's (#398).
+  const REPEATS = 7 // two more than it takes to be called stuck
+  let same = 0
+  gate.meddle = ({path, body}) => {
+    if (!isSync(path) || !body.includes('"conn_id":"encryption"') || same === REPEATS) return
+    const pos = new URL(path, app).searchParams.get('pos')
+    if (!pos) return
+    same++
+    return {status: 200, json: {pos, lists: {}, rooms: {}, extensions: {e2ee: {device_lists: {changed: [alice.getUserId()], left: []}, device_one_time_keys_count: {signed_curve25519: 50}}}}}
+  }
+  await bob.sendToDevice('org.example.wake', new Map([[alice.getUserId(), new Map([['*', {}]])]])) // ends the sync that waits for news
+  await until('the same news about keys, again and again', () => same === REPEATS, 20_000)
+  assert.equal(restarts, 0, 'a fresh engine doesn’t help against a server that needs a moment')
+  gate.meddle = null
+  await sendInThread(bob, roomId, root, 'an answer after that')
+  await thread.getByText('an answer after that').waitFor()
+  step('waits for a server that says the same about keys for a while')
 
   // Whatever else may get it stuck: here it can't read the answers, until it starts again.
   await page.getByLabel('Reply in the thread', {exact: true}).fill('half a thought')

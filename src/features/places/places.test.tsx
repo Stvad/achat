@@ -1,8 +1,9 @@
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi, type Mock} from 'vitest'
 import {AppProvider, useComposers, useDraft} from '@/app/context'
 import type {ChatApi, Message, SharedPlace} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {PlaceMessage} from './PlaceMessage'
 import {Sheet} from '@/app/Sheet'
@@ -13,12 +14,12 @@ let root: Root
 let page: HTMLElement
 let shared: SharedPlace
 let encrypted: boolean
-let send: ReturnType<typeof vi.fn>
+let send: Mock<ChatApi['places']['send']>
 let fixes = 0
 const geolocation = {watchPosition: vi.fn(), clearWatch: vi.fn()}
 
 const render = (element: React.ReactNode) => {
-  const chat = {places: {of: () => shared, send}, room: () => ({encrypted}), subscribe: () => () => {}, version: () => 0} as unknown as ChatApi
+  const chat = standIn({places: {of: () => shared, send}, room: () => ({encrypted})})
   return act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{element}</AppProvider>))
 }
 const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === name)!.click())
@@ -186,7 +187,7 @@ it('goes on saying that it isn’t allowed to look', async () => {
 })
 
 it('answers a message with a place, and is done answering then', async () => {
-  const question = {id: 'q'} as Message
+  const question = {id: 'q', roomId: '!r:x'} as Message
   const Answering = () => {
     const composers = useComposers()
     const {mode} = useDraft('!r:x')

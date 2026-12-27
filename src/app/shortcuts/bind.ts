@@ -1,4 +1,5 @@
-import {actionsFacet, openToOf, type About, type Action, type Fixed, type ShortcutKeys} from '../extensionPoints'
+import {doesApply} from '../actions'
+import {actionsFacet, keyOf, openToOf, type About, type Action, type ActionOn, type Fixed, type ShortcutKeys, type Subjects} from '../extensionPoints'
 import {isMac, isPressed, needsModifier, parseKeys, type Combination, type Press} from './keys'
 import {appliesHere, type Here} from './place'
 
@@ -53,9 +54,9 @@ const combinationsOf = ({id, about}: KeyAction, keys: Wanted, byRoom: boolean, m
 /**
  * All actions that keys can reach, those that go first at the beginning. What's `fixed` comes before all others: people have
  * to find the way out of every room with the same keys. Then those of a room's extensions, then the rest. Keys that someone
- * chose go before those an action came with. `own` is what there is without the room.
+ * chose go before those an action came with. `own` is what the room has no hand in, and `before` what there is without the room.
  */
-export const bind = (own: Contributed, room: Contributed, mac = isMac()): readonly Bound[] => {
+export const bind = (own: Contributed, room: Contributed, mac = isMac(), before: readonly (Action & Fixed)[] = own.actions): readonly Bound[] => {
   const isRoomsToChange = (action: KeyAction) => !action.fixed && openToOf(actionsFacet, action) === 'room'
   const roomsKeys = (action: KeyAction) => (isRoomsToChange(action) ? room.keys.findLast(({id}) => id === action.id) : undefined)
   /** A person chose keys for what they knew, not for something of the room's that has the same id beside it. */
@@ -67,7 +68,18 @@ export const bind = (own: Contributed, room: Contributed, mac = isMac()): readon
       const hasRoomsKeys = ofRoom || !!roomsKeys(action)
       return {action, nth, ofRoom, hasRoomsKeys, combinations: combinationsOf(action, chosenKeys(action, ofRoom) ?? action.keys ?? [], hasRoomsKeys, mac)}
     })
-  const ours = inOrder(own.actions, false)
+  const sameIn = <One extends {id: string; about: About}>(actions: readonly One[], action: Action): One | undefined => actions.find(each => keyOf(each) === keyOf(action))
+  /** What the room made of an action can't have keys such as Escape. If it still asks for them, they stay with ours: in the same place,
+   *  for the same thing, and only where both apply. */
+  const withWhatsLeft = ({action, combinations, ...bound}: Bound): Bound[] => {
+    const changed = sameIn(room.actions.filter(hasNoPerson), action)!
+    const [asked, given] = [false, true].map(byRoom => combinationsOf(changed, chosenKeys(changed, true) ?? changed.keys ?? [], byRoom, mac).map(nameOf))
+    const applies = (at: Subjects[About]) => [action, changed].every(each => doesApply(each as ActionOn<About>, at))
+    const left = combinations.filter(each => asked.includes(nameOf(each)) && !given.includes(nameOf(each)))
+    return left.length ? [{...bound, action: {...action, applies, notIn: [...action.notIn ?? [], 'jump']} as KeyAction, combinations: left}] : []
+  }
+  const all = [...before.flatMap(each => (own.actions.includes(each) ? each : sameIn(own.actions, each) ?? (sameIn(room.actions, each) ? each : []))), ...own.actions.filter(each => !sameIn(before, each))]
+  const ours = inOrder(all, false).flatMap(bound => (sameIn(own.actions, bound.action) ? [bound] : withWhatsLeft(bound)))
   const first = ours.filter(({action}) => action.fixed)
   // Those can never do anything.
   const taken = new Set(first.flatMap(({action: {about, applies}, combinations}) => (about !== 'app' || applies ? [] : combinations.map(nameOf))))

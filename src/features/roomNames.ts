@@ -1,7 +1,7 @@
-import {useChatData} from '@/app/context'
+import {useChatData, useStill} from '@/app/context'
 
 export const useRoomNames = () => {
-  const rooms = useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), [])
+  const rooms = useStill(useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), []))
   const isAmbiguous = (name: string) => rooms.filter(room => room.name === name).length > 1
   return {
     rooms,

@@ -1,7 +1,8 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {roomWordsFeature} from '@/features/roomWords'
@@ -13,6 +14,7 @@ import {bring, type Extension} from './extensions/offer'
 import type {Extensions} from './extensions/running'
 import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
+import {takeFocus} from './shortcuts/focus'
 
 const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: ''}) as RoomSummary
 
@@ -24,10 +26,10 @@ it.each([
   let rooms = [room('Attic', 3), room('Books', 2), room('Cellar', 1)]
   let version = 0
   let changed = () => {}
-  const chat = {
+  const chat = standIn({
     subscribe: (listener: () => void) => { changed = listener; return () => {} },
-    version: () => version, ready: () => true, rooms: () => rooms, outbox: {failed: () => []}, drafts: createDevice().reopen(),
-  } as unknown as ChatApi
+    version: () => version, rooms: () => rooms, outbox: {failed: () => []},
+  })
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{list}</AppProvider>))
@@ -64,9 +66,9 @@ describe('under a room’s name', () => {
   const show = async (rooms: readonly RoomSummary[], bringing: Extension, selected: string | null = null) => {
     const runtime = resolveFacetRuntimeSync(roomWordsFeature)
     const drafts = createDevice().reopen()
-    const chat = {
-      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
-    } as unknown as ChatApi
+    const chat = standIn({
+      rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
+    })
     const layers = createLayers(runtime)
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
     layers.set('theirs', {kind: 'person', rooms: [attic.id, books.id]}, bring(bringing, 'person', guard, tell, [attic.id, books.id]))
@@ -82,6 +84,25 @@ describe('under a room’s name', () => {
     expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'You: bye'])
     await act(async () => void vi.advanceTimersByTime(6000))
     expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'Not sent: You: bye'])
+    await end()
+  })
+
+  it('doesn’t name a hidden photo that wasn’t sent', async () => {
+    const {previews, end} = await show([room('Hidden', 1)], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['Not sent: Hidden photo'])
+    await end()
+  })
+
+  it('says how many replies are new in threads instead of a message that was read, unless something waits to be sent', async () => {
+    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...room('Den', 0), newOnlyInThreads: 3, newInThreadsMayBeFewer: true}, {...books, newOnlyInThreads: 1}, {...attic, unsent: null, newOnlyInThreads: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', '2 new in threads', 'New in threads'])
+    await end()
+  })
+
+  it('says that something was sent only once the chat was closed', async () => {
+    const closed = {...cellar, replaced: true}
+    const {previews, end} = await show([{...closed, preview: 'You: see you', sentTooLate: true}, {...closed, id: '!other:x'}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['You wrote here after it was closed', 'This chat is closed'])
     await end()
   })
 
@@ -125,4 +146,36 @@ describe('under a room’s name', () => {
     expect(without.previews()).toEqual([''])
     await without.end()
   })
+})
+
+it('ends a search where the list stays beside what was opened, and only when something opens here', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const chat = standIn({rooms: () => [room('Attic', 3), room('Books', 2)], outbox: {failed: () => []}})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  const [box, set] = [page.querySelector('input')!, Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!]
+  const scroller = page.querySelector('.rooms-scroller')!
+  const clicked = async (width: number, how: MouseEventInit & {on?: string} = {}) => {
+    ;(window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM.setViewport({width})
+    await act(async () => {
+      set.call(box, 'boo')
+      box.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    scroller.scrollTop = 500
+    expect(page.querySelectorAll('.room-name')).toHaveLength(1)
+    await act(async () => void page.querySelector(how.on ?? '.rooms a')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1, ...how})))
+    return [box.value, scroller.scrollTop]
+  }
+  takeFocus()
+  expect(await clicked(1280)).toEqual(['', 0])
+  expect(takeFocus(), 'after a click the text box doesn’t take it').toBe(false)
+  for (const how of [{metaKey: true}, {altKey: true}, {on: '.rooms-scroller'}]) expect(await clicked(1280, how)).toEqual(['boo', 500])
+  expect(await clicked(390)).toEqual(['boo', 500])
+  expect(await clicked(1280, {detail: 0})).toEqual(['', 0])
+  expect(takeFocus(), 'the link that had it can be gone').toBe(true)
+  page.addEventListener('click', event => event.preventDefault(), {once: true, capture: true}) // as after a long press
+  expect(await clicked(1280)).toEqual(['boo', 500])
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
 })

@@ -24,7 +24,7 @@ fuzz('whatever an extension finds, no word changes, and links lead only to web a
 const html = fc.array(fc.constantFrom('<b>', '</b>', '<i>', '</i>', '<p>', '</p>', '<br>', '<code>', '</code>', 'a', '#1', ' ', '&amp;', '<ul><li>', '</ul>'), {maxLength: 14}).map(pieces => pieces.join(''))
 
 fuzz('or in what formatting', 500, fc.property(html, fc.array(found, {maxLength: 3}), (message, all) => {
-  const drawn = read(renderToStaticMarkup(<Formatted html={message} find={findAll(all)} />))
+  const drawn = read(renderToStaticMarkup(<Formatted roomId="!r" html={message} find={findAll(all)} />))
   expect(drawn.textContent).toBe(read(message).textContent)
   expect(drawn.querySelector('code a')).toBeNull()
 }))
@@ -45,7 +45,7 @@ const seen = (node: Node): string => {
 }
 
 fuzz('links all that is found, across formatting too, but not over code or from one line to the next', 300, fc.property(pieces, all => {
-  const drawn = read(renderToStaticMarkup(<Formatted html={all.join('')} find={numbers} />))
+  const drawn = read(renderToStaticMarkup(<Formatted roomId="!r" html={all.join('')} find={numbers} />))
   expect(drawn.querySelector('code a')).toBeNull()
   expect(seen(drawn)).toBe(seen(read(all.join(''))).replaceAll('#1', '[]'))
 }))

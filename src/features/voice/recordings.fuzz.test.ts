@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {ChatApi, OutgoingAttachment} from '@/chat/api'
+import type {OutgoingAttachment} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {emptyStorage, failNowAndThen, LEFT_OVER, loadDrafts, notes, stored, turn, watchFiles} from '@/chat/storage.testing'
 import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
@@ -138,7 +139,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
         }
 
         const shared: Microphone = {free: () => null}
-        const chat = {attachments: {send}, drafts} as unknown as ChatApi
+        const chat = standIn({attachments: {send}, drafts})
         const threads = createThreads(chat, () => ({}) as never, {} as never)
         const recorders = new Map<string | null, Recorder>()
         /** Made when its room or thread is first looked at. */

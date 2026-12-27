@@ -9,7 +9,7 @@ export const prepare = async context => {
   await context.setGeolocation({latitude: 37.8199, longitude: -122.4783, accuracy: 12})
 }
 
-export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, context, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: longRoom} = await alice.createRoom({name: 'Long thread', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: longRoot} = await (await plainText(bob, longRoom, 'what a thread is about')).json()
@@ -27,7 +27,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const send = page.getByRole('button', {name: 'Send', exact: true})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const inRoom = text => rowIn(page.locator('.conversation > .timeline-frame'), text)
-  const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
+  const said = (body, ms) => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body), ms)
   const relation = event => event.getWireContent()['m.relates_to'] ?? {}
   const back = (from = thread) => from.getByRole('button', {name: 'Back to the conversation'}).click()
   const openThread = (room, root) => page.evaluate(([...ids]) => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [room, root])
@@ -135,15 +135,22 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(relation(await said('for the room')).rel_type, undefined)
   step('the room and the thread each keep what’s half written')
 
+  // Nobody has to wait for the server, so it works without one, too.
+  await context.setOffline(true)
   await (await menuOf(page, 'unrelated: it rains')).getByRole('button', {name: 'Reply in a thread'}).click()
-  await rowIn(thread, 'unrelated: it rains').waitFor()
-  await box.fill('take an umbrella')
+  await onScreen(rowIn(thread, 'unrelated: it rains'))
+  await thread.getByText('Start of the thread').waitFor()
+  await until('the text box to be ready for typing', () => box.evaluate(element => element === document.activeElement))
+  await shot('new-thread')
+  await page.keyboard.type('take an umbrella')
   await send.click()
   await rowIn(thread, 'take an umbrella').waitFor()
-  assert.equal(relation(await said('take an umbrella')).rel_type, 'm.thread')
+  assert.equal(await rowIn(thread, 'unrelated: it rains').count(), 1)
+  await context.setOffline(false)
+  assert.equal(relation(await said('take an umbrella', 60_000)).rel_type, 'm.thread')
   await back()
   await inRoom('unrelated: it rains').getByRole('link', {name: /1 reply/}).waitFor()
-  step('any message can begin a thread')
+  step('any message can begin a thread, which opens at once with it and the cursor in the text box, also without a connection')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long thread/)

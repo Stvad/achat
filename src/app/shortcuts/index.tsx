@@ -1,13 +1,14 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {GONE} from '../actions'
-import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {useApart, useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
-import {readRoute, RECOVERY, useRoute} from '../route'
+import {RECOVERY, routeNow, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
+import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 import {noteInput, noteKey} from './typing'
@@ -21,8 +22,8 @@ export {askTogether} from '../extensions/guard'
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
-  const [actions, keys] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
-  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
+  const [actions, keys, before] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId), useRoomFacet(actionsFacet, null)]
+  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}, isMac(), before), [actions, keys, before])
 }
 
 /** The first keys of an action of achat's own. */
@@ -58,14 +59,16 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.close(), [sheets, route]) // something in it led there
+  useEffect(() => sheets.movedTo(location.hash), [sheets, route])
+
+  useEffect(() => sheets.onFailed(error => setSaid(reasonOf(error))), [sheets])
 
   const run = useCallback((action: KeyAction, here: Here) => {
     const from = location.hash
     if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
     runHere(action, here, sheets).catch(error => {
       console.warn(`“${action.id}” didn’t work`, error)
-      setSaid(reasonOf(error))
+      sheets.failed(error)
     })
     if (action.about === 'message' && location.hash === from) takeFocus()
   }, [sheets])
@@ -92,7 +95,7 @@ export const Shortcuts = () => {
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const having = pressed(now.current, event)
       if (!having.length) return
-      const route = readRoute(location.hash)
+      const route = routeNow()
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
       const here = hereAt({target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current})
@@ -148,6 +151,7 @@ export const Shortcuts = () => {
         close()
         if (shown.by) wakeTextBox() // before whatever comes next
       }} /></ReachedContext>}</Sheet>}
+      <Missed />
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

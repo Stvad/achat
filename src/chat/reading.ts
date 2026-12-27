@@ -1,15 +1,31 @@
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, sentAt, type ChatCore} from './core'
+import {fewAtOnce, TookTooLong} from './fewAtOnce'
 import {loadBackTo} from './history'
-import {isInPassing, isMessage, repliesTo} from './message'
+import {createKeptMarks, type KeptMark} from './keptMarks'
+import {isForNow} from './lockedReplies'
+import {isByProgram, isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
+import {unreadFromIn} from './unreadFrom'
 
 const SHARING_KEY = 'achat.sharing'
 const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
 const NOTHING_SHARED: Sharing = {reading: false, typing: false}
+
+/** A thread each, because marking all of a room can be a request for hundreds. */
+const MARKS_AT_ONCE = 3
+const MARK_MS = 30_000
+/** For what may never work. */
+const MOST_TRIES = 5
+
+/** The clocks of two devices rarely agree. On one that's further behind than this, replies that were read together in a chat
+ *  that isn't open can show as new until the server has answered. */
+const CLOCKS_DIFFER_MS = 5 * 60_000
+const isFarAhead = (at: number) => at > Date.now() + CLOCKS_DIFFER_MS
 
 const readSharing = (): Sharing => {
   try {
@@ -27,7 +43,19 @@ export interface ReadUpTo {
   eventId: string | null
   /** When it was sent, or null until that's known. */
   at: number | null
+  /** It was read here, and the server knows, or is still to be told. */
+  told?: 'yes' | 'later'
 }
+/** Something read here. */
+interface Mark extends ReadUpTo, KeptMark {
+  eventId: string
+  at: number
+  /** Somebody chose not to share it when they read it. The engine has only one choice for all, so while that's to share,
+   *  this can't be told. */
+  isPrivate: boolean
+  failures: number
+}
+export type MarkRead = (roomId: string, threadId: string | null, upTo: {eventId: string; at: number}) => Promise<void>
 
 /**
  * The first of others' messages after what was read last. `known` is false when what's loaded
@@ -50,7 +78,7 @@ export const seenBy = (items: readonly TimelineItemView[], isShown = isMessage):
   const seen = new Map<string, string[]>()
   const [arrived, done] = [new Set<string>(), new Set<string>()]
   for (const item of items.toReversed()) {
-    const isAside = isInPassing(item)
+    const isAside = isByProgram(item)
     item.read_by.forEach(reader => { if (!isAside || reader !== item.sender) arrived.add(reader) })
     if (!isShown(item)) continue
     if (!item.is_own) { if (!isAside) done.add(item.sender!) }
@@ -70,18 +98,25 @@ const isIn = (repliesIn: string | null, threadId: string | null) => (repliesIn =
 const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(repliesTo(item), threadId) && isMessage(item)
 
 /** `ifOpen` gives a timeline without loading it, for marking rooms read that nobody looks at.
- *  `threadsSince` says where reading begins in a thread the server knows nothing about. */
+ *  `threadsSince` says where reading begins in a thread the server knows nothing about, and `isBefore` whether one message is
+ *  known to come before another. */
 export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined,
-  {threadsSince, onThreadRead, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
+  {threadsSince, onThreadRead, isBefore, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; isBefore: (eventId: string, other: string) => boolean; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
   // The engine keeps receipts to yourself until told otherwise, so nothing leaks if this fails.
-  const tellEngine = () => account.setReadReceipts({public: sharing.reading})
-  let told = tellEngine()
-  told.catch(() => {})
+  let told: Promise<unknown>
+  let isRefused = false
+  const tellEngine = () => {
+    const mine = account.setReadReceipts({public: sharing.reading})
+    ;[told, isRefused] = [mine, false]
+    mine.catch(() => { isRefused = told === mine })
+  }
+  tellEngine()
   /** What to share can change while it waits. */
   const engineKnows = async () => {
+    if (isRefused) tellEngine()
     for (let last: typeof told | undefined; last !== told;) await (last = told)
   }
 
@@ -92,7 +127,12 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   })
 
   /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
-  const readHere = new Map<string, ReadUpTo>()
+  const kept = createKeptMarks(core.userId)
+  /** A message can say that it's from much later. Until then, it would hide whatever is new after it. */
+  const toMark = ({eventId, at, isPrivate}: KeptMark): Mark => ({eventId, at: isFarAhead(at) ? Date.now() : at, isPrivate, failures: 0})
+  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...toMark(mark), told: 'later'}]))
+  /** There's nothing more to tell of it. */
+  const setDone = (place: string, mine: Mark) => { if (readHere.get(place) === mine) kept.forget(place, mine.eventId) }
 
   /** The server keeps how far you've read apart for each thread. */
   const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
@@ -102,12 +142,102 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     return {receipt, here: readHere.get(placeOf(roomId, threadId))}
   }
 
-  const markRead = async (roomId: string, threadId: string | null, {eventId, at}: {eventId: string; at: number}) => {
-    readHere.set(placeOf(roomId, threadId), {eventId, at})
-    if (threadId !== null) onThreadRead(roomId)
+  /** The server wants to be left alone until then. */
+  let pause: {until: number; error: EngineError} | null = null
+  const inLine = fewAtOnce(MARKS_AT_ONCE, MARK_MS)
+  const tellOfThread = async (roomId: string, threadId: string, mine: Mark) => {
+    // It can be from before achat was started. Whether somebody has read further on another device since, only the order of the
+    // messages says (`wasHeard`): the time that the engine has for that can be the one of reading. In doubt it's told, because
+    // one too many does no harm.
+    if (core.rooms().some(({room_id, state}) => room_id === roomId && state !== 'joined')) return setDone(placeOf(roomId, threadId), mine)
+    const mayTell = () => {
+      // While it waited, somebody can have read further, here or elsewhere.
+      if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return false
+      if (!mine.isPrivate || !sharing.reading) return true
+      mine.told = 'later'
+      return false
+    }
+    if (!mayTell()) return // before asking for anything, because each failure counts
     await engineKnows()
-    if (threadId === null) await timeline.markRead({room_id: roomId, event_id: eventId, fully_read: true})
-    else await timeline.markRead({room_id: roomId, event_id: eventId, thread_root: threadId})
+    if (!mayTell()) return
+    if (pause && Date.now() < pause.until) throw pause.error
+    try {
+      await timeline.markRead({room_id: roomId, event_id: mine.eventId, thread_root: threadId})
+    } catch (error) {
+      if (error instanceof EngineError && error.retryAfterMs) pause = {until: Date.now() + error.retryAfterMs, error}
+      throw error
+    }
+    mine.told = 'yes'
+    setDone(placeOf(roomId, threadId), mine)
+  }
+  const tell = async (roomId: string, threadId: string, mine: Mark) => {
+    mine.told = undefined
+    try {
+      await inLine(() => tellOfThread(roomId, threadId, mine))
+    } catch (error) {
+      if (!isForNow(error) && !(error instanceof TookTooLong)) mine.failures++
+      if (mine.failures < MOST_TRIES) mine.told = 'later'
+      else setDone(placeOf(roomId, threadId), mine)
+      throw error
+    }
+  }
+  /** Tells the server again how far threads were read, where that didn't work. Here they count as read already, so nobody would
+   *  press anything again, and other devices would go on showing them as new. */
+  const tellAgain = () => readHere.forEach((mine, place) => {
+    const [roomId, threadId] = place.split(' ')
+    if (threadId && mine.told === 'later') tell(roomId, threadId, mine).catch(() => {})
+  })
+  /** For what somebody does now. Finding out what it is can take a while, and what they share by then can be another choice. */
+  const marking = (): MarkRead => {
+    const isPrivate = !sharing.reading
+    return async (roomId, threadId, {eventId, at}) => {
+      // What's marked can have been found out before somebody read further, and would lead back.
+      const here = readHere.get(placeOf(roomId, threadId))
+      if (threadId !== null && here && isBefore(eventId, here.eventId)) return
+      const mine = toMark({eventId, at, isPrivate})
+      readHere.set(placeOf(roomId, threadId), mine)
+      if (threadId !== null) {
+        kept.keep(placeOf(roomId, threadId), mine)
+        onThreadRead(roomId)
+        return tell(roomId, threadId, mine)
+      }
+      await engineKnows()
+      if (isPrivate && sharing.reading) return
+      await timeline.markRead({room_id: roomId, event_id: eventId, fully_read: true})
+    }
+  }
+
+  /** The first message after what was read last. */
+  const firstSinceRead = async (roomId: string, threadId: string | null): Promise<string | null> => {
+    const room = timelineOf(roomId, threadId)
+    const counts = countsIn(threadId)
+    const all = () => room.items.find(item => !item.is_own && counts(item))
+    await room.opened
+    // As in a new one, which has only the message it's about.
+    if (threadId !== null && room.reachedStart && !all()) return null
+    const {receipt, here} = await lastRead(roomId, threadId)
+    const from = receipt ?? here
+    if (!from) return null
+    let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
+    // Not waited for at first: the messages may show it sooner.
+    // If nobody knows when it was sent, what was read here is all there is to go by.
+    const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
+    const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+    const search = () => {
+      const found = firstUnread(room.items, latest(), counts)
+      // With a thread's first message come all the others, so nothing is left to wait for.
+      const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadId)
+      return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
+    }
+    let found: ReturnType<typeof search>
+    do {
+      if (!await loadBackTo(room, () => search().known)) await timed
+      found = search()
+    } while (found.item && !isIn(await room.threadOf(found.item).catch(() => null), threadId))
+    if (found.known) return found.item?.event_id ?? null
+    // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
+    if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
+    throw new Error('What was read last is too far back.')
   }
 
   /** The same in a thread as in its room. */
@@ -120,8 +250,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     share: async change => {
       sharing = {...sharing, ...change}
       void core.changed()
-      told = tellEngine() // first, because saving can fail
-      told.catch(() => {})
+      tellEngine() // first, because saving can fail
       let isKept = true
       try {
         localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
@@ -137,36 +266,28 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     ...shared,
     firstUnread: async roomId => {
       const threadId = threadIn(roomId)
-      const room = timelineOf(roomId, threadId)
-      const counts = countsIn(threadId)
-      await room.opened
-      const {receipt, here} = await lastRead(roomId, threadId)
-      const from = receipt ?? here
-      if (!from) return null
-      let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
-      // Not waited for at first: the messages may show it sooner.
-      // If nobody knows when it was sent, what was read here is all there is to go by.
-      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
-      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      const all = () => room.items.find(item => !item.is_own && counts(item))
-      const search = () => {
-        const found = firstUnread(room.items, latest(), counts)
-        // With a thread's first message come all the others, so nothing is left to wait for.
-        const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadId)
-        return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
-      }
-      let found: ReturnType<typeof search>
-      do {
-        if (!await loadBackTo(room, () => search().known)) await timed
-        found = search()
-      } while (found.item && !isIn(await room.threadOf(found.item).catch(() => null), threadId))
-      if (found.known) return found.item?.event_id ?? null
-      // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
-      if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
-      throw new Error('What was read last is too far back.')
+      const since = await firstSinceRead(roomId, threadId)
+      const marked = threadId === null ? await unreadFromIn(core.engine, roomId) : null
+      if (marked === null) return since
+      const room = timelineOf(roomId, null)
+      const indexOfMarked = () => room.items.findIndex(({event_id}) => event_id === marked)
+      if (!await loadBackTo(room, () => indexOfMarked() >= 0)) return since
+      // What nobody has read yet can be further up. Beginning below it would count it as read.
+      const from = indexOfMarked()
+      return room.items.find((item, i) => item.event_id !== null && (item.event_id === since || (i >= from && countsIn(null)(item))))?.event_id ?? null
+    },
+    position: async roomId => {
+      const threadId = threadIn(roomId)
+      const [{main, threads}, marked] = await Promise.all([
+        timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]}),
+        threadId === null ? unreadFromIn(core.engine, roomId) : null,
+      ])
+      return JSON.stringify([main.receipt_event_id, threads.find(({root_event_id}) => root_event_id === threadId)?.receipt_event_id, marked])
     },
     missed: roomId => missedIn(timelineOf(roomId, threadIn(roomId))),
     markRead: async (roomId, upTo?: Message) => {
+      const markRead = marking()
+      const isPrivate = !sharing.reading
       const threadId = threadIn(roomId)
       // What the engine would take for the room by itself can be in a thread, which nobody has read there.
       const open = ifOpen(roomId, threadId)
@@ -176,14 +297,26 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       for (const item of seen.toReversed()) {
         if (item.event_id === null || !isIn(await open!.threadOf(item), threadId)) continue
         const isPassed = indexOf(readHere.get(placeOf(roomId, threadId))?.eventId) > indexOf(item.event_id) // while this one was asking
-        return isPassed ? undefined : markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
+        if (isPassed && (threadId !== null || await unreadFromIn(core.engine, roomId) === null)) return
+        return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
       }
       if (seen.length) return // and so far nobody has seen anything but threads
       await engineKnows()
-      if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
+      if (threadId === null && !(isPrivate && sharing.reading)) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
     },
   })
-  return {inside, markRead, readHere: (roomId: string, threadId: string) => readHere.get(placeOf(roomId, threadId)), stop: stopListening}
+  return {
+    inside, marking, tellAgain,
+    readHere: (roomId: string, threadId: string): ReadUpTo | undefined => readHere.get(placeOf(roomId, threadId)),
+    /** The server has heard that it was read this far or further, as on another device. */
+    wasHeard: (roomId: string, threadId: string) => {
+      const [place, mine] = [placeOf(roomId, threadId), readHere.get(placeOf(roomId, threadId))]
+      if (!mine) return
+      mine.told = 'yes'
+      setDone(place, mine)
+    },
+    stop: stopListening,
+  }
 }
 
 /** The same list each time, so nothing is drawn again for it. */

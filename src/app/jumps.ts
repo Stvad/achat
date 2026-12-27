@@ -1,7 +1,17 @@
+import type {Place} from './steadyScroll'
+
 export interface Jump {
   roomId: string
-  /** The server's id of the message to go to. */
-  eventId: string
+  /** The server's id of the message to go to. Null for the end. */
+  eventId: string | null
+  /** Where on the page it was before, when going back to it. */
+  top?: number
+  /** Its view was already on screen, so there's a way back. */
+  fromHere?: boolean
+  /** In an older place: where somebody was in the usual list, to go back to. */
+  cameFrom?: Place
+  /** The address changed for it already, so what it leads on to takes that one's place. */
+  hasMoved?: boolean
 }
 
 /** The message someone asked to see, until its room shows it. */

@@ -9,7 +9,7 @@ pnpm engine:build --dev  # quick and unoptimised, from .local/engine/source as i
 pnpm engine:publish      # upload the locked bundle, so CI and other machines can fetch it
 ```
 
-Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
+Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`. In a worktree, make that a link to the main checkout's, so that all of it is there only once, and run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
 
 Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
 
@@ -67,7 +67,7 @@ It's 7 to 9 MB. So a device that has a whole version goes on opening that one wh
 
 **For something urgent**, set all days in `older` to one that has passed, and leave them like that. From then on, when there's a connection, none of these engines opens any more, and people wait for the download. Only the page from the server counts for this: an extension could forge what's on the device.
 
-On a device that's full, achat says so and tries again after a day.
+On a device that's full, achat says so and tries again after a day. With room for one engine only, the new one takes the place of the one before as soon as that may not open any more and the new one runs.
 
 ## Going back to the version before
 

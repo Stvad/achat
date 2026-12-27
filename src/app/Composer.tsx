@@ -1,14 +1,16 @@
-import {useEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {hasRoomBeside} from './beside'
+import {wordsToSend} from './beforeSending'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
-import {composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {beforeSendingFacet, composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
+import {Instead} from './Instead'
 import {useSuggestions, type Cursor} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
@@ -19,7 +21,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode} = useDraft(roomId)
+  const {text, mode, mentions} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const controls = useRef<HTMLElement>(null)
@@ -48,14 +50,43 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }, [mode])
   const [cursor, setCursor] = useState<Cursor>({at: text.length, typed: null})
   const suggestions = useSuggestions(roomId, box, cursor)
-  const send = () => {
+  /** A box that opens with something in it has the cursor before that, but after what's written into it later.
+   *  `setSelectionRange` would do it too, but in older versions of WebKit gives the box the focus. */
+  useLayoutEffect(() => {
+    const {value} = box.current!
+    box.current!.value = ''
+    box.current!.value = value
+  }, [])
+  const changes = useFacet(beforeSendingFacet)
+  const typed = text.trim()
+  const threadId = chat.threads.here
+  const [isAnswer, isChange] = [!!mode?.replyTo, !!mode && !mode.replyTo]
+  /** What will be sent, if that isn't what was typed. It's above the text box, and then in the message. */
+  const instead = useMemo(() => {
+    if (!typed || isChange || !changes.length) return null
+    const words = wordsToSend(changes, {typed, mentions, roomId, threadId, isAnswer})
+    return words === typed ? null : words
+  }, [changes, typed, mentions, isAnswer, isChange, roomId, threadId])
+  const insteadId = useId()
+  const send = (asTyped = false) => {
     setError('')
-    composers.send(roomId, async (outgoing, about) => (about
-      ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(error => {
-        const isBack = composers.read(roomId).text.includes(text.trim())
-        setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
-      })
+    composers.send(roomId, (now, about) => {
+      // Nothing that didn't come from these words.
+      const outgoing = instead !== null && !asTyped && now.body === typed ? {...now, body: instead} : now
+      return about ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat) : chat.sendText(roomId, outgoing)
+    }).catch(error => {
+      const isBack = composers.read(roomId).text.includes(typed)
+      setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
+    })
+  }
+  const sendByTap = ({timeStamp: time, currentTarget}: MouseEvent, asTyped?: boolean) => {
+    sent.current = {time, spot: currentTarget.getBoundingClientRect()}
+    send(asTyped)
+  }
+  /** What goes with a tap in here leaves the conversation under the finger, and the second half of a double tap would be for that. */
+  const settleConversation = () => {
+    const conversation = controls.current?.parentElement?.querySelector('.timeline-frame')
+    if (conversation) settle(conversation)
   }
   /** Once the text is gone, another control stands where Send was, such as the microphone, or another text has
    *  come into the box. A finger that taps twice must not use the one or send the other. What was typed
@@ -85,10 +116,19 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     send()
   }
   return (
-    <footer className="composer" ref={controls} data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
+    <footer className="composer" ref={controls} data-editing={isChange || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
-      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {changes.length > 0 && <span className="unseen" role="status">{instead !== null && 'Will be sent changed'}</span>}
+      {instead !== null && <Instead id={insteadId} typed={typed} words={instead} cursorAt={cursor.at - text.indexOf(typed)} onSendAsTyped={event => {
+        settleConversation()
+        sendByTap(event, true)
+      }} />}
+      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => {
+        settleConversation()
+        settle(controls.current!) // what was typed before comes back, and with it a button to send it, right here
+        composers.finish(roomId)
+      }}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
@@ -101,12 +141,9 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
           setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
         }}
         onSelect={({currentTarget: {selectionStart: at}}) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null}))}
-        placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
+        placeholder={placeholder} aria-label={placeholder} aria-describedby={instead === null ? undefined : insteadId} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
-      <button className="primary" onMouseDown={event => event.preventDefault()} onClick={({timeStamp: time, currentTarget}) => {
-        sent.current = {time, spot: currentTarget.getBoundingClientRect()}
-        send()
-      }} disabled={!text.trim()}>Send</button>
+      <button className="primary" onMouseDown={event => event.preventDefault()} onClick={event => sendByTap(event)} aria-describedby={instead === null ? undefined : insteadId} disabled={!typed}>Send</button>
     </footer>
   )
 }

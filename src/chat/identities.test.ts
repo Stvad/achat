@@ -8,7 +8,7 @@ const VERIFIED = security({verification: 'verified'})
 const CHANGED = security({verification_violation: true})
 const ROOM = '!r'
 
-const start = (answers: Record<string, unknown>, {encrypted = true as boolean | null, others = Object.keys(answers)} = {}) => {
+const start = (answers: Record<string, unknown>, {encrypted = true as boolean | null, others = Object.keys(answers), editWaits = (): boolean => false} = {}) => {
   const userSecurity = vi.fn(async ({user_id}: {user_id: string}) => {
     const answer = answers[user_id]
     if (answer instanceof Error) throw answer
@@ -23,7 +23,7 @@ const start = (answers: Record<string, unknown>, {encrypted = true as boolean | 
     members: {list, subscribe},
     timeline: {unsubscribe: async () => null},
   })
-  const identities = createIdentities({engine, userId: '@me:x', rooms: () => [{room_id: ROOM, encrypted}], changed: async () => {}, onGap: () => {}, onDispose: (end: () => void) => endings.push(end)} as unknown as ChatCore)
+  const identities = createIdentities({engine, userId: '@me:x', rooms: () => [{room_id: ROOM, encrypted}], changed: async () => {}, onGap: () => {}, onDispose: (end: () => void) => endings.push(end)} as unknown as ChatCore, editWaits)
   return {identities, answers, others, list, subscribe, userSecurity, withdrawVerification, emit, end: () => endings.forEach(end => end())}
 }
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -135,6 +135,30 @@ it('asks about whoever a message is held back for, also where it doesn’t look 
   await settle()
   expect(identities.mayWrite(ROOM)).toBe(false)
   expect(new Set(userSecurity.mock.calls.map(([{user_id}]) => user_id))).toEqual(new Set(['@bea:x']))
+})
+
+it('looks at everybody while a change to a message waits, because the engine doesn’t say for whom', async () => {
+  const many = Object.fromEntries(Array.from({length: 120}, (_, i) => [`@p${i}:x`, i % 2 ? security() : security({verification: 'unknown'})]))
+  let waits = false
+  const {identities, userSecurity} = start({...many, '@bea:x': CHANGED}, {editWaits: () => waits})
+  identities.watch(ROOM)
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(userSecurity).not.toHaveBeenCalled()
+  waits = true
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(identities.mayWrite(ROOM)).toBe(false)
+  expect(userSecurity).toHaveBeenCalledTimes(121)
+  userSecurity.mockClear()
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(userSecurity, 'the server isn’t asked again about those without an identity').toHaveBeenCalledTimes(61)
+})
+
+it('does so as soon as the room is opened, if one waits since before', async () => {
+  const others = ['@bea:x', ...Array.from({length: 120}, (_, i) => `@p${i}:x`)]
+  const {identities} = start({'@bea:x': CHANGED}, {others, editWaits: () => true})
+  identities.watch(ROOM)
+  await settle()
+  expect(identities.mayWrite(ROOM)).toBe(false)
 })
 
 it('looks once more when something arrives during a round', async () => {
@@ -259,6 +283,22 @@ it('knows whether someone is the only other one here', async () => {
   emit({type: 'sync_status', state: 'live'})
   await settle()
   expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
+})
+
+it('says who else is there as soon as that’s known, and goes on saying it while it looks again', async () => {
+  const {identities, others, emit, userSecurity, list} = start({'@bea:x': VERIFIED})
+  const ids = () => identities.others(ROOM)?.map(({id}) => id) ?? null
+  userSecurity.mockReturnValue(new Promise(() => {})) // who they are can take much longer
+  expect(ids()).toBeNull()
+  identities.watch(ROOM)
+  expect(ids()).toBeNull()
+  await settle()
+  expect(ids()).toEqual(['@bea:x'])
+  list.mockRejectedValue(new Error('offline'))
+  others.push('@cat:x')
+  emit({type: 'sync_status', state: 'live'})
+  await settle()
+  expect(ids()).toEqual(['@bea:x'])
 })
 
 const seenVerified = async (options = {}) => {

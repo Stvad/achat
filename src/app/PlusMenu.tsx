@@ -26,13 +26,15 @@ export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: st
       {/* Not in the menu: a phone can take a while to hand over a video, and by then the menu is gone. */}
       {items.map(item => 'accept' in item && (
         <input key={item.id} type="file" multiple hidden accept={item.accept || undefined} ref={input => {
-          if (input) inputs.current.set(item.id, input)
-          else inputs.current.delete(item.id)
-        }} onChange={({target}) => {
-          const files = [...target.files ?? []]
-          target.value = '' // or choosing the same one again would do nothing
-          const take = async () => item.onFiles(files, roomId, chat)
-          if (files.length) take().catch((error: Error) => onError(error.message))
+          if (!input) return void inputs.current.delete(item.id)
+          inputs.current.set(item.id, input)
+          // Not React's: while someone looks for a photo the text box can go, and the photo still has to arrive.
+          input.onchange = () => {
+            const files = [...input.files ?? []]
+            input.value = '' // or choosing the same one again would do nothing
+            const take = async () => item.onFiles(files, roomId, chat)
+            if (files.length) take().catch((error: Error) => onError(error.message))
+          }
         }} />
       ))}
       {menu && (
@@ -41,7 +43,7 @@ export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: st
             {items.map(item => {
               const {id, label, Icon} = item
               return (
-                <li key={id}><button className="plus-item" onClick={() => {
+                <li key={id}><button className="plus-item" data-action={id} onClick={() => {
                   close() // first, so that the plus gets the focus back when whatever comes next is done
                   const input = inputs.current.get(id)
                   if ('does' in item) runAction(actionOf(item.does)!, start()).catch((error: Error) => onError(error.message))
