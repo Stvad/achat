@@ -487,7 +487,7 @@ it('is quick about a file that was made to take long', async () => {
 
 it('says so when a video has a track for the place, as action cameras write', async () => {
   const movie = (kind: string) => new File([box('ftyp', 'isom'), box('moov', String.fromCharCode(...box(kind, '\0\0\0\0\0\0\0\x01')))], 'a.mp4', {type: 'video/mp4'})
-  for (const kind of ['gpmd', 'camm', 'rtmd', 'djmd', 'tx3g']) expect(await mayStillTell(movie(kind)), kind).toBe(true)
+  for (const kind of ['gpmd', 'camm', 'rtmd', 'djmd', 'gps ']) expect(await mayStillTell(movie(kind)), kind).toBe(true)
   expect(await mayStillTell(movie('avc1'))).toBe(false)
   expect(await mayStillTell(new File([movie('gpmd')], 'a.jpg', {type: 'image/jpeg'})), 'whatever it’s called').toBe(true)
   expect(await mayStillTell(new File([box('moov', 'the word gpmd')], 'a.mp4', {type: 'video/mp4'}))).toBe(false)
@@ -522,6 +522,9 @@ it('says so about every kind of video that it can’t read', async () => {
   for (const [name, bytes] of Object.entries(kinds)) {
     for (const file of [new File([bytes], 'a'), new File([bytes], `a.${name}`), new File([bytes], 'a', {type: 'video/x-something'}), new File([bytes], 'a.ts', {type: 'video/mp2t'})]) expect(await mayStillTell(file), name).toBe(true)
   }
+  for (const [name, start] of Object.entries({wmv: '0&\xb2u\x8ef\xcf\x11', flv: 'FLV\x01\x05', mpg: '\0\0\x01\xba!'})) {
+    expect(await mayStillTell(new File([latin1(start)], 'a')), name).toBe(true)
+  }
   for (const name of ['a.wmv', 'a.asf', 'a.MPG', 'a.mpeg', 'a.flv', 'a.mxf', 'a.ogv']) expect(await mayStillTell(new File(['something'], name)), name).toBe(true)
   expect(await mayStillTell(new File(['something'], 'a', {type: 'video/x-new'}))).toBe(true)
 })
@@ -544,6 +547,98 @@ it('takes no other file for a video', async () => {
   for (const file of [code, module, ...strings, genes, ...words, new File([], 'a.mkv'), new File([], 'a', {type: 'video/mp4'})]) {
     expect(await takeOutLocation(file), file.name).toEqual({file, unclear: false})
   }
+})
+
+const inside = (...parts: Uint8Array[]) => String.fromCharCode(...joined(...parts))
+const handler = (kind: string, before = '\0\0\0\0') => box('hdlr', `\0\0\0\0${before}${kind}${'\0'.repeat(12)}`)
+/** A track of an iPhone, which says what its samples are about. */
+const timed = (key: string) => box('mebx', `\0\0\0\0\0\0\0\x01${inside(box('keys', inside(box('\0\0\0\x01', inside(box('keyd', `mdta${key}`))))))}`)
+const movieWith = (...parts: Uint8Array[]) => new File([box('ftyp', 'isom'), box('moov', inside(...parts))], 'a.mp4', {type: 'video/mp4'})
+
+it('says so when a video has a track that says where it was all along, or one with text', async () => {
+  expect(await mayStillTell(movieWith(handler('meta'), timed('com.apple.quicktime.location.ISO6709')))).toBe(true)
+  for (const kind of ['text', 'sbtl', 'subt', 'clcp']) for (const before of ['mhlr', undefined]) expect(await mayStillTell(movieWith(handler('vide'), handler(kind, before))), kind).toBe(true)
+  // Every video of an iPhone has these, and the usual place for a place, which can be taken out.
+  const usual = movieWith(handler('vide', 'mhlr'), handler('soun', 'mhlr'), handler('url ', 'dhlr'), handler('meta'), timed('com.apple.quicktime.video-orientation'), handler('mdta'), box('keys', inside(box('mdta', 'com.apple.quicktime.location.ISO6709'))), box('data', '+48.8582+002.2945/'))
+  expect(await hasLocation(usual)).toBe(true)
+  await expectClean(await withoutLocation(usual))
+})
+
+/** Without its bytes, which must not be read. */
+const huge = (size: number, head: Uint8Array<ArrayBuffer>, name: string, type = '') => {
+  const file = new File([head], name, {type})
+  const read: number[] = []
+  Object.defineProperty(file, 'size', {value: size})
+  file.slice = (from = 0, to = size) => {
+    const part = new Blob([joined(head, new Uint8Array(16)).slice(from, Math.min(to, head.length + 16))])
+    const {arrayBuffer} = part
+    part.arrayBuffer = () => (read.push(to - from), arrayBuffer.call(part))
+    return part
+  }
+  file.arrayBuffer = () => file.slice().arrayBuffer()
+  return {file, read}
+}
+
+it('asks about what is too large to be searched at once, without reading it', async () => {
+  const GB = 2 ** 30
+  const ftyp = box('ftyp', 'isom')
+  const cases = {
+    'cut off': huge(GB, joined(ftyp, uint32(GB + 1), latin1('mdat')), 'a.mp4', 'video/mp4'),
+    unused: huge(GB, joined(ftyp, uint32(GB - ftyp.length), latin1('free')), 'a.mp4', 'video/mp4'),
+  }
+  for (const [name, {file, read}] of Object.entries(cases)) {
+    expect(await takeOutLocation(file), name).toEqual({file, unclear: true})
+    expect(Math.max(...read), name).toBeLessThan(1000)
+  }
+})
+
+it('doesn’t read a whole video that is called a photo', async () => {
+  const GB = 2 ** 30
+  const starts = [...['isom', 'mp42', 'avc1', 'M4V ', '3gp4', 'qt  ', 'MSNV', 'XAVC'].map(brand => box('ftyp', brand)), box('wide', ''), new Uint8Array()]
+  for (const start of starts) {
+    const {file, read} = huge(GB, joined(start, uint32(GB - start.length), latin1('mdat')), 'a.jpg', 'image/jpeg')
+    expect(await takeOutLocation(file)).toEqual({file, unclear: false})
+    expect(Math.max(...read)).toBeLessThan(1000)
+  }
+  expect(await mayStillTell(new File([matroska('matroska')], 'a.jpg', {type: 'image/jpeg'}))).toBe(true)
+})
+
+it('finds the place in a photo that says first that it’s of a kind videos are, too', async () => {
+  for (const brands of ['mp42\0\0\0\0mif1heic', 'isom\0\0\0\0miafavif', 'qt  \0\0\0\0msf1hevc']) {
+    const file = new File([box('ftyp', brands), box('mdat', `Exif\0\0${inside(exif)}`)], 'IMG_1.HEIC', {type: 'image/heic'})
+    expect(await hasLocation(file), brands).toBe(true)
+    await expectClean(await withoutLocation(file))
+  }
+})
+
+it('takes out the place it can read and keeps every byte of what it doesn’t read', async () => {
+  const unused = 2 ** 26
+  const start = [box('ftyp', 'isom'), box('moov', `${'x'.repeat(5e6)}+48.8582+002.2945/`)]
+  for (const rest of ['free', 'mdat']) {
+    const file = new File([...start, uint32(unused + (rest === 'free' ? 8 : 9)), rest, new Uint8Array(unused)], 'a.mp4', {type: 'video/mp4'})
+    const {file: cleaned, unclear} = await takeOutLocation(file)
+    expect([cleaned.size, unclear]).toEqual([file.size, true])
+    expect((await text(cleaned.slice(0, 6e6))).includes('+48.8582'), rest).toBe(false)
+  }
+})
+
+it('doesn’t read much at once either when many small parts add up', async () => {
+  const [ftyp, part] = [box('ftyp', 'isom'), 2 ** 25]
+  const file = new File([ftyp, ...Array.from({length: 6}, () => [uint32(part), 'free', new Uint8Array(part - 8)]).flat()], 'a.mp4', {type: 'video/mp4'})
+  const read: number[] = []
+  const {slice} = file
+  file.slice = (...range) => {
+    const piece = slice.apply(file, range)
+    const {arrayBuffer} = piece
+    piece.arrayBuffer = () => (read.push(piece.size), arrayBuffer.call(piece))
+    return piece
+  }
+  expect(await takeOutLocation(file)).toEqual({file, unclear: true})
+  expect(Math.max(...read)).toBeLessThanOrEqual(2 ** 26)
+})
+
+it('goes by how a sound begins too', async () => {
+  for (const type of ['audio/webm', 'audio/x-matroska']) expect(await mayStillTell(new File([matroska('webm'), 'LOCATION'], 'a', {type})), type).toBe(true)
 })
 
 it('gives a redrawn photo the place of the one it was made from, and nothing else', async () => {
