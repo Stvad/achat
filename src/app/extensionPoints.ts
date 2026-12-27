@@ -17,6 +17,8 @@ export type OpenTo = 'room' | 'person' | 'none'
  */
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
+  /** Also for a person's own extension that's only for some rooms, though it isn't drawn inside them. */
+  isReadPerRoom?: true
   check: Check<Item>
   /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
   byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
@@ -403,6 +405,21 @@ export interface Screen {
   Component: ComponentType<{argument: string | null}>
 }
 export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, Component: component})
+
+/** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
+export interface RoomWords {
+  label?: string
+  text: string
+}
+/** Something it can say there, or null. Of those that say something, the last one counts. Not asked where somebody was invited, or
+ *  hasn't sent something, such as a draft: they have to see that. It's asked when the row is drawn, which is when something about the
+ *  room changes. */
+export interface RoomWordsSource {
+  id: string
+  words(at: {room: RoomSummary; isOpen: boolean}): RoomWords | null
+}
+const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
+export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
 
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {
