@@ -14,7 +14,7 @@ import {brakeSyncs, type SyncState} from './syncBrake'
 
 const ROOMS = 'room-list'
 const KEYS = 'encryption'
-type Mode = {kind: 'works' | 'drops' | 'silent' | 'useless' | 'unreadable' | 'forgets'} | {kind: 'slow' | 'refuses' | 'breaks off waiting'; after: number} | {kind: 'refuses more'; than: number; after: number}
+type Mode = {kind: 'works' | 'drops' | 'silent' | 'stalls' | 'useless' | 'unreadable' | 'forgets'} | {kind: 'slow' | 'refuses' | 'breaks off waiting'; after: number} | {kind: 'refuses more'; than: number; after: number}
 const kindOf = <K extends string>(kind: K) => fc.constant(kind)
 const takes = fc.oneof(fc.integer({min: 1, max: 900}), fc.integer({min: 1000, max: 55_000}))
 const mode: fc.Arbitrary<Mode> = fc.oneof(
@@ -23,6 +23,7 @@ const mode: fc.Arbitrary<Mode> = fc.oneof(
   {weight: 3, arbitrary: fc.record({kind: kindOf('refuses'), after: takes})},
   fc.record({kind: kindOf('drops')}),
   fc.record({kind: kindOf('silent')}), // the connection is dead, and nobody says so
+  fc.record({kind: kindOf('stalls')}), // the same, halfway through each answer
   fc.record({kind: kindOf('useless')}), // asked to wait for news, it says at once that there is none
   fc.record({kind: kindOf('unreadable')}), // for the engine that's a failure
   fc.record({kind: kindOf('forgets')}), // each position it gives
@@ -141,6 +142,13 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     const now = modeOf(name)
     if (now.kind === 'silent') await wait(Infinity)
+    if (now.kind === 'stalls') {
+      await wait(20)
+      return new Response(new ReadableStream({start: body => {
+        body.enqueue(new TextEncoder().encode('"ne'))
+        signal.addEventListener('abort', () => body.error(signal.reason))
+      }}))
+    }
     if (now.kind === 'drops') {
       await wait(5)
       throw new TypeError('Failed to fetch')
@@ -210,7 +218,8 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     if (!response?.ok) unreadable[name] = []
     if (response?.status === 400) return 'expired'
     if (!response?.ok) return 'failed'
-    const said = await response.json() as Said
+    const said = await response.json().catch(() => null) as Said | null
+    if (said === null) return 'failed'
     unreadable[name] = said === 'unreadable' ? [...unreadable[name], performance.now()] : []
     if (unreadable[name].length >= 10 && toldStuckAt < unreadable[name][0]) wrong.add('the engine is stuck, and nobody says so')
     if (said === 'news') positions[name]++
