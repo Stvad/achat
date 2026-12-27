@@ -28,6 +28,14 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
   box.setSelectionRange(start, end)
 }
 
+/** Puts words where the cursor is in a text box. Someone can have gone elsewhere since: then they wait in the draft of its conversation. */
+export const writeIn = (box: HTMLTextAreaElement | null, words: string, composers: Composers | null, roomId: string | null) => {
+  if (!box?.isConnected) return composers?.restore(roomId!, {body: words}, null)
+  const {value, selectionStart: start, selectionEnd: end} = box
+  const cursor = start + words.length
+  change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
+}
+
 interface Around {
   target: Element | null
   route: Route
@@ -68,16 +76,10 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
     means: {
       open: goTo,
       compose: mode => {
-        composers?.start(mode.message.roomId, mode)
+        composers?.start(roomId!, mode) // not where the message says it's from, which an extension can write
         box?.focus()
       },
-      write: words => {
-        // Someone can have gone elsewhere since. Then it waits in this conversation's draft.
-        if (!box?.isConnected) return composers?.restore(roomId!, {body: words}, null)
-        const {value, selectionStart: start, selectionEnd: end} = box
-        const cursor = start + words.length
-        change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
-      },
+      write: words => writeIn(box, words, composers, roomId),
       // What was written meanwhile, or in another conversation, isn't what this is about.
       rewrite: next => { if (writing && box?.isConnected && box.value === text) change(box, next) },
     },

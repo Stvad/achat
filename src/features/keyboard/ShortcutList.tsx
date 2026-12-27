@@ -1,6 +1,6 @@
-import {labelOf} from '@/app/actions'
+import {isInMenu, labelOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
-import {SHORTCUT_GROUPS, type About} from '@/app/extensionPoints'
+import {SHORTCUT_GROUPS, type About, type ActionOn} from '@/app/extensionPoints'
 import {useRoute} from '@/app/route'
 import {showCombination, useShortcuts, type Bound, type KeyAction} from '@/app/shortcuts'
 
@@ -34,12 +34,13 @@ export const ShortcutList = () => {
   const labelHere = (action: KeyAction) => (action.about !== 'room' ? action.label : room && labelOf(action, {room, chat}))
   // They come with the ones that go first at the beginning, so the last contributed. Here it's the other way round.
   const all = useShortcuts().toReversed().flatMap(bound => {
-    const label = bound.combinations.length > 0 && !bound.action.notIn?.includes('shortcuts') && labelHere(bound.action)
-    return label ? [{...bound, label}] : []
+    // An extension of the room can't take keys without anybody seeing it.
+    const isListed = bound.combinations.length > 0 && (bound.ofRoom || !bound.action.notIn?.includes('shortcuts'))
+    const label = isListed ? labelHere(bound.action) : null
+    return label === null ? [] : [{...bound, label}]
   })
-  const isInMenu = ({action}: Bound) => !action.notIn?.includes('menu')
   // What's fixed first, and what only keys do last.
-  const rank = (bound: Bound) => (bound.action.fixed ? 0 : isInMenu(bound) ? 1 : 2)
+  const rank = ({action}: Bound) => (action.fixed ? 0 : isInMenu(action as ActionOn<About>) ? 1 : 2)
   const shortcuts = all.toSorted((a, b) => rank(a) - rank(b))
   const keysOf = ({combinations}: Bound) => JSON.stringify(combinations)
   return (

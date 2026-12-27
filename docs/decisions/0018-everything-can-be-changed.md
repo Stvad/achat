@@ -32,7 +32,7 @@ The owner about the design: "If you look at knowledge medium, we can decorate ac
 
 Who may use an action, and what it gets, depends on what it's about. Before, that was a matter of which list it was in. So an extension can neither change nor replace an action it couldn't have reached then.
 
-A shortcut is an action with keys. The ones for getting around, which no extension may touch, are `fixed`. ⌘K finds actions next.
+A shortcut is an action with keys. The ones for getting around are `fixed`: no extension may change or replace them, and only a person's own can give them other keys. ⌘K finds actions next.
 
 From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
 

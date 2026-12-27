@@ -20,9 +20,9 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
   const at = {message, chat, ...useMeans(message.roomId)}
-  const actions = useActions('message').filter(action => isInMenu(action) && doesApply(action, at))
+  const actions = useActions('message').filter(action => doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
-  const hasMenu = actions.length > 0 || tops.length > 0
+  const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)

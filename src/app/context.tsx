@@ -143,6 +143,12 @@ export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId:
   const {layers} = useApp()
   return useSyncExternalStore(layers.subscribe, () => layers.read(facet, roomId))
 }
+/** The same, but what a room's extensions had a hand in is apart. Its author can call it anything, and what they may do is less. */
+export const useApart = <Item extends object>(facet: Facet<Item, readonly Item[]>, roomId: string | null): {own: readonly Item[]; ofRoom: readonly Item[]} => {
+  const {isOfRoom} = useApp().layers
+  const all = useRoomFacet(facet, roomId)
+  return useMemo(() => ({own: all.filter(each => !isOfRoom(each)), ofRoom: all.filter(isOfRoom)}), [all, isOfRoom])
+}
 /** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */

@@ -2,6 +2,8 @@ import type {SheetAction} from './ActionSheet'
 import {useComposers, useFacet, useRoomFacet, useSheets} from './context'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
+import {conversationAt, textBoxIn} from './shortcuts/focus'
+import {writeIn} from './shortcuts/place'
 
 export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
@@ -24,14 +26,15 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
   await action.run(at)
 }
 
-/** For an action on a message that isn't reached with keys. After a tap, nothing takes the focus, or a phone would show its keyboard. */
+/** For an action on a message that isn't reached with keys. After a tap, nothing takes the focus that nobody
+ *  is about to write in, or a phone would show its keyboard. */
 export const useMeans = (roomId: string): Means['message'] => {
   const [composers, sheets] = [useComposers(), useSheets()]
   return {
     open: href => { location.hash = href },
     show: sheet => sheets.openerFor(null)(sheet),
     compose: mode => composers.start(roomId, mode),
-    write: words => composers.restore(roomId, {body: words}, null),
+    write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
   }
 }
 

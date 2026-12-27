@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
-import {useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {actionsFacet, shortcutKeysFacet, type Point} from '../extensionPoints'
+import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {actionsFacet, shortcutKeysFacet} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -14,17 +14,11 @@ export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
 
-/** What there is without the room, and what its extensions bring. What they take away is in neither. */
-const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
-  const [usual, here] = [useRoomFacet(point, null) as readonly Item[], useRoomFacet(point, roomId) as readonly Item[]]
-  return useMemo(() => ({usual, own: here.filter(each => usual.includes(each)), ofRoom: here.filter(each => !usual.includes(each))}), [usual, here])
-}
-
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
   const [actions, keys] = [useApart(actionsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
-  return useMemo(() => bind({actions: actions.own, keys: keys.usual}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
+  return useMemo(() => bind({actions: actions.own, keys: keys.own}, {actions: actions.ofRoom, keys: keys.ofRoom}), [actions, keys])
 }
 
 /** The first keys of an action of achat's own, by its id. */
