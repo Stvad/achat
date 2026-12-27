@@ -1,7 +1,7 @@
 import {useEffect, useRef, useSyncExternalStore, type FormEvent} from 'react'
 import {useChat, useKept} from '@/app/context'
 import type {Reminder} from '@/chat/api'
-import {messagePushState, subscribeToState} from '../messagePush'
+import {messagePushState, subscribeToState, turnOnMessagePush} from '../messagePush'
 import {useAttempt} from '../useAttempt'
 import {formatDue, timeChoices, toField} from './times'
 import {useNow} from './useReminders'
@@ -12,6 +12,23 @@ interface Picked {
 }
 const isPicked = ({time}: Partial<Picked>) => typeof time === 'string' && time !== ''
 
+/** Here rather than only in Settings, because this is where someone finds out that they need them. */
+const WithoutNotifications = () => {
+  const {notifications} = useChat()
+  const {kind} = useSyncExternalStore(subscribeToState, messagePushState)
+  const {busy, error, attempt} = useAttempt()
+  if (kind === 'on') return null
+  return (
+    <>
+      <p className="quiet pad">Notifications are off on this device, so here you’ll see it only when you open achat.</p>
+      {(kind === 'off' || kind === 'broken') && (
+        <button className="turn-on" disabled={busy} onClick={() => void attempt(() => turnOnMessagePush(notifications))}>{busy ? 'One moment…' : 'Turn on notifications'}</button>
+      )}
+      {error && <p className="error pad" role="alert">{error}</p>}
+    </>
+  )
+}
+
 /** When to bring the message with this `eventId` back. `current` is the reminder it has. */
 export const TimeChoices = ({eventId, current, onPick, onDone}: {eventId: string; current: Reminder | undefined; onPick: (at: number) => Promise<void>; onDone: () => void}) => {
   const chat = useChat()
@@ -19,7 +36,6 @@ export const TimeChoices = ({eventId, current, onPick, onDone}: {eventId: string
   const now = useNow()
   const [picked, keep] = useKept<Picked>('reminder-time', eventId, isPicked)
   const own = picked?.time ?? ''
-  const canRing = useSyncExternalStore(subscribeToState, messagePushState).kind === 'on'
   /** Someone may have gone elsewhere while it was saved, and mustn't be taken back from there. */
   const isOpen = useRef(true)
   useEffect(() => {
@@ -55,7 +71,7 @@ export const TimeChoices = ({eventId, current, onPick, onDone}: {eventId: string
         <button className="primary" disabled={busy || !own}>Set</button>
       </form>
       {busy && <p className="quiet pad" role="status">Saving…</p>}
-      {!canRing && <p className="quiet pad">Notifications are off on this device, so here you’ll see it when you open achat.</p>}
+      <WithoutNotifications />
     </div>
   )
 }

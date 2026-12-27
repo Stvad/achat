@@ -6,7 +6,7 @@ import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
 import {hasLocation} from './location'
 import {fitInside} from './measure'
-import {jpeg} from './photos.testing'
+import {heic, jpeg, unclearHeic} from './photos.testing'
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
 
@@ -62,6 +62,48 @@ it('sends a photo without its place, unless the room keeps places', async () => 
   expect(await sent({keep: true})).toBe(true)
 })
 
+it('never sends a file that may say where it was taken without a word, unless the room keeps places', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const drawing = new File(['8BPS'], 'poster.psd')
+  const {attachments, engine} = setUp()
+  await expect(attachments.send('!r:x', {file: drawing})).rejects.toThrow('poster.psd may say where it was taken')
+  expect(engine.sendAttachment).not.toHaveBeenCalled()
+  await attachments.send('!r:x', {file: drawing, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(1)
+  const keeping = setUp({setting: {keep: true}})
+  await keeping.attachments.send('!r:x', {file: drawing})
+  expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
+})
+
+it('sends a HEIC photo as a JPEG where that works, whatever it says about its place', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const sent = async (bytes: Uint8Array<ArrayBuffer>, setting?: unknown) => {
+    const {attachments, engine} = setUp({setting})
+    await attachments.send('!r:x', {file: new File([bytes], 'a.heic', {type: 'image/heic'})})
+    return (engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1]
+  }
+  // Nothing here can read HEIC, so it goes as it is.
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  expect(await hasLocation(await sent(heic, {keep: true}))).toBe(true)
+  await expect(sent(unclearHeic)).rejects.toThrow('a.heic may say where it was taken')
+  expect((await sent(unclearHeic, {keep: true})).name).toBe('a.heic')
+  vi.stubGlobal('createImageBitmap', async () => ({width: 4, height: 3, close: () => {}}))
+  vi.stubGlobal('document', {createElement: () => ({
+    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)])),
+  })})
+  expect((await sent(unclearHeic)).name).toBe('a.jpg')
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  const keeping = await sent(heic, {keep: true})
+  expect([keeping.name, await hasLocation(keeping)]).toEqual(['a.jpg', true])
+  const setting = {keep: true}
+  vi.stubGlobal('createImageBitmap', async () => {
+    setting.keep = false
+    return {width: 4, height: 3, close: () => {}}
+  })
+  expect(await hasLocation(await sent(heic, setting)), 'turned off meanwhile, on another device').toBe(false)
+  vi.unstubAllGlobals()
+})
+
 it('marks a recording as a voice message', async () => {
   const {attachments, engine} = setUp()
   await attachments.send('!r:x', {file: file(10, 'audio/ogg'), voice: {durationMs: 1234.5, waveform: [0, 1]}})
@@ -72,10 +114,10 @@ it('marks a recording as a voice message', async () => {
 
 it('formats what’s written with a file', async () => {
   const {attachments, engine} = setUp()
-  await attachments.send('!r:x', {file: file(10), caption: '**look**'})
+  await attachments.send('!r:x', {file: file(10), caption: '**look** @Bob', mentions: [{userId: '@bob:x', text: '@Bob'}]})
   await attachments.send('!r:x', {file: file(10), caption: 'look @room'})
   const sent = (engine.sendAttachment.mock.calls as unknown as [object][]).map(([request]) => request)
-  expect(sent).toMatchObject([{caption: '**look**', formatted_caption: '<strong>look</strong>', mentions_room: false}, {caption: 'look @room', formatted_caption: null, mentions_room: true}])
+  expect(sent).toMatchObject([{caption: '**look** @Bob', formatted_caption: expect.stringContaining('<strong>look</strong> <a href='), mentions: ['@bob:x'], mentions_room: false}, {caption: 'look @room', formatted_caption: null, mentions: [], mentions_room: true}])
 })
 
 it('answers a message with a file, but not one that hasn’t been sent', async () => {
