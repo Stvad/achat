@@ -50,8 +50,8 @@ export interface ReadUpTo {
 interface Mark extends ReadUpTo, KeptMark {
   eventId: string
   at: number
-  /** Somebody chose not to share it when they read it. The engine has only one choice for all, so while that's another, this
-   *  can't be told. */
+  /** Somebody chose not to share it when they read it. The engine has only one choice for all, so while that's to share,
+   *  this can't be told. */
   isPrivate: boolean
   failures: number
 }
@@ -148,14 +148,17 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     // messages says (`wasHeard`): the time that the engine has for that can be the one of reading. In doubt it's told, because
     // one too many does no harm.
     if (core.rooms().some(({room_id, state}) => room_id === roomId && state !== 'joined')) return setDone(placeOf(roomId, threadId), mine)
-    await engineKnows()
-    // While it waited, somebody can have read further, here or elsewhere.
-    if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return
-    if (pause && Date.now() < pause.until) throw pause.error
-    if (mine.isPrivate && sharing.reading) {
+    const mayTell = () => {
+      // While it waited, somebody can have read further, here or elsewhere.
+      if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return false
+      if (!mine.isPrivate || !sharing.reading) return true
       mine.told = 'later'
-      return
+      return false
     }
+    if (!mayTell()) return // before asking for anything, because each failure counts
+    await engineKnows()
+    if (!mayTell()) return
+    if (pause && Date.now() < pause.until) throw pause.error
     try {
       await timeline.markRead({room_id: roomId, event_id: mine.eventId, thread_root: threadId})
     } catch (error) {

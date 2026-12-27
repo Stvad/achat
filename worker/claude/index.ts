@@ -2,7 +2,7 @@
 // the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import type {Door} from '../../merge/door'
 import type {Database} from '../database'
-import {appToken, parseApp} from './app'
+import {appTokens, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
 import {connectButton} from './button'
@@ -15,7 +15,7 @@ import {parseRequest, parseTick} from './request'
 import {answerTick, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
-import {APP_ID, parseSettings} from './settings'
+import {APP_ID, parseSettings, REPOSITORY} from './settings'
 import {withFirstWords} from './spoken'
 import {hear, picture, reportLost} from './talk'
 
@@ -53,7 +53,7 @@ export const openDesk = (env: ClaudeEnv): Desk | null => {
   return {
     settings,
     matrix: connectMatrix(settings.homeserver, settings.room, matrixToken),
-    github: connectGitHub(appToken(parseApp(app), githubApi), githubApi),
+    github: connectGitHub(appTokens(parseApp(app), githubApi, REPOSITORY), githubApi),
     builder: cloudSessions(taskUrl, taskToken),
     liveVersion: async () => {
       const version = (await (await env.ASSETS.fetch(new Request('https://achat/version.txt'))).text()).trim()

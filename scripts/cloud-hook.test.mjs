@@ -23,7 +23,7 @@ beforeEach(async () => {
     reports.push(JSON.parse(body))
     const answer = answers.shift() ?? NOTHING
     if (answer === 'none') return // it hangs
-    if (answer === 'late') await new Promise(done => setTimeout(done, 300))
+    if (answer === 'late') await new Promise(done => setTimeout(done, 300)) // eslint-disable-line tests/no-waiting -- another process asks, which has real clocks
     if (answer instanceof Uint8Array) return response.writeHead(200).end(answer)
     response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer === 'late' ? NOTHING : answer))
   })

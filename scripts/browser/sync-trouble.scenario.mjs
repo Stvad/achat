@@ -9,7 +9,7 @@ const isSync = path => /\/sync\?/.test(path)
 const collectGarbage = page => Promise.all(page.workers().map(worker => worker.evaluate(async () => {
   for (let i = 0; i < 12; i++) {
     Array.from({length: 60}, () => [new Uint8Array(2e6).fill(1), Array.from({length: 2e4}, () => ({}))])
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await new Promise(resolve => setTimeout(resolve, 50)) // eslint-disable-line tests/no-waiting -- the browser needs a moment to collect it
   }
 })))
 

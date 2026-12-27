@@ -103,8 +103,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     strangers: [] as object[],
     /** Other pull requests, all like `pull`. */
     others: [] as {number?: number}[],
-    /** How often the app asked for a token. */
-    tokens: 0,
+    /** What each merge says in the main branch, below its title. */
+    commitWords: [] as string[],
+    /** What each token that the Worker asked for may do. */
+    tokens: [] as Record<string, string>[],
+    /** The main branch has changed one that `pull` still has as it was. GitHub then takes a merge for a change to it. */
+    hasOldWorkflow: false,
+    /** Whether the owner has let our app change workflows. */
+    mayChangeWorkflows: true,
     /** What's live: a commit, and all those it contains. */
     live: '' as string,
     contained: [] as string[],
@@ -265,9 +271,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
-      const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
+      const {sha, merge_method: method_, commit_title: title, commit_message: words} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string; commit_message: string}
+      const isWide = (init.headers as Record<string, string>).Authorization === 'Bearer installation-workflows'
+      const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
+      if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
+      if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
       if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
       world.titles.push(title)
+      world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
       const answer = world.mergeAnswers.shift()
       if (answer) return json({}, answer)
@@ -295,8 +306,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (url === 'https://api.github.com/app/installations/7/access_tokens') {
       const [head, claim, signature] = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '').split('.')
       const isApp = createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')
-      world.tokens++
-      return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
+      if (!isApp || JSON.parse(Buffer.from(claim, 'base64url').toString()).iss !== 5) return json({}, 401)
+      const {permissions, repositories} = JSON.parse(String(init.body)) as {permissions: Record<string, string>; repositories?: string[]}
+      // Without that it would be for every repository that the app is ever let into.
+      if (repositories?.join() !== 'achat') return json({message: 'There is at least one repository that does not exist or is not accessible to the parent installation.'}, 422)
+      if (permissions.workflows && !world.mayChangeWorkflows) return json({message: 'The permissions requested are not granted to this installation.'}, 422)
+      world.tokens.push(permissions)
+      return json({token: permissions.workflows ? 'installation-workflows' : 'installation'}, 201)
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
     if (url === 'https://api.github.com/graphql') {

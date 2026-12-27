@@ -7,7 +7,7 @@ const hold = async (context, page, target, ms) => {
   const {x, y} = await target.boundingBox()
   const devtools = await context.newCDPSession(page)
   await devtools.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: x + 10, y: y + 10}]})
-  await new Promise(resolve => setTimeout(resolve, ms))
+  await new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- the finger stays there
   await devtools.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
 }
 
@@ -38,7 +38,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   if (browserName === 'chromium') { // the only one that lets a test touch the screen for real
     await hold(context, page, page.locator('.bubble', {hasText: 'a friend’s words'}), 600)
     await page.getByRole('dialog').getByRole('button', {name: 'Copy text'}).waitFor()
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, 100)) // eslint-disable-line tests/no-waiting -- nothing says that the lifted finger did nothing
     assert.ok(await page.getByRole('dialog').isVisible(), 'lifting the finger must not close the menu')
     assert.equal(await page.locator('.reactions').count(), 0, 'or press what appeared under it')
     await page.keyboard.press('Escape')

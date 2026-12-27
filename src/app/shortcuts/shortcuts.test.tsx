@@ -119,6 +119,7 @@ const write = (isReal = true) => act(async () => {
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   done.mockClear()
   ready = Promise.withResolvers()
@@ -130,6 +131,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   document.body.replaceChildren()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -495,11 +497,12 @@ it('keeps a sheet that’s shown right after going somewhere, until the next add
 })
 
 const line = () => document.querySelector('.missed')
+const later = (ms = 300) => act(async () => vi.advanceTimersByTime(ms))
 /** It comes a moment later, once nothing is open. */
-const isOffered = () => vi.waitFor(async () => {
-  await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+const isOffered = async () => {
+  await later()
   expect(line()).not.toBeNull()
-})
+}
 /** A tap right after it came was meant for what was there before. */
 const pressLine = (afterMs = 1000) => act(async () => {
   const click = new MouseEvent('click', {bubbles: true, cancelable: true})
@@ -537,35 +540,31 @@ it('offers to go where a late action leads, unless they’re there', async () =>
 })
 
 it('goes after a while, which begins once nothing is open over it', async () => {
-  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
-  onTestFinished(() => void vi.useRealTimers())
   await press('l', {ctrlKey: true})
   await render(true)
   await act(async () => ready.resolve())
-  await act(async () => vi.advanceTimersByTime(60_000))
+  await later(60_000)
   expect(line(), 'a screen reader wouldn’t say it, and nobody could press it').toBeNull()
   await render()
-  await act(async () => vi.advanceTimersByTime(9000))
+  await later(9000)
   expect(line()).not.toBeNull()
-  await act(async () => vi.advanceTimersByTime(2000))
+  await later(2000)
   expect(line()).toBeNull()
 })
 
 it('doesn’t stay longer for an action that goes on and on, and a second tap doesn’t answer the next offer', async () => {
-  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
-  onTestFinished(() => void vi.useRealTimers())
   const means = whileHere(placeHere().means, sheets)
   await write()
   const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
   await offer('First')
-  await act(async () => vi.advanceTimersByTime(8000))
+  await later(8000)
   const now = performance.now()
   vi.spyOn(performance, 'now').mockImplementation(() => now + 8000)
   await offer('Second')
   expect(line()!.textContent).toContain('Second')
   await pressLine(0)
   expect(label()).toBeUndefined()
-  await act(async () => vi.advanceTimersByTime(3000))
+  await later(3000)
   expect(line()).toBeNull()
 })
 
@@ -582,28 +581,25 @@ it('goes when somebody does the same again and sees it that way', async () => {
   expect(label()).toBe('Later')
   await press('l', {ctrlKey: true})
   expect(label()).toBeUndefined()
-  await act(() => new Promise(resolve => setTimeout(resolve, 300))) // it isn't there under a sheet anyway
+  await later() // it isn't there under a sheet anyway
   expect(line()).toBeNull()
 })
 
 it('isn’t offered again by an action that goes on showing the same', async () => {
-  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
-  onTestFinished(() => void vi.useRealTimers())
   const means = whileHere(placeHere().means, sheets)
   await write()
   const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
-  const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
   await offer('Same')
-  await wait(9000)
+  await later(9000)
   const first = line()
   await offer('Same')
   expect(line(), 'nor said again').toBe(first)
-  await wait(2000)
+  await later(2000)
   await offer('Same')
-  await wait(1000)
+  await later(1000)
   expect(line()).toBeNull()
   await offer('Another')
-  await wait(1000)
+  await later(1000)
   expect(line()!.textContent).toContain('Another')
 })
 

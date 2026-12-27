@@ -27,7 +27,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ho
   await inConversation(page, 'the stove').waitFor()
   await sendInThread(jonas, room, map, 'Is it readable?')
   await page.getByText('1 reply').waitFor()
-  await page.waitForTimeout(500) // for the picture, only on the screenshots
+  await page.waitForTimeout(500) // eslint-disable-line tests/no-waiting -- the picture comes by itself, and only the screenshot needs it
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({colorScheme})
     await shot(`narrow-${colorScheme}`)
