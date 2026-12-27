@@ -218,6 +218,19 @@ describe('what an extension may have of a chat', () => {
     expect(act).toHaveBeenCalledTimes(3)
   })
 
+  it('gives nothing more once what’s around it says no, not in a thread or an older place it had kept either', () => {
+    let isOff = false
+    const limited = onlyByTap(whole().chat, refuse, act => {
+      if (isOff) throw new Error('off')
+      return act()
+    })
+    const kept = [limited, limited.threads.in(HERE, '$1'), limited.around.in(HERE, '$1')]
+    kept.forEach(each => expect(() => each.messages(HERE)).not.toThrow())
+    isOff = true
+    kept.forEach(each => expect(() => each.messages(HERE)).toThrow('off'))
+    expect(() => limited.around.in(HERE, '$1')).toThrow('off')
+  })
+
   it('gets files only for what the chat gave out, so that no address of its own reaches a server', async () => {
     const media = vi.fn(async () => new Blob())
     const url = vi.fn(async () => 'blob:1')
