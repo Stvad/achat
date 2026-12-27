@@ -102,6 +102,16 @@ it('ends the last person’s reminders here when someone else signs in, and leav
   expect(told.slice(1)).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
 })
 
+it('ends them at the next start if the server couldn’t be told when someone else signed in', async () => {
+  await sync(planned(reminder('one')))
+  online = false
+  await expect(sync(null)).rejects.toThrow('Failed to fetch')
+  online = true
+  await openApp()
+  await sync(null)
+  expect(told.slice(1)).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
+})
+
 it('takes down notifications only of reminders that were dealt with', async () => {
   shown = ['reminder:one', 'reminder:two', '!r:x']
   await sync(planned(reminder('one', 1)))
@@ -119,19 +129,114 @@ it('leaves nothing behind when signing out, even offline', async () => {
   await sync(planned(reminder('one')))
   shown = ['reminder:one']
   online = false
-  await forgetReminderPushes()
+  await forgetReminderPushes(() => true)
   expect([[...stored.keys()], cached.size, shown]).toEqual([['achat.notifications'], 0, []])
   online = true
   await sync(planned(reminder('one')))
-  await forgetReminderPushes()
+  await forgetReminderPushes(() => true)
   expect(told.at(-1)).toEqual({path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}})
 })
 
 it('also ends what a change still running told the server while signing out', async () => {
   const saving = sync(planned(reminder('one')))
-  await Promise.all([forgetReminderPushes(), saving])
+  await vi.waitFor(() => expect(stored.has('achat.reminder-push')).toBe(true))
+  await Promise.all([forgetReminderPushes(() => true), saving])
   expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
   expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
+})
+
+it.each(['the same person', 'someone else'])('leaves the next login of %s its reminders, although the tab in which someone signed out was frozen', async who => {
+  await sync(planned(reminder('one')))
+  const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
+  const [storage, browser] = [caches, navigator]
+  vi.stubGlobal('caches', {...storage, delete: () => awake})
+  vi.stubGlobal('navigator', {...browser, serviceWorker: {getRegistration: () => awake.then(() => browser.serviceWorker.getRegistration())}})
+  let isWanted = true
+  void (await import('@/features/pushSubscription')).exclusively(() => awake) // so telling the server has to wait
+  const forgotten = forgetReminderPushes(() => isWanted)
+  vi.stubGlobal('caches', storage)
+  vi.stubGlobal('navigator', browser)
+  // Another tab finishes erasing, and someone signs in there.
+  isWanted = false
+  await openApp()
+  await forgetReminderPushes(() => true)
+  const next = {...planned(reminder('two')), id: who === 'someone else' ? 'their list' : LIST}
+  await sync(next)
+  const kept = [...stored]
+  told = []
+  shown = ['reminder:two']
+  wake()
+  await forgotten
+  expect([[...stored], cached.size, shown]).toEqual([kept, 1, ['reminder:two']])
+  // The server still has those of the one who signed out, if they aren't the ones of now.
+  expect(told.map(({body}) => body.list)).toEqual(who === 'someone else' ? [LIST] : [])
+})
+
+it.each(['nobody', 'someone else'])('a change that was still running when the tab was frozen does nothing more on waking, with %s signed in by then', async who => {
+  let frozen = 0
+  for (let steps = 0, isOver = false; !isOver; steps++) {
+    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map(), [], []]
+    await openApp()
+    await sync({...planned(reminder('old')), id: 'an older list'})
+    const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
+    let left = steps
+    const slowly = async <T>(act: () => T): Promise<T> => {
+      if (left-- <= 0) await awake
+      return act()
+    }
+    const [storage, browser, server] = [caches, navigator, fetch]
+    vi.stubGlobal('caches', {...storage, open: (name: string) => slowly(() => storage.open(name))})
+    vi.stubGlobal('navigator', {...browser, serviceWorker: {...browser.serviceWorker, getRegistration: () => slowly(() => browser.serviceWorker.getRegistration())}})
+    vi.stubGlobal('fetch', (...given: Parameters<typeof fetch>) => slowly(() => server(...given)))
+    const saving = sync(planned(reminder('one'))).then(() => { isOver = true })
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+    if (isOver) break
+    vi.stubGlobal('caches', storage)
+    vi.stubGlobal('navigator', browser)
+    const forgotten = forgetReminderPushes(() => false)
+    vi.stubGlobal('fetch', server)
+    // In another tab.
+    await openApp()
+    await forgetReminderPushes(() => true)
+    if (who === 'someone else') await sync({...planned(reminder('two')), id: 'their list'})
+    shown = ['reminder:two']
+    const now = () => [[...stored], [...cached], shown]
+    const kept = JSON.stringify(now())
+    wake()
+    await Promise.all([saving, forgotten])
+    expect(JSON.stringify(now()), `frozen after ${steps}`).toBe(kept)
+    expect(told.filter(({path, body}) => path.endsWith('/forget') && body.list === 'their list')).toEqual([])
+    isOver = false
+    expect(steps).toBeLessThan(12)
+    frozen++
+  }
+  expect(frozen).toBeGreaterThan(3)
+})
+
+it('saves and tells nothing more when someone signs out while the homeserver is asked for the other devices', async () => {
+  stored.set('achat.notifications', OFF)
+  const {promise, resolve: answer} = Promise.withResolvers<typeof pushers>()
+  pushers = promise as never
+  const saving = sync(planned(reminder('one')))
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+  await forgetReminderPushes(() => true)
+  answer([achat('phone-key')])
+  await saving
+  expect([[...stored.keys()], told]).toEqual([['achat.notifications'], []])
+})
+
+it('leaves the next login’s list when the last one’s other devices turn out to be gone', async () => {
+  stored.set('achat.notifications', OFF)
+  stored.set('achat.reminder-push-list', LIST)
+  const {promise, resolve: answer} = Promise.withResolvers<typeof pushers>()
+  pushers = promise as never
+  const saving = sync(planned(reminder('one')))
+  await vi.waitFor(() => expect(told).toHaveLength(1))
+  await forgetReminderPushes(() => true)
+  stored.set('achat.reminder-push-list', 'their list') // in another tab
+  answer([])
+  await saving
+  expect(stored.get('achat.reminder-push-list')).toBe('their list')
 })
 
 const paths = () => told.map(({path, body}) => [path.split('/').at(-1), body.key ?? body.subscription ?? null])

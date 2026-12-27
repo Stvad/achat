@@ -50,10 +50,12 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   return only
 }
 
-/** What others would see, or what can't be taken back, by the part of the chat it's in. */
+/** What others would see, what can't be taken back, and whom to trust, by the part of the chat it's in. */
 export const SEEN_BY_OTHERS = {
-  attachments: ['send'], places: ['send'], reactions: ['toggle'], outbox: ['retry'], reading: ['markRead', 'setTyping', 'share'], threads: ['markAllRead'], changes: ['edit', 'setCaption', 'addCaption', 'delete'], people: ['invite', 'remove'],
-  joining: ['direct', 'group', 'join', 'leave'], roomSettings: ['rename', 'setTopic', 'setPicture'], roomExtensions: ['put', 'remove'],
+  attachments: ['send'], places: ['send'], reactions: ['toggle'], outbox: ['retry'], reading: ['markRead', 'setTyping', 'share'], threads: ['markAllRead'], changes: ['edit', 'setCaption', 'addCaption', 'delete'], people: ['invite', 'remove', 'ban', 'unban'],
+  joining: ['direct', 'group', 'join', 'leave'], roomSettings: ['rename', 'setTopic', 'setPicture', 'setRole'], roomExtensions: ['put', 'remove'],
+  spaces: ['create', 'add', 'remove'], ownProfile: ['rename', 'setPicture'],
+  verification: ['start', 'join', 'match', 'differ'], verifyPerson: ['start', 'match', 'differ'], identities: ['acceptChange'],
 } satisfies {[Part in keyof ChatApi]?: readonly (keyof ChatApi[Part])[]}
 
 type Act = (...given: unknown[]) => Promise<unknown>

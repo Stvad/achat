@@ -23,8 +23,8 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 
 | | |
 |---|---|
-| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything, on seven machines at once |
-| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked for a ✅ before |
+| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything once it's ready for review, on seven machines at once |
+| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks what needs none. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked for a ✅ before |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
 
@@ -55,4 +55,14 @@ It isn't five minutes. Nearly all of the time is now between the pull request an
 - Both needed a second round for what the review had found.
 - #156 needed a third, about 3.5 minutes, because a browser test failed that had nothing to do with the change (#159).
 
-Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about eight minutes. No request has shown either yet.
+Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about ten minutes. No request has shown either yet.
+
+## Many sessions at once
+
+GitHub gives this account twenty machines at a time, and a check takes seven. On the evening of 2026-12-26, about 13 sessions pushed at once: a check took 10 minutes instead of 3, and a deploy 12 instead of 4.
+
+- **A draft gets no browser tests** (`draft.yml`), because those took 37% of all machine time, mostly for commits that the next push replaced. All checks run once it's ready. That costs a request whose review finds nothing up to three minutes, and nothing if the review leads to a new commit.
+- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). With one for runs with an odd number and one for even ones, pull requests get fourteen machines at most. At first it went by the number of the pull request. Then nine odd ones waited, some for more than twenty minutes, while the machines for even ones had nothing to do. Runs that are skipped, for drafts, use up numbers too, so many drafts could still make it uneven. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
+- **An urgent fix goes first** with `gh workflow run check.yml --ref <its branch>`: what's started by hand never waits for a turn, and `pnpm merge` goes by it.
+- **Pull requests that only change documents** get no rule of their own. They took 5%.
+- **More machines** would need a paid plan, or a request to GitHub's support. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.

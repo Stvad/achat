@@ -11,7 +11,8 @@ export interface SheetAction {
   run(close: () => void): void | Promise<void>
 }
 
-/** Things to do with something, at the bottom of a phone's screen where a thumb reaches. */
+/** Things to do with something, at the bottom of a phone's screen where a thumb reaches. The destructive
+ *  ones come last, away from what's used every day. */
 export const ActionSheet = ({label, heading, top, actions, onClose}: {
   label: string
   heading?: ReactNode
@@ -21,6 +22,7 @@ export const ActionSheet = ({label, heading, top, actions, onClose}: {
   onClose: () => void
 }) => {
   const [error, setError] = useState('')
+  const ordered = actions.toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
   const run = async (action: SheetAction, close: () => void) => {
     setError('')
     try {
@@ -36,7 +38,7 @@ export const ActionSheet = ({label, heading, top, actions, onClose}: {
         {heading && <div className="sheet-heading">{heading}</div>}
         {top?.(close)}
         <ul>
-          {actions.map(action => (
+          {ordered.map(action => (
             <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action, close)}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
           ))}
         </ul>

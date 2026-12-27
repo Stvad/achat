@@ -47,13 +47,13 @@ A screen reader hears a message's row as one thing that can have the focus, with
 A shortcut is a contribution like any other, and its keys can be changed apart from what it does. An extension of a room can
 
 - add shortcuts, which work only in that room,
-- replace one of achat's, or a message's action, by its id,
+- replace, change or switch off one of achat's, or a message's action, by its id,
 - give one other keys, or none.
 
-It can't touch what's for getting around: ⌘K, the numbers, Escape, F6, the list of shortcuts and so on. Not by their ids, nor by their keys. Someone goes through ten conversations with the same keys without looking. If one of them could take ⌘K, they'd be stuck in there, or do something they didn't mean to. A room also can't take Enter, Tab, the arrows or Escape outside of a message, because no page can be used without them.
+It can't touch what's for getting around (`mainShortcutsFacet`, a closed point in the sense of [decision 18](0018-everything-can-be-changed.md)): ⌘K, the numbers, Escape, F6, the list of shortcuts and so on. Not by their ids, nor by their keys. Someone goes through ten conversations with the same keys without looking. If one of them could take ⌘K, they'd be stuck in there, or do something they didn't mean to. A room also can't take Enter, Tab, the arrows or Escape outside of a message, because no page can be used without them.
 
 For the same keys, the room's go before achat's, and those that somebody chose go before those a shortcut came with. The list of shortcuts shows what came with a room under a heading of its own, so an extension can't pass for achat.
 
-A room's shortcut is given only that room: the message, what's in the text box, and a way to write or send there. It sends only because someone pressed the keys. As with all extensions, that's a limit for honest code, not a sandbox.
+A room's shortcut gets that room's chat, the message, what's in the text box, and ways to write there or open something. As everywhere, it can send only while it does what someone pressed the keys for, and that's a limit for honest code, not a sandbox.
 
-**Your own keys, everywhere,** will come with personal extensions (step 3 of [decision 18](0018-everything-can-be-changed.md)). Then yours go before a room's, and may change the ones for getting around too, because they're for you alone. `bind` in `src/app/shortcuts/bind.ts` is the only place that has to know.
+**Your own keys, everywhere,** will come with personal extensions (step 3 of [decision 18](0018-everything-can-be-changed.md)). `shortcutKeysFacet` is ready for them: keys you choose for a shortcut win over those a room chose for it, and hold for getting around too, because they're for you alone.

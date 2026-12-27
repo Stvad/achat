@@ -1,6 +1,6 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import type {Message} from '@/chat/api'
-import type {Shortcut, ShortcutKeys, ShortcutPlace} from '../extensionPoints'
+import type {MainShortcut, MainShortcutPlace, Shortcut, ShortcutKeys} from '../extensionPoints'
 import {bind, pick, pressed as having} from './bind'
 import type {Press} from './keys'
 
@@ -13,10 +13,10 @@ const press = (keys: string): Press => {
   const [metaKey, altKey, shiftKey] = ['Mod', 'Alt', 'Shift'].map(part => parts.includes(part))
   return {key, code: `Key${key.toUpperCase()}`, metaKey, altKey, shiftKey, ctrlKey: false}
 }
-const place = (at: object = {}) => ({roomId: '!a:x', chat: {room: () => ({invited: false})}, message: null, writing: null, ...at}) as unknown as ShortcutPlace
-const [ON_MESSAGE, WRITING] = [place({message: {} as Message}), place({writing: {} as ShortcutPlace['writing']})]
-const setUp = (own: Shortcut[], {keys = [], room = [], roomKeys = []}: {keys?: ShortcutKeys[]; room?: Shortcut[]; roomKeys?: ShortcutKeys[]} = {}) => {
-  const all = bind({shortcuts: own, keys}, {shortcuts: room, keys: roomKeys}, true)
+const place = (at: object = {}) => ({roomId: '!a:x', chat: {room: () => ({invited: false})}, message: null, writing: null, ...at}) as unknown as MainShortcutPlace
+const [ON_MESSAGE, WRITING] = [place({message: {} as Message}), place({writing: {} as MainShortcutPlace['writing']})]
+const setUp = (own: Shortcut[], {main = [], keys = [], room = [], roomKeys = []}: {main?: MainShortcut[]; keys?: ShortcutKeys[]; room?: Shortcut[]; roomKeys?: ShortcutKeys[]} = {}) => {
+  const all = bind(main, {shortcuts: own, keys}, {shortcuts: room, keys: roomKeys}, true)
   return {all, pressed: (keys: string | Press, at = place()) => {
     const found = pick(having(all, typeof keys === 'string' ? press(keys) : keys, true), at)
     return found && `${found.id}${found.ofRoom ? ' of the room' : ''}`
@@ -55,16 +55,16 @@ it('a room’s extension can add, replace and move what isn’t for getting arou
   expect(['Mod+b', 'Mod+w', 'Mod+p', 'Mod+o'].map(keys => pressed(keys))).toEqual(['bold of the room', 'wave of the room', 'files', null])
 })
 
-it('it can’t take the ways out of its room: not by name, not by keys, not by moving them, and not by saying it’s one', () => {
-  const {pressed, all} = setUp([shortcut('jump', 'Mod+k', {always: true})], {
-    room: [shortcut('jump', 'Mod+k'), shortcut('mine', ['Mod+k', 'Mod+y'], {always: true})], roomKeys: [{id: 'jump', keys: []}],
+it('it can’t take the ways out of its room: not by name, not by keys, and not by moving them', () => {
+  const {pressed, all} = setUp([], {
+    main: [shortcut('jump', 'Mod+k')], room: [shortcut('jump', 'Mod+k'), shortcut('mine', ['Mod+k', 'Mod+y'])], roomKeys: [{id: 'jump', keys: []}],
   })
   expect([pressed('Mod+k'), pressed('Mod+y')]).toEqual(['jump', 'mine of the room'])
-  expect(all.filter(({always}) => always).map(({id}) => id)).toEqual(['jump'])
+  expect(all.filter(({main}) => main).map(({id}) => id)).toEqual(['jump'])
 })
 
 it('the person’s own keys for those hold in every room', () => {
-  const {pressed} = setUp([shortcut('jump', 'Mod+k', {always: true})], {keys: [{id: 'jump', keys: 'Mod+t'}], room: [shortcut('mine', 'Mod+t')]})
+  const {pressed} = setUp([], {main: [shortcut('jump', 'Mod+k')], keys: [{id: 'jump', keys: 'Mod+t'}], room: [shortcut('mine', 'Mod+t')]})
   expect([pressed('Mod+t'), pressed('Mod+k')]).toEqual(['jump', null])
 })
 
@@ -85,12 +85,12 @@ it('a room can’t take the keys that every page needs, except on a message', ()
 })
 
 it('says that a room’s shortcut has no keys where the way out has them', () => {
-  const {all} = setUp([shortcut('jump', 'Mod+k', {always: true})], {room: [shortcut('mine', 'Mod+k')]})
+  const {all} = setUp([], {main: [shortcut('jump', 'Mod+k')], room: [shortcut('mine', 'Mod+k')]})
   expect(all.map(({id, combinations}) => [id, combinations.length])).toEqual([['jump', 1], ['mine', 0]])
 })
 
 it('exactly those keys go before what a sign on another keyboard shares with them', () => {
-  const {pressed} = setUp([shortcut('list', 'Mod+/', {always: true}), shortcut('numbers', 'Mod+Shift+7', {where: 'writing'})])
+  const {pressed} = setUp([shortcut('numbers', 'Mod+Shift+7', {where: 'writing'})], {main: [shortcut('list', 'Mod+/')]})
   const german = {key: '/', code: 'Digit7', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true}
   expect([pressed(german, WRITING), pressed(german)]).toEqual(['numbers', 'list'])
 })

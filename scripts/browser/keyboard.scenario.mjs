@@ -21,7 +21,9 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()
-  await until('the rooms in their order', async () => (await page.locator('.room-name').allTextContents()).slice(0, 3).join() === 'Anchor,Boat,Canoe')
+  // Just after signing in, the list has the rooms before it knows their last messages, and so their order.
+  await until('the rooms in their order', async () => (await page.locator('.rooms .preview').allTextContents()).slice(0, 3).join() === 'welcome to Anchor,welcome to Boat,welcome to Canoe'
+    && !(await page.locator('.rooms time').allTextContents()).includes(''))
 
   const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform)) ? 'Meta' : 'Control'
   const {keyboard} = page
@@ -79,8 +81,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   step('⌘K finds a conversation or a message, and without a word leads back to the one before')
 
   await bob.sendTextMessage(canoe, 'are you there?')
-  await page.locator('.rooms li.unread', {hasText: 'Canoe'}).waitFor()
-  await keyboard.press('Alt+Shift+ArrowUp') // it's above by now
+  await page.locator('.rooms li.unread:first-child', {hasText: 'Canoe'}).waitFor() // it can be unread before it moves up
+  await keyboard.press('Alt+Shift+ArrowUp')
   await isIn('Canoe')
   step('⌥⇧ with an arrow goes to what’s unread')
 
@@ -110,7 +112,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await box.inputValue(), 'so nice')
   await keyboard.press(`${mod}+b`)
   await keyboard.press(`${mod}+z`)
-  assert.equal(await box.inputValue(), 'so nice', 'undo takes it back')
+  // Playwright's WebKit on a Mac undoes everything at once, in a page without achat too.
+  if (process.platform !== 'darwin' || context.browser().browserType().name() !== 'webkit') assert.equal(await box.inputValue(), 'so nice', 'undo takes it back')
   await keyboard.press(`${mod}+a`)
   await keyboard.press('Backspace')
   step('keys make words bold, and undo takes that back')

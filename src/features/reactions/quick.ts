@@ -1,10 +1,34 @@
+import type {ChatApi, Message} from '@/chat/api'
+import {hasTone, savedSkinTone, withTone} from './skinTone'
+
 /** Until enough others have been used. */
 export const DEFAULTS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 const KEY = 'achat.quick-reactions'
 
 /** The same emoji comes with and without the mark that asks for its coloured form. */
-export const bare = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
+const unmarked = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
+/** And in several skin tones. */
+export const bare = (emoji: string) => unmarked(withTone(emoji, 0))
+/** Yours of the same emoji, in the form in which each was sent: taking one back needs that. In any tone, so there can be several. */
+const ofItsKind = (mine: readonly string[], key: string) => mine.filter(each => bare(each) === bare(key))
+/** What to put or take back when somebody picks an emoji in a tone: the same one goes, one in another tone gives way.
+ *  The new one first, so that none is lost if that fails. */
+export const togglesFor = (mine: readonly string[], key: string): string[] => {
+  const variants = ofItsKind(mine, key)
+  const same = variants.find(each => unmarked(each) === unmarked(key))
+  return same ? [same] : [key, ...variants]
+}
+export const yours = ({reactions}: Message) => reactions.filter(({mine}) => mine).map(({key}) => key)
+/** The rest isn't touched once one fails. */
+export const pickToned = async ({reactions}: Pick<ChatApi, 'reactions'>, message: Message, key: string): Promise<void> => {
+  for (const each of togglesFor(yours(message), key)) await reactions.toggle(message, each)
+}
+/** The one of yours that a quick reaction stands for. */
+export const asSent = (mine: readonly string[], key: string): string | undefined => {
+  const variants = ofItsKind(mine, key)
+  return variants.find(each => unmarked(each) === unmarked(key)) ?? variants.at(-1)
+}
 
 /** Other apps also save words and addresses of pictures. A part of an emoji can be invisible. */
 const isEmoji = (key: unknown): key is string =>
@@ -17,8 +41,9 @@ const isEmoji = (key: unknown): key is string =>
 export const place = (before: readonly string[], recent: readonly string[]): string[] => {
   const used = recent.filter(isEmoji)
   const wanted = new Set([...new Set([...used, ...DEFAULTS].map(bare))].slice(0, DEFAULTS.length))
-  // The last one wins: ours, which look right everywhere, then the form used last.
-  const forms = new Map([...used.toReversed(), ...DEFAULTS].map(emoji => [bare(emoji), emoji]))
+  const last = new Map(used.toReversed().map(emoji => [bare(emoji), emoji]))
+  // Ours look right everywhere, but have no tone.
+  const forms = new Map([...last, ...DEFAULTS.filter(emoji => !hasTone(last.get(bare(emoji)) ?? '')).map(emoji => [bare(emoji), emoji] as const)])
   const places = before.map(bare)
   const coming = [...wanted].filter(emoji => !places.includes(emoji))
   return places.map(emoji => forms.get(wanted.has(emoji) ? emoji : coming.shift()!)!)
@@ -32,8 +57,7 @@ const load = (): readonly string[] => {
   return DEFAULTS
 }
 
-/** `recent` is null while it isn't known, for example offline. Then nothing moves. */
-export const quickReactions = (recent: readonly string[] | null): readonly string[] => {
+const placed = (recent: readonly string[] | null): readonly string[] => {
   const before = load()
   if (!recent) return before
   const now = place(before, recent)
@@ -43,6 +67,12 @@ export const quickReactions = (recent: readonly string[] | null): readonly strin
     console.warn('The places of the quick reactions weren’t saved', error)
   }
   return now
+}
+
+/** `recent` is null while it isn't known, for example offline. Then nothing moves. */
+export const quickReactions = (recent: readonly string[] | null): readonly string[] => {
+  const tone = savedSkinTone()
+  return placed(recent).map(emoji => withTone(emoji, tone))
 }
 
 export const forgetQuickReactions = async (): Promise<void> => localStorage.removeItem(KEY)

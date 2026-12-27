@@ -28,7 +28,7 @@ Our features are lists of contributions to extension points, which works well fo
 |---|---|---|
 | How a message looks, and what's with it | Yes | |
 | Actions on messages and rooms, menus | Yes | |
-| Commands and shortcuts | | [#189](https://github.com/Stvad/achat/pull/189) |
+| Shortcuts | Yes ([decision 20](0020-keyboard.md)) | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |
 | Row in the room list, order of the list, header of a room | | A few named *parts* of the shell, which `change` can wrap or replace |

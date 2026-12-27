@@ -1,7 +1,10 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {EngineError, frameAttachment, startEngine} from './engine'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 it('lets the engine finish writing before it ends, except when another one has taken its place', async () => {
   const workers: {postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void}[] = []
@@ -23,6 +26,20 @@ it('lets the engine finish writing before it ends, except when another one has t
   expect(workers[1].terminate).toHaveBeenCalled()
 })
 
+it('gives the engine time to save its login, but ends one that never finishes', async () => {
+  vi.useFakeTimers()
+  const terminate = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = vi.fn()
+    terminate = terminate
+  })
+  void startEngine().stop()
+  await vi.advanceTimersByTimeAsync(18_000)
+  expect(terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(7000)
+  expect(terminate).toHaveBeenCalled()
+})
+
 it('puts a file and its thumbnail behind a header the engine can read', async () => {
   const framed = await frameAttachment(new Blob(['file!']), {file: new Blob(['th']), width: 80, height: 60})
   const header = new DataView(framed.buffer)
@@ -41,4 +58,12 @@ it('knows that the server refused because it was asked too much, however the eng
   expect(failure({code: 'denied', report: {frames}}).code).toBe('denied')
   expect(failure({code: 'failed', report: {frames: [frames[0]]}})).toMatchObject({code: 'failed', retryAfterMs: null})
   expect(new EngineError('media', 'the download failed')).toMatchObject({code: 'failed', retryAfterMs: null})
+})
+
+it('says in plain words that the server can’t be reached, and leaves its own answers as they are', () => {
+  const failure = (detail: object) => new EngineError('attachment', JSON.stringify(detail)).message
+  const frames = ['media_config', 'error sending request: JsValue(TypeError: Load failed undefined)'].map(message => ({message}))
+  const http = {status: null, errcode: null, message: null, body: null, url: 'https://x/config'}
+  expect(failure({code: 'unavailable', report: {frames, http}})).toBe('There’s no connection to the server.')
+  expect(failure({code: 'unavailable', report: {frames: [{message: 'too busy'}], http: {...http, status: 502}}})).toBe('attachment: too busy')
 })

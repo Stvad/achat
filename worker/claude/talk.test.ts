@@ -417,6 +417,14 @@ describe('the end', () => {
     expect(world.briefs).toHaveLength(2)
   })
 
+  it('doesn’t give a session that calls again what was reported lost, or it’s done twice when they ask again', async () => {
+    await add(OWNER, 'in bold')
+    pass(30)
+    await world.checkUp()
+    expect(world.last().body).toContain('“in bold” didn’t reach')
+    expect(await world.session()).toEqual(NOTHING)
+  })
+
   it('is called overdue when the session’s last words never got through', async () => {
     await world.session({state: 'leaving'})
     pass(4 * 60)
@@ -698,4 +706,41 @@ it('rejects an older request pushed into another person’s newer thread', async
   pass(-1)
   await add(FRIEND, '@Claude change dates')
   expect(world.briefs).toHaveLength(1)
+})
+
+describe('when the clock of the asker’s homeserver is ahead', () => {
+  beforeEach(async () => {
+    world.invited.set(FRIEND, OWNER)
+    world.ahead = {[FRIEND]: MINUTE}
+    thread = (await world.write(FRIEND, '@Claude times in bold')).id
+    vi.setSystemTime(Date.now() + 20_000)
+  })
+
+  it.each(['stop', '@Claude stop'])('the owner’s “%s” right after the request still stops it', async text => {
+    await add(OWNER, text)
+    expect(world.last().body).toContain('I’ll stop after')
+    expect(await world.session()).toMatchObject({stop: true})
+  })
+
+  it('what the owner writes still reaches the session, and nobody is asked for a ✅ before that is in the change', async () => {
+    await world.openPull({draft: true})
+    vi.setSystemTime(Date.now() + 1000)
+    await add(OWNER, 'in green')
+    expect(texts(await world.session())).toEqual(['in green'])
+    await world.session({seen: 1})
+    world.pull!.draft = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.bodies().filter(body => body.includes('put a ✅'))).toEqual([])
+  })
+})
+
+it('a “stop” counts though we heard of the request only after both were written', async () => {
+  const request = world.put(OWNER, {msgtype: 'm.text', body: '@Claude times in bold'})
+  thread = request
+  pass(1)
+  const word = world.put(OWNER, {msgtype: 'm.text', body: 'stop', ...inThread()})
+  pass(1)
+  await world.push(request)
+  await world.push(word)
+  expect(await world.session()).toMatchObject({stop: true})
 })

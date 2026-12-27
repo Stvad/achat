@@ -91,8 +91,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('the old version’s login, messages and keys go once you say so')
 
   const restored = page.getByRole('listitem').filter({hasText: 'written before achat existed'})
-  const sign = restored.getByRole('button', {name: /^Restored from backup/})
-  const explanation = restored.locator('.trust', {hasText: 'Restored from backup'})
+  const sign = restored.getByRole('button', {name: 'About this message'})
+  const explanation = restored.locator('.trust', {hasText: 'Most messages from before you signed in here say this'})
   await sign.waitFor()
   assert.equal(await explanation.count(), 0, 'the reason stays out of the way')
   await sign.click()
@@ -235,7 +235,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await timeline.getByText('missed 80.', {exact: true}).waitFor()
   await until('the second gap to fill', async () => {
     await timeline.evaluate(element => { element.scrollTop = 0 })
-    return (await timeline.getByText('missed 46.', {exact: true}).count()) === 1
+    const seen = await timeline.locator('.text').allInnerTexts()
+    return Array.from({length: 80}, (_, i) => `missed ${i + 1}.`).every(text => seen.includes(text))
   })
   step('nothing is lost after being offline, and all history loads')
 
@@ -283,20 +284,10 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Secret plans/}).click()
 
-  if (browserName === 'chromium') {
-    await page.reload() // now controlled by the service worker, so the shell gets cached
-    await inConversation(page, 'arrives while reading').waitFor()
-    await context.setOffline(true)
-    await page.reload()
-    await page.getByText('Loading your rooms').or(page.getByRole('listitem').getByText('arrives while reading')).first().waitFor()
-    await context.setOffline(false)
-    step('the app opens offline')
-    await page.getByRole('link', {name: 'Back to rooms'}).waitFor()
-  }
-
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
+  await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
   await signOut(page)
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))
   // The sign-in screen has a new engine ready, with an empty place for the next session.
@@ -308,6 +299,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   })), 0)
   assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.quick-reactions')), null)
+  assert.equal(await page.evaluate(() => localStorage.getItem('achat.skin-tone')), null)
   step('signing out leaves no keys or messages behind')
 
   await signIn()

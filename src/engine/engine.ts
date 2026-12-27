@@ -21,7 +21,8 @@ export class EngineError extends Error {
       // Not one of its own errors, for example a failed download.
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
-    super(`${method}: ${frames || detail.code || reason}`)
+    const isUnreachable = detail.code === 'unavailable' && detail.report?.http?.status === null // undefined if it isn't about a request
+    super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
     const code = detail.code ?? 'failed'
     this.code = code === 'failed' && frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : code
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
@@ -46,6 +47,9 @@ export interface Engine {
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back when syncing gets into trouble, and out of it. */
   onSyncState(listener: (state: SyncState) => void): () => void
+  /** Calls back when the engine has worked through an answer of the server about rooms, which the messages in it
+   *  follow a moment later, and with false when there was none. At once if the last one was an answer. */
+  onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -53,7 +57,9 @@ export interface Engine {
   stop(atOnce?: boolean): Promise<void>
 }
 
-const STOP_MS = 5000
+/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
+ *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
  *  width and height (4 bytes each) before the files themselves. */
@@ -75,6 +81,8 @@ export const startEngine = (): Engine => {
   const eventListeners = new Set<(event: CoreEvent) => void>()
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
+  const answerListeners = new Set<(answered: boolean) => void>()
+  let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
 
@@ -97,6 +105,10 @@ export const startEngine = (): Engine => {
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
+    if ('roomsAnswered' in data) {
+      roomsAnswered = data.roomsAnswered
+      return answerListeners.forEach(listener => listener(roomsAnswered))
+    }
     const call = waiting.get(data.id)
     waiting.delete(data.id)
     if ('error' in data) call?.reject(new EngineError(call.method, data.error))
@@ -129,6 +141,10 @@ export const startEngine = (): Engine => {
     },
     onEvent: listener => listen(eventListeners, listener),
     onSyncState: listener => listen(syncListeners, listener),
+    onRoomsAnswered: listener => {
+      if (roomsAnswered) listener(true)
+      return listen(answerListeners, listener)
+    },
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

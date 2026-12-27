@@ -1,0 +1,155 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {Engine} from '@/engine/engine'
+import type {ChatCore} from './core'
+import {fakeEngine, item} from './engine.testing'
+import {createLive} from './live'
+import {openTimeline} from './timeline'
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+const setUp = async () => {
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 1, items: [item('old')]})}})
+  let hear: (answered: boolean) => void = () => {}
+  engine.onRoomsAnswered = (listener: Parameters<Engine['onRoomsAnswered']>[0]) => {
+    hear = listener
+    return () => {}
+  }
+  const room = openTimeline(engine, '!r', async () => {})
+  const changed = vi.fn()
+  const {missedIn, isLive} = createLive({engine, onDispose: () => {}, changed} as unknown as ChatCore)
+  const change = (...diffs: object[]) => emit({type: 'timeline_diff', subscription: 1, diffs})
+  let answer: boolean | undefined
+  await pass(0)
+  return {
+    isLive, changed,
+    /** Whether there's something to wait for. */
+    look: async () => {
+      const missed = missedIn(room)
+      void missed?.then(any => { answer = any })
+      await pass(0)
+      return missed !== null
+    },
+    answer: () => answer,
+    hear: (answered: boolean) => hear(answered),
+    say: (state: string) => emit({type: 'sync_status', state}),
+    add: (id: string, over = {}) => change({op: 'push_back', value: item(id, over)}),
+    seen: () => change({op: 'set', index: 0, value: item('old', {read_by: ['@b:x']})}),
+  }
+}
+
+it('waits for the server, and then for what comes with its answer', async () => {
+  const {look, answer, hear, add} = await setUp()
+  expect(await look()).toBe(true)
+  await pass(60_000)
+  expect(answer(), 'without a connection').toBeUndefined()
+  hear(true)
+  await pass(900) // on a slow phone
+  add('one')
+  await pass(400)
+  add('two')
+  await pass(400)
+  expect(answer(), 'more may come').toBeUndefined()
+  await pass(100)
+  expect(answer()).toBe(true)
+})
+
+it('takes no other change for the messages', async () => {
+  const {look, answer, hear, add, seen} = await setUp()
+  await look()
+  hear(true)
+  await pass(50)
+  seen()
+  await pass(800)
+  add('one')
+  await pass(500)
+  expect(answer()).toBe(true)
+})
+
+it('says when nothing was missed, whatever was sent from here meanwhile', async () => {
+  const {look, answer, hear, add} = await setUp()
+  await look()
+  hear(true)
+  add('mine', {is_own: true})
+  await pass(3000)
+  expect(answer()).toBe(false)
+})
+
+it('doesn’t wait for ever in a room where something always changes', async () => {
+  const {look, answer, hear, seen} = await setUp()
+  await look()
+  hear(true)
+  for (let i = 0; i < 28; i++) {
+    seen()
+    await pass(400)
+  }
+  expect(answer()).toBe(false)
+})
+
+it.each(['a request fails', 'the network is gone'])('starts over when %s while it waits', async what => {
+  const {look, answer, hear, say, add} = await setUp()
+  await look()
+  hear(true)
+  await pass(500)
+  if (what === 'a request fails') hear(false)
+  else say('offline')
+  await pass(20_000)
+  expect(answer()).toBeUndefined()
+  hear(true)
+  await pass(100)
+  add('one')
+  await pass(500)
+  expect(answer()).toBe(true)
+})
+
+it('has nothing to wait for once that has all come, until the connection is lost', async () => {
+  const {look, hear, say} = await setUp()
+  say('live') // for keys
+  await pass(5000)
+  expect(await look()).toBe(true)
+  hear(true)
+  await pass(500)
+  expect(await look()).toBe(true)
+  await pass(500)
+  expect(await look()).toBe(false)
+  hear(true)
+  say('syncing') // after a while without news
+  expect(await look()).toBe(false)
+  hear(false)
+  expect(await look()).toBe(true)
+  hear(true)
+  expect(await look()).toBe(true)
+})
+
+it('says so once it’s all there', async () => {
+  const {isLive, changed, hear} = await setUp()
+  hear(true)
+  await pass(900)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 0])
+  await pass(100)
+  expect([isLive(), changed.mock.calls.length]).toEqual([true, 1])
+  hear(false)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 2])
+})
+
+it('starts over after the device was asleep', async () => {
+  const {isLive, look, answer, hear, add} = await setUp()
+  hear(true)
+  for (let i = 0; i < 5; i++) {
+    await pass(30_000) // no news, but an answer
+    expect(isLive()).toBe(true)
+    hear(true)
+  }
+  vi.setSystemTime(Date.now() + 3_600_000)
+  expect(isLive()).toBe(false)
+  expect(await look()).toBe(true)
+  await pass(5000)
+  expect(answer()).toBeUndefined()
+  hear(true)
+  add('one')
+  await pass(500)
+  expect(answer()).toBe(true)
+  await pass(500)
+  expect(isLive()).toBe(true)
+})

@@ -1,3 +1,4 @@
+import {toEncryptionStatus} from './recovery'
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import type {SessionInfo} from './generated/protocol'
@@ -21,8 +22,10 @@ const ANSWER_MS = 10_000
 const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long.')), ANSWER_MS))])
 
-/** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. */
-type AlsoForget = (() => Promise<void>)[]
+/** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. After anything it
+ *  waited for, it must ask `wanted` before it takes away what a login has: this tab may have been frozen, and what's
+ *  there now is the next one's. */
+type AlsoForget = ((wanted: () => boolean) => Promise<void>)[]
 
 export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
 
@@ -51,9 +54,13 @@ type IsMine = () => Promise<boolean>
 /** Only while its note is there: after a tab was frozen, the data may be a new login's. */
 const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine): Promise<void> => {
   const wanted = () => note === null || localStorage.getItem(ERASING_KEY) === note
-  const failure = wanted() ? await eraseWhile(wanted, alsoForget).then(() => null, (error: Error) => error) : null
+  // What was too slow to wait for still has to finish.
+  let finishedHere = false
+  const mayForget = () => finishedHere || wanted()
+  const failure = wanted() ? await eraseWhile(wanted, alsoForget.map(forget => () => forget(mayForget))).then(() => null, (error: Error) => error) : null
   if (wanted()) {
     if (failure) throw failure
+    finishedHere = true
     localStorage.removeItem(ERASING_KEY)
     if (note !== null) localStorage.setItem(ERASED_KEY, note)
     return
@@ -64,7 +71,7 @@ const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine
   if (isLost || failure) throw failure ?? new Error('The note that this device is being erased got lost, so some of it may be left.')
 }
 
-const eraseWhile = async (wanted: () => boolean, alsoForget: AlsoForget): Promise<void> => {
+const eraseWhile = async (wanted: () => boolean, alsoForget: (() => Promise<void>)[]): Promise<void> => {
   forgetPendingOAuth()
   forgetUnsavedKey()
   // Each on its own, so that none can keep another from being deleted.
@@ -99,13 +106,26 @@ export const otherLogins = async ({rpc}: Engine, own: SessionInfo): Promise<stri
   }
 }
 
-/** Whether signing out may delete the only copy of some keys. */
-export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
+/**
+ * What becomes of the encrypted messages when this device signs out.
+ * - `nothing-encrypted`: there are none.
+ * - `recoverable`: the recovery key brings them back, and this device could make a new one.
+ * - `needs-old-key`: the same, but this device can't make another.
+ * - `not-uploaded`: all is set up, but the backup lacks keys that are here.
+ * - `only-here`: some may have their only key here. Also if that can't be found out.
+ */
+export type AfterSignOut = 'nothing-encrypted' | 'recoverable' | 'needs-old-key' | 'not-uploaded' | 'only-here'
+
+export const afterSignOut = async ({rpc}: Engine, userId: string): Promise<AfterSignOut> => {
   try {
     const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await inTime(rpc.encryption.signOutSafety())
-    return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
+    if (!encrypted) return 'nothing-encrypted'
+    if (encryption.recovery !== 'enabled' || isKeyUnsaved(userId)) return 'only-here'
+    const isReady = toEncryptionStatus(encryption) === 'ready'
+    if (uploaded) return isReady ? 'recoverable' : 'needs-old-key'
+    return isReady ? 'not-uploaded' : 'only-here'
   } catch {
-    return true
+    return 'only-here'
   }
 }
 

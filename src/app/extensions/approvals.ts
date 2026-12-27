@@ -44,15 +44,12 @@ export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))
 }
 
-/** For signing out. */
+/** For signing out. The decisions go at once: later they could be another login's, if this tab is frozen in between. */
 export const forgetExtensions = async (): Promise<void> => {
-  try {
-    // Extensions could have written into achat's own files too, and the next person would get that as achat.
-    await Promise.all([CACHE, SHELL].map(name => caches.delete(name)))
-  } finally {
-    Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).forEach(key => localStorage.removeItem(key))
-    forgetNote()
-  }
+  Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).forEach(key => localStorage.removeItem(key))
+  forgetNote()
+  // Extensions could have written into achat's own files too, and the next person would get that as achat.
+  await Promise.all([CACHE, SHELL].map(name => caches.delete(name)))
 }
 
 /** `isOver` once someone may be signing out: nothing may be saved then, or it would stay behind. */

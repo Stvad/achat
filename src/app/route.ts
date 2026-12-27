@@ -26,6 +26,10 @@ export const recoveryHref = screenHref(RECOVERY)
 export const SETTINGS = 'settings'
 export const settingsHref = screenHref(SETTINGS)
 
+/** Where someone finds out who a person is, by comparing emoji. The shell's warnings lead there. */
+export const VERIFY_PERSON = 'verify'
+export const verifyHref = (personId: string) => screenHref(VERIFY_PERSON, personId)
+
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)

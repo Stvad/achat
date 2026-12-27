@@ -32,16 +32,14 @@ export interface Reach {
   rooms: readonly string[] | null
 }
 
-const isFixed = ({fixed}: Fixed, kind: Kind) => fixed === true || (fixed === 'room' && kind === 'room')
-
 const about = ({contributions, changes}: Brought) => new Set([...contributions.map(({facet}) => facet.id), ...changes.map(({point}) => point.id)])
 
 /** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed. The place it asks
  *  for itself doesn't count, or it could go before what comes later. */
-const add = (kind: Kind) => (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
+const add = (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
   const at = all.findIndex(({value}) => value.id === one.value.id)
   if (at < 0) return [...all, {...one, precedence: undefined}]
-  if (isFixed(all[at].value, kind)) {
+  if (all[at].value.fixed) {
     one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }
@@ -85,9 +83,9 @@ export const createLayers = (base: FacetRuntime) => {
     if (!results.has(original)) results.set(original, make(change, original))
     return results.get(original) as Item | null
   }
-  const apply = (kind: Kind) => (all: readonly Contribution[], change: Change) => {
+  const apply = (all: readonly Contribution[], change: Change) => {
     const at = all.findIndex(({value}) => value.id === change.id)
-    if (at < 0 || isFixed(all[at].value, kind)) {
+    if (at < 0 || all[at].value.fixed) {
       change.tell(at < 0 ? `There’s no “${change.id}” that it could change.` : `“${change.id}” can’t be changed.`)
       return all
     }
@@ -102,8 +100,8 @@ export const createLayers = (base: FacetRuntime) => {
     return KINDS.reduce((before, kind) => {
       const those = here.filter(layer => layer.kind === kind)
       // All that they add first, so that one can change what another adds.
-      const added = those.flatMap(({contributions}) => contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId).reduce(add(kind), before)
-      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(apply(kind), added)
+      const added = those.flatMap(({contributions}) => contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId).reduce(add, before)
+      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(apply, added)
     }, all)
   }
 

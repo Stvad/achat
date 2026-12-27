@@ -13,6 +13,9 @@ let stored: Map<string, string>
 /** What the homeserver has registered, key to endpoint. */
 let server: Map<string, string>
 let withContents: boolean | undefined
+/** What's on the screen, and the number on the app's icon. */
+let shown: string[]
+let badge: number | undefined
 /** Stands for the window too. */
 let page: EventTarget & {visibilityState: string}
 let messages: typeof MessagePush
@@ -56,7 +59,10 @@ beforeEach(async () => {
   stored = new Map()
   server = new Map()
   withContents = undefined
+  shown = []
+  badge = undefined
   const registration = {pushManager, active: {postMessage: () => {}}}
+  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
   vi.stubGlobal('document', page)
@@ -70,11 +76,14 @@ beforeEach(async () => {
   })
   vi.stubGlobal('navigator', {
     userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true,
-    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => []})},
+    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => shown.map(tag => ({tag, close: () => { shown = shown.filter(other => other !== tag) }}))})},
+    setAppBadge: async (count: number) => { badge = count },
   })
   vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/push/key' ? {publicKey: 'public'} : {endsAt: Date.now() + 1e9}))
   await openApp()
 })
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)) }
 
 const startAndSettle = async () => {
   const stop = messages.keepMessagePushWorking(registrar)
@@ -116,7 +125,7 @@ describe('message notifications', () => {
     await messages.turnOffMessagePush(registrar)
     await messages.turnOnMessagePush(registrar)
     expect(messages.shownInNotifications(), 'after turning them off and on').toBe('name')
-    await messages.forgetNotifications()
+    await messages.forgetNotifications(() => true)
     expect(messages.shownInNotifications(), 'for the next person').toBe('message')
   })
 
@@ -164,7 +173,7 @@ describe('message notifications', () => {
     const open = vi.fn(async () => cache).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(cache) }))
     vi.stubGlobal('caches', {open, delete: async () => true})
     const choosing = messages.showInNotifications(registrar, 'name')
-    await messages.forgetNotifications()
+    await messages.forgetNotifications(() => true)
     finish()
     await choosing
     expect([subscription, messages.messagePushState()]).toEqual([null, {kind: 'off', asked: false}])
@@ -186,7 +195,7 @@ describe('message notifications', () => {
     const deleted: string[] = []
     vi.stubGlobal('caches', {delete: async (name: string) => deleted.push(name)})
     await messages.turnOnMessagePush(registrar)
-    await messages.forgetNotifications()
+    await messages.forgetNotifications(() => true)
     expect(subscription).toBeNull()
     expect(server.size, 'the server was not told').toBe(1)
     expect(new Set(deleted)).toEqual(new Set(['achat-room-names-v1']))
@@ -202,7 +211,7 @@ describe('message notifications', () => {
     const slow = {...registrar, register: () => new Promise<void>(resolve => { finish = resolve })}
     const turningOn = messages.turnOnMessagePush(slow)
     await vi.waitFor(() => expect(made).toBe(1))
-    const forgetting = messages.forgetNotifications()
+    const forgetting = messages.forgetNotifications(() => true)
     await vi.waitFor(() => expect(deleted).toEqual(['achat-room-names-v1']))
     finish()
     await Promise.all([turningOn, forgetting])
@@ -211,11 +220,84 @@ describe('message notifications', () => {
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
   })
 
+  it('leaves no notification and no number when turned off', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x room', 'reminder:1']
+    badge = 3
+    await messages.turnOffMessagePush(registrar)
+    expect([shown, badge]).toEqual([['reminder:1'], 0])
+  })
+
+  it('takes down at sign-out also what was shown until the service worker could see that nothing may be', async () => {
+    await messages.turnOnMessagePush(registrar)
+    vi.stubGlobal('caches', {delete: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shown = ['!a:x room']
+    }})
+    await messages.forgetNotifications(() => true)
+    expect(shown).toEqual([])
+  })
+
+  // Freezing can come at any point, so this one stops at each in turn.
+  it.each(['idle', 'busy'])('leaves the next login its notifications, whenever the %s tab in which someone signed out was frozen', async how => {
+    let frozenAfter = 0
+    for (let steps = 0; steps < 12; steps++) {
+      await openApp()
+      ;[stored, server, subscription, shown, badge] = [new Map(), new Map(), null, [], undefined]
+      await messages.turnOnMessagePush(registrar)
+      const old = messages
+      let left = steps
+      const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
+      /** What the browser does for the old tab. */
+      const slowly = async <T>(act: () => T): Promise<T> => {
+        if (left-- <= 0) await awake
+        return act()
+      }
+      const [browser, storage] = [navigator, caches]
+      const {getRegistration} = browser.serviceWorker
+      vi.stubGlobal('caches', {...storage, delete: () => slowly(() => true)})
+      vi.stubGlobal('navigator', {...browser, serviceWorker: {...browser.serviceWorker, getRegistration: () => slowly(() => getRegistration.call(browser.serviceWorker))}})
+      // A change that ends with the engine. What's behind it waits.
+      if (how === 'busy') void old.turnOnMessagePush({...registrar, register: async () => { await awake; throw new Error('The engine was stopped.') }}).catch(() => {})
+      await settle()
+      let isWanted = true
+      let isOver = false
+      const forgotten = old.forgetNotifications(() => isWanted).finally(() => { isOver = true })
+      await settle()
+      if (isOver) break
+      frozenAfter++
+      vi.stubGlobal('navigator', browser)
+      vi.stubGlobal('caches', storage)
+      // Another tab finishes erasing, and someone signs in there.
+      isWanted = false
+      await openApp()
+      await messages.forgetNotifications(() => true)
+      await messages.turnOnMessagePush({...registrar, session: 'DEVICE2'})
+      shown = ['!a:x room']
+      badge = 1
+      const {key} = subscription!
+      wake()
+      await forgotten
+      await openApp()
+      expect([subscription, messages.messagePushState(), messages.registeredKey('DEVICE2'), stored.get('achat.push-users'), shown, badge], `frozen after ${steps}`).toEqual([{key}, {kind: 'on'}, key, '["messages"]', ['!a:x room'], 1])
+    }
+    expect(frozenAfter).toBeGreaterThan(3)
+  })
+
+  it('does everything else at sign-out when one thing fails', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x room']
+    vi.stubGlobal('caches', {delete: async () => { throw new Error('storage failed') }})
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => { throw new Error('no badge') }})
+    await messages.forgetNotifications(() => true).catch(() => {})
+    expect([shown, subscription]).toEqual([[], null])
+  })
+
   it('leaves the delivery test its subscription at sign-out', async () => {
     vi.stubGlobal('caches', {delete: async () => true})
     await messages.turnOnMessagePush(registrar)
     await test.turnOn('Phone')
-    await messages.forgetNotifications()
+    await messages.forgetNotifications(() => true)
     expect(subscription).toEqual({key: 'key1'})
   })
 
@@ -283,6 +365,16 @@ describe('message notifications', () => {
     await openApp()
     await startAndSettle()
     expect([...server.keys()]).toEqual(['key2'])
+    expect(messages.registeredKey(SESSION), 'which reminders go by').toBe('key2')
+  })
+
+  it('still says that it’s on when the homeserver couldn’t be told to stop, and stops at the next try', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const offline = {...registrar, unregister: async () => { throw new Error('offline') }}
+    await expect(messages.turnOffMessagePush(offline)).rejects.toThrow('offline')
+    expect([messages.messagePushState(), server.size]).toEqual([{kind: 'on'}, 1])
+    await messages.turnOffMessagePush(registrar)
+    expect([messages.messagePushState(), server.size]).toEqual([{kind: 'off', asked: true}, 0])
   })
 })
 

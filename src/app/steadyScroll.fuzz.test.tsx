@@ -1,7 +1,7 @@
 import {act, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import fc from 'fast-check'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {useSteadyScroll} from './steadyScroll'
 
@@ -12,10 +12,12 @@ interface Row {
   id: number
   height: number
 }
-type Step = {act: 'scroll' | 'taller'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'tell' | 'newest' | 'startOver'}
+type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'tell' | 'newest' | 'startOver' | 'found'}
 
 const VIEW = 400
 let view = VIEW
+/** How far below the window's top the conversation begins, as other things above it take space. */
+let edge = 0
 
 /** jsdom has no layout, so this is one: rows below each other. */
 const layOut = (scroller: HTMLElement) => {
@@ -29,9 +31,9 @@ const layOut = (scroller: HTMLElement) => {
     scrollTop: {get: () => (top = inside(top)), set: (to: number) => { top = inside(to) }},
   })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this === scroller) return new DOMRect(0, 0, 300, view)
+    if (this === scroller) return new DOMRect(0, edge, 300, view)
     const all = rows()
-    return new DOMRect(0, heightOf(all.slice(0, all.indexOf(this))) - scroller.scrollTop, 300, heightOf([this]))
+    return new DOMRect(0, edge + heightOf(all.slice(0, all.indexOf(this))) - scroller.scrollTop, 300, heightOf([this]))
   })
 }
 
@@ -39,10 +41,13 @@ const layOut = (scroller: HTMLElement) => {
 const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class {
+    constructor(told: () => void) { settle = told }
     observe() {}
     disconnect() {}
   })
   view = VIEW
+  edge = 100
+  let settle = () => {}
   let rows: Row[] = Array.from({length: 40}, (_, id) => ({id, height: 100})) // too many to get to the first
   let steady!: ReturnType<typeof useSteadyScroll>
   let element: HTMLDivElement | undefined
@@ -68,16 +73,29 @@ const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
       else if (step.act === 'older') await draw([{id: rows[0].id - 1, height: step.height}, ...rows])
       else if (step.act === 'grow') await draw(rows.map((row, i) => (i === 0 ? {...row, height: row.height + step.height} : row)))
       else if (step.act === 'startOver') await draw(Array.from({length: 60}, (_, i) => ({id: 1000 + i, height: 100})))
+      else if (step.act === 'found') await act(async () => steady.goTo(element!.querySelector<HTMLElement>('[data-event="$1020"]')!, steady.lost!.top))
       else if (step.act === 'goTo') await act(async () => steady.goTo(element!.querySelector<HTMLElement>(`[data-event="$${step.id}"]`)!, 'top'))
       else if (step.act === 'taller') {
         view += step.by
         void element!.scrollTop // WebKit moves the view before it tells of its new height
+      } else if (step.act === 'barGoes') {
+        // Then the browser moves the view to the end, and nobody can know any more that somebody scrolled.
+        if (element!.scrollHeight - element!.clientHeight - element!.scrollTop <= step.by) await tell()
+        edge -= step.by
+        view += step.by
+        await tell() // browsers do, before they tell of a new size: of their own move to the end too, if there's less below now
+        await act(async () => settle())
+      } else if (step.act === 'pageScrolls') {
+        edge -= step.by
+        vi.stubGlobal('scrollY', step.by)
+        await act(async () => settle())
       } else if (step.act === 'newest') await act(async () => steady.goToBottom())
       else await tell()
     }
     await tell()
     const {scrollHeight, clientHeight, scrollTop} = element!
-    return {below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost}
+    const topOf = (id: number) => element!.querySelector(`[data-event="$${id}"]`)?.getBoundingClientRect().top
+    return {below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, topOf20: topOf(20), topOfFound: topOf(1020)}
   } finally {
     await act(async () => root.unmount())
     document.body.replaceChildren()
@@ -108,10 +126,58 @@ it('a scroll in a list that started over doesn’t make the lost place forgotten
   expect(await after(steps, {atOnce: false})).toMatchObject({below: 60 * 100 + 60 - VIEW - 3550, away: true, lost: {eventId: '$34'}})
 })
 
+describe('what’s being read stays where it is in the window when something above the conversation', () => {
+  const start: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: -30}, {act: 'tell'}]
+  it.each([['goes', 86], ['comes', -86]])('%s', async (_, by) => {
+    const {topOf20} = await after(start, {atOnce: true})
+    expect(await after([...start, {act: 'barGoes', by}], {atOnce: true})).toMatchObject({topOf20})
+  })
+  it.each([81, 85])('goes while somebody reads just above the end, %d px from it', async below => {
+    const near: Step[] = [{act: 'scroll', by: -below}, {act: 'tell'}]
+    expect(await after([...near, {act: 'barGoes', by: 86}], {atOnce: true})).toMatchObject({below, away: true})
+  })
+  it.each([86, -86])('changes just when somebody scrolls away from where they were sent, by %d px', async by => {
+    const scrolled: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: -200}]
+    const {topOf20} = await after(scrolled, {atOnce: true})
+    expect(await after([...scrolled, {act: 'barGoes', by}], {atOnce: false})).toMatchObject({topOf20})
+  })
+  it('comes right after somebody went to a message, which stays in sight, and goes again', async () => {
+    const {topOf20} = await after([start[0]], {atOnce: true})
+    const comes: Step[] = [start[0], {act: 'barGoes', by: -86}]
+    expect(await after(comes, {atOnce: true})).toMatchObject({topOf20: 100 + 86 + 60})
+    expect(await after([...comes, {act: 'barGoes', by: 86}], {atOnce: true})).toMatchObject({topOf20})
+  })
+  it('comes while the place is being looked for that was lost, even one that began above the edge', async () => {
+    const above: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: 130}, {act: 'tell'}, {act: 'startOver'}]
+    const {lost} = await after(above, {atOnce: true})
+    expect(lost!.top).toBeLessThan(100)
+    expect(await after([...above, {act: 'found'}, {act: 'barGoes', by: -86}], {atOnce: true})).toMatchObject({topOfFound: lost!.top})
+  })
+  it('goes right after somebody went to a message', async () => {
+    const {topOf20} = await after([start[0]], {atOnce: true})
+    expect(topOf20).toBe(100 + 60)
+    expect(await after([start[0], {act: 'barGoes', by: 86}], {atOnce: true})).toMatchObject({topOf20})
+  })
+  it('goes while the place is being looked for that was lost', async () => {
+    const {lost} = await after([...start, {act: 'startOver'}], {atOnce: true})
+    expect(lost).not.toBeNull()
+    expect(await after([...start, {act: 'startOver'}, {act: 'barGoes', by: 86}, {act: 'found'}], {atOnce: true})).toMatchObject({topOfFound: lost!.top})
+  })
+})
+it('lets an iPhone move the whole page to make room for its keyboard', async () => {
+  const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
+  const {below} = await after(start, {atOnce: true})
+  expect(await after([...start, {act: 'pageScrolls', by: 80}], {atOnce: true})).toMatchObject({below})
+})
+it('still follows new messages at the end when something above the conversation goes', async () => {
+  expect(await after([{act: 'barGoes', by: 86}, {act: 'arrive', height: 60}], {atOnce: false})).toMatchObject({below: 0, away: false})
+})
+
 const height = fc.integer({min: 1, max: 300})
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({act: fc.constant('scroll' as const), by: fc.integer({min: -300, max: 300})}),
   fc.record({act: fc.constantFrom('arrive' as const, 'older' as const, 'grow' as const), height}),
+  fc.record({act: fc.constant('barGoes' as const), by: fc.constantFrom(-86, 86)}),
   fc.record({act: fc.constantFrom('tell' as const, 'newest' as const)}),
 )
 fuzz('ends up in the same place, however late the browser tells of a scroll', 100, fc.asyncProperty(fc.array(step, {maxLength: 10}), async steps => {

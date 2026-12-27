@@ -1,47 +1,62 @@
-import {useSyncExternalStore} from 'react'
-import {useChat} from '@/app/context'
+import {useState, useSyncExternalStore} from 'react'
+import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
-/** Names the rooms for the service worker, and takes down notifications for what has been read. */
+/** Names the rooms for the service worker and leaves their pictures, and takes down notifications for what has been read. */
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
+  let wasLive = false
+  const pictures = createPictureKeeper(openKept, picture => chat.pictures.url(picture))
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
-    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
+    const isLive = chat.live()
+    if (messagePushState().kind !== 'on') {
+      done = null
+      pictures.forget()
+    }
+    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
     done = chat.rooms()
+    wasLive = isLive
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
+    void pictures.follow(done)
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
-    clearReadNotifications(rooms, isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    clearReadNotifications(rooms, isLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    // Until then the service worker knows better.
+    if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
   const onReturn = () => {
     if (!isLookedAt()) return
     done = null
+    pictures.retry()
     follow()
   }
   follow()
   document.addEventListener('visibilitychange', onReturn)
+  addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow)]
   return () => {
     document.removeEventListener('visibilitychange', onReturn)
+    removeEventListener('online', onReturn)
     endings.forEach(end => end())
   }
 }
 
 const useMessagePush = () => {
   const {notifications} = useChat()
-  const state = useSyncExternalStore(subscribeToState, messagePushState)
+  const state = useStill(useSyncExternalStore(subscribeToState, messagePushState))
   const {busy, error, attempt} = useAttempt()
   return {
     state, busy, error,
@@ -52,7 +67,7 @@ const useMessagePush = () => {
 }
 
 const TEXT = {
-  on: 'Notifications are on.',
+  on: 'Notifications are on. They also come while achat is closed.',
   off: 'Notifications are off.',
   blocked: 'Notifications are blocked for achat. Allow them in the phone’s settings, then turn them on again here.',
   broken: 'Notifications stopped working on this device.',
@@ -63,14 +78,18 @@ const TEXT = {
 const Notice = () => {
   const {state, busy, error, turnOn, turnOff} = useMessagePush()
   const {kind} = state
+  /** Someone turned them on here, and should see that it worked. */
+  const [here, setHere] = useState(false)
+  if (kind === 'on' && here)
+    return <aside className="banner"><span role="status">{TEXT.on}</span><button className="chip" onClick={() => setHere(false)}>OK</button></aside>
   if (kind === 'unsupported' || kind === 'on' || ('asked' in state && state.asked)) return null
   return (
     <aside className="banner">
-      <span>{kind === 'off' ? 'Get notified about new messages on this device?' : TEXT[kind]}</span>
+      <span>{kind === 'off' ? 'Get notified about new messages on this device, also while achat is closed?' : TEXT[kind]}</span>
       <span className="choices">
         {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
           : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>}
+        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>}
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>

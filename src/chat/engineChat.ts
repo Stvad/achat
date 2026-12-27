@@ -9,7 +9,9 @@ import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
+import {guardSending} from './guardSending'
 import {createHistory} from './history'
+import {createIdentities} from './identities'
 import {createJoining} from './joining'
 import {toOutgoing} from '../../shared/markdown'
 import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
@@ -20,17 +22,20 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createVerification} from './verification'
+import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -123,7 +128,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const openRoom = (roomId: string) => openIn(roomId, null)
 
-  const core: ChatCore = {
+  /** Can send whatever happens, which only what's needed to verify someone may. */
+  const unguarded: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, id, eventId}) => {
       // One that a draft kept is from an earlier page, where the engine counted from the start too.
@@ -131,6 +137,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ?? thread ?? null
     },
   }
+  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
@@ -149,8 +157,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isEncrypted,
   })
   const since = createThreadsSince(core, session.deviceId)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
-  const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
+  const live = createLive(core)
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
     shownRooms = null
     void changed(roomId)
   }})
@@ -188,12 +197,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
+  const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
     version: () => version,
+    live: live.isLive,
     ready: () => ready || rooms.length > 0,
     rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
     room: roomId => {
@@ -203,7 +214,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
@@ -219,9 +230,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     devices: createDevices(core),
     verification: createVerification(core),
     people: createPeople(core),
-    joining: createJoining(core),
+    joining,
+    identities,
+    verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
     ownExtensions: createOwnExtensions(core),
+    ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),

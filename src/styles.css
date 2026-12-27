@@ -45,12 +45,15 @@ label input { color: var(--ink); font-size: 1rem; }
 .shell > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /* A row of its own, only while it's there. */
 .shell:has(> .sync-notice) { grid-template-rows: auto minmax(0, 1fr); }
+.shell:has(> .sync-notice ~ .sync-notice) { grid-template-rows: auto auto minmax(0, 1fr); }
 .shell > .sync-notice { grid-column: 1 / -1; flex-direction: row; }
+.shell > .sync-notice.offline { justify-content: center; padding: .3rem 1rem; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: .8rem; }
 .shell > nav { border-right: 1px solid var(--line); }
 .under-screen { display: contents; }
 .bar { display: flex; align-items: center; gap: .6rem; min-height: 58px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
+.bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 .back { display: none; margin-left: -.6rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
 .banner + .banner { border-top: 1px solid var(--line); }
@@ -64,7 +67,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
 .timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
-.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
+.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
 /* Stays in sight while its messages are, or nobody could tell the day of anything in a long one. As wide as
    the conversation, so that each covers the one before. */
@@ -79,8 +82,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .timeline[data-opening] { visibility: hidden; }
 .unread-line { display: flex; align-items: center; gap: .6rem; padding: .6rem 0 .2rem; color: var(--accent); font-size: .8rem; font-weight: 600; }
 .unread-line::before, .unread-line::after { content: ''; flex: 1; border-top: 1px solid var(--accent); }
-.to-newest { position: absolute; right: .9rem; bottom: .9rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
-.toast { position: absolute; bottom: .9rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
+/* Both are far enough up for who is typing to stand below them. */
+.to-newest { position: absolute; right: .9rem; bottom: 1.6rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.toast { position: absolute; bottom: 1.6rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
 /* Up and down scroll the conversation. Sideways is ours, for swiping. */
 .message { position: relative; touch-action: pan-y; }
 .message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
@@ -88,6 +92,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
 .message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
 .sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
+/* Only for screen readers. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
 .mine > .bubble { background: var(--mine); }
 .more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
@@ -112,7 +118,14 @@ label input { color: var(--ink); font-size: 1rem; }
 }
 /* The usual colour of lines can't be seen on the bubble of one's own messages. */
 .text { --line: color-mix(in srgb, var(--ink) 20%, transparent); overflow-wrap: anywhere; }
-.meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
+.meta { display: block; width: fit-content; margin-left: auto; color: var(--quiet); font-size: .7rem; text-align: right; }
+/* Where a text says that it ends in words, the time stands in their last line, or under them if it doesn't fit:
+   a hidden copy of it at their end keeps its place. No `:has()` here: in a long chat it made typing slow. */
+.message:not([data-status=failed]) > .bubble > [data-ends-in-words] {
+  &::after { content: var(--when); display: inline-block; height: 0; margin-left: .7rem; font-size: .7rem; white-space: nowrap; visibility: hidden; }
+  & + .meta, & + .trust-sign + .meta { margin-top: -1lh; }
+}
+.message[data-trust=sign] > .bubble > [data-ends-in-words]::after { padding-right: 17px; }
 [data-status=failed] .meta { color: var(--error); }
 .not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
 [data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }

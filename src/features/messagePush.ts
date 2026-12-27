@@ -104,6 +104,7 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     if (key) await registrar.unregister(key)
     save({wanted: false})
     await releaseSubscription('messages')
+    await wipe() // from now on nobody takes them down
   })
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
@@ -165,9 +166,12 @@ export interface KnownRoom {
   encrypted: boolean | null
 }
 
+/** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
+ *  to this one comes back. */
+export const openKept = (): Promise<Cache> => caches.open(KEPT)
+
 export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
-  // Opened once: if signing out deletes it meanwhile, nothing of this comes back.
-  const cache = await caches.open(KEPT)
+  const cache = await openKept()
   await rememberShown(cache)
   await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, person: personId, encrypted}]))))
 }
@@ -191,26 +195,42 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
   await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
+}
+/** On the app's icon. */
+export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
+}
+
+/** Leaves nothing about messages on the device or its screen. In this order: the service worker looks at what
+ *  it may show once more after showing something. */
+const wipe = async (wanted = () => true): Promise<void> => {
+  try {
+    await caches.delete(KEPT)
+  } finally {
+    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
+  }
 }
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
  *  have heard about it, for example offline, so this ends the subscription from this side. The
  *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
-export const forgetNotifications = async (): Promise<void> => {
+export const forgetNotifications = async (wanted: () => boolean): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
   }
   forget()
   const results = await Promise.allSettled([
-    caches.delete(KEPT),
-    clearReadNotifications([]),
+    wipe(wanted),
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
+      if (!wanted()) return
       forget()
-      await caches.delete(KEPT)
-      if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+      try {
+        await wipe(wanted)
+      } finally {
+        if (await navigator.serviceWorker?.getRegistration() && wanted()) await releaseSubscription('messages', wanted)
+      }
     }),
   ])
   const failure = results.find(result => result.status === 'rejected')

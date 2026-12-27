@@ -1,0 +1,6 @@
+.space-form { display: grid; gap: .9rem; padding: 1rem; }
+.space-rooms li { display: flex; align-items: center; }
+.space-rooms .person-row { min-width: 0; }
+.space-rooms .chip { flex: none; min-width: 40px; min-height: 40px; margin-right: 1rem; }
+.room-details .pad-sides { padding: 0 1rem; overflow-wrap: anywhere; }
+.space-invitation span, .space-invitation q { overflow-wrap: anywhere; min-width: 0; }

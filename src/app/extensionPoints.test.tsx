@@ -9,7 +9,7 @@ import {POINTS} from './extensions/offer'
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', notSentBecause: null, trustIssue: null, attachment: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id
@@ -67,11 +67,11 @@ it('has a point that says who may use it for everything features contribute, wit
 
 it('takes a change to anything that features contribute, unless it’s fixed', () => {
   const layers = createLayers(resolveFacetRuntimeSync(features))
-  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true | 'room'}) => ({point, id, fixed})))
+  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true}) => ({point, id, fixed})))
   const problems: string[] = []
   layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
   Object.values(POINTS).forEach(point => layers.read(point))
-  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed === true ? [`“${id}” can’t be changed.`] : [])).toSorted())
+  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed ? [`“${id}” can’t be changed.`] : [])).toSorted())
 })
 
 it('doesn’t let an extension take away the page where it’s switched off', () => {

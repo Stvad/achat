@@ -64,15 +64,15 @@ describe('a chat where others see something only if that’s allowed', () => {
   const partsOf = () => {
     const api = readFileSync('src/chat/api.ts', 'utf8')
     const [, body] = /export interface ChatApi \{\n([^]*?)\n\}/.exec(api)!
-    return Object.fromEntries([...body.matchAll(/^ {2}(\w+): \{\n([^]*?)^ {2}\}/gm)].map(([, part, acts]) => [part, [...acts.matchAll(/^ {4}(\w+)\(.*Promise<(.*)>$/gm)].map(([, name]) => name)]))
+    return Object.fromEntries([...body.matchAll(/^ {2}(\w+): \{\n([^]*?)^ {2}\}/gm)].map(([, part, acts]) => [part, [...acts.matchAll(/^ {4}(\w+)\(.*\): Promise</gm)].map(([, name]) => name)]))
   }
 
   it('knows for everything that takes a while whether others see it', () => {
-    /** Only this person's, or only asks. */
+    /** Only this person's and no matter of trust, or only asks. */
     const quiet: Record<string, string[]> = {
-      history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread'], threads: ['of', 'list'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
-      reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'met', 'find', 'profile'], devices: ['list'],
-      verification: ['start', 'join', 'match', 'differ'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
+      history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread', 'missed'], threads: ['of', 'list'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
+      reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'met', 'find', 'profile', 'banned'], devices: ['list'],
+      identities: ['look'], ownProfile: ['load'], spaces: ['roomsIn', 'allowed'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'powers', 'mayMentionEveryone', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
       search: ['messages'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
     }
     const seen: Record<string, readonly string[]> = SEEN_BY_OTHERS

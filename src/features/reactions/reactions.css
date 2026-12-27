@@ -11,6 +11,11 @@
 /* The whole sheet is for choosing now. */
 .sheet:has(.emoji-picker) > ul { display: none; }
 .emoji-picker { display: flex; flex-direction: column; height: min(26rem, 60vh); padding: .25rem .75rem 0; }
+.emoji-top { display: flex; gap: .5rem; }
+.emoji-top input { flex: 1; min-width: 0; }
+.skin-tones { display: flex; justify-content: space-between; padding-top: .5rem; }
+.sheet :is(.emoji-top, .skin-tones) button { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 99px; font-size: 1.5rem; text-align: center; }
+.sheet .skin-tones button[aria-pressed=true] { background: var(--mine); }
 .emoji-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .emoji-scroll h3 { padding: .6rem .25rem .2rem; color: var(--quiet); font-size: .8rem; font-weight: 600; }
 /* Nearly two thousand buttons: lay out only the groups near the visible part. */

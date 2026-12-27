@@ -182,6 +182,11 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
   return html.join('')
 }
 
+/** The word for everyone in a room, in every app. Not the start of an address or of a longer word. */
+const EVERYONE = /(?<![\p{L}\p{N}@/])@room(?![:./_-]?[\p{L}\p{N}]|[\w.=/+-]+:[\p{L}\p{N}])/u
+/** Who quotes somebody doesn't call everyone again. */
+const callsEveryone = (text: string) => text.split('\n').some(line => !/^\s*>/.test(line) && EVERYONE.test(line))
+
 /** Everything typed is escaped, so any other tag means that something was formatted. */
 const FORMATTED = /<(?!\/?p>|br>)/
 
@@ -193,8 +198,9 @@ const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').t
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
  * it's plain text. Covers bold, italic, struck out, code, quotes, lists, links, headings, tables and
  * lines (---); anything else stays as typed. Mentions are those whose words are in the text, outside code and addresses.
+ * `@room` needs no picking: that word is how other apps show it too, so a draft or an edit keeps it by itself.
  */
-export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]} => {
+export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]; mentions_room: boolean} => {
   const shelf = createShelf()
   const typed = clean(body)
   const mentioned = new Set<string>()
@@ -204,7 +210,7 @@ export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatt
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
   const html = shelf.restore(toBlocks(text))
-  return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned]}
+  return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned], mentions_room: callsEveryone(text)}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted

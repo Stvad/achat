@@ -15,6 +15,7 @@ export interface Proposal {
   message_id: string | null
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
+  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. */
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
@@ -64,8 +65,10 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
-    /** Notes on which device the owner signed the commit that is merged now, or that it wasn't merged after all. */
-    sign: (number: number, sha: string, device: string | null) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
+    /** Notes on which device the owner signed the commit that is merged now. */
+    sign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
+    /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
+    unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
     // Several looks come at once, so each of these is one statement that says whether it did something.
     /** False if somebody else has asked in the meantime. */
@@ -96,7 +99,7 @@ export const connectProposals = (db: Database) => {
     claimRepair: async ({number, sha, key, at, is_start: isStart}: Pick<Repair, 'number' | 'sha' | 'key' | 'at' | 'is_start'>, dailyLimit: number): Promise<number | null> => (await db.prepare(`
       INSERT INTO claude_repairs (number, sha, key, at, is_start) SELECT ?1, ?2, ?3, ?4, ?5
       WHERE NOT EXISTS (SELECT 1 FROM claude_repairs WHERE number = ?1 AND NOT was_lost AND at > ?4 - ${MINUTE})
-      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND at > ?4 - ${DAY}) < ?6)
+      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND NOT was_lost AND at > ?4 - ${DAY}) < ?6)
       RETURNING id
     `).bind(number, sha, key, at, isStart, dailyLimit).first<{id: number}>())?.id ?? null,
     repairRefused: (id: number, problem: string) => db.prepare('UPDATE claude_repairs SET problem = ? WHERE id = ?').bind(problem, id).run(),
