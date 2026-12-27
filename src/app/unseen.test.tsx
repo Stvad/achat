@@ -1,11 +1,11 @@
-import {act} from 'react'
+import {act, useEffect, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
-import {AppProvider, RoomProvider} from './context'
+import {AppProvider, RoomProvider, useJump} from './context'
 import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
 import {SECOND_TAP_MS} from './settled'
@@ -22,6 +22,10 @@ let version = 0
 let unreadFrom: string | null | Promise<string>
 /** One that's longer than the screen. */
 let tall: number | null
+/** How much is new there by the engine's count. */
+let unread: number
+/** Why telling the server fails. */
+let broken: Error | null
 /** Up to where the server was told, or `true` for everything. */
 let told: (string | true)[]
 const listeners = new Set<() => void>()
@@ -38,11 +42,14 @@ const chat = {
   version: () => version,
   live: () => true,
   messages: () => messages,
-  room: () => null,
+  room: () => ({unreadInRoom: unread}),
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1)},
-  reading: {firstUnread: async () => unreadFrom, missed: () => null, markRead: async (_: string, upTo?: Message) => void told.push(upTo ? upTo.eventId! : true)},
+  reading: {firstUnread: async () => unreadFrom, missed: () => null, markRead: async (_: string, upTo?: Message) => {
+    if (broken) throw broken
+    told.push(upTo ? upTo.eventId! : true)
+  }},
   threads: {here: null, of: async () => null},
-  drafts: createDevice().reopen(),
+  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
 } as unknown as ChatApi
 
 const [HEIGHT, VIEW] = [50, 500]
@@ -71,7 +78,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall] = [null, [], null]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo] = [null, [], null, 0, null, null]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -83,10 +90,19 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+/** Somebody follows a link to this message there. */
+let jumpsTo: number | null
+const JumpAtOnce = ({to}: {to: number}) => {
+  const jump = useJump()
+  useEffect(() => void jump('!r', `$${to}`, {replace: true}), [jump, to])
+  return null
+}
 const open = async (now: Message[], ...more: ReturnType<typeof change>[]) => {
   messages = now
   const runtime = resolveFacetRuntimeSync([timelineButtonsFeature, more])
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+  const draw = (inside: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r">{inside}</RoomProvider></AppProvider>))
+  if (jumpsTo !== null) await draw(<JumpAtOnce key="jump" to={jumpsTo} />) // it's known before the conversation shows
+  await draw(<Timeline key="timeline" roomId="!r" covered={false} />)
   await pause()
 }
 const tellOfScroll = () => act(async () => void timeline().dispatchEvent(new Event('scroll', {bubbles: true})))
@@ -174,6 +190,135 @@ it('finds a mention that went by while nobody was looking', async () => {
   expect(isOnScreen(59)).toBe(true)
   expect(shown()).toEqual(['@2'])
   expect(told, 'nothing more counts as read').toHaveLength(before)
+})
+
+it.each(['with “Mark as read”, on another device or by writing something'])('ends when somebody has read it all %s', async () => {
+  ;[unreadFrom, unread] = ['$20', 3]
+  await open(lines(100, [60]))
+  await press('↓')
+  expect(shown()).toEqual(['@'])
+  unread = 0
+  await load(lines(100, [60]))
+  expect(shown()).toEqual([])
+  await load(lines(103, [60]))
+  await pause()
+  expect(told.at(-1), 'and reading goes on').toBe(true)
+})
+
+it('isn’t misled by a message of one’s own that didn’t send, which stays last', async () => {
+  const failed = line(1000, {eventId: null, mine: true, status: 'failed'})
+  await open([...lines(100), failed])
+  await scrollBy(-2000)
+  await load([...lines(130, [110]), failed])
+  expect(shown()).toEqual(['@', '↓30'])
+  await press('↓')
+  expect(told.at(-1)).toBe('$109')
+})
+
+it('knows of the mentions in between when the conversation opened at a certain message', async () => {
+  unreadFrom = '$20'
+  jumpsTo = 45
+  await open(lines(100, [30, 80]))
+  expect(isOnScreen(45)).toBe(true)
+  expect(shown()).toEqual(['@2', expect.stringMatching(/^↓/)])
+  await press('↓')
+  expect(told).not.toContain(true)
+})
+
+it('has nothing count as read there before it’s known where the unread ones begin', async () => {
+  const late = Promise.withResolvers<string>()
+  ;[unreadFrom, jumpsTo] = [late.promise, 95]
+  await open(lines(100, [30]))
+  expect([isOnScreen(99), told, shown()]).toEqual([true, [], []])
+  await act(async () => late.resolve('$20'))
+  await pause()
+  expect(shown()).toEqual(['@'])
+  expect(told).not.toContain(true)
+})
+
+it('still holds it back while the list starts over with the newest messages', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('↓')
+  await load(lines(140, [60]).slice(100))
+  await pause()
+  expect([shown(), told.includes(true)]).toEqual([['@'], false])
+  await load(lines(140, [60]))
+  await press('@')
+  expect(isOnScreen(60)).toBe(true)
+})
+
+it.each([
+  ['deleted', (now: Message[]) => now.filter(({sentAt}) => sentAt !== 60)],
+  ['changed so that it’s no mention', (now: Message[]) => now.map(message => (message.sentAt === 60 ? {...message, highlighted: false} : message))],
+])('lets it go once it was %s, without anybody scrolling', async (_, how) => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('↓')
+  await load(how(lines(100, [60])))
+  await act(() => vi.advanceTimersByTimeAsync(600))
+  expect(shown()).toEqual([])
+  expect(told.at(-1)).toBe(true)
+})
+
+it('doesn’t take the last bit of one for having seen it', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await scrollBy(61 * HEIGHT - 10 - timeline().scrollTop)
+  expect(shown()[0]).toBe('@')
+  await scrollBy(-20)
+  expect(shown()[0]).toMatch(/^↓/)
+})
+
+it('tries again when the server couldn’t be told while a mention is held back', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  broken = new Error('offline')
+  await press('↓')
+  broken = null
+  await act(() => vi.advanceTimersByTimeAsync(6000))
+  expect(told.at(-1)).toBe('$59')
+})
+
+it('the second half of a double tap on ↓ doesn’t lead back up, though @ has moved there', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('↓')
+  await press('@', 100)
+  expect(isOnScreen(99)).toBe(true)
+})
+
+it('↓ works at once after @ has led to the last mention, because it stays where it was', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('@')
+  await press('↓', 100)
+  expect(isOnScreen(99)).toBe(true)
+})
+
+const button = (over: Partial<TimelineButton>) => timelineButtonsFacet.of({id: 'x', show: () => ({text: 'x', label: 'x'}), run: () => {}, ...over})
+it('asks a button again after every change of the chat, and says why it didn’t work', async () => {
+  let text = 'one'
+  await open(lines(20), button({show: () => ({text, label: text}), run: () => { throw new Error('That can’t be done here.') }}) as never)
+  expect(shown()).toEqual(['one'])
+  text = 'two'
+  await load(messages)
+  expect(shown()).toEqual(['two'])
+  await press('two')
+  expect(page.querySelector('.toast')?.textContent).toBe('That can’t be done here.')
+})
+
+it('gives an extension nothing that it could change, and goes nowhere for a message it made up', async () => {
+  const loadBackTo = vi.spyOn(chat.history, 'loadBackTo')
+  let given: readonly Message[] = []
+  unreadFrom = '$20'
+  await open(lines(100, [60]), button({run: ({mentions, goTo}) => {
+    given = mentions
+    goTo({eventId: '$made-up'} as Message)
+  }}) as never)
+  await press('x')
+  expect(Object.isFrozen(given)).toBe(true)
+  expect(loadBackTo).not.toHaveBeenCalled()
 })
 
 it('counts one that’s longer than the screen as seen once it begins there', async () => {

@@ -1,4 +1,4 @@
-import {useCallback, useRef, useState} from 'react'
+import {useCallback, useLayoutEffect, useRef, useState} from 'react'
 import {rowIn, topOf, type Held, type useSteadyScroll} from './steadyScroll'
 
 /** Whether the view is still above it. Once all its rows are gone, there's no going back. */
@@ -9,15 +9,16 @@ const isBelow = (place: readonly Held[]) => {
 
 /**
  * Where somebody was each time they followed a quote, until they're back there: by `goBack`, by scrolling, or because
- * they've gone to the newest message.
+ * they've gone to the newest message. `content` is what's drawn: messages can be deleted.
  */
-export const useWaysBack = ({atBottom, here, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'atBottom' | 'here' | 'goTo' | 'goToBottom'>) => {
+export const useWaysBack = ({atBottom, here, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'atBottom' | 'here' | 'goTo' | 'goToBottom'>, content: unknown) => {
   const places = useRef<readonly (readonly Held[])[]>([])
   const [canGoBack, setCanGoBack] = useState(false)
   const forgetReached = useCallback(() => {
     places.current = atBottom.current ? [] : places.current.filter(isBelow)
     setCanGoBack(places.current.length > 0)
   }, [atBottom])
+  useLayoutEffect(forgetReached, [forgetReached, content])
   /** Goes to another row of this conversation, with a way back from there. */
   const leaveFor = useCallback((row: HTMLElement) => {
     places.current = [...places.current, here()]

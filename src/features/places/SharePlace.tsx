@@ -1,5 +1,4 @@
-import {useAnswering, useChat, useChatData} from '@/app/context'
-import {Sheet} from '@/app/Sheet'
+import {ThreadProvider, useAnswering, useChat, useChatData} from '@/app/context'
 import {useAttempt} from '../useAttempt'
 import {formatDistance, mapsHref} from './maps'
 import {useWhereabouts} from './whereabouts'
@@ -30,5 +29,8 @@ const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
   )
 }
 
-export const SharePlace = ({roomId, onClose}: {roomId: string; onClose: () => void}) =>
-  <Sheet label="Send your location" onClose={onClose}>{close => <Whereabouts roomId={roomId} close={close} />}</Sheet>
+/** For a sheet that isn't inside the conversation: where it's sent has to be said. */
+export const SharePlace = ({roomId, threadId, close}: {roomId: string; threadId: string | null; close: () => void}) => {
+  const whereabouts = <Whereabouts roomId={roomId} close={close} />
+  return threadId === null ? whereabouts : <ThreadProvider roomId={roomId} threadId={threadId}>{whereabouts}</ThreadProvider>
+}

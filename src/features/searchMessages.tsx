@@ -117,7 +117,7 @@ const SearchRoom = ({roomId}: {roomId: string}) => {
 export const searchMessagesFeature = [
   searchSectionsFacet.of({id: 'messages', Component: Results}),
   actionsFacet.of({
-    about: 'openRoom', id: 'search-room', label: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', keys: 'Mod+F',
+    about: 'openRoom', id: 'search-room', label: 'Search in the conversation', listedAs: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', keys: 'Mod+F',
     applies: () => readRoute(location.hash).panel !== 'search',
     run: ({roomId, threadId, open}) => open(panelHref(roomId, 'search', undefined, threadId)),
   }),

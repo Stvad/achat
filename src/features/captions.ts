@@ -6,9 +6,11 @@ const applies = ({message, chat}: Subjects['message']) => message.caption !== nu
 /** Changing the text that went with a file, your own transcripts included. */
 export const captionsFeature = [
   actionsFacet.of({
-    about: 'message', id: 'edit-caption', label: 'Edit text', keys: 'e', applies,
+    about: 'message', id: 'edit-caption', before: 'copy', after: 'edit', label: 'Edit text', keys: 'e', applies,
     run: at => rewrite(EDIT_CAPTION, at),
   }),
   composerModesFacet.of({id: 'edit-caption', send: (text, message, chat) => chat.changes.setCaption(message, text)}),
-  actionsFacet.of({about: 'message', id: 'remove-caption', label: 'Remove text', destructive: true, applies, run: ({message, chat}) => chat.changes.setCaption(message, null)}),
+  actionsFacet.of({about: 'message', id: 'remove-caption', label: 'Remove text', destructive: true, applies, run: async ({message, chat}) => {
+    if (confirm('Remove this text for everyone?')) await chat.changes.setCaption(message, null)
+  }}),
 ]

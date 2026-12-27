@@ -14,6 +14,12 @@ it('puts invitations first, then favourites, then the newest, and low priority a
   expect(names(low)).toEqual(['Bulletin'])
 })
 
+it('puts what a filter wants last after everything else', () => {
+  const {main, low} = arrangeRooms([...rooms, room('Quiet and pinned', 10, {favourite: true}), room('Quiet', 11), room('Low and quiet', 12, {lowPriority: true})], '', ({name}) => /quiet/i.test(name))
+  expect(names(main)).toEqual(['Invitation', 'Pinned', 'New', 'Old', 'Quiet and pinned', 'Quiet'])
+  expect(names(low)).toEqual(['Bulletin', 'Low and quiet'])
+})
+
 it('finds a room by any part of its name wherever it’s kept, names that start with it first', () => {
   const {main, low} = arrangeRooms([room('Family news', 9), room('Newcomers', 1, {lowPriority: true}), room('Work', 5)], ' NEW ')
   expect(names(main)).toEqual(['Newcomers', 'Family news'])

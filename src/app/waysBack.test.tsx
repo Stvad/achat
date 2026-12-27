@@ -48,7 +48,7 @@ const chat = {
   reading: {firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},
-  drafts: createDevice().reopen(),
+  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
 } as unknown as ChatApi
 const inThread = {...chat, threads: {...chat.threads, here: '$1'}} as ChatApi
 
@@ -221,7 +221,6 @@ it('forgets the place when everything there was deleted', async () => {
   await open()
   await follow(490)
   await load([...lines(0, 485), ...lines(500, 560)])
-  await tellOfScroll()
   expect(isOnScreen(460)).toBe(true)
   expect(button(BACK)).toBeNull()
   expect(button(NEWEST)).not.toBeNull()
