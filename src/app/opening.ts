@@ -103,7 +103,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   /** What was on the page when somebody last did something in the conversation. */
   const vouchedFor = useRef<string | null>(null)
   /** The view has gone where it should, or can't. */
-  const arrive = useCallback((part: Partial<Opening> = {}) => change({...part, view: 'there', wasAway: latest.current.isAway, missed: null}), [change])
+  const arrive = useCallback((part: Partial<Opening> = {}) => setOpening(now => ({...now, ...part, view: 'there', wasAway: now.wasAway && latest.current.isAway, missed: null})), [])
   // Noticed while drawing: in an effect, what came with the mark would count as read first. It has a state of its own, because
   // React drops what's set while drawing if that state has another change waiting, such as from scrolling.
   const [{wasMarked, marks}, setMarks] = useState({wasMarked: isMarked, marks: 0})
@@ -112,11 +112,15 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     (now.marks === marks ? now : {...now, marks, searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'}), [marks, jumping])
   const {showing, searching, unreadFrom, isCurrent, sure, marked, wasAway, missed: missedSince, view, arrivals} = withMark(opening)
   useLayoutEffect(() => { if (opening.marks !== marks) setOpening(withMark) }, [opening.marks, marks, withMark])
+  /** Whether it was settled where the conversation opens when somebody was here last. Before that nobody was away: right after achat
+   *  has started, or while a thread is behind, the view may still go on from the line it has. */
+  const hadOpened = useRef(false)
+  useEffect(() => { if (!isAway) hadOpened.current = showing && !searching && !behind && !isBehind }, [isAway, showing, searching, behind, isBehind])
   // What they did before they left doesn't keep the view where it is any more. Not each time that something else changes meanwhile.
   useEffect(() => {
     if (!isAway) return
     const {jumping} = latest.current
-    setOpening(now => ({...now, wasAway: true, view: now.view === 'theirs' && !jumping ? 'there' : now.view}))
+    setOpening(now => (!hadOpened.current && !now.wasAway ? now : {...now, wasAway: true, view: now.view === 'theirs' && !jumping ? 'there' : now.view}))
   }, [isAway, isHidden])
   useEffect(() => {
     if (!isAway || behind) return
@@ -157,7 +161,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       wasHidden.current = latest.current.isHidden
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
       // another search would begin after what has just been read.
-      setOpening(now => (!hasMore ? {...now, searching: now.searching || !now.isCurrent, wasAway: (now.wasAway && now.searching) || latest.current.isAway} : {...now, missed: now.missed ?? {since}, searching: true, isCurrent: false, sure: now.sure && isVouched, arrivals: now.arrivals + 1}))
+      setOpening(now => (!hasMore ? {...now, searching: now.searching || !now.isCurrent, wasAway: now.wasAway && (now.searching || latest.current.isAway)} : {...now, missed: now.missed ?? (now.wasAway ? {since} : null), searching: true, isCurrent: false, sure: now.sure && isVouched, arrivals: now.arrivals + 1}))
     })
     return () => { stale = true }
   }, [chat, roomId, missed, change])
@@ -198,7 +202,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
 
   useLayoutEffect(() => {
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
-    if (!row || (isStopped() && !isAllDrawn)) return // or what's drawn after a tap would be followed to the end
+    if (!row || !isAllDrawn) return // or what's drawn after a tap would be followed to the end
     if (view === 'onward' || (view === 'ahead' && (atBottom.current || isStopped() || !showing))) {
       // Something further up can still be unread, such as a mention that was jumped past. Whoever was at the end has left that behind.
       const missed = unreadFrom && isStopped() && missedSince?.since !== undefined ? firstAfter(chat.messages(roomId), missedSince.since, unreadFrom) : null
@@ -236,6 +240,6 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       vouchedFor.current = latest.current.isAllDrawn ? latest.current.all : null
       setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false}))
     }, []),
-    clear: useCallback(() => change({...DONE, wasAway: latest.current.isAway}), [change]),
+    clear: useCallback(() => setOpening(now => ({...now, ...DONE, wasAway: now.wasAway && latest.current.isAway})), []),
   }
 }
