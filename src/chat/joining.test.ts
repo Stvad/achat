@@ -84,18 +84,24 @@ describe('with an invitation that waits', () => {
 })
 
 describe('with more than one chat with this person', () => {
-  const chat = (room_id: string, at: number, more: object = {}) => ({room_id, state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA], is_tombstoned: false, latest_event: {timestamp: at}, ...more})
+  const chat = (room_id: string, at: number, more: object = {}) => ({room_id, state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA], is_tombstoned: false, encrypted: true as boolean | null, latest_event: {timestamp: at}, ...more})
   /** The engine takes the first that it heard of, whoever is still in it. `is` says who is in a room, unless that's just Bea. */
-  const setUp = (rooms: ReturnType<typeof chat>[], is: Record<string, Record<string, string>>, {invitedBy = {} as Record<string, string>, direct = {} as unknown, offline = false} = {}) => {
-    const [invite, createDm] = [vi.fn(async () => null), vi.fn(async () => rooms.find(({state}) => state === 'joined')?.room_id ?? '!made:x')]
+  const setUp = (rooms: ReturnType<typeof chat>[], is: Record<string, Record<string, string>>, {invitedBy = {} as Record<string, string>, direct = {} as unknown, offline = false, stateOf = {} as Record<string, 'fails' | 'never comes'>} = {}) => {
+    const [invite, createDm] = [vi.fn(async () => null), vi.fn(async () => rooms.find(({state, is_tombstoned}) => state === 'joined' && !is_tombstoned)?.room_id ?? '!made:x')]
     const inRoom = (id: string) => is[id] ?? {[BEA]: 'join'}
     const online = async <T,>(answer: T) => { if (offline) throw new Error('offline'); return answer }
+    const fullState = vi.fn(async ({room_id}: {room_id: string}) => {
+      if (stateOf[room_id] === 'fails') throw new Error('busy')
+      if (stateOf[room_id]) return new Promise<never>(() => {})
+      const isEncrypted = rooms.find(room => room.room_id === room_id)?.encrypted !== false
+      return online([...(isEncrypted ? [{type: 'm.room.encryption', state_key: ''}] : []), membership('@me:x', 'join'), ...Object.entries(inRoom(room_id)).map(([id, there]) => membership(id, there))])
+    })
     const rpc = {
       rooms: {createDm, invite}, members: {member: async ({room_id}: {room_id: string}) => ({membership: inRoom(room_id)[BEA]})},
       account: {data: () => online(direct), inviteTriage: async () => Object.entries(invitedBy).map(([room_id, inviter]) => ({room_id, inviter}))},
-      room_state: {fullState: ({room_id}: {room_id: string}) => online([membership('@me:x', 'join'), ...Object.entries(inRoom(room_id)).map(([id, membershipThere]) => membership(id, membershipThere))])},
+      room_state: {fullState},
     }
-    return {...createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore), invite, createDm}
+    return {...createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore), invite, createDm, fullState}
   }
   const go = async (...given: Parameters<typeof setUp>) => {
     const {direct, invite, createDm} = setUp(...given)
@@ -147,6 +153,65 @@ describe('with more than one chat with this person', () => {
 
   it('takes none that was closed, that this person left, that’s with others too, or that isn’t direct', async () => {
     for (const more of [{is_tombstoned: true}, {state: 'left'}, {direct_targets: [BEA, '@c:x']}, {is_direct: false}]) expect((await go([newer, chat('!other:x', 9, more)], {})).roomId).toBe('!new:x')
+  })
+
+  it('goes to an encrypted one before any other, whatever is newer and wherever they’ve accepted', async () => {
+    const plain = chat('!plain:x', 9, {encrypted: false})
+    for (const rooms of [[plain, newer], [newer, plain]]) {
+      expect(await go(rooms, {})).toEqual(isNew)
+      expect(await go(rooms, {'!new:x': invited})).toEqual(isNew)
+      expect(await go(rooms, {}, {offline: true}), 'by what the engine’s list says').toEqual(isNew)
+      expect((await go(rooms, {'!new:x': left})).roomId, 'the only one that they’re in').toBe('!plain:x')
+    }
+    const justJoined = chat('!new:x', 3, {is_direct: false, direct_targets: [], encrypted: null})
+    expect(await go([plain, justJoined], {}, {direct: {[BEA]: ['!plain:x', '!new:x']}}), 'one that was joined a moment ago').toEqual(isNew)
+  })
+
+  it('takes a room for theirs without asking who’s in it only if the engine lists it as direct', async () => {
+    const group = chat('!group:x', 9, {is_direct: false, direct_targets: []})
+    const direct = {[BEA]: ['!group:x']}
+    expect((await go([old, group], {'!old:x': left}, {direct, stateOf: {'!group:x': 'fails'}})).roomId).toBe('!old:x')
+    expect(await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': 'join'}}, {stateOf: {'!old:x': 'fails'}}), 'and rather one where that’s known').toEqual(isNew)
+  })
+
+  it('doesn’t wait for a room whose state never comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const going = go([old, newer], {}, {stateOf: {'!old:x': 'never comes'}})
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([going, 'still waiting'])).toEqual(isNew)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks about each room only once', async () => {
+    const all = Array.from({length: 50}, (_, i) => chat(`!${i}:x`, i))
+    const {direct, fullState} = setUp(all, Object.fromEntries(all.map(({room_id}) => [room_id, left])))
+    expect(await direct(BEA)).toBe('!0:x')
+    expect(fullState).toHaveBeenCalledTimes(50)
+  })
+
+  it('accepts what they offer rather than wait for them, or lead to a chat that’s closed, that they can’t come back to, or with others in it', async () => {
+    const offer = chat('!offer:x', 0, {state: 'invited'})
+    for (const [room, is] of [[{is_tombstoned: true}, {}], [{}, banned], [{}, {[BEA]: 'join', '@c:x': 'join'}], [{}, invited]] as const) {
+      expect(await go([chat('!old:x', 5, room), offer], {'!old:x': is}, {invitedBy: {'!offer:x': BEA}})).toEqual({...isNew, roomId: '!offer:x'})
+    }
+    expect((await go([old, offer], {}, {invitedBy: {'!offer:x': BEA}})).roomId, 'not if they’re there').toBe('!old:x')
+  })
+
+  it('makes one chat for two taps, also when the second finds out more slowly', async () => {
+    const {direct, createDm, fullState} = setUp([old], {'!old:x': banned})
+    const answer = fullState.getMockImplementation()!
+    let isSlow = false
+    fullState.mockImplementation(async of => {
+      if (isSlow) await new Promise(resolve => setTimeout(resolve, 20))
+      return answer(of)
+    })
+    const first = direct(BEA)
+    isSlow = true
+    await Promise.all([first, direct(BEA)])
+    expect(createDm).toHaveBeenCalledTimes(1)
   })
 
   it('says where the engine would ask to verify them, which goes by nothing of that', async () => {

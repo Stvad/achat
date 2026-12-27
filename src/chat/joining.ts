@@ -3,27 +3,30 @@ import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink} from './address'
 import type {ChatApi} from './api'
 import {eventIdOf, type ChatCore} from './core'
-import {toPerson} from './people'
+import {inTime, toPerson} from './people'
 import {personIn} from './rooms'
 
 type Rpc = ChatCore['engine']['rpc']
 interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
 const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
 
-/** What the server says is in a room, because the engine's memory may be from before somebody left. */
-const stateOf = (rpc: Rpc, room_id: string) => rpc.room_state.fullState({room_id}).catch(() => null) as Promise<StateEvent[] | null>
-const remembers = async (rpc: Rpc, member: {room_id: string; user_id: string}) => (await rpc.members.member(member).catch(() => null))?.membership
-/** Whether nobody would read what's written there to this person. */
-const isGone = async (rpc: Rpc, member: {room_id: string; user_id: string}): Promise<boolean> => {
-  const state = await stateOf(rpc, member.room_id)
-  return (state ? membershipIn(state, member.user_id) : await remembers(rpc, member)) === 'leave'
+/** What's in a room, or null if the server doesn't say or takes too long. */
+type StateOf = (roomId: string) => Promise<readonly StateEvent[] | null>
+const PATIENCE_MS = 4000
+/** Asked of the server, because the engine's memory may be from before somebody left. For one look: each room is asked about once. */
+const askOnce = (rpc: Rpc): StateOf => {
+  const asked = new Map<string, ReturnType<StateOf>>()
+  return room_id => {
+    const answer = asked.get(room_id) ?? inTime(rpc.room_state.fullState({room_id}) as Promise<StateEvent[]>, null, PATIENCE_MS)
+    asked.set(room_id, answer)
+    return answer
+  }
 }
-/** What this person is there, or null if anybody else is in it or invited. A direct chat stays one when others come. */
-const aloneWith = async (rpc: Rpc, {userId, ...member}: {userId: string; room_id: string; user_id: string}): Promise<unknown> => {
-  const state = await stateOf(rpc, member.room_id)
-  if (!state) return remembers(rpc, member)
-  const others = state.some(({type, state_key: id, content}) => type === 'm.room.member' && id !== userId && id !== member.user_id && ['join', 'invite'].includes(content?.membership as string))
-  return others ? null : membershipIn(state, member.user_id)
+const remembered = async (rpc: Rpc, member: {room_id: string; user_id: string}) => (await inTime(rpc.members.member(member), null, PATIENCE_MS))?.membership
+/** Whether nobody would read what's written there to this person. */
+const isGone = async (rpc: Rpc, stateOf: StateOf, member: {room_id: string; user_id: string}): Promise<boolean> => {
+  const state = await stateOf(member.room_id)
+  return (state ? membershipIn(state, member.user_id) : await remembered(rpc, member)) === 'leave'
 }
 
 /** How far the clocks of the server and the device may be apart. If it's more, trying again makes another room. */
@@ -77,10 +80,10 @@ const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
 }
 
 /** Asked again while it's still finding out, the engine would make a second chat with someone. */
-const once = (find: (personId: string) => Promise<string>) => {
+const once = <Known extends unknown[]>(find: (personId: string, ...known: Known) => Promise<string>) => {
   const finding = new Map<string, Promise<string>>()
-  return (personId: string) => {
-    const now = finding.get(personId) ?? find(personId).finally(() => finding.delete(personId))
+  return (personId: string, ...known: Known) => {
+    const now = finding.get(personId) ?? find(personId, ...known).finally(() => finding.delete(personId))
     finding.set(personId, now)
     return now
   }
@@ -107,38 +110,53 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): Recor
     const theirs = (await rpc.account.inviteTriage()).filter(({inviter}) => inviter === personId)
     return toDirect.find(({room_id}) => theirs.some(invitation => invitation.room_id === room_id))?.room_id ?? null
   }
-  /** The one with the newest message of those that are for the two of them alone and that they haven't left. */
-  const sharedWith = async (personId: string): Promise<string | null> => {
+  /** The best of the chats that are for the two of them alone, if they're in it or invited. A chat stays direct when others come. */
+  const sharedWith = async (personId: string, stateOf: StateOf) => {
     const isListed = (room: RoomListItemView) => personIn(room) === personId
-    const look = (isOne: (room: RoomListItemView) => boolean) => Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && isOne(room))
-      .sort((a, b) => (b.latest_event?.timestamp ?? 0) - (a.latest_event?.timestamp ?? 0))
-      .map(async ({room_id}) => ({room_id, membership: await aloneWith(rpc, {userId, room_id, user_id: personId})})))
-    const first = (chats: Awaited<ReturnType<typeof look>>, is: string) => chats.find(({membership}) => membership === is)?.room_id
-    const listed = await look(isListed)
-    const there = first(listed, 'join')
-    if (there) return there
+    const lookAt = async (room: RoomListItemView) => {
+      const {room_id} = room
+      const state = await stateOf(room_id)
+      // Then only the engine's list can say that it's no group.
+      if (!state && !isListed(room)) return []
+      const isElse = ({type, state_key: id, content}: StateEvent) => type === 'm.room.member' && id !== userId && id !== personId && ['join', 'invite'].includes(content?.membership as string)
+      const membership = state ? !state.some(isElse) && membershipIn(state, personId) : await remembered(rpc, {room_id, user_id: personId})
+      if (membership !== 'join' && membership !== 'invite') return []
+      return [{room_id, isEncrypted: state ? state.some(({type}) => type === 'm.room.encryption') : room.encrypted === true, isThere: membership === 'join', isSure: !!state, at: room.latest_event?.timestamp ?? 0}]
+    }
+    const bestOf = async (isOne: (room: RoomListItemView) => boolean) => {
+      const found = (await Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && isOne(room)).map(lookAt))).flat()
+      // Nothing outweighs encryption: what's written can't be taken back.
+      return found.sort((a, b) => Number(b.isEncrypted) - Number(a.isEncrypted) || Number(b.isThere) - Number(a.isThere) || Number(b.isSure) - Number(a.isSure) || b.at - a.at)[0]
+    }
+    const best = await bestOf(isListed)
+    if (best?.isEncrypted && best.isThere) return best
     // For some seconds after joining, the engine's list doesn't say yet that a chat is direct. The server knows.
-    const direct = Object(await rpc.account.data({event_type: 'm.direct'}).catch(() => null)) as Record<string, unknown>
+    const direct = Object(await inTime(rpc.account.data({event_type: 'm.direct'}), null, PATIENCE_MS)) as Record<string, unknown>
     const isWith = (id: string, roomId: string) => Array.isArray(direct[id]) && direct[id].includes(roomId)
-    const others = await look(room => Object.keys(direct).filter(id => isWith(id, room.room_id)).join() === personId)
-    return first(others, 'join') ?? first([...listed, ...others], 'invite') ?? null
+    return bestOf(room => isListed(room) || Object.keys(direct).filter(id => isWith(id, room.room_id)).join() === personId)
   }
   /** The one that the engine finds, the first it heard of, whoever is in it. Otherwise their invitation, or a new one. */
-  const asEngine = once(async personId => {
+  const findAsEngine = async (personId: string, stateOf: StateOf) => {
     const there = rooms().find(room => room.state === 'joined' && personIn(room) === personId)
     const invitation = await invitationFrom(personId)
-    if (invitation !== null && (!there || await isGone(rpc, {room_id: there.room_id, user_id: personId}))) return invitation
+    if (invitation !== null && (!there || await isGone(rpc, stateOf, {room_id: there.room_id, user_id: personId}))) return invitation
     if (!retries.has(personId)) retries.set(personId, createRetries(rpc, userId, rooms))
     const {findHalfMade, make} = retries.get(personId)!
     const halfMade = there ? null : await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.createDm({user_id: personId, encrypt_new: true}))
     // It finds the old chat even when the other person has left it, where nobody would read what's written.
-    if (await isGone(rpc, {room_id: roomId, user_id: personId})) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
+    if (await isGone(rpc, stateOf, {room_id: roomId, user_id: personId})) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
     // From now on `createDm` finds this one too. The engine refuses it for somebody who isn't invited.
     if (halfMade) await rpc.account.setDirect({room_id: roomId, direct: true, user_id: personId})
     return roomId
+  }
+  const asEngine = once(findAsEngine)
+  const direct = once(async personId => {
+    const stateOf = askOnce(rpc)
+    const shared = await sharedWith(personId, stateOf)
+    return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
   })
-  return {asEngine, direct: once(async personId => await sharedWith(personId) ?? asEngine(personId))}
+  return {direct, asEngine: personId => asEngine(personId, askOnce(rpc))}
 }
 
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] & {
