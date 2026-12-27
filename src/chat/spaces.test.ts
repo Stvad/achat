@@ -59,3 +59,11 @@ it('stops with a server that never comes to an end', async () => {
   await spaces.roomsIn('space')
   expect(hierarchy.mock.calls.length).toBeLessThan(20)
 })
+
+it('makes a space that nobody can find or join without an invitation', async () => {
+  const create = vi.fn(async () => '!new')
+  const {engine} = fakeEngine({rooms: {create}})
+  const spaces = createSpaces({engine, userId: '@me:x', rooms: () => []} as unknown as ChatCore)
+  expect(await spaces.create({name: 'Family', people: ['@bea:x']})).toBe('!new')
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({name: 'Family', kind: 'space', invite: ['@bea:x'], public: false}))
+})

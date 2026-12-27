@@ -7,10 +7,18 @@ import {SPACE} from './screens'
 import {shorten} from './shorten'
 import './spaces.css'
 
+/** The next invitation takes the place of the one that was answered, so the second half of a double tap would answer that too. */
+const READY_AFTER_MS = 400
+
 const One = ({id, name, more}: {id: string; name: string; more: number}) => {
   const {joining} = useChat()
   const [details, setDetails] = useState<Invitation | null>(null)
   const {busy, error, attempt} = useAttempt()
+  const [isNew, setIsNew] = useState(true)
+  useEffect(() => {
+    const timer = setTimeout(() => setIsNew(false), READY_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
   useEffect(() => {
     let left = false
     joining.invitation(id).then(found => left || setDetails(found), e => console.warn('Who sent the invitation isn’t known', e))
@@ -29,8 +37,8 @@ const One = ({id, name, more}: {id: string; name: string; more: number}) => {
       {error && <span className="error" role="alert">{error}</span>}
       <span className="choices">
         {more > 0 && <small className="quiet">{more} more after this</small>}
-        <button className="chip" disabled={busy} onClick={() => void attempt(() => joining.leave(id))}>Decline</button>
-        <button className="chip" disabled={busy} onClick={() => void attempt(join)}>Join</button>
+        <button className="chip" disabled={busy || isNew} onClick={() => void attempt(() => joining.leave(id))}>Decline</button>
+        <button className="chip" disabled={busy || isNew} onClick={() => void attempt(join)}>Join</button>
       </span>
     </aside>
   )
