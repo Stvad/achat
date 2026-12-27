@@ -189,9 +189,16 @@ const orBefore = (now: KnownLook | null, before: KnownLook | undefined): KnownLo
   const show = [now?.show, before.show].filter(each => each !== undefined).toSorted((a, b) => SAYS.indexOf(a) - SAYS.indexOf(b)).at(0)
   return {show, silent: now?.silent ?? before.silent, title: now?.title ?? before.title}
 }
-/** Gives them back with how they look now. */
-export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
-  const cache = await openKept()
+let turn: Promise<unknown> = Promise.resolve()
+/** Gives them back with how they look now. One after the other, because each can go on from what the last one left. */
+export const rememberRooms = (rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
+  const opened = openKept() // not only when it's its turn
+  const mine = turn.then(async () => write(await opened, rooms))
+  opened.catch(() => {})
+  turn = mine.catch(() => {})
+  return mine
+}
+const write = async (cache: Cache, rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
   await rememberShown(cache)
   const before = rooms.every(({isSure}) => isSure) ? {} : await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {look?: KnownLook} | undefined> | undefined ?? {}
   const known = rooms.map(room => (room.isSure ? room : {...room, look: orBefore(room.look, before[room.id]?.look)}))

@@ -36,3 +36,16 @@ it('goes on without what was kept if that’s broken', async () => {
   await rememberRooms([room({show: 'name'}, false)])
   expect((await looks())['!a:x']).toEqual({show: 'name'})
 })
+
+it('loses nothing that’s wanted when it’s told twice at once', async () => {
+  await rememberRooms([room(null)])
+  let read = () => {}
+  const slow = {match: async () => { await new Promise<void>(resolve => { read = resolve }); return undefined }, put: async (path: string, value: Response) => void kept.set(path, value)}
+  const quick = await caches.open('')
+  vi.stubGlobal('caches', {open: vi.fn(async () => quick).mockImplementationOnce(async () => slow as unknown as Cache)})
+  const both = Promise.all([rememberRooms([room(null, false)]), rememberRooms([room({show: 'nothing'})])])
+  await new Promise(resolve => setTimeout(resolve, 5))
+  read()
+  await both
+  expect((await looks())['!a:x']).toEqual({show: 'nothing'})
+})
