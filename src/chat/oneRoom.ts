@@ -8,6 +8,9 @@ export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms'
   people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
 }
 
+/** What an extension may not have of the chat. It's a mistake in its code, or more than it's for. */
+export class Refusal extends Error {}
+
 const wholes = new WeakMap<object, ChatApi>()
 /** What was limited by `onlyByTap`, and with what. */
 const limits = new WeakMap<object, {chat: ChatApi | RoomChat; pass: Pass}>()
@@ -113,7 +116,7 @@ const removeReminder: Instead<ChatApi['reminders']['remove']> = (whole, has) => 
   await whole.reminders.remove(id)
 }
 const itsSearch: Instead<ChatApi['search']['messages']> = (whole, {check, roomIds}) => async (text, {roomId = roomIds.length === 1 ? roomIds[0] : undefined} = {}) => {
-  if (roomId === undefined) throw new Error('This extension is only for some conversations, so it has to say in which one to search.')
+  if (roomId === undefined) throw new Refusal('This extension is only for some conversations, so it has to say in which one to search.')
   check(roomId)
   return whole.search.messages(text, {roomId})
 }
@@ -126,7 +129,7 @@ export const SCOPE = {
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', send: 'later', preview: 'later', blur: {not: null}},
   places: {of: {not: null}, send: 'later'},
   history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', loadBackTo: 'later'},
-  reading: {firstUnread: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'any'},
+  reading: {firstUnread: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'neverLater'},
   threads: {here: 'any', in: itsThread, of: 'later', unread: {not: 0}, news: NOTHING, settled: 'any', failed: NO, list: 'later', markAllRead: 'later'},
   drafts: 'never',
   replies: {canReply: NO, load: 'later'},
@@ -143,14 +146,14 @@ export const SCOPE = {
   devices: 'never', verification: 'never', verifyPerson: 'never',
   identities: {of: 'any', others: {not: null}, isAloneWith: NO, doubts: NOTHING, mayWrite: NO, look: 'any', watch: {not: () => () => {}}, acceptChange: 'neverLater'},
   joining: {addressIn: 'any', linkTo: itsLink, invitation: 'later', leave: 'later', look: 'neverLater', direct: 'neverLater', group: 'neverLater', join: 'neverLater'},
-  replaced: {by: {not: null}, before: {not: null}},
-  ownProfile: {current: 'any', load: 'any', saving: 'any', rename: 'any', setPicture: 'any'},
+  replaced: {by: 'never', before: 'never'},
+  ownProfile: {current: 'any', load: 'any', saving: 'any', rename: 'neverLater', setPicture: 'neverLater'},
   roomSettings: {
     allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
     rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
   },
   roomExtensions: 'never', ownExtensions: 'never',
-  search: {messages: itsSearch, index: 'any'},
+  search: {messages: itsSearch, index: {not: null}},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
   notifications: 'never',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: ScopeOf<ChatApi[Part]>}
@@ -171,9 +174,9 @@ export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi =>
   const known = byRooms.get(key)
   if (known) return known
   const isAbout = (first: unknown) => roomIds.includes((typeof first === 'object' && first !== null ? (first as {roomId?: unknown}).roomId : first) as string)
-  const check = (first: unknown) => { if (!isAbout(first)) throw new Error('This extension can’t reach another conversation.') }
-  const partOf = (given: Record<string, unknown>, scopes: Scopes): Record<string, unknown> => Object.fromEntries(Object.entries(scopes).flatMap(([name, scope]): [string, unknown][] => {
-    const never = () => new Error(`This extension is only for some conversations, so it can’t use ${name}.`)
+  const check = (first: unknown) => { if (!isAbout(first)) throw new Refusal('This extension can’t reach another conversation.') }
+  const partOf = (given: Record<string, unknown>, scopes: Scopes, path = 'chat'): Record<string, unknown> => Object.fromEntries(Object.entries(scopes).flatMap(([name, scope]): [string, unknown][] => {
+    const never = () => new Refusal(`This extension is only for some conversations, so it can’t use ${path}.${name}.`)
     // Before it's read: another extension's limit can throw for what's closed to all (`allowedOf`).
     if (scope === 'never') return [[name, () => { throw never() }]]
     if (scope === 'neverLater') return [[name, () => Promise.reject(never())]]
@@ -181,7 +184,7 @@ export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi =>
     if (value === undefined) return []
     if (typeof scope === 'function') return [[name, scope(chat, {isAbout, check, roomIds})]]
     if (scope === 'any') return [[name, value]]
-    if (typeof scope === 'object' && !isNot(scope)) return [[name, partOf(value as Record<string, unknown>, scope)]]
+    if (typeof scope === 'object' && !isNot(scope)) return [[name, partOf(value as Record<string, unknown>, scope, `${path}.${name}`)]]
     const act = value as Act
     if (scope === 'later') return [[name, async (...given: unknown[]) => {
       check(given[0])
@@ -198,6 +201,9 @@ export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi =>
 
 type Act = (...given: unknown[]) => unknown
 export type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
+/** Around each call, whatever it's for. */
+export type Around = <Answer>(call: () => Answer) => Answer
+const asItIs: Around = call => call()
 interface Accesses {
   readonly [name: string]: Access | Accesses
 }
@@ -212,35 +218,38 @@ const refusing = (isKnown: (value: unknown) => boolean, act: Act): Act => async 
   return handOut(await act(...given))
 }
 
-const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, path = 'chat'): Record<string, unknown> => {
+const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, around: Around, path = 'chat'): Record<string, unknown> => {
   const allowed: Record<string, unknown> = {}
   for (const [name, how] of Object.entries(access)) {
     const where = `${path}.${name}`
     if (!(name in given)) continue
     // Before it's read: what's given can be limited already, for another extension.
     if (how === 'closed') {
-      Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
+      Object.defineProperty(allowed, name, {get: () => around(() => { throw new Refusal(`No extension can use ${where}.`) })})
       continue
     }
     const value = given[name]
     if (value === undefined) continue
-    if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
-    else if (how === 'picture') allowed[name] = refusing(isKnownPicture, value as Act)
-    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent)))
-    else allowed[name] = how === 'open' ? typeof value === 'function' ? asGiven(value as Act) : value : allowedOf(value as Record<string, unknown>, how, pass, where)
+    const put = (act: Act) => { allowed[name] = (...sent: unknown[]) => around(() => act(...sent)) }
+    if (how === 'message') put(refusing(isHandedOut, value as Act))
+    else if (how === 'picture') put(refusing(isKnownPicture, value as Act))
+    else if (how === 'tap') put(async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent))))
+    else if (typeof how === 'object') allowed[name] = allowedOf(value as Record<string, unknown>, how, pass, around, where)
+    else if (typeof value === 'function') put(asGiven(value as Act))
+    else allowed[name] = value
   }
   return allowed
 }
 
 /** What an extension may have of a chat (`ACCESS`). What needs a tap goes through `pass`, which can refuse it. */
-export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pass): Chat => {
-  const limited = allowedOf(chat as unknown as Record<string, unknown>, ACCESS, pass) as unknown as Chat
+export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pass, around = asItIs): Chat => {
+  const limited = allowedOf(chat as unknown as Record<string, unknown>, ACCESS, pass, around) as unknown as Chat
   const send = limited.sendText
   limited.sendText = async (roomId, text) => {
     if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
     return send(roomId, text)
   }
-  if ('threads' in limited) limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
+  if ('threads' in limited) limited.threads.in = (roomId, threadId) => around(() => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass, around))
   limits.set(limited, {chat, pass})
   return limited
 }

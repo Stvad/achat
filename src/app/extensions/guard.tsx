@@ -1,6 +1,6 @@
 import {createElement, Suspense, type ComponentType, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
-import {onlyByTap, onlyRoom, onlyRooms, takeOff, type Pass, type RoomChat} from '@/chat/oneRoom'
+import {onlyByTap, onlyRoom, onlyRooms, Refusal, takeOff, type Around, type Pass, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode, sheetToShow} from '../extensionPoints'
 import {ExtensionError, type Check, type Guard} from './shapes'
@@ -53,6 +53,17 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
   if (isChat(each)) return change(each as ChatApi)
   const {chat} = each as {chat?: unknown}
   return typeof chat === 'object' && chat !== null && isChat(chat) ? {...each, chat: change(chat as ChatApi)} : each
+})
+
+/** The conversations that something is about which one of achat's functions is called with: by itself, or as a part of one object. */
+const roomsIn = (given: readonly unknown[]): readonly string[] => given.flatMap(each => {
+  if (typeof each === 'string') return each.startsWith('!') && given.some(other => typeof other === 'object' && other !== null && isChat(other)) ? each : []
+  if (typeof each !== 'object' || each === null) return []
+  const {room, message, mode} = each as {room?: unknown; message?: unknown; mode?: {message?: unknown}}
+  return [each, room, message, mode?.message].flatMap(about => {
+    const {roomId, id} = (about ?? {}) as {roomId?: unknown; id?: unknown}
+    return [roomId, typeof id === 'string' && id.startsWith('!') ? id : null].filter(part => typeof part === 'string')
+  })
 })
 
 /**
@@ -125,10 +136,30 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
   }
   const here = (chat: ChatApi) => (onlyIn === null ? chat : typeof onlyIn === 'string' ? onlyRoom(chat, onlyIn) : onlyRooms(chat, onlyIn))
+  const saying = <Answer,>(act: () => Answer): Answer => {
+    const say = (error: unknown) => {
+      if (error instanceof Refusal) tell(error.message)
+      throw error
+    }
+    try {
+      const found = act()
+      return found instanceof Promise ? found.catch(say) as Answer : found
+    } catch (error) {
+      return say(error)
+    }
+  }
+  /** A chat that it has kept ends with it, also when it goes on for other conversations. */
+  const around: Around = call => {
+    if (!isOn()) throw new ExtensionError('This extension is off.')
+    return saying(call)
+  }
+  const checkRooms = (given: readonly unknown[]) => {
+    if (onlyIn !== null && !roomsIn(given).every(id => (typeof onlyIn === 'string' ? id === onlyIn : onlyIn.includes(id)))) saying(() => { throw new Refusal('This extension can’t reach another conversation.') })
+  }
   const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
-    const limited = onlyByTap(only, pass)
+    const limited = onlyByTap(only, pass, around)
     limitedChats.set(only, limited)
     return limited
   }
@@ -206,10 +237,14 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     },
     // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
-      const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      if (!isAct) return [part, value]
+      if (/^[A-Z]/.test(part) && value) return [part, onlyIn === null ? value : (props: object) => {
+        checkRooms([props])
+        return createElement(value as ComponentType<object>, props)
+      }]
+      if (typeof value !== 'function') return [part, value]
       const theirs = (chat: ChatApi) => (acting > 0 ? takeOff(chat, pass) : byTap(takeOff(chat, pass)))
       return [part, (...given: unknown[]) => {
+        checkRooms(given)
         const isAgain = called.has(value)
         called.add(value)
         return running(isAgain, () => byCode(acting === 0, () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), theirs))))

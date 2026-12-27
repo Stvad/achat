@@ -106,9 +106,9 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
   it('says yes to anything only where no conversation can be named', () => {
     // A type can't see that a room's id is asked for, so each of these was looked at.
     expect(functionsOf(SCOPE).filter(({scope}) => scope === 'any').map(({path}) => path.join('.'))).toEqual([
-      'subscribe', 'version', 'live', 'ready', 'attachments.location.look', 'attachments.refusal', 'reading.sharing', 'reading.share', 'threads.here', 'threads.settled',
+      'subscribe', 'version', 'live', 'ready', 'attachments.location.look', 'attachments.refusal', 'reading.sharing', 'threads.here', 'threads.settled',
       'reactions.recent', 'reactions.frequent', 'pictures.url', 'people.me', 'people.profile', 'people.find', 'identities.of', 'identities.look', 'joining.addressIn',
-      'ownProfile.current', 'ownProfile.load', 'ownProfile.saving', 'ownProfile.rename', 'ownProfile.setPicture', 'roomSettings.mentionsEveryone', 'search.index',
+      'ownProfile.current', 'ownProfile.load', 'ownProfile.saving', 'roomSettings.mentionsEveryone',
     ])
   })
 
