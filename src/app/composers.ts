@@ -173,6 +173,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
     clear: roomId => set(roomId, NOTHING),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
+      // Or what's written here would go there. `roomId` can be a thread's place, which begins with its room.
+      if ([mode.message, mode.replyTo].some(message => message && message.roomId !== roomId.split(' ')[0])) throw new Error('That’s about a message in another conversation.')
       const {text, mentions, mode: before, aside, waiting} = get(roomId)
       const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
       if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: waiting.filter(one => !isForThis(one))})
