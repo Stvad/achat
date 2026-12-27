@@ -16,7 +16,7 @@ export const registerApp = async ({app, open, web = 'https://github.com', api = 
   const manifest = JSON.stringify({
     name: 'achat-claude', url: `https://github.com/${REPOSITORY}`, public: false, redirect_url: `${here}/registered`,
     hook_attributes: {url: `${app}/claude/github`, active: true}, default_events: ['pull_request', 'workflow_run'],
-    default_permissions: {contents: 'write', pull_requests: 'read', actions: 'read'},
+    default_permissions: {contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'},
   }).replaceAll('&', '&amp;').replaceAll('"', '&quot;')
   const code = new Promise(done => server.on('request', (request, response) => {
     const {pathname, searchParams} = new URL(request.url, here)

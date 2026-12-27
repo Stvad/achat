@@ -96,7 +96,7 @@ To turn it off, pause the scheduled task. To change the daily limit, or to let y
 
 ## Merging with a fingerprint
 
-What needs the owner's approval is merged with a button that only their fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)), with one exception: a change to how checks and deploys run (`.github/`), or to more files than GitHub lists, needs their computer: `pnpm merge <number>`. Claude's message says which it is.
+What needs the owner's approval is merged with a button that only their fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)), with one exception: a change to something in `.github/` other than a workflow, or to more files than GitHub lists, needs their computer: `pnpm merge <number>`. Claude's message says which it is.
 
 The page is at an address of its own, which a second small Worker has. That one is put live by hand, from the main folder on the Mac: once, before the first device, and again only if `merge/host.ts` or `merge/wrangler.jsonc` changes.
 
@@ -274,7 +274,7 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
 | A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
-| The Worker | Speak as Claude, start sessions, merge | Change the rules, or a workflow |
+| The Worker | Speak as Claude, start sessions, merge, also a change to a workflow | Change the rules |
 | matrix.org | Forge any message, since the room isn't encrypted: a request, whose change still waits for the owner's fingerprint, or something that looks like Claude's | Have anything merged, unless the owner has [let their plain requests merge by themselves](decisions/0008-deploying.md#who-may-put-something-on-main) |
 | Anyone with the Worker's address | Have it look at a message again, if they know its id and it's less than a day old | Make up a message, or change one |
 

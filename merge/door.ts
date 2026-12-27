@@ -25,6 +25,8 @@ export interface View {
     files: {path: string; added: number; removed: number}[]
     /** The sensitive parts it changes. Finishes "it changes …". */
     parts: string[]
+    /** The files it changes that GitHub runs. Missing in what an older version noted. */
+    workflows?: string[]
     /** What an automatic review found in it, and what became of that. */
     review: string | null
     /** Why the button can't merge it. */

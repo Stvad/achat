@@ -136,7 +136,7 @@ describe('while the checks run', () => {
   })
 
   it.each([
-    ['only the computer can merge it', () => { world.files = [{filename: '.github/workflows/check.yml', additions: 1, deletions: 0}] }],
+    ['only the computer can merge it', () => { world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}] }],
     ['there’s no page to approve it on', () => { world.env.MERGE_PAGE = undefined }],
   ])('doesn’t ask when %s', async (_, prepare) => {
     prepare()
@@ -198,7 +198,7 @@ describe('while the checks run', () => {
   })
 
   it('says only quietly that there’s a pull request when it doesn’t ask yet', async () => {
-    world.files = [{filename: '.github/workflows/check.yml', additions: 1, deletions: 0}]
+    world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}]
     await world.openPull()
     expect(world.last()).toMatchObject({body: expect.stringContaining('There’s a pull request'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
   })
