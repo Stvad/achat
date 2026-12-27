@@ -1,7 +1,7 @@
 // Getting the keys onto a new device by comparing emoji: from Element's library, and from another achat.
 import assert from 'node:assert/strict'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {isBesideRooms, openRoom, openSettings, until} from './fixture.mjs'
+import {isBesideRooms, openRoom, openSettings, until, untilHeard} from './fixture.mjs'
 import {emojiOn, ownDevice, newDevice, seesAsVerified} from './newcomer.mjs'
 
 export const run = async world => {
@@ -32,7 +32,7 @@ export const run = async world => {
   assert.ok(!(await seesAsVerified(alice, id, first)), 'one side alone verifies nothing')
   await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
-  await until('the server to have the signature', () => seesAsVerified(alice, id, first))
+  await untilHeard(alice, 'the server to have the signature', () => seesAsVerified(alice, id, first))
   await page.getByRole('button', {name: 'Done'}).click()
   await page.getByRole('button', {name: 'Enter recovery key'}).waitFor({state: 'detached'})
   await openRoom(page, /Secret plans/)
