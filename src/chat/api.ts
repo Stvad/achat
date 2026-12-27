@@ -3,6 +3,7 @@ import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 

@@ -21,6 +21,8 @@ const {values, positionals} = parseArgs({allowPositionals: true, options: {
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const wanted = values.only?.split(',')
+const PARTS = ['busy', 'hour', 'back', 'all', 'none']
+if (wanted?.some(part => !PARTS.includes(part))) throw new Error(`--only takes some of ${PARTS.join(', ')}.`)
 
 for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
   const original = console[method]
@@ -31,6 +33,7 @@ const log = text => console.log(`measure: ${((performance.now() - started) / 100
 
 /** Always the same, because the browser keeps what it has stored by address, and the session has the server's. */
 const PORTS = {chromium: [19_000, 19_001], webkit: [19_010, 19_011]}
+const STARTS = 3
 const engineId = JSON.parse(readFileSync('engine/lock.json', 'utf8'))
 const ENGINE = String(Object.values(engineId).find(value => typeof value === 'string')).replace(/[^\w]/g, '').slice(0, 12)
 
@@ -42,6 +45,7 @@ const openWorld = async (browserName, {server, profile: kept}) => {
   const files = await serveApp(network.url)
   const appNetwork = await slowNetwork(appPort, files.url)
   const profile = mkdtempSync(join(tmpdir(), 'achat-measure-'))
+  process.once('exit', () => rmSync(profile, {recursive: true, force: true})) // some 100 MB, also after a failure
   if (kept) cpSync(kept, profile, {recursive: true})
   let context
   const launch = async () => {
@@ -107,16 +111,17 @@ const signedIn = async (browserName, account) => {
   return about
 }
 
-/** What all processes of the browser use, in MB. What they share counts for each of them. */
+/** What the page's process uses, in MB, with our engine in it. */
 const memoryOf = marker => {
-  const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,args='], {encoding: 'utf8', maxBuffer: 1e8}).split('\n').map(row => /^ *(\d+) +(\d+) +(\d+) (.*)$/.exec(row)).filter(Boolean)
+  const rows = execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,rss=,args='], {encoding: 'utf8', maxBuffer: 1e8}).split('\n').map(row => /^ *(\d+) +(\d+) +(\d+) (.*)$/.exec(row)).filter(Boolean)
   const found = new Set(rows.filter(([,,,, args]) => args.includes(marker)).map(([, pid]) => pid))
   for (let before = -1; before !== found.size;) {
     before = found.size
     for (const [, pid, parent] of rows) if (found.has(parent)) found.add(pid)
   }
   const page = rows.filter(([, pid,,, args]) => found.has(pid) && /--type=renderer|WebProcess|WebContent/.test(args))
-  return Math.round(Math.max(...page.map(([,,, kb]) => Number(kb)), 0) / 1024)
+  if (page.length === 0) throw new Error('Found no process of the page, so its memory can’t be measured here.')
+  return Math.round(Math.max(...page.map(([,,, kb]) => Number(kb))) / 1024)
 }
 
 const middle = list => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)]
@@ -169,45 +174,55 @@ const measure = async (browserName, account) => {
     await roomsShown(first, account.rooms)
     const wantedApp = /\/assets\/index-[^"]+\.js/.exec(readFileSync('dist/index.html', 'utf8'))[0]
     const runs = page => page.evaluate(() => document.querySelector('script[type=module]').getAttribute('src'))
-    while (await runs(first) !== wantedApp) {
+    for (let tries = 0; await runs(first) !== wantedApp; tries++) {
+      if (tries === 20) throw new Error('achat doesn’t change to the version in dist/.')
       await first.waitForTimeout(500)
       await first.reload()
       await roomsShown(first, account.rooms)
     }
     const speed = await first.evaluate(() => window.meters.work())
-    await world.closeBrowser()
 
-    const page = await world.launch()
-    await page.goto(`${world.app}/push/key`)
-    slowDown()
-    await page.waitForTimeout(1500)
-    note('Processor', `${(await page.evaluate(() => window.meters.work()) / speed).toFixed(1)} times slower than this computer`)
-    const before = world.network.received
-    await page.goto(world.app, {waitUntil: 'commit'})
-    await page.waitForFunction(() => window.meters.marks.rooms)
-    if (await runs(page) !== wantedApp) throw new Error('This isn’t the version in dist/.')
-    note('Opening achat: first rooms', ms(await page.evaluate(() => window.meters.marks.rooms)))
-    await roomsShown(page, account.rooms)
-    note('Opening achat: all rooms', ms(await page.evaluate(() => performance.now())))
-    note('Memory with the room list', `${memoryOf(world.profile)} MB`)
-    const open = async roomId => {
+    const open = async (page, roomId) => {
       await page.evaluate(href => { window.meters.click(href) }, link(roomId))
       await page.waitForFunction(() => window.meters.marks.messages)
       return ms(await page.evaluate(() => window.meters.marks.messages - window.meters.marks.clicked))
     }
-    note('Opening the long chat', await open(longRoom))
+    // More than once, because what the engine does meanwhile isn't always the same.
+    const starts = []
+    let [page, before] = [first, 0]
+    while (starts.length < STARTS) {
+      await speedUp()
+      await world.closeBrowser()
+      page = await world.launch()
+      await page.goto(`${world.app}/push/key`)
+      slowDown()
+      await page.waitForTimeout(1500)
+      const factor = await page.evaluate(() => window.meters.work()) / speed
+      if (factor < values.cpu / 2 || factor > values.cpu * 2) throw new Error(`The processor is ${factor.toFixed(1)} times slower, not ${values.cpu}. Were all of the browser’s processes found, and only those?`)
+      before = world.network.received
+      await page.goto(world.app, {waitUntil: 'commit'})
+      await page.waitForFunction(() => window.meters.marks.rooms)
+      if (await runs(page) !== wantedApp) throw new Error('This isn’t the version in dist/.')
+      const rooms = ms(await page.evaluate(() => window.meters.marks.rooms))
+      await roomsShown(page, account.rooms)
+      const all = ms(await page.evaluate(() => performance.now()))
+      const memory = `${memoryOf(world.profile)} MB`
+      starts.push({'Processor, times slower': factor.toFixed(1), 'Opening achat: first rooms': rooms, 'Opening achat: all rooms': all, 'Memory with the room list': memory, 'Opening the long chat right after': await open(page, longRoom)})
+    }
+    for (const what of Object.keys(starts[0])) note(what, starts.map(start => start[what]).join(', '))
     note('A key press there, just opened', await typing(page))
     note('Received until then', `${Math.round((world.network.received - before) / 1024)} kB`)
     note('Scrolling up there', await scrolling(page))
 
     if (isWanted('busy')) {
-      note('Opening the busy group', await open(busyRoom))
+      note('Opening the busy group', await open(page, busyRoom))
       const talk = (async () => {
         for (let i = 0; i < 25; i++) {
           void send(world.homeserver.url, crowd[i % crowd.length], busyRoom, {msgtype: 'm.text', body: `and ${i} more`}).catch(() => {})
           await page.waitForTimeout(200)
         }
       })()
+      talk.catch(() => {}) // when the browser is closed because of another error, that one counts
       note('A key press there, with 5 new messages a second', await typing(page, 25))
       await talk
     }
@@ -244,10 +259,11 @@ const measure = async (browserName, account) => {
       note(`Drawn then`, `${await page.evaluate(() => document.querySelectorAll('.message').length)} messages, ${await page.evaluate(() => document.querySelectorAll('*').length)} elements, ${memoryOf(world.profile)} MB`)
       await go(page, '#/')
       await page.waitForTimeout(500)
-      note(`Opening the chat again with ${messages} loaded`, await open(longRoom))
+      note(`Opening the chat again with ${messages} loaded`, await open(page, longRoom))
     }
     if (isWanted('back') && ids.length > 1000) {
-      await open(longRoom)
+      await go(page, '#/')
+      await open(page, longRoom)
       await back(200, 'Going back 200 messages')
       await speedUp()
       await back(1000)
@@ -256,7 +272,8 @@ const measure = async (browserName, account) => {
 
     if (wanted?.includes('all')) {
       await speedUp()
-      await open(longRoom)
+      await go(page, '#/')
+      await open(page, longRoom)
       await page.evaluate(() => window.meters.toStart())
       await withLoaded('all')
     }
@@ -270,7 +287,9 @@ const measure = async (browserName, account) => {
 
 const account = await largeAccount({rooms: Number(values.rooms), messages: Number(values.messages)}, what => log(`the account has its ${what}`))
 // Side by side: slowed down, neither uses all of a processor.
-const results = await Promise.all(browserNames.map(browserName => measure(browserName, account)))
+const ended = await Promise.allSettled(browserNames.map(browserName => measure(browserName, account)))
+for (const {reason} of ended) if (reason) throw reason
+const results = ended.map(({value}) => value)
 const table = [['', ...browserNames], ['---', ...browserNames.map(() => '---')], ...[...results[0].keys()].map(what => [what, ...results.map(rows => rows.get(what) ?? '')])]
 console.log(table.map(cells => `| ${cells.join(' | ')} |`).join('\n'))
 process.exit(0)
