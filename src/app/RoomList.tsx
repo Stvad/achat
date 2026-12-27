@@ -1,10 +1,11 @@
 import {memo, useLayoutEffect, useMemo, useState} from 'react'
 import type {RoomSummary} from '@/chat/api'
+import {doesApply, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
-import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
+import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
@@ -26,7 +27,8 @@ const Badge = ({room}: {room: RoomSummary}) => {
 /** Everything takes a moment to be sent. */
 const PATIENCE_MS = 5000
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
-  const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
+  const chat = useChat()
+  const hasMenu = useActionsIn(room.id, 'room').some(action => doesApply(action, {room, chat}))
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   // Someone may think it was sent, for example if the phone closed achat right then.
   const draft = useDraft(room.id).text.trim()
@@ -55,11 +57,9 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
 
 /** Not inside its row: the browser closes a dialog that moves, and rows move whenever a message arrives. */
 const RoomMenu = ({room, onClose}: {room: RoomSummary; onClose: () => void}) => {
-  const chat = useChat()
-  const items = pickActions(useFacet(roomMenuFacet), room, chat)
+  const at = {room, chat: useChat()}
   return (
-    <ActionSheet label="Room options" heading={room.name} onClose={onClose}
-      actions={items.map(item => ({id: item.id, label: item.label(room), destructive: item.destructive, run: () => item.run(room, {chat})}))} />
+    <ActionSheet label="Room options" heading={room.name} onClose={onClose} actions={menuOf(useActionsIn(room.id, 'room'), at, () => at)} />
   )
 }
 

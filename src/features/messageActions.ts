@@ -1,4 +1,4 @@
-import {actionsFacet, composerModesFacet, shortcutsFacet, type MessagePlace, type ShortcutPlace} from '@/app/extensionPoints'
+import {actionsFacet, composerModesFacet, shortcutsFacet, type Place, type ShortcutPlace} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
@@ -14,7 +14,7 @@ export const EDIT: Editing = {id: 'edit', label: 'Editing your message'}
 export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the text'}
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
-export const rewrite = ({id, label}: Editing, {message, chat, compose}: MessagePlace) => {
+export const rewrite = ({id, label}: Editing, {message, chat, compose}: Place<'message'>) => {
   const mentions = typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []
   if (chat.changes.losesFormatting(message, mentions) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
   compose({id, message, label, text: textOf(message), mentions})

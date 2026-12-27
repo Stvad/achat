@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
 import {handOut} from './handedOut'
-import {onlyByTap, onlyRoom, ACCESS, wholeOf} from './oneRoom'
+import {onlyByTap, onlyRoom, ACCESS, takeOff, type Pass} from './oneRoom'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
 const message = (roomId: string) => ({id: '1', roomId}) as Message
@@ -49,12 +49,21 @@ describe('a chat that has only one room', () => {
     expect(Object.keys(chat.people).sort()).toEqual(['inRoom', 'me', 'watch'])
   })
 
-  it('is the same object each time, and leads back to the whole one for achat’s own code', () => {
+  it('is the same object each time', () => {
     const {chat, everything} = whole()
     expect(onlyRoom(everything as unknown as ChatApi, HERE)).toBe(chat)
     expect(onlyRoom(everything as unknown as ChatApi, OTHER)).not.toBe(chat)
-    expect(wholeOf(chat)).toBe(everything)
-    expect(wholeOf(everything as unknown as ChatApi)).toBe(everything)
+  })
+
+  it('leads back to the whole one with what limited it, and only with that', () => {
+    const {chat, everything} = whole()
+    const all = everything as unknown as ChatApi
+    const [mine, other]: Pass[] = [act => act(), act => act()]
+    expect(takeOff(onlyByTap(chat, mine), mine)).toBe(all)
+    expect(takeOff(all, mine)).toBe(all)
+    const twice = onlyByTap(onlyByTap(all, other), mine)
+    expect(takeOff(twice, other)).toBe(twice)
+    expect(takeOff(takeOff(twice, mine), other)).toBe(all)
   })
 })
 
@@ -124,6 +133,5 @@ describe('what an extension may have of a chat', () => {
     const limited = onlyByTap(whole().chat, act => act())
     for (const path of functionsOf(ACCESS, 'closed')) expect(() => at(limited, path), path.join('.')).toThrow(`No extension can use chat.${path.join('.')}`)
     expect(functionsOf(ACCESS, 'closed').map(path => path[0])).toEqual(expect.arrayContaining(['ownExtensions', 'roomExtensions', 'notifications', 'verification', 'verifyPerson', 'devices', 'drafts']))
-    expect(wholeOf(limited)).not.toBe(limited)
   })
 })
