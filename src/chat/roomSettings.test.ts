@@ -139,3 +139,20 @@ it('changes one role at a time in a room, because the second would undo the firs
   expect(sent().at(-1)).toContain('@ann:x')
   expect(sent().at(-1)).not.toContain('@bad:x')
 })
+
+it.each([
+  ['read', 'nothing was changed', ({fullState}: ReturnType<typeof server>) => fullState.mockReturnValueOnce(new Promise(() => {}))],
+  ['change', 'isn’t known whether the role of ann', ({sendEvent}: ReturnType<typeof server>) => sendEvent.mockReturnValueOnce(new Promise(() => {}))],
+] as const)('says so when the server never answers the request to %s it, and goes on with the next', async (_, message, hangs) => {
+  vi.useFakeTimers()
+  const world = server({})
+  hangs(world)
+  const failed = vi.fn()
+  world.give('@ann:x', 'admin').catch(failed)
+  void world.give('@bea:x', 'admin')
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(failed, 'a slow one may take its time').not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(failed.mock.calls[0][0]).toMatchObject({message: expect.stringContaining(message) as string})
+  expect(world.content.users).toEqual({'@bea:x': 100})
+})
