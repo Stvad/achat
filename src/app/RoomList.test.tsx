@@ -85,7 +85,7 @@ describe('under a room’s name', () => {
   })
 
   it('says how many replies are new in threads instead of a message that was read, unless something waits to be sent', async () => {
-    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...books, newOnlyInThreads: 1}, {...attic, unsent: false, newOnlyInThreads: 0}], () => [])
+    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...books, newOnlyInThreads: 1}, {...attic, unsent: false, newOnlyInThreads: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
     expect(previews()).toEqual(['2 new in threads', 'Not sent: hike.mp4', 'You: see you'])
     await end()
   })
