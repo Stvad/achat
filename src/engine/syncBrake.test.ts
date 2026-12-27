@@ -691,22 +691,22 @@ describe('says that messages aren’t arriving', () => {
   }
   const quiet: Server = input => answers(isLongPoll(input) ? 30_000 : 20)(input)
 
-  it.each<[string, Parameters<typeof run>[0]]>([
-    ['refuses at once', {rooms: refuses(20), keys: quiet}],
-    ['refuses, and keys at the same moment', {rooms: refuses(20), keys: refuses(20)}],
+  it.each<[string, Parameters<typeof run>[0], seconds?: [number, number]]>([
+    ['refuses at once', {rooms: refuses(20), keys: quiet}, [25, 31]],
+    ['refuses, and keys at the same moment', {rooms: refuses(20), keys: refuses(20)}, [25, 31]],
     ['refuses after 25 s', {rooms: refuses(25_000), keys: quiet}],
     ['never answers', {rooms: refuses(Infinity), keys: quiet}],
     ['never answers, and refuses keys now and then', {rooms: refuses(Infinity), keys: refuses(16_000)}],
     ['never answers, and the engine takes 31 s to find that it’s there', {rooms: refuses(Infinity), keys: refuses(50_000), check: 31_000}],
-    ['refuses, and the engine takes 31 s to find that it’s there', {rooms: refuses(20), keys: quiet, check: 31_000}],
-    ['has each answer break off', {rooms: breaksOff, keys: quiet}],
+    ['refuses, and the engine takes 31 s to find that it’s there', {rooms: refuses(20), keys: quiet, check: 31_000}, [25, 31]],
+    ['has each answer break off', {rooms: breaksOff, keys: quiet}, [25, 36]],
     ['sends what the engine can’t read', {rooms: quiet, keys: quiet, canRead: false}],
-  ])('within a minute when the server %s, and takes it back after the next answer', async (_, given) => {
+  ])('within a minute when the server %s, and takes it back after the next answer', async (_, given, [least, most] = [40, 60]) => {
     const {said, servers, stop} = await run(given)
     await vi.advanceTimersByTimeAsync(1_800_000)
     expect(said.map(([state]) => state)).toEqual(['failing'])
-    expect(said[0][1]).toBeGreaterThan(40)
-    expect(said[0][1]).toBeLessThan(60)
+    expect(said[0][1]).toBeGreaterThanOrEqual(least)
+    expect(said[0][1]).toBeLessThan(most)
     if (given.canRead ?? true) {
       Object.assign(servers, {rooms: quiet, keys: quiet})
       await vi.advanceTimersByTimeAsync(120_000)

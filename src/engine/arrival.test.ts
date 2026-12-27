@@ -20,6 +20,24 @@ it('says after 45 seconds without an answer that nothing arrives, and again for 
   expect(told).toEqual([false, false, false])
 })
 
+it('says so after 30 seconds when the server refuses, but doesn’t begin to count again each time that it does', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  rooms.refused()
+  pass(29)
+  expect(told).toEqual([])
+  pass(1)
+  expect(told).toEqual([false])
+  rooms.arrived()
+  told.length = 0
+  for (let i = 0; i < 9; i++) {
+    expect(told).toEqual([])
+    pass(5)
+    if (i > 3) rooms.refused()
+  }
+  expect(told).toEqual([false])
+})
+
 it('says once that something arrives again, and nothing as long as it always does', () => {
   const {told, rooms} = setUp()
   rooms.asked()

@@ -47,8 +47,9 @@ const story = fc.record({
 
 /** By then a message must be here, or a person must be told. All times are while the device is awake. */
 const TOLD_MS = 120_000
-/** Nobody is told that sooner after an answer. */
+/** Nobody is told that sooner after an answer, and after one that was followed by a refusal. */
 const AT_LEAST_MS = 35_000
+const AT_LEAST_REFUSED_MS = 20_000
 /** After so long in which the server works for rooms, messages arrive soon, and nothing says that they don't. */
 const RECOVERED_MS = 120_000
 const SOON_MS = 60_000
@@ -90,6 +91,8 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   let told: SyncState = 'fine'
   /** When there was a right answer about rooms last. */
   let answeredAt = began
+  /** When one about rooms was refused last, so that nobody waits for news. */
+  let refusedAt = -Infinity
   let heard: boolean | null = null
   /** Until then the engine itself said that it's offline. */
   let offlineUntil = -Infinity
@@ -161,7 +164,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
-      if (state === 'failing' && told === 'fine' && lastRoom !== 19 && performance.now() < answeredAt + AT_LEAST_MS) wrong.add('there was an answer just now, and it says that messages donâ€™t arrive')
+      if (state === 'failing' && told === 'fine' && lastRoom !== 19 && performance.now() < answeredAt + (refusedAt < answeredAt ? AT_LEAST_MS : AT_LEAST_REFUSED_MS)) wrong.add('there was an answer just now, and it says that messages donâ€™t arrive')
       told = state
       return
     }
@@ -183,6 +186,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const {reason} = abort.signal as {reason?: unknown}
     if (reason) return reason === OPENED ? 'opened' : 'stopped'
     if (name === ROOMS && !response?.ok && heard !== false) wrong.add('the server didnâ€™t answer about rooms, and it says that it did')
+    if (name === ROOMS && !response?.ok) refusedAt = performance.now()
     if (!response?.ok) unreadable[name] = []
     if (response?.status === 400) return 'expired'
     if (!response?.ok) return 'failed'

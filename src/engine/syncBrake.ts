@@ -84,6 +84,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   })
   /** Syncing works. If it failed for a while before, the other connection needn't wait any longer. */
   const getsOn = ({tries}: Asked) => { if (tries > FREE_TRIES) waiting.forEach(end => end()) }
+  const refused = () => {
+    rooms.refused()
+    hear(false)
+  }
   /** Then it's not the engine that's stuck, and the engine itself says why nothing arrives. */
   const isAway = () => {
     rooms.beginAnew()
@@ -156,10 +160,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       clearTimeout(unanswered)
       if (isForRooms) await response.clone().arrayBuffer() // it can still break off
       asked.accepted = asked.unheard = response.ok
-      if (isForRooms && !response.ok) hear(false)
+      if (isForRooms && !response.ok) refused()
       return response
     } catch (error) {
-      if (isForRooms && !request.signal.aborted) hear(false)
+      if (isForRooms && !request.signal.aborted) refused()
       throw error
     } finally {
       clearTimeout(unanswered)
