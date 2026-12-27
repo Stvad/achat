@@ -143,6 +143,8 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await until('the switch to know', async () => await box.isEnabled() && !await box.isChecked())
   assert.equal((await ours()).enabled, false, 'also after achat has started again')
   await box.click()
+  await until('the switch to be on', () => box.isChecked())
+  assert.equal(await settings.getByRole('alert').count(), 0)
   await until('it to be on again', async () => (await ours()).enabled && (await ours()).actions.includes('notify'))
   step('a switch in Settings turns them off for all devices, and on again')
 }
