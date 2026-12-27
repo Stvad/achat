@@ -1,5 +1,6 @@
 import type {ChatApi, Doubt, Identity, Person} from './api'
 import type {ChatCore} from './core'
+import {inDiffs} from './diffs'
 import {createEverVerified} from './everVerified'
 import {follow, type Followed} from './follow'
 import {createPeople} from './people'
@@ -142,7 +143,13 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     if (event.type === 'sync_status' && event.state === 'live') {
       watched.forEach(markStale)
       void lookAgain('all')
-    } else if (event.type === 'timeline_diff' && watched.size > 0) void lookAgain('verified')
+      return
+    }
+    if (event.type !== 'timeline_diff') return
+    // Someone whom achat has never seen as verified isn't looked at in a big room, and then nothing would ask about them.
+    const why = inDiffs(event.diffs).map(({send_state: state}) => (state?.status === 'failed' ? state.blocked : null))
+    void lookAt([...new Set(why.flatMap(blocked => (blocked?.kind === 'identity_changed' ? blocked.user_ids : [])))])
+    if (watched.size > 0) void lookAgain('verified')
   }))
 
   /** Null means that it isn't known yet. */

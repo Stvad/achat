@@ -24,7 +24,9 @@ export class EngineError extends Error {
     const isUnreachable = detail.code === 'unavailable' && http?.status === null
     /** The engine goes by the status alone. A firewall, a proxy or a hotel's network says 403 too, and knows nothing about Matrix. */
     const isFromElsewhere = !!http && http.errcode === null && (detail.code === 'denied' || detail.code === 'not_found')
-    super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
+    super(isUnreachable ? 'There’s no connection to the server.'
+      : detail.code === 'identity_changed' ? 'Someone here has a new identity since you verified them, so nothing was sent.'
+        : `${method}: ${frames || detail.code || reason}`)
     this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
     this.errcode = http?.errcode ?? null
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null

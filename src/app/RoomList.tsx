@@ -35,7 +35,8 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
   const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
-  const waits = useLasting(room.unsent, PATIENCE_MS)
+  // Also one that was refused: the next one counts as that for a moment, though it gets through.
+  const isLate = useLasting(room.unsent !== null, PATIENCE_MS)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -46,7 +47,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : isLate ? <><b>{room.unsent === 'failed' ? 'Not sent:' : 'Not sent yet:'}</b> {room.preview}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}

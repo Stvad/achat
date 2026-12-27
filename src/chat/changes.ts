@@ -9,7 +9,7 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
+export const createChanges = ({engine, item}: ChatCore, {begin, mayWrite}: Pick<NewestEdits, 'begin'> & Pick<ChatApi['identities'], 'mayWrite'>): ChatApi['changes'] => {
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
     const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
@@ -84,7 +84,9 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     },
     canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {
-      await messages.redact({room_id: message.roomId, event_id: eventIdOf(message)})
+      const which = {room_id: message.roomId, event_id: eventIdOf(message)}
+      // In the queue it would wait behind what's held back until somebody has decided, and look as if it was done.
+      await (mayWrite(message.roomId) ? messages.redact(which) : messages.sendRedaction(which))
     },
   }
 }

@@ -21,3 +21,6 @@ export const applyDiffs = <T>(list: T[], diffs: readonly VectorDiff<T>[]): void 
 
 /** Whether the list starts over, as after a gap in syncing. */
 export const startsOver = (diffs: readonly VectorDiff<unknown>[]) => diffs.some(({op}) => op === 'clear' || op === 'reset')
+
+/** What came or changed. */
+export const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])

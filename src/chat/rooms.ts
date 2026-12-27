@@ -48,7 +48,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   lowPriority: room.tags.includes('low_priority'),
   lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
   preview: room.latest_event ? toPreview(room.latest_event) : '',
-  unsent: room.latest_event?.sending === true,
+  unsent: room.latest_event?.failed ? 'failed' : room.latest_event?.sending ? 'waits' : null,
 })
 
 export const createMarks = ({engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({

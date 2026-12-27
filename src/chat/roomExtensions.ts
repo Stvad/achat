@@ -1,6 +1,7 @@
 import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
+import {inDiffs} from './diffs'
 import {createPeople} from './people'
 import {trustIssueOfSource} from './trust'
 
@@ -24,7 +25,6 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
   return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
 
-const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])
 const hasPointer = (diffs: readonly VectorDiff<TimelineItemView>[]) =>
   inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === POINTER)
 
@@ -121,7 +121,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       refresh(roomId)
     },
     load: async (roomId, {eventId, addedBy}) => {
-      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
       const source = content?.[FIELD]?.source
       if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')

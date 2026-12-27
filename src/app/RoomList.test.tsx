@@ -44,7 +44,7 @@ it.each([
 it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  const rooms = [{...room('Attic', 3), preview: 'You: see you', unsent: true}, {...room('Books', 2), preview: 'Bea: hi', unsent: false}, {...room('Cellar', 1), preview: 'Bea: hi', unsent: false}]
+  const rooms = [{...room('Attic', 3), preview: 'You: see you', unsent: 'waits'}, {...room('Books', 2), preview: 'Bea: hi', unsent: null}, {...room('Cellar', 1), preview: 'Bea: hi', unsent: null}, {...room('Den', 0), preview: 'You: bye', unsent: 'failed'}]
   const chat = {
     subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === '!Books:x' ? [{body: 'hike.mp4'}, {body: 'and more'}] : [])},
     drafts: createDevice().reopen(),
@@ -53,9 +53,9 @@ it('says that something wasn’t sent, and what waits only once that takes a whi
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
   const previews = () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent)
-  expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+  expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'You: bye'])
   await act(async () => void vi.advanceTimersByTime(6000))
-  expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+  expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'Not sent: You: bye'])
   await act(async () => root.unmount())
   vi.useRealTimers()
   vi.unstubAllGlobals()

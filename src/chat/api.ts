@@ -41,8 +41,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
-  unsent: boolean
+  /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
+  unsent: 'waits' | 'failed' | null
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'

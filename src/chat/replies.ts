@@ -148,7 +148,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
 
   const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
-    const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
+    const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: false})
     const found = await fetch(eventId)
     const said = readSource(found.source)
     if (!said) return {original: GONE, editId: null}
