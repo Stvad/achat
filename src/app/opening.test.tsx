@@ -1,13 +1,14 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
+import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
-let isHeldUp: boolean
+let [isHeldUp, isBehind]: boolean[] = []
 const firstUnread = vi.fn(() => search.promise)
-const chat = {reading: {firstUnread: () => firstUnread(), missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp}}
+const asked = vi.fn((): Promise<boolean> | null => missed && missed.promise)
+const chat = {reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
@@ -40,7 +41,7 @@ beforeEach(async () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.className === 'unread-line' ? new DOMRect(0, -above, 300, 30) : new DOMRect(0, 0, 300, 600)
   })
-  isHeldUp = false
+  isHeldUp = isBehind = false
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -50,6 +51,7 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  asked.mockReset()
 })
 
 it('waits for the first unread message and goes there', async () => {
@@ -284,6 +286,26 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true)
   })
 
+  it('asks again only after a while when a thread doesn’t open, and nothing counts as read until it does', async () => {
+    isBehind = true
+    let asks = 0
+    asked.mockImplementation(() => (asks++ < 50 ? Promise.reject(new Error('it didn’t open')) : new Promise(() => {})))
+    await draw()
+    await find(null)
+    asks = 0
+    for (let seconds = 0; seconds < 3 * ASK_AGAIN_MS / 1000 + 1; seconds++) await pass(1000)
+    expect(asks).toBe(3)
+    isOpen(false)
+    // Something else has opened it meanwhile, and it's whole.
+    isBehind = false
+    search = Promise.withResolvers()
+    await draw()
+    isOpen(false)
+    await pass(ASK_AGAIN_MS)
+    await find('$new')
+    isOpen(true, '$new')
+  })
+
   it('shows nothing for no longer than usual when it arrives while still searching', async () => {
     await draw()
     await pass(PATIENCE_MS - 100)
@@ -314,5 +336,107 @@ describe('when what was missed hasn’t arrived yet', () => {
     await pass(60_000)
     await act(async () => opening.vouch())
     isOpen(false)
+  })
+})
+
+describe('when a thread falls behind while it’s open', () => {
+  const fallBehind = async () => {
+    isBehind = true
+    missed = Promise.withResolvers()
+    await draw()
+  }
+  const catchUp = (any: boolean, first: string | null) => act(async () => {
+    search = Promise.withResolvers()
+    isBehind = false
+    missed!.resolve(any)
+    search.resolve(first)
+  })
+
+  it('takes nothing for read meanwhile, and then goes to what was missing', async () => {
+    await draw()
+    await find(null)
+    isOpen(true)
+    await fallBehind()
+    await act(async () => opening.vouch())
+    isOpen(false)
+    await catchUp(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('takes the line it had for no proof while it searches again: what was missing can be above that', async () => {
+    await draw()
+    await find('$old')
+    isOpen(true, '$old')
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    above = -200 // in view
+    await fallBehind()
+    search = Promise.withResolvers()
+    await act(async () => {
+      isBehind = false
+      missed!.resolve(true)
+    })
+    await draw()
+    isOpen(false, '$old')
+    above = 500
+    atBottom.current = false
+    await find('$new')
+    isOpen(false, '$new')
+  })
+
+  it.each([['goes on to what came in above', -60, true], ['stays where a screen reader has gone', -200, false]])('%s, from the line it had', async (_, where, goes) => {
+    await draw()
+    await find('$old')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, where]
+    await fallBehind()
+    await catchUp(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('leaves somebody alone who has been doing something since long before', async () => {
+    await draw()
+    await find('$old')
+    await act(async () => void dispatchEvent(new Event('wheel')))
+    goTo.mockClear()
+    above = 500
+    await fallBehind()
+    await catchUp(true, '$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
+  it('gives the same `clear` and `vouch` all along, or what follows from them would happen again', async () => {
+    await draw()
+    await find(null)
+    const {clear, vouch, doubt} = opening
+    await fallBehind()
+    expect([opening.clear, opening.vouch, opening.doubt]).toEqual([clear, vouch, doubt])
+    await catchUp(true, '$new')
+    expect([opening.clear, opening.vouch, opening.doubt]).toEqual([clear, vouch, doubt])
+  })
+
+  it('goes on as before when nothing was missing', async () => {
+    await draw()
+    await find(null)
+    await fallBehind()
+    await catchUp(false, '$later')
+    await draw()
+    isOpen(true)
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
+  it('isn’t stuck when it hears late that nothing is missing any more', async () => {
+    await draw()
+    await find(null)
+    await fallBehind()
+    await act(async () => { // `isBehind` changes only with the next notice
+      missed!.resolve(false)
+      missed = null
+    })
+    isBehind = false
+    await draw()
+    isOpen(true)
   })
 })

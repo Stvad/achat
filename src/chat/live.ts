@@ -50,7 +50,7 @@ export const createLive = (core: ChatCore) => {
     isLive,
     /** For `ChatApi['reading']['missed']`. */
     missedIn: (room: Timeline): Promise<boolean> | null => {
-      if (isLive()) return null
+      if (isLive()) return room.isBehind ? room.whole() : null
       const newest = () => room.items.findLast(({event_id, is_own}) => event_id !== null && !is_own)?.event_id
       return (async () => {
         await room.opened
@@ -61,7 +61,7 @@ export const createLive = (core: ChatCore) => {
           // Other things change too, such as who has read something.
           while (newest() === before && left(ARRIVES_MS)) await room.changesWithin(left(ARRIVES_MS))
           while (left(LONGEST_MS) && await room.changesWithin(QUIET_MS));
-          if (since === answered) return newest() !== before
+          if (since === answered) return await room.whole() || newest() !== before
         }
       })()
     },

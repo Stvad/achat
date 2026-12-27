@@ -37,15 +37,17 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   })
   await openThread()
   await until('it to be asked again', () => refusals > 1)
-  await onScreen(row(`missed ${MISSED - 1}.`))
+  const line = thread.locator('.unread-line')
+  await row(`missed ${MISSED - 1}.`).waitFor()
+  await onScreen(line) // at the first of those that are here
   await shot('refused')
   isBusy = false
   await row('read before').waitFor({state: 'attached'})
   assert.equal(await page.evaluate(() => window.gaveUp), false, 'it must ask again by itself, not give up')
   await onScreen(row('missed 0.'))
-  await onScreen(thread.locator('.unread-line'))
+  await onScreen(line)
   await shot('loaded')
-  step('a thread shows its newest reply while the server is busy, and then goes to the first unread one')
+  step('a thread shows what’s here while the server is busy, and then goes to the first unread reply')
 
   await page.goto(`${app}/#/`)
   await openRoom(page, /Long read/)
