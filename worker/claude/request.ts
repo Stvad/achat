@@ -1,4 +1,5 @@
 // Reading what people write in the group chat. All of it is untrusted.
+import {BLOCK_OF_CODE} from '../../shared/markdown'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
 export const MAX_TEXT = 8000
@@ -25,9 +26,20 @@ export const isVoice = ({type, original}: MatrixEvent): boolean =>
 export const markSpoken = (event: MatrixEvent, text: string) => (text && isVoice(event) ? `(transcript) ${text}` : text)
 
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
-export const textOf = (content: Fields): string => {
+export const textOf = (content: Fields): string => wholeTextOf(content).slice(0, MAX_TEXT)
+const wholeTextOf = (content: Fields): string => {
   const text = withoutInvisible(shownBody(content))
-  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
+  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim()
+}
+const MARKS_OF_BLOCKS = /^[ \t]*`{3}/gm
+/** With thousands that nothing closes, looking for their ends would take seconds, and anybody can send that. */
+const MOST_MARKS = 100
+/** The same without what achat shows as blocks of code. That isn't said to anybody, such as an extension that somebody shares. The rest
+ *  stays where it is, so that what's cut off is the same. */
+const wordsOf = (content: Fields): string => {
+  const text = wholeTextOf(content)
+  const isTooMuch = (text.match(MARKS_OF_BLOCKS)?.length ?? 0) > MOST_MARKS
+  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, code => ' '.repeat(code.length))).slice(0, MAX_TEXT)
 }
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
@@ -41,7 +53,7 @@ const linksTo = (html: unknown, userId: string) => {
 
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
  *  the person there whose message is being answered, so "thanks!" would start a session. */
-const addresses = (content: Fields, claude: string) => TYPED.test(textOf(content)) || linksTo(content.formatted_body, claude)
+const addresses = (content: Fields, claude: string) => (TYPED.test(textOf(content)) && TYPED.test(wordsOf(content))) || linksTo(content.formatted_body, claude)
 
 const ENTITIES: Record<string, string> = {lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' '}
 const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(\w+));/gi, (all, decimal, hex, name) => {

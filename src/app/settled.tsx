@@ -45,5 +45,22 @@ export const useSettled = <Holder extends HTMLElement>() => ({
   },
 })
 
+const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu', 'click'] as const
+/** Nobody hits the same point twice. Farther off it's a tap on something else, however soon. */
+const NEAR_PX = 40
+/** After a tap on something that goes away, or leads elsewhere: whatever lies there then doesn't get the second half of a double tap. */
+export const dropSecondTap = ({timeStamp, clientX, clientY}: Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>) => {
+  const drop = (event: PointerEvent | globalThis.MouseEvent) => {
+    const since = event.timeStamp - timeStamp
+    const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
+    if (!isNear || since <= 0 || since >= SECOND_TAP_MS) return
+    event.stopImmediatePropagation()
+    if (event.type === 'click') event.preventDefault() // or a link would still lead away
+  }
+  TAPS.forEach(name => addEventListener(name, drop, true))
+  // Later than it has to be: a slow device gets to a tap late.
+  setTimeout(() => TAPS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
+}
+
 /** The same around things that each decide for themselves whether they show, without a box of its own. */
 export const Settled = ({children}: {children: ReactNode}) => <div className="settled" {...useSettled<HTMLDivElement>()}>{children}</div>

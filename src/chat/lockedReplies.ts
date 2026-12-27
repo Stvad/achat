@@ -12,7 +12,8 @@ const threadInSource = (source: string): string | null => {
   return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id || null : null
 }
 
-const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
+/** It can work later. */
+export const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
 
 export const askForThread = async (engine: Engine, roomId: string, eventId: string) =>
   threadInSource((await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})).source)
