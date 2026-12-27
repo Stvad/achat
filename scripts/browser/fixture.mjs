@@ -307,8 +307,12 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
+  // And a picture that's drawn while the page is being left is no picture for WebKit any more, but a "ping", which counts as a connection.
+  const tooLate = new Set()
+  page.on('request', request => { if (request.resourceType() === 'ping' && request.url().startsWith('blob:')) tooLate.add(request.url()) })
+  const isTooLate = message => [...tooLate].some(url => message.text().includes(url) || message.location().url === url)
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
-    && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
+    && !message.text().includes('/localhost/.well-known/') && !isTooLate(message) && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
