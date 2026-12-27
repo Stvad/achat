@@ -15,6 +15,7 @@ const Tap = () => {
 }
 let page: HTMLElement
 let answer: () => Promise<readonly ComposerSuggestion[]>
+let find: typeof answer
 const PARTY: ComposerSuggestion = {id: 'party', label: 'Party', text: 'PARTY'}
 const box = () => page.querySelector('textarea')!
 const options = () => [...page.querySelectorAll('[role=option]')].map(({textContent}) => textContent!.trim())
@@ -24,7 +25,8 @@ beforeEach(async () => {
   answer = async () => [{...PARTY, atOnce: true}]
   const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
   const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
-  const people = composerSuggestersFacet.of({id: 'people', trigger: /@$/, suggest: async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))})
+  find = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
+  const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: () => find()})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([party, people])}><Tap /><Composer roomId="a" /></AppProvider>))
@@ -50,6 +52,7 @@ const change = async (...written: Parameters<typeof input>) => {
   await input(...written)
   await act(later)
 }
+const tap = (name: string) => act(async () => [...page.querySelectorAll<HTMLElement>('[role=option]')].find(option => option.textContent!.trim() === name)!.click())
 /** Whether something was done with it, so that the browser and the shortcuts leave it alone. */
 const press = async (key: string, held: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...held})
@@ -192,6 +195,26 @@ it('leaves Shift and Enter to a new line also while it looks for others', async 
   expect(options()).toHaveLength(3)
   expect(await press('Enter', {shiftKey: true})).toBe(false)
   expect(await press('Enter')).toBe(true)
+})
+
+it.each([
+  ['more letters', 'hey @b', 'hey @bo'], ['fewer', 'hey @bo', 'hey @b'], ['one that doesn’t fit', 'hey @b', 'hey @bx'],
+])('puts in the one that was tapped also while it looks for others, after %s', async (_, before, now) => {
+  await change(before, ' z')
+  find = () => new Promise(() => {})
+  await input(now, ' z')
+  await tap('Bob')
+  expect(box().value).toBe('hey @Bob  z')
+  expect(box().selectionStart).toBe('hey @Bob '.length)
+  expect(options()).toEqual([])
+})
+
+it('puts in nothing that was tapped once somebody has begun another name', async () => {
+  await change('hey @b')
+  find = () => new Promise(() => {})
+  await input('hey @b @x')
+  await tap('Bob')
+  expect(box().value).toBe('hey @b @x')
 })
 
 it('keeps the marked one in sight', async () => {
