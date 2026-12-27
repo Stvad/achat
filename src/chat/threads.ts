@@ -1,7 +1,9 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Drafts, Message, ThreadEnd, ThreadPage, ThreadSummary} from './api'
 import type {ChatCore} from './core'
-import {didFail, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {didFail, isLocked, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {ANSWER_MS, askForThread} from './lockedReplies'
+import {inTime} from './people'
 import type {ThreadNews} from './threadNews'
 import {possibleTime} from './time'
 import {placeOf} from './timeline'
@@ -65,13 +67,6 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
   return threads
 }
 
-/** The thread an event says it's in. Its sender wrote it, so nothing about its shape is certain. */
-export const threadInSource = (source: string): string | null => {
-  const {content} = JSON.parse(source) as {content?: {'m.relates_to'?: {rel_type?: unknown; event_id?: unknown} | null} | null}
-  const relation = content?.['m.relates_to']
-  return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id : null
-}
-
 /** Enough for a line on a wide screen. */
 const END_CHARS = 200
 const toEnd = ({senderName, mine, kind, body, caption, trustIssue, attachment}: OwnMessage): ThreadEnd =>
@@ -98,9 +93,6 @@ export const summarizeThreads = (items: readonly TimelineItemView[], read: (item
   }))
 }
 
-/** Someone waits for it with nothing to look at. */
-const ANSWER_MS = 3000
-
 /** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included. */
 export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, markRead}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
@@ -121,9 +113,8 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
   return {
     of: async (roomId, eventId) => {
       const loaded = itemsIn(roomId).find(({event_id}) => event_id === eventId)
-      if (loaded) return repliesTo(loaded)
-      const asked = timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}).then(({source}) => threadInSource(source)).catch(() => null)
-      return Promise.race([asked, new Promise<null>(resolve => setTimeout(resolve, ANSWER_MS, null))])
+      if (loaded && !isLocked(loaded)) return repliesTo(loaded)
+      return inTime(askForThread(engine, roomId, eventId), null, ANSWER_MS)
     },
     unread: (roomId, threadId) => (threadId === undefined ? news.inRoom(roomId) : news.of(roomId, threadId)).unread,
     settled: news.settled,
