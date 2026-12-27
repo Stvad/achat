@@ -1,3 +1,4 @@
+import {useAction, usePlaceOf} from '@/app/actions'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import {panelHref} from '@/app/route'
@@ -101,7 +102,7 @@ let cancelledAt = -Infinity
 
 /** Under your own file while it's on its way. */
 export const Upload = ({message}: {message: Message}) => {
-  const chat = useChat()
+  const drop = useAction('message', 'drop', usePlaceOf(message))
   const [error, setError] = useState('')
   const {attachment, status} = message
   if (!attachment || !message.mine || (status !== 'sending' && status !== 'waiting')) return null
@@ -109,11 +110,11 @@ export const Upload = ({message}: {message: Message}) => {
   return (
     <span className="upload">
       <progress max={1} value={share} aria-label="Uploading" />
-      <button className="chip" onClick={({timeStamp}) => {
+      {drop && <button className="chip" onClick={({timeStamp}) => {
         if (timeStamp - cancelledAt < SECOND_TAP_MS) return
         cancelledAt = timeStamp
-        chat.outbox.drop(message).catch((e: Error) => setError(e.message))
-      }}>Cancel</button>
+        drop().catch((e: Error) => setError(e.message))
+      }}>Cancel</button>}
       {error && <span className="error" role="alert">{error}</span>}
     </span>
   )

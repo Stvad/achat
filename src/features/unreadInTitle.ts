@@ -1,5 +1,6 @@
 import {backgroundFacet} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
+import {unreadIn} from './unread'
 
 /** A message in the conversation that's open counts as unread for a moment. The tab mustn't blink for that. */
 const LASTS_MS = 2000
@@ -9,7 +10,7 @@ export const showUnreadInTitle = (chat: Pick<ChatApi, 'rooms' | 'subscribe'>): (
   const name = document.title
   let shown = 0
   let more: ReturnType<typeof setTimeout> | undefined
-  const count = () => chat.rooms().reduce((total, room) => total + room.unread, 0)
+  const count = () => unreadIn(chat.rooms())
   const show = () => {
     shown = count()
     document.title = shown > 0 ? `(${shown}) ${name}` : name
