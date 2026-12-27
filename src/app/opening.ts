@@ -1,11 +1,13 @@
 import {useCallback, useEffect, useLayoutEffect, useState, type RefObject} from 'react'
 import {useChat, useChatData} from './context'
-import type {useSteadyScroll} from './steadyScroll'
+import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
 export const PATIENCE_MS = 4000
 /** For a message to be drawn, once it's loaded. */
 export const LANDING_MS = 1000
+/** When a thread couldn’t be opened. */
+export const ASK_AGAIN_MS = 5000
 
 interface Opening {
   /** Once true it stays so, or the conversation would vanish in front of somebody. */
@@ -14,9 +16,9 @@ interface Opening {
   unreadFrom: string | null
   /** Whether everything above what's on screen is known to have been read. */
   sure: boolean
-  /** Whether the view is still to go to the first unread message, is where it should be, or stays because
-   *  the person has done something. */
-  view: 'ahead' | 'there' | 'theirs'
+  /** Whether the view is still to go to the first unread message (`onward`: from the line it had), is where it
+   *  should be, or stays because the person has done something. */
+  view: 'ahead' | 'onward' | 'there' | 'theirs'
 }
 const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, sure: false, view: 'there'}
 const DONE: Opening = {showing: true, searching: false, unreadFrom: null, sure: true, view: 'theirs'}
@@ -26,6 +28,12 @@ const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const
 const isInView = (row: Element, scroller: Element) => {
   const [{top, bottom}, frame] = [row.getBoundingClientRect(), scroller.getBoundingClientRect()]
   return top >= frame.top && bottom <= frame.bottom
+}
+
+/** The view still stands where it was sent. */
+const isAtLine = (scroller: Element) => {
+  const line = scroller.querySelector('.unread-line')
+  return !!line && Math.abs(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - TOP_GAP_PX) < 2
 }
 
 /**
@@ -42,14 +50,26 @@ const isInView = (row: Element, scroller: Element) => {
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
   {goTo, atBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'atBottom'>, {jumping, failed}: {jumping: boolean; failed: boolean}) => {
   const chat = useChat()
-  const [missed] = useState(() => chat.reading.missed(roomId))
+  const [missed, setMissed] = useState(() => chat.reading.missed(roomId))
   const [behind, setBehind] = useState(missed !== null)
+  // A thread can also fall behind while it's open.
+  const isBehind = useChatData(c => c.history.isBehind(roomId), [roomId])
+  useEffect(() => {
+    const more = isBehind && !behind ? chat.reading.missed(roomId) : null
+    if (!more) return
+    setMissed(more)
+    setBehind(true)
+  }, [chat, roomId, isBehind, behind])
   const [{showing, searching, unreadFrom, sure, view}, setOpening] = useState(jumping ? DONE : SEARCHING)
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
 
   useEffect(() => {
     let stale = false
-    missed?.catch(() => true).then(arrived => {
+    missed?.catch(async () => {
+      // A thread that didn't open is still behind, so what follows would ask again at once.
+      if (chat.history.isBehind(roomId)) await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
+      return true
+    }).then(arrived => {
       if (stale) return
       setBehind(false)
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
@@ -57,7 +77,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       if (arrived) change({searching: true, sure: false})
     })
     return () => { stale = true }
-  }, [missed, change])
+  }, [chat, roomId, missed, change])
 
   useEffect(() => {
     if (!searching) return
@@ -65,11 +85,15 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     chat.reading.firstUnread(roomId).then(id => {
       if (stale) return
       if (id === null) change({showing: true, searching: false, unreadFrom: null, sure: true})
-      else setOpening(now => ({...now, searching: false, unreadFrom: id, view: now.view === 'theirs' ? 'theirs' : 'ahead'}))
+      else {
+        const atLine = isAtLine(scroller.current!)
+        setOpening(now => ({...now, searching: false, unreadFrom: id,
+          view: now.view === 'theirs' ? 'theirs' : atLine && now.unreadFrom !== id ? 'onward' : 'ahead'}))
+      }
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }
     // Also again if it isn't done when the news has come: it began with what had been read before.
-  }, [chat, roomId, searching, behind, change])
+  }, [chat, roomId, scroller, searching, behind, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)
@@ -87,7 +111,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [forJump, jumping, failed])
 
   // Anywhere on the page: they may be writing, or following a quote from the thread beside it.
-  const mayGo = view === 'ahead' || (view === 'there' && (searching || behind))
+  const mayGo = view !== 'theirs' // also once it's there: a thread can fall behind later
   useEffect(() => {
     if (!showing || !mayGo) return
     const stay = () => change({view: 'theirs'})
@@ -98,21 +122,22 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useLayoutEffect(() => {
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
     if (!row) return
-    if (view === 'ahead' && (atBottom.current || !showing)) {
+    if (view === 'onward' || (view === 'ahead' && (atBottom.current || !showing))) {
       goTo(row, 'top')
       return change({showing: true, sure: true, view: 'there'})
     }
     if (view === 'ahead') change({view: 'there'}) // at the line already, or moved without a touch, as by a screen reader
-    if (!sure && isInView(row, scroller.current!)) change({sure: true})
-  }, [scroller, unreadFrom, sure, view, showing, messages, goTo, atBottom, change])
+    // Not while it searches again: what was missing in a thread can be above the line it had.
+    if (!sure && !searching && isInView(row, scroller.current!)) change({sure: true})
+  }, [scroller, unreadFrom, sure, searching, view, showing, messages, goTo, atBottom, change])
   useEffect(() => {
-    if (!unreadFrom || view !== 'ahead') return
+    if (!unreadFrom || (view !== 'ahead' && view !== 'onward')) return
     const timer = setTimeout(() => change({showing: true, view: 'there'}), LANDING_MS) // It was deleted just then.
     return () => clearTimeout(timer)
   }, [unreadFrom, view, change])
 
   return {
-    showing, unreadFrom, ahead: view === 'ahead', sure: sure && !behind,
+    showing, unreadFrom, ahead: view === 'ahead', sure: sure && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => (now.sure || !now.showing ? now : {...now, sure: true})), []),
     clear: useCallback(() => setOpening(DONE), []),
