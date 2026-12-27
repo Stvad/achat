@@ -142,7 +142,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const older = Promise.withResolvers()
   gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => older.promise} : undefined)
   await page.context().setOffline(false)
-  await row(/Secret plans/).getByText(/(1 new|New) in threads/).waitFor() // rather than the last step, and never how many steps there are
+  await row(/Secret plans/).getByText(/^(1 new|New) in threads$/).waitFor() // rather than the last step, and never how many steps there are
   gate.meddle = null
   older.resolve()
   await row(/Secret plans/).getByText('said while you were away').waitFor()
