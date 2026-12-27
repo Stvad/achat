@@ -28,7 +28,7 @@ const chat = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version,
+  version: () => version, identities: {others: () => null},
   messages: () => messages,
   room: () => null,
   replaced: {before: () => null},

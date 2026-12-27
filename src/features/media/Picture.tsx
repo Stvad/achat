@@ -8,7 +8,7 @@ import {usePlayer} from '../voice/usePlayer'
 import {formatDuration, formatSize} from '../format'
 import {frameOf} from './frame'
 import {SaveFile} from './SaveFile'
-import {pictureId} from './Viewer'
+import {altOf, pictureId} from './Viewer'
 import {useNearView} from '../useNearView'
 import {useBlobUrl} from './useBlobUrl'
 
@@ -48,7 +48,7 @@ const Frame = ({message, preview: {ref, url}, size, children, onError}: {
 }) => (
   <span ref={ref} className={size ? 'frame sized' : 'frame'} style={size ? {width: size.width, aspectRatio: `${size.width} / ${size.height}`} : undefined}>
     <Blur message={message} />
-    {url && <img src={url} alt={message.caption ?? message.body} draggable={false} onError={onError} />}
+    {url && <img src={url} alt={altOf(message)} draggable={false} onError={onError} />}
     {children}
   </span>
 )
