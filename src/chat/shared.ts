@@ -95,7 +95,7 @@ export const createShared = ({engine, rooms}: ChatCore): Shared => {
       const {roomId, eventId} = item
       if (rooms().find(({room_id}) => room_id === roomId)?.encrypted === false) return null
       // The engine says how it was encrypted only together with the original.
-      return inTime(rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}))
+      return inTime(rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}))
         .then(found => (found.encrypted && !isOf(found.source, item) ? UNCHECKED : trustIssueOfSource(found))).catch(() => UNCHECKED)
     },
   }

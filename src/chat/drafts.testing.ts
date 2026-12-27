@@ -5,15 +5,18 @@ export const createDevice = () => {
   const texts = new Map<string, string>()
   const files = new Map<string, KeptFile & {part: string}>()
   const dropped = new Set<string>()
+  /** The places of those that are too large to keep. */
+  const held = new Map<string, string>()
   let [count, isFull, whileFailing] = [0, false, () => {}]
   let places: ReadonlySet<string> = new Set()
   const listeners = new Set<() => void>()
   const changed = () => {
-    places = new Set([...files.values()].map(({place}) => place))
+    places = new Set([...[...files.values()].map(({place}) => place), ...held.values()])
     listeners.forEach(listener => listener())
   }
   const reopen = (): Drafts => {
     const made = new Set<number>()
+    held.clear()
     return {
       saved: part => new Map([...texts].flatMap(([key, value]) => {
         const [itsPart, place] = JSON.parse(key) as [string, string]
@@ -44,9 +47,14 @@ export const createDevice = () => {
           changed()
           return true
         },
+        hold: (part, place, id) => {
+          held.set(JSON.stringify([part, place, id]), place)
+          changed()
+        },
         drop: async (part, place, id) => {
           const key = JSON.stringify([part, place, id])
           dropped.add(key)
+          held.delete(key)
           files.delete(key)
           changed()
         },

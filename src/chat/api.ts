@@ -47,12 +47,14 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
-  unsent: boolean
+  /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
+  unsent: 'waits' | 'failed' | null
   /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
   replaced: boolean
   /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
   leftBehind: boolean
+  /** Something you wrote only got there once it was closed (`ChatApi.replaced.tooLate`). */
+  sentTooLate: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -568,7 +570,8 @@ export interface ChatApi {
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
-     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should. */
+     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should.
+     *  In a closed room, also what's held back because of a changed identity. */
     failed(roomId: string): readonly Message[]
     /** What was typed for such a change, to go on with it. Null for anything else. */
     refusedText(message: Message): OutgoingText | null
@@ -757,6 +760,12 @@ export interface ChatApi {
     by(roomId: string): Replacement | null
     /** The room that goes on in this one: both say so, and you're in both. */
     before(roomId: string): string | null
+    /** What you wrote that only got there once it was closed, because it waited for a connection. The oldest first. Maybe nobody
+     *  reads it. The server takes it from an admin, and from everyone if only the closing was sent. Only of the last week, and
+     *  nothing for a room that wasn't opened lately. */
+    tooLate(roomId: string): readonly Message[]
+    /** Doesn't tell of this one again, nor of those before it, on any of your devices. */
+    settle(message: Message): void
   }
   /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
   ownProfile: {

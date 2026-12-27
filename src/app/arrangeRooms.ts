@@ -10,7 +10,7 @@ const placeOf = (room: RoomSummary) => (room.invited ? 0 : room.favourite ? 1 : 
 /** Without rooms that are only there for their old messages. A search and the room that each goes on in still lead to them.
  *  One where something is new stays, and one that `keeps` something of this person's, such as a draft. */
 export const withoutLeftBehind = (rooms: readonly RoomSummary[], keeps: (room: RoomSummary) => boolean): readonly RoomSummary[] =>
-  rooms.filter(room => !room.leftBehind || room.unread > 0 || room.mentions > 0 || room.quietNews || room.markedUnread || room.unsent || keeps(room))
+  rooms.filter(room => !room.leftBehind || room.unread > 0 || room.mentions > 0 || room.quietNews || room.markedUnread || room.unsent || room.sentTooLate || keeps(room))
 
 /** What's worth going to: under "Unread", and for the keys to the next one. Whoever turned a group off doesn't want to hear of it at all. */
 export const hasNews = (room: RoomSummary) => room.invited || notifies(room) || (room.quietNews && room.notify !== 'none')

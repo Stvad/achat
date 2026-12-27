@@ -8,9 +8,10 @@ const room = (over: object = {}) => toRoom({
   counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0, ...over,
 } as unknown as RoomListItemView)
 const counts = (over: object) => ({unread: 0, notifying: 0, highlight: 0, marked: false, ...over})
-it('knows that the newest message there is still on its way', () => {
-  const newest = {own: true, kind: 'text', body: 'hi', timestamp: 5}
-  expect([room({latest_event: {...newest, sending: true}}).unsent, room({latest_event: {...newest, sending: false}}).unsent, room().unsent]).toEqual([true, false, false])
+it('knows whether the newest message there is still on its way, or won’t be sent', () => {
+  const newest = {own: true, kind: 'text', body: 'hi', timestamp: 5, sending: false, failed: false}
+  const unsent = (over: object) => room({latest_event: {...newest, ...over}}).unsent
+  expect([unsent({sending: true}), unsent({failed: true}), unsent({}), room().unsent]).toEqual(['waits', 'failed', null, null])
 })
 
 const latest = (over: object) => room({latest_event: {sender: '@b:x', own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 5, ...over}}).preview

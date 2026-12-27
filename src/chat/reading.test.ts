@@ -154,6 +154,46 @@ describe('telling the server how far threads were read', () => {
     expect(markRead).toHaveBeenCalledTimes(3)
   })
 
+  it('tells what was read in private once nothing is shared again', async () => {
+    const {share, markRead, read, again} = setUp()
+    await share({reading: false})
+    markRead.mockImplementationOnce(refuse('unavailable'))
+    await read()
+    await share({reading: true})
+    await again()
+    await share({reading: false})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(2)
+  })
+
+  it('doesn’t give up what was read in private while it can’t be told anyway', async () => {
+    const {share, markRead, setReadReceipts, read, again} = setUp()
+    await share({reading: false})
+    markRead.mockImplementationOnce(refuse('unavailable'))
+    await read()
+    setReadReceipts.mockRejectedValue(new Error('it failed'))
+    await share({reading: true}).catch(() => {})
+    for (let i = 0; i < 10; i++) await again()
+    setReadReceipts.mockResolvedValue(null)
+    await share({reading: false})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(2)
+  })
+
+  it('doesn’t go back to an earlier place that waited for a change of the choice', async () => {
+    const {reading, share, markRead, setReadReceipts} = setUp()
+    await share({reading: true})
+    const choices: PromiseWithResolvers<null>[] = []
+    setReadReceipts.mockImplementation(() => (choices.push(Promise.withResolvers()), choices.at(-1)!.promise))
+    void share({reading: true})
+    const earlier = reading.marking()('!r:x', '$thread', {eventId: '$earlier', at: 1})
+    void share({reading: false})
+    const later = reading.marking()('!r:x', '$thread', {eventId: '$later', at: 2})
+    choices.forEach(({resolve}) => resolve(null))
+    await Promise.all([earlier, later])
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$later'])
+  })
+
   it('goes by the choice at the time when somebody marked it, also if it takes a while to find out what', async () => {
     const {reading, share, markRead} = setUp()
     await share({reading: false})

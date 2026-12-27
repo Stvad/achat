@@ -75,6 +75,10 @@ it('tells where files wait, until the last one there has gone', () => {
   void files.drop('recording', '!a $thread', 2)
   expect([...files.places()]).toEqual([])
   expect(heard).toHaveBeenCalledTimes(2)
+  files.hold('files', '!b', 3)
+  expect([...files.places()]).toEqual(['!b'])
+  void files.drop('files', '!b', 3)
+  expect([...files.places()]).toEqual([])
   vi.restoreAllMocks()
 })
 
