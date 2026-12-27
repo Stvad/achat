@@ -62,6 +62,9 @@ export const unsentFeature = [
   }, {precedence: -1}), // at the top: it's what someone opens the menu of such a message for
   actionsFacet.of({
     about: 'message', id: 'drop', label: 'Don’t send', destructive: true, applies: ({message, chat}) => chat.outbox.canDrop(message),
-    run: ({message, chat}) => chat.outbox.drop(message),
+    run: async ({message, chat}) => {
+      // Not while it's on its way: it could be sent before anyone has answered.
+      if (message.status !== 'failed' || confirm('Give up on this? What you wrote is gone then.')) await chat.outbox.drop(message)
+    },
   }),
 ]

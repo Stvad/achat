@@ -5,7 +5,7 @@ import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects
 import {readRoute, type Route} from '../route'
 import type {Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
-import {isWrittenIn, sinceNow} from './typing'
+import {isWrittenIn, quietly, sinceNow} from './typing'
 
 const setValue = (box: HTMLTextAreaElement, text: string) => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
@@ -15,7 +15,7 @@ const isBusyElsewhere = (box: HTMLTextAreaElement | null) => document.activeElem
 
 /** Changes the text box as typing would, so that undo takes it back. Undo doesn't know of it if somebody writes elsewhere by
  *  now, because then the focus stays there. */
-const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
+const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => quietly(() => {
   const before = box.value
   if (isBusyElsewhere(box)) {
     setValue(box, text)
@@ -35,7 +35,7 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
     if (!done || box.value !== text) setValue(box, text)
   }
   box.setSelectionRange(start, end)
-}
+})
 
 /** Puts words where the cursor is in a text box. Someone can have gone elsewhere since: then they wait in the draft of its conversation. */
 export const writeIn = (box: HTMLTextAreaElement | null, words: string, composers: Composers | null, roomId: string | null) => {

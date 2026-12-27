@@ -358,7 +358,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Escape')
   await weather.waitFor({state: 'detached'})
   await ask()
-  await keyboard.type('hm')
+  await keyboard.insertText('hm') // as pasting and dictation do, without a key
   await page.evaluate(() => { document.body.dataset.sunny = '' })
   await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
   assert.equal(await weather.count(), 0)

@@ -1,5 +1,4 @@
 import {SECOND_TAP_MS} from '../settled'
-import {isComposing} from './keys'
 
 let typed = 0
 /** When an Enter was last for something in a dialog, and when the last two were for anything. Not once something else was pressed. */
@@ -7,13 +6,24 @@ let [lastInDialog, last, before] = [-Infinity, -Infinity, -Infinity]
 
 export const isWrittenIn = (element: EventTarget | null) => element instanceof Element && element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button])')
 
-const writes = (event: KeyboardEvent) => !event.repeat && !event.metaKey && !event.ctrlKey && (event.key.length === 1 || ['Enter', 'Backspace', 'Delete'].includes(event.key) || isComposing(event))
+/** What an extension writes comes as the same kind of event. */
+let isOurs = false
+export const quietly = (write: () => void) => {
+  isOurs = true
+  try {
+    write()
+  } finally {
+    isOurs = false
+  }
+}
+/** For every change to what's in a field: typed, pasted, cut, dictated. */
+export const noteInput = ({target}: Event) => { if (!isOurs && isWrittenIn(target)) typed++ }
+
 const isModifier = ({key}: KeyboardEvent) => ['Shift', 'Control', 'Alt', 'Meta'].includes(key)
 
-/** For every key that a person presses, before anything is done with it: what that begins then isn't cut off by its own key. */
+/** For every key that a person presses, before anything is done with it. */
 export const noteKey = (event: KeyboardEvent, at: number) => {
   const {key, target} = event
-  if (isWrittenIn(target) && writes(event)) typed++
   if (event.repeat || isModifier(event)) return
   if (key !== 'Enter') lastInDialog = last = before = -Infinity
   else {

@@ -10,7 +10,7 @@ import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus
 import {isComposing, isMac} from './keys'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
-import {noteKey} from './typing'
+import {noteInput, noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
@@ -113,17 +113,20 @@ export const Shortcuts = () => {
       run(action, here)
     }
     const note = (event: KeyboardEvent) => { if (event.isTrusted) noteKey(event, event.timeStamp) }
+    const onInput = (event: Event) => { if (event.isTrusted) noteInput(event) }
     const onPointerDown = (event: Event) => {
       noteUse(event)
       takeFocus()
       letGoOfRows()
     }
     addEventListener('keydown', note, true)
+    addEventListener('input', onInput, true)
     addEventListener('keydown', onKeyDown)
     addEventListener('pointerdown', onPointerDown, true)
     addEventListener('focusin', noteUse)
     return () => {
       removeEventListener('keydown', note, true)
+      removeEventListener('input', onInput, true)
       removeEventListener('keydown', onKeyDown)
       removeEventListener('pointerdown', onPointerDown, true)
       removeEventListener('focusin', noteUse)

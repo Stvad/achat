@@ -98,6 +98,10 @@ const press = async (key: string, more: KeyboardEventInit = {}, isReal = true) =
   return event.defaultPrevented
 }
 const focused = () => document.activeElement?.textContent
+/** As the browser says of typing, pasting, cutting, dictation and signs with AltGr alike. */
+const write = (isReal = true) => act(async () => {
+  document.activeElement!.dispatchEvent(Object.defineProperty(new Event('input', {bubbles: true}), 'isTrusted', {value: isReal}))
+})
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -370,20 +374,27 @@ it('gives what’s about the conversation the chat of its thread, and what’s a
   expect(done.mock.calls.flat()).toEqual(['open false $t', 'room true', 'app true'])
 })
 
-/** The browser tells of a new address a moment later. */
-const told = () => act(() => new Promise(resolve => setTimeout(resolve)))
+/** The browser tells of a new address a moment later. Call it before that changes. */
+const told = () => {
+  const change = new Promise(resolve => addEventListener('hashchange', resolve, {once: true}))
+  return () => act(() => change)
+}
+const goTo = async (href: string) => {
+  const isTold = told()
+  location.hash = href
+  await isTold()
+}
 it('opens something late in the same conversation, also after a thread was opened, and where the action led itself', async () => {
   await press('l', {ctrlKey: true})
-  location.hash = threadHref(ROOM, '$t')
-  await told()
+  await goTo(threadHref(ROOM, '$t'))
   await act(async () => ready.resolve())
   expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('Later')
-  location.hash = roomHref(ROOM)
-  await told()
+  await goTo(roomHref(ROOM))
   expect(document.querySelector('dialog'), 'and it goes with the next address').toBeNull()
   ready = Promise.withResolvers()
+  const isThere = told()
   await press('p', {ctrlKey: true})
-  await told()
+  await isThere()
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('There')
@@ -436,12 +447,13 @@ it('opens nothing late over something else that’s open, or while someone write
   ready = Promise.withResolvers()
   box().focus()
   await press('l', {ctrlKey: true})
-  await press('w')
+  await write()
   await act(async () => ready.resolve())
   expect(labels(), 'writing').toEqual([])
   ready = Promise.withResolvers()
   await press('l', {ctrlKey: true})
-  for (const [key, more] of [['Shift', {}], ['ArrowLeft', {}], ['Escape', {}], ['c', {ctrlKey: true}], ['w', {repeat: true}]] as const) await press(key, more)
+  for (const key of ['Shift', 'ArrowLeft', 'Escape']) await press(key)
+  await write(false)
   await act(async () => ready.resolve())
   expect(labels(), 'keys that write nothing').toEqual(['Later'])
 })
@@ -456,7 +468,7 @@ it('puts the text box in no other mode late, while someone writes', async () => 
   const means = whileHere(here.means, createSheets())
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
-  await press('w')
+  await write()
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
 })
@@ -482,8 +494,7 @@ it('takes no Enter for the text box that comes right after one for a sheet', asy
 it('leads nobody away late from one screen to another, such as where a new recovery key is', async () => {
   location.hash = settingsHref
   await press('b', {ctrlKey: true})
-  location.hash = recoveryHref
-  await told()
+  await goTo(recoveryHref)
   await act(async () => ready.resolve())
   expect(location.hash).toBe(recoveryHref)
 })
@@ -506,4 +517,19 @@ it('takes no second Enter for a sheet that the first one opened', async () => {
   expect(pressed).toHaveBeenCalledOnce()
   await enter(1800)
   expect(pressed, 'a sheet that was there before takes both').toHaveBeenCalledTimes(2)
+})
+
+it('opens something late also after the action itself wrote', async () => {
+  document.execCommand = (_, __, words) => { // which the browser takes for typing
+    box().value = words!
+    box().dispatchEvent(Object.defineProperty(new Event('input', {bubbles: true}), 'isTrusted', {value: true}))
+    return true
+  }
+  box().focus()
+  const means = whileHere(placeHere().means, createSheets())
+  means.write('words')
+  expect(box().value).toBe('words')
+  means.open(roomHref(NEXT))
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  delete (document as Partial<Document>).execCommand
 })
