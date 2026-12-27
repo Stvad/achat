@@ -93,7 +93,7 @@ export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, t
     const what = value.about ? `${name} about: '${value.about}'` : name
     if (!isFor(openToOf(point, value), kind)) throw new Error(notFor(what, openToOf(point, value)))
     // Those aren't read for a room.
-    if (kind === 'person' && rooms && point.openTo === 'person') tell(`${what} has an effect only in all of achat, not in one conversation.`)
+    if (kind === 'person' && rooms && point.openTo === 'person' && !point.isReadPerRoom) tell(`${what} has an effect only in all of achat, not in one conversation.`)
     return {...contribution, tell, value}
   }))
   const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))

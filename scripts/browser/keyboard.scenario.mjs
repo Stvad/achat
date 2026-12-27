@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {inConversation, PASSWORD, until} from './fixture.mjs'
 
+/** Writes once the test says so. */
+const LATE = `/** @name Late */
+export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
+  while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
+  write('soon ')
+}})`
+const WEATHER = `/** @name Weather */
+export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+  while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
+  show({label: 'Sunny', Component: () => 'Sunny all day'})
+  document.body.dataset.done = Number(document.body.dataset.done ?? 0) + 1
+}})`
+
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const roomNamed = async name => {
     const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()]})
@@ -71,6 +84,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+k`)
   await keyboard.type('welcome to boat')
   await jump.getByRole('region', {name: 'Messages'}).getByRole('link', {name: /Boat/}).waitFor()
+  await until('the message to be what Enter takes', () => jump.locator('.jump-results section a').first().evaluate(link => getComputedStyle(link).backgroundColor !== 'rgba(0, 0, 0, 0)'))
   await keyboard.press('Enter')
   await isIn('Boat')
   await keyboard.press(`${mod}+k`)
@@ -116,6 +130,63 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Enter')
   await main.locator('.message', {hasText: 'yes, I am'}).getByText(/edited/).waitFor()
   step('the arrow up edits your last message, and Escape leaves it')
+
+  const inJump = name => jump.getByRole('button', {name})
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('mute')
+  await inJump(/^Turn notifications off/).waitFor()
+  await keyboard.press('Enter')
+  await page.locator('.rooms li', {hasText: 'Canoe'}).getByLabel('Notifications off').waitFor()
+  await isIn('Canoe')
+  // Without `wakeTextBox`, Chromium loses a letter now and then, so it takes many to notice.
+  const letters = 'abcdefghij'.repeat(4)
+  for (const letter of letters) {
+    await keyboard.press(`${mod}+k`)
+    await jump.waitFor()
+    await keyboard.press(`${mod}+k`)
+    await keyboard.type(letter)
+    await jump.waitFor({state: 'detached'})
+  }
+  assert.equal(await box.inputValue(), letters, 'typing goes on where it was')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('unmute')
+  await inJump(/^Turn notifications on/).waitFor()
+  await keyboard.press('Enter')
+  await keyboard.press('Enter') // twice by accident
+  await page.locator('.rooms li', {hasText: 'Canoe'}).getByLabel('Notifications off').waitFor({state: 'detached'})
+  assert.equal(await box.inputValue(), letters, 'the second Enter sent nothing')
+  await keyboard.press(`${mod}+a`)
+  await keyboard.press('Backspace')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('mark as')
+  await inJump(/^Mark as unread/).waitFor()
+  await keyboard.press('ArrowDown')
+  await keyboard.press('Enter')
+  await isIn('Canoe')
+  assert.equal(await page.locator('.shortcut-said').count(), 0)
+  await keyboard.press('Shift+F6')
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type('e')
+  await inJump(/^Edit/).first().waitFor()
+  await shot('jump-actions', page)
+  const marked = () => jump.locator('.jump-results').evaluate(results => [...results.querySelectorAll('a, button')].filter(each => getComputedStyle(each).backgroundColor === getComputedStyle(document.querySelector('.message.mine .bubble')).backgroundColor).map(each => each.textContent))
+  assert.match((await marked()).join('|'), /^C?Canoe$/, 'only what Enter takes is marked')
+  await keyboard.press('Backspace')
+  await keyboard.type('delete')
+  await inJump(/^Delete for everyone/).waitFor()
+  assert.deepEqual(await marked(), [])
+  await keyboard.press('Enter')
+  assert.ok(await jump.isVisible(), 'Enter doesn’t take what can’t be undone')
+  await keyboard.press(`${mod}+a`)
+  await keyboard.type('reply')
+  await inJump(/^Reply/).first().waitFor()
+  await keyboard.press('Enter')
+  await keyboard.press('Enter') // twice by accident
+  await main.locator('.composer .mode', {hasText: 'Replying to yourself'}).waitFor()
+  await isIn('Canoe')
+  await keyboard.press('Escape')
+  await page.locator('.composer .mode').waitFor({state: 'detached'})
+  step('⌘K also finds what can be done, with the conversation or with the message that had the focus')
 
   await keyboard.type('so nice')
   await keyboard.press('Shift+ArrowLeft')
@@ -242,5 +313,56 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await list.getByText('Say “on my way”').count(), 0)
   assert.equal(await inConversation(page, 'on my way').count(), 0)
   step('an extension of a room adds shortcuts, there and nowhere else')
+
+  await page.evaluate(id => { location.hash = `#/room/${encodeURIComponent(id)}/extensions` }, anchor)
+  await extensions.getByRole('button', {name: 'Add an extension'}).click()
+  await extensions.getByLabel('Its code').fill(LATE)
+  await extensions.getByRole('button', {name: 'Add', exact: true}).click()
+  await extensions.getByRole('button', {name: 'Turn on'}).click()
+  await until('both to be on', async () => await extensions.getByRole('status').getByText('On.', {exact: true}).count() === 2)
+  await keyboard.press('Escape')
+  await isIn('Anchor')
+  await keyboard.type('see you')
+  for (let i = 0; i < 3; i++) await keyboard.press('ArrowLeft')
+  await keyboard.press(`${mod}+Shift+e`)
+  const field = page.getByRole('navigation').getByRole('searchbox')
+  await field.click()
+  await keyboard.type('bo')
+  await page.evaluate(() => { document.body.dataset.go = '' })
+  await until('the words to come', async () => await box.inputValue() === 'see soon you')
+  await keyboard.type('at')
+  assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
+  assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
+  step('words that an extension writes late don’t take the focus from where somebody writes')
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(WEATHER)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await keyboard.press(`${mod}+1`)
+  const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
+  await isIn(first)
+  const ask = async () => {
+    await page.evaluate(() => { delete document.body.dataset.sunny })
+    await keyboard.press(`${mod}+k`)
+    await keyboard.type('weather')
+    await inJump(/^Weather/).waitFor()
+    await keyboard.press('Enter')
+    await isIn(first)
+  }
+  await ask()
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await weather.waitFor()
+  await keyboard.press('Escape')
+  await weather.waitFor({state: 'detached'})
+  await ask()
+  await keyboard.insertText('hm') // as pasting and dictation do, without a key
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
+  assert.equal(await weather.count(), 0)
+  assert.equal(await box.inputValue(), 'hm')
+  step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
   await page.context().close()
 }

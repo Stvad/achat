@@ -1,6 +1,6 @@
 // Reading a thread by itself, and answering in it.
 import assert from 'node:assert/strict'
-import {chooseFiles, chooseLocation, eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {chooseFiles, chooseLocation, eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until, untilAllSent} from './fixture.mjs'
 
 const LONG = 70
 
@@ -196,6 +196,7 @@ export const run = async ({page, app, context, gate, alice, bob, roomId, signIn,
 
   await openThread(longRoom, longRoot)
   await rowIn(thread, 'one more detail').waitFor()
+  await untilAllSent(page)
   await page.reload()
   await rowIn(thread, 'one more detail').waitFor()
   await thread.getByRole('button', {name: 'Open icon-192.png'}).click()
