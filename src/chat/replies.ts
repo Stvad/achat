@@ -43,7 +43,7 @@ interface Source {
 const parse = (source: string) => JSON.parse(source) as Source
 
 /** The plain text of a message says what its sender hid, and a quote has nothing to tap to see that. */
-const withoutHidden = (text: string, html: unknown): string => {
+export const withoutHidden = (text: string, html: unknown): string => {
   if (typeof html !== 'string' || !html.includes('data-mx-spoiler')) return text
   const {body} = new DOMParser().parseFromString(html, 'text/html')
   body.querySelectorAll('mx-reply').forEach(each => each.remove())
