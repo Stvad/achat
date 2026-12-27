@@ -19,7 +19,7 @@ const ready = async (over: object = {}) => {
 }
 const shown = async (number = 12) => (await button().show(number))!
 const read = async () => (await shown()).approve!
-const press = async (approved?: Approved) => button().merge(approved ?? await read(), 'iPhone')
+const press = async (approved?: Approved, device = 'iPhone') => button().merge(approved ?? await read(), device)
 const passkeyWords = () => world.bodies().filter(body => /passkey|fingerprint/.test(body))
 
 beforeEach(async () => {
@@ -153,6 +153,67 @@ describe('a signature', () => {
     })
     expect(await press(approved)).toBeNull()
     expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+  })
+
+  it.each([
+    {device: 'Mac', refused: 'first'}, {device: 'iPhone', refused: 'first'},
+    {device: 'Mac', refused: 'second'}, {device: 'iPhone', refused: 'second'},
+  ])('from this $device is told of although GitHub refuses the $refused of two at once, the other being from an iPhone, and its webhook is faster', async ({device, refused}) => {
+    await ready()
+    const approved = await read()
+    const [isAsked, isOver] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    /** GitHub merges this one once the other has been refused. */
+    const merges = async (url: string, init?: RequestInit) => {
+      isAsked.resolve()
+      await isOver.promise
+      const response = await world.fakeFetch(url, init)
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+      return response
+    }
+    const refuses = () => new Response('{}', {status: 409})
+    let asked = 0
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/pulls/12/merge')) return world.fakeFetch(url, init)
+      if ((++asked === 1) === (refused === 'second')) return merges(url, init)
+      await isAsked.promise
+      return refuses()
+    })
+    const [first, second] = refused === 'first' ? ['iPhone', device] : [device, 'iPhone']
+    const pressed = [press(approved, first)]
+    await vi.waitFor(() => expect(asked).toBe(1))
+    pressed.push(press(approved, second))
+    const [merged, other] = refused === 'first' ? pressed.reverse() : pressed
+    expect(await other).not.toBeNull()
+    isOver.resolve()
+    expect(await merged).toBeNull()
+    const said = world.bodies().filter(body => body.startsWith('Merged'))
+    expect(said.at(-1)).toContain(`approved with their passkey on ${device}.`)
+    if (device === 'Mac' && refused === 'first') expect(said, 'its note was left alone').toHaveLength(1)
+  })
+
+  const note = (device: string | null) => world.env.DB.prepare('UPDATE claude_proposals SET signed_by = ?').bind(device).run()
+  it.each([
+    ['notes its device before the thread hears of it', async () => { await note('Mac') }],
+    ['takes back its note, and GitHub can’t be asked after the merge', () => { vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch'))) }],
+  ])('is told of with its own device when another one %s', async (_, happens) => {
+    await ready()
+    const approved = await read()
+    let isMerged = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/pulls/12/merge')) {
+        await note(null)
+        isMerged = true
+      } else if (isMerged && url.endsWith('/pulls/12')) {
+        isMerged = false
+        await happens()
+        return fetch(url, init)
+      }
+      return world.fakeFetch(url, init)
+    })
+    await press(approved).catch(() => {})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('approved with their passkey on iPhone.')])
   })
 
   it.each([

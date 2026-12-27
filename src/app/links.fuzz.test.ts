@@ -5,7 +5,8 @@ import {fuzz} from '@/fuzz.testing'
 import {panelHref, readRoute, screenHref, threadHref} from './route'
 
 const words = fc.string({unit: 'binary', maxLength: 12})
-const some = fc.string({unit: 'binary', minLength: 1, maxLength: 12})
+/** What means something in an address is hardly ever among random signs. */
+const some = fc.string({unit: fc.oneof(fc.constantFrom('/', '%', '#', '?'), fc.string({unit: 'binary', minLength: 1, maxLength: 1})), minLength: 1, maxLength: 12})
 
 fuzz('every link to a room, thread, panel or screen leads back to it', 200, fc.property(some, some, some, fc.option(some), (room, name, argument, threadId) => {
   expect(readRoute(threadHref(room, threadId))).toEqual({screen: null, roomId: room, threadId, panel: null, argument: null})
