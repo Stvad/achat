@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
 import type {ComposerMode} from './composers'
 import {AppProvider, useComposers} from './context'
-import {composerModesFacet} from './extensionPoints'
+import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 
 const answerTo = (eventId: string): ComposerMode => {
   const message = {eventId, roomId: 'a', senderId: '@b:x'} as Message
@@ -32,9 +32,10 @@ beforeEach(async () => {
     sendText: async (_: string, {body}: {body: string}) => void went.push(body),
   } as unknown as ChatApi
   const replies = composerModesFacet.of({id: 'reply', send: async ({body}, about) => void went.push(`${body}, to ${about.eventId}`)})
+  const files = composerActionsFacet.of({id: 'files', Component: () => <dialog open><button onClick={() => went.push('a file')}>Send it</button></dialog>})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([replies])}><Tap /><Composer roomId="a" /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([replies, files])}><Tap /><Composer roomId="a" /></AppProvider>))
   // An answer that didn't send waits, because the box has another one.
   await act(async () => {
     composers.start('a', answerTo('$2'))
@@ -75,4 +76,10 @@ it.each([['tapping', tap], ['pressing Enter', enter]])('sends what someone types
   })
   await send(1300)
   expect(went).toEqual(['yes, to $2', 'no!, to $1'])
+})
+
+it('sends files however soon after a text, because someone opened their dialog since', async () => {
+  await tap(1000)
+  await act(async () => void page.querySelector('dialog button')!.dispatchEvent(at(1200, new MouseEvent('click', {bubbles: true}))))
+  expect(went).toEqual(['yes, to $2', 'a file'])
 })

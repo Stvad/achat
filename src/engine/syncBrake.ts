@@ -2,8 +2,9 @@
  *  stored is in the way. Said again and again, but not while something is being sent. `failing`: syncing fails again and again, whatever the reason. `fine`: not any more. */
 export type SyncState = 'stuck' | 'failing' | 'fine'
 
-/** An engine that got on asks from a new position. One that waited for news in vain asks from the same,
- *  but only after half a minute. */
+/** An engine that got on asks from a new position, or for more rooms: at a start it goes down the list in steps,
+ *  and while nothing is new the position stays the same. One that waited for news in vain asks for the same, but
+ *  only after half a minute. */
 const AT_ONCE_MS = 5000
 /** Now and then one fails. */
 const FREE_TRIES = 2
@@ -14,14 +15,20 @@ const FAILING_AFTER = 5
 
 interface Asked {
   position: string
+  /** The last room it wants to know about, the furthest from this position. */
+  reach: number
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
   tookMs: number
-  /** How many answers in a row the server gave from this position. */
+  /** How many answers in a row the server gave from this position, and none for more rooms than before. */
   answers: number
+  /** The furthest `reach` that got one of those answers. After a failure the engine begins with the first rooms again. */
+  answered: number
   /** Whether there was one that `hear` hasn't been told of. */
   unheard: boolean
+  /** Whether the server could be reached the last time, whatever it said. */
+  isAnswered: boolean
 }
 
 /** A message or a file on its way out. */
@@ -31,10 +38,11 @@ const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? i
 
 /** What the engine calls the one for rooms, which brings their messages. */
 const ROOMS = 'room-list'
-/** Whom a sync is for: the engine has one for rooms, and one for keys. */
-const connectionOf = async (request: Request): Promise<string> => {
-  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown} | null
-  return String(body?.conn_id)
+/** Whom a sync is for (the engine has one for rooms, and one for keys), and how far down the list of rooms it goes. */
+const read = async (request: Request): Promise<{connection: string; reach: number}> => {
+  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: ([number, number] | null)[] | null} | null> | null} | null
+  const ends = Object.values(body?.lists ?? {}).flatMap(list => list?.ranges ?? []).map(range => range?.[1])
+  return {connection: String(body?.conn_id), reach: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
 }
 
 /**
@@ -53,7 +61,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   /** Proof that syncing works, which an answer alone isn't. Then the other connection needn't wait either. */
   const getsOn = (connection: string) => {
     waiting.forEach(end => end())
-    if (failing.delete(connection) && !failing.size) report('fine')
+    if (!failing.size) return
+    failing.delete(connection)
+    // The others only lacked a network, and there is one again. They'd prove it later: the server keeps them open.
+    failing.forEach(other => { if (!last.get(other)?.isAnswered) failing.delete(other) })
+    if (!failing.size) report('fine')
   }
   const waiting = new Set<() => void>()
   const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -77,11 +89,16 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     }
     if (!pathname.endsWith('/sync')) return send(input, init)
     const request = new Request(input, init)
-    const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
+    const position = searchParams.get('pos') ?? ''
+    const {connection, reach} = await read(request)
     const before = last.get(connection)
-    const isRepeated = before?.position === position && before.ended !== null
+    const isRepeated = before?.position === position && reach <= before.reach && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0, unheard: false}
+    const now: Asked = {
+      position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0,
+      answers: isRepeated && reach <= before.answered ? before.answers : 0, answered: isRepeated ? before.answered : 0, unheard: false,
+      isAnswered: isRepeated && before.isAnswered,
+    }
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
     if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
@@ -102,10 +119,13 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       const response = await send(request)
       if (connection === ROOMS) await response.clone().arrayBuffer() // it can still break off
       now.answers = response.ok ? now.answers + 1 : 0
+      now.answered = response.ok ? Math.max(now.answered, reach) : 0
       now.unheard = response.ok
+      now.isAnswered = true
       if (connection === ROOMS && !response.ok) hear(false)
       return response
     } catch (error) {
+      now.isAnswered = false
       if (connection === ROOMS && !request.signal.aborted) hear(false)
       throw error
     } finally {

@@ -33,7 +33,7 @@ beforeEach(async () => {
   chat = {
     subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
-    attachments: {location: {has: async () => false}, send: vi.fn()},
+    attachments: {location: {look: async () => 'none'}, send: vi.fn()},
     drafts: createDevice().reopen(),
   } as unknown as ChatApi
   location.hash = FROM
