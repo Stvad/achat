@@ -32,7 +32,7 @@ fuzz('whatever is pinned, only a few are looked up at a time, and none again tha
       members: {permissions: async () => ({can_pin: true}), list: async () => []},
       timeline: {eventSource, subscribePins: async () => ({subscription: 1, pins: {pinned_ids: []}})},
     })
-    const core = {engine, changed: async () => {}, onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore
+    const core = {engine, changed: async () => {}, rooms: () => [], onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore
     const replies = createReplies(core, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
     const pins = createPins(core, {quotesOf: (roomId, ids) => ids.map(one => replies.quote(roomId, one, new Map())), lookAgain: replies.lookAgain})
     pins.watch(ROOM)

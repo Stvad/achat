@@ -1,5 +1,5 @@
 import type {ChatApi, Quote} from './api'
-import {eventIdOf, type ChatCore} from './core'
+import {eventIdOf, isClosed, type ChatCore} from './core'
 import {hasState} from './diffs'
 import {follow, type Followed} from './follow'
 import {within} from './until'
@@ -25,7 +25,8 @@ interface Parts {
 
 /** The list of ids is never encrypted, so a dishonest server can pin any message, one it made up included. What's shown of
  *  each is a quote (`replies.ts`), with its warning. */
-export const createPins = ({engine, changed, onGap, onDispose}: ChatCore, {quotesOf, lookAgain}: Parts): ChatApi['pins'] => {
+export const createPins = (core: ChatCore, {quotesOf, lookAgain}: Parts): ChatApi['pins'] => {
+  const {engine, changed, onGap, onDispose} = core
   const {timeline, members} = engine.rpc
   const known = new Map<string, Pinned>()
 
@@ -54,7 +55,7 @@ export const createPins = ({engine, changed, onGap, onDispose}: ChatCore, {quote
   }))
 
   const isPinned = (roomId: string, eventId: string | null) => eventId !== null && !!known.get(roomId)?.ids?.includes(eventId)
-  const mayChange = (roomId: string) => known.get(roomId)?.mayChange ?? false
+  const mayChange = (roomId: string) => !isClosed(core, roomId) && (known.get(roomId)?.mayChange ?? false)
   /** The engine changes the server's list, not the one it last heard, and one change at a time. */
   const change = async (roomId: string, eventId: string, to: boolean) => {
     await within(ANSWERED_WITHIN_MS, timeline.setPinned({room_id: roomId, event_id: eventId, pinned: to}), 'The server doesn’t answer, so it isn’t known whether that worked. Look again later.')

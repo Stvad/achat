@@ -7,6 +7,7 @@ import {createPins} from './pins'
 const ROOM = '!r:x'
 const setUp = ({pinned = ['$a', '$b'], mayPin = true} = {}) => {
   let may = mayPin
+  const room = {room_id: ROOM, is_tombstoned: false}
   const gaps: ((roomId: string) => void)[] = []
   const setPinned = vi.fn(async (): Promise<string[]> => [])
   const unsubscribe = vi.fn(async () => null)
@@ -15,12 +16,13 @@ const setUp = ({pinned = ['$a', '$b'], mayPin = true} = {}) => {
   const words = new Map<string, Partial<Quote>>()
   const changed = vi.fn(async () => {})
   const lookAgain = vi.fn()
-  const pins = createPins({engine, changed, onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore, {
+  const pins = createPins({engine, changed, rooms: () => [room], onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore, {
     lookAgain, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
   })
   return {
     pins, subscribePins, unsubscribe, setPinned, emit, words, changed, lookAgain, gap: () => gaps.forEach(act => act(ROOM)),
     hear: (now: string[]) => emit({type: 'pinned_view_diff', subscription: 1, changes: [{op: 'pins', pins: {pinned_ids: now, unread: 0, fresh_ids: []}}]}),
+    close: () => { room.is_tombstoned = true },
     lets: (now: boolean) => { may = now },
     ids: () => pins.list(ROOM)?.map(({id}) => id),
   }
@@ -97,6 +99,16 @@ it('offers it only to who may, also when that changes', async () => {
   gap()
   await settled()
   expect(offers(), 'the change can be in what was left out').toEqual([false, false])
+})
+
+it('offers nothing in a chat that was closed for a newer one', async () => {
+  const {pins, close} = setUp()
+  pins.watch(ROOM)
+  await settled()
+  expect([pins.canPin(message('$c')), pins.mayChange(ROOM)]).toEqual([true, true])
+  close()
+  expect([pins.canPin(message('$c')), pins.mayChange(ROOM)]).toEqual([false, false])
+  expect(pins.isPinned(message('$a')), 'what’s pinned still shows').toBe(true)
 })
 
 it('looks again at what it has when it’s opened, after a gap, and once the history is unlocked', async () => {
