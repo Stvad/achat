@@ -19,15 +19,19 @@ export interface Point<Item extends {id: string} = {id: string}> extends Facet<I
   check: Check<Item>
   /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
   byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
+  /** What else an extension needs to know of one that it changes. `handed` is the guarded copy. */
+  toHand?(handed: Record<string, unknown>): Record<string, unknown>
 }
+/** Two are the same only if they're also about the same. */
+export const keyOf = ({id, about}: {id: string; about?: unknown}): string => (typeof about === 'string' ? `${about}/${id}` : id)
 export const openToOf = ({openTo, byAbout}: Pick<Point, 'openTo' | 'byAbout'>, {about}: {id: string; about?: unknown}): OpenTo =>
   (byAbout ? byAbout[about as string]?.openTo ?? 'none' : openTo)
 
-/** One contribution, by its id, or all of them, or all of a kind. */
+/** Those with an id, or all of them, or all of a kind. Two actions can have the same id if they're about something else. */
 export type Which = string | {about: string}
 export const ALL = '*'
 export interface Wish {
-  point: Pick<Point, 'id' | 'check' | 'openTo' | 'byAbout'>
+  point: Pick<Point, 'id' | 'check' | 'openTo' | 'byAbout' | 'toHand'>
   which: Which
   how: (original: object) => unknown
 }
@@ -38,10 +42,10 @@ export const wishesFacet = defineFacet<Wish>({id: 'wishes'})
  *  asked once for each, so it should depend on nothing else. It can say which kind it gets, such as `MessageAction`. */
 export const change = <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => Item | null, options?: {precedence?: number}) =>
   wishesFacet.of({point: point as unknown as Point, which, how: how as unknown as Wish['how']}, options)
-const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, byAbout?: Point<Item>['byAbout']): Point<Item> => {
-  const facet = defineFacet<Item>({id, combine: dedupById(id)})
+const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, more: Pick<Point<Item>, 'byAbout' | 'toHand'> = {}): Point<Item> => {
+  const facet = defineFacet<Item>({id, combine: dedupById<Item>(id, keyOf)})
   // A contribution has the whole point, or nobody could tell from it who may use that.
-  const made: Point<Item> = {...facet, openTo, check, byAbout, of: (value, options) => ({...facet.of(value, options), facet: made})}
+  const made: Point<Item> = {...facet, ...more, openTo, check, of: (value, options) => ({...facet.of(value, options), facet: made})}
   return made
 }
 /** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
@@ -210,6 +214,14 @@ const words = <At extends object>(parts: readonly string[]): Check<string | ((at
   const otherwise = typeof before === 'string' ? before : 'Something an extension adds'
   return withOnly<At, string>(parts, asks(text, otherwise))(value, guard, typeof before === 'function' ? before : undefined)
 }
+/** An extension gets the words of what it changes as a function, so that one change fits all kinds. Where they're always the same, it
+ *  also reads as those words. */
+const asWords = (label: unknown): unknown => {
+  if (typeof label === 'function') return Object.assign((at: unknown) => (label as (at: unknown) => unknown)(at), {toString: () => { throw new Error('Its words depend on what it’s about, so call “label” with that.') }})
+  return Object.assign(() => label, {toString: () => label})
+}
+/** For an action whose words are always the same. A function is asked for them once. */
+const sameWords: Check<string> = (value, guard) => (typeof value === 'function' ? guard.ask(() => (value as (at: object) => unknown)({}), answer => text(answer, guard), () => { throw new Error('should be text, or give one') }) : text(value, guard))
 /** `asked` and `chosen` name what an extension's action gets. A new part of `Subjects` or `Means` isn't theirs before it's named. */
 const actionOn = <Of extends About>(about: Of, asked: readonly (keyof Subjects[Of] & string)[], chosen: readonly (keyof Means[Of] & string)[] = []) => ({
   id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts', 'jump'))), searchWords: maybe(text),
@@ -221,21 +233,25 @@ const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
 /** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
  *  same in every conversation, so no extension can take its place or its keys. */
 const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Action, {about: Of}> & Fixed>}} = {
-  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: text, swipeIcon: maybe(text)})},
-  writing: {openTo: 'room', check: exactly<WritingAction & Fixed>({...actionOn('writing', ['writing', 'roomId', 'threadId', 'chat'], [...IN_CONVERSATION, 'rewrite']), ...withKeys, label: text})},
-  openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: text})},
+  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text)})},
+  writing: {openTo: 'room', check: exactly<WritingAction & Fixed>({...actionOn('writing', ['writing', 'roomId', 'threadId', 'chat'], [...IN_CONVERSATION, 'rewrite']), ...withKeys, label: sameWords})},
+  openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords})},
   room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},
   person: {openTo: 'person', check: exactly<PersonAction & Fixed>(actionOn('person', ['person', 'room', 'allowed', 'chat']))},
   // Not `rooms`: what the list shows right now, filters and all, is only for going up and down in it.
-  app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, label: text})},
+  app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, label: sameWords})},
 }
 const isAbout = word(...Object.keys(ACTIONS) as About[])
 
 export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, guard, before) => {
   const {about} = shape<{about: About}>({about: isAbout})(value, guard)
   // Without `applies` it always did, so that's what counts if the changed one can't answer.
-  return ACTIONS[about].check(value, guard, before && {applies: () => true, ...before})
-}, ACTIONS)
+  const checked = ACTIONS[about].check(value, guard, before && {applies: () => true, ...before}) as AppAction & Fixed
+  // What achat says about its keys goes with achat's words.
+  const {label, listedAs} = (before ?? {}) as Partial<AppAction>
+  if (typeof label === 'string' && checked.label !== label && checked.listedAs === listedAs) delete checked.listedAs
+  return checked
+}, {byAbout: ACTIONS, toHand: handed => ({...handed, label: asWords(handed.label)})})
 
 const isMessage: Check<Message> = value => {
   const {roomId, eventId, senderId} = (value ?? {}) as Partial<Record<keyof Message, unknown>>

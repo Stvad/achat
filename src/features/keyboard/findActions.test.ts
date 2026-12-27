@@ -2,9 +2,9 @@ import {expect, it} from 'vitest'
 import {findActions} from './findActions'
 
 const offered = ['Edit', 'Remove text', 'Mark as unread', 'Mark every conversation as read', 'Turn notifications off'].map(label => ({
-  label, words: label.startsWith('Turn') ? 'mute silence' : undefined, destructive: label.startsWith('Remove'),
+  label, action: {searchWords: label.startsWith('Turn') ? 'mute silence' : undefined, destructive: label.startsWith('Remove')},
 }))
-const found = (query: string, all: readonly {label: string; words?: string; destructive?: boolean}[] = offered) => findActions(all, query).map(({label}) => label)
+const found = (query: string, all: Parameters<typeof findActions>[0] = offered) => findActions(all, query).map(({label}) => label)
 
 it('finds those with a word that begins with each word asked for, in any order', () => {
   expect(found('mark')).toEqual(['Mark as unread', 'Mark every conversation as read'])
@@ -22,11 +22,11 @@ it('offers nothing before there’s something to go by', () => {
 })
 
 it('puts those first that begin with what was typed, and what can’t be undone last', () => {
-  expect(found('e', [{label: 'Mark every'}, {label: 'Empty it', destructive: true}, {label: 'Edit'}])).toEqual(['Edit', 'Mark every', 'Empty it'])
+  expect(found('e', [{label: 'Mark every', action: {}}, {label: 'Empty it', action: {destructive: true}}, {label: 'Edit', action: {}}])).toEqual(['Edit', 'Mark every', 'Empty it'])
 })
 
 it('takes signs for what they are', () => {
   expect(found('edit (')).toEqual(['Edit'])
-  expect(found('don’t', [{label: 'Don’t send'}])).toEqual(['Don’t send'])
+  expect(found('don’t', [{label: 'Don’t send', action: {}}])).toEqual(['Don’t send'])
   expect(found('(')).toEqual([])
 })
