@@ -302,6 +302,45 @@ it('goes by where the conversation opened while nobody can say more', async () =
   expect([shown(), told.at(-1)]).toEqual([['@'], '$59'])
 })
 
+it.each([[[], true], [[60], '$59']])('goes by it also before there’s an answer, because somebody may leave (mentions: %j)', async (mentions, upTo) => {
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$20').mockReturnValue(Promise.withResolvers<string | null>().promise)
+  await open(lines(100, mentions))
+  expect(told.at(-1)).not.toBe(upTo)
+  await press('↓')
+  expect(told.at(-1)).toBe(upTo)
+})
+
+/** The conversation opens at `$40`, and then come messages from above that, with a mention. */
+const openWithMissed = async (then: () => void) => {
+  const missed = Promise.withResolvers<boolean>()
+  vi.spyOn(chat.reading, 'missed').mockReturnValueOnce(missed.promise)
+  const all = lines(100, [30])
+  await open([...all.slice(0, 11), ...all.slice(40)])
+  await load(all)
+  then()
+  await act(async () => missed.resolve(true))
+  await act(async () => void dispatchEvent(new Event('pointerdown'))) // or the view would go to where it's found
+  await press('↓')
+}
+it.each(['takes its time', 'is refused'])('doesn’t go by it once there’s more above, also when the search for that %s', async how => {
+  const late = Promise.withResolvers<string>()
+  const search = vi.spyOn(chat.reading, 'firstUnread').mockResolvedValue('$40')
+  await openWithMissed(() => {
+    search.mockReturnValue(late.promise)
+    if (how === 'is refused') search.mockRejectedValueOnce(new Error('refused'))
+  })
+  expect(told).toEqual([])
+  await act(async () => late.resolve('$11'))
+  await pause()
+  expect(shown()[0]).toBe('@')
+  expect(told.filter(upTo => upTo === true || Number(upTo.slice(1)) >= 30)).toEqual([])
+})
+it('doesn’t go by it then either while nobody can say more', async () => {
+  const search = vi.spyOn(chat.reading, 'firstUnread').mockResolvedValue('$40')
+  await openWithMissed(() => search.mockRejectedValue(new Error('refused')))
+  expect(told).toEqual([])
+})
+
 it('asks again before it gives up on what a list that started over lacks', async () => {
   await open(lines(20))
   isOffline = true

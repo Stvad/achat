@@ -95,13 +95,14 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     setAway(!atBottom.current)
   }, [scroller, isLost, here, rest, follows])
   /** For scroll events. They come a moment after the view was moved from here, and by then something may have grown:
-   *  remembering that would take it for somebody scrolling away. */
-  const onScroll = useCallback(() => {
+   *  remembering that would take it for somebody scrolling away. Says whether somebody scrolled. */
+  const onScroll = useCallback((): boolean => {
     const {scrollTop, clientHeight} = scroller.current!
     // With a new height the browser may have moved the view itself. `settle` comes right after, and tells them apart.
-    if (rested.current && (Math.abs(scrollTop - rested.current.top) < 1 || clientHeight !== rested.current.height)) return
+    if (rested.current && (Math.abs(scrollTop - rested.current.top) < 1 || clientHeight !== rested.current.height)) return false
     goal.current = null
     remember()
+    return true
   }, [scroller, remember])
 
   /** Counts a scroll whose event is still to come, or what's drawn before it would undo the scroll. */

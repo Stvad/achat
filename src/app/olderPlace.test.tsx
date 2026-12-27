@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -8,6 +8,7 @@ import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {Conversation} from './Conversation'
 import {aroundHref, panelHref, roomHref, routeNow, threadHref, useRoute} from './route'
+import {GO_TO_NEWEST} from './shortcuts/focus'
 
 // The room's two lists: the newest messages, and those around an old one, with its address.
 
@@ -303,6 +304,129 @@ it('doesn’t go there for what was waiting to be sent when it opened, though th
   await change(() => { newest = [...all, line('10', {eventId: null, mine: true, status: 'waiting'})] })
   await change(() => { newest = [...all, line('10', {eventId: null, mine: true, status: 'sending'})] })
   expect(isOld()).toBe(true)
+})
+
+describe('while a jump is still looking', () => {
+  const sending = (id: string) => line(id, {eventId: null, mine: true, status: 'sending'})
+  let answer: () => Promise<void>
+  /** From now on nothing is found until `answer`. */
+  const holdBack = () => {
+    const [found, findIt] = [Promise.withResolvers<void>(), find]
+    find = async (here, eventId) => {
+      await found.promise
+      return findIt(here, eventId)
+    }
+    answer = () => act(async () => found.resolve())
+  }
+  const ask = async (from = roomHref(ROOM)) => {
+    await open(from)
+    holdBack()
+    await act(() => jump(ROOM, '$2'))
+    expect(page.querySelector('.toast.waiting')).not.toBeNull()
+  }
+  const isOff = async (at = roomHref(ROOM)) => {
+    expect(page.querySelector('.toast'), 'nothing says that it’s looking, or that it failed').toBeNull()
+    await answer()
+    expect(location.hash).toBe(at)
+  }
+  /** jsdom has no layout, so the view is what this says. */
+  const scrollTo = (top: number, {byHand = true} = {}) => act(async () => {
+    const view = page.querySelector('.timeline')!
+    if (byHand) view.dispatchEvent(new Event('wheel', {bubbles: true}))
+    view.scrollTop = top
+    view.dispatchEvent(new Event('scroll', {bubbles: true}))
+  })
+
+  it('sending something calls it off, because that doesn’t show in an older place', async () => {
+    await ask()
+    await change(() => { newest = [...newest, sending('10')] })
+    await isOff()
+    expect(shown()).toEqual(['8', '9', '10'])
+  })
+
+  it('what was on its way before doesn’t, nor when that has arrived', async () => {
+    newest = [...newest, sending('10')]
+    await ask()
+    await change(() => { newest = [line('8'), line('9'), line('10', {mine: true})] })
+    await answer()
+    expect(location.hash).toBe(old('$2'))
+  })
+
+  it('sending also does before it’s known where the message is', async () => {
+    await open(roomHref(ROOM))
+    const thread = Promise.withResolvers<string | null>()
+    threadId = () => thread.promise as never
+    let jumping: Promise<void>
+    await act(async () => { jumping = jump(ROOM, '$2') })
+    await change(() => { newest = [...newest, sending('10')] })
+    await act(async () => {
+      thread.resolve(null)
+      await jumping
+    })
+    expect(location.hash).toBe(roomHref(ROOM))
+  })
+
+  it('the way to the newest calls it off', async () => {
+    await ask()
+    await act(async () => { page.querySelector('.timeline')!.dispatchEvent(new CustomEvent(GO_TO_NEWEST)) })
+    await isOff()
+  })
+
+  it('so does scrolling, also in an older place, but not opening something else', async () => {
+    await ask()
+    await act(async () => { page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})) })
+    expect(page.querySelector('.toast.waiting')).not.toBeNull()
+    await scrollTo(300)
+    await isOff()
+    places.$5 = [line('5')]
+    await ask(old('$5'))
+    await scrollTo(100)
+    await isOff(old('$5'))
+  })
+
+  it('scrolling before an older place is at its message doesn’t keep it from going there', async () => {
+    const found = Promise.withResolvers<{id: string; around: string | null}>()
+    find = () => found.promise
+    await open(old('$2'))
+    await scrollTo(100)
+    expect(loadOlder, 'nor load more where nobody wants to be').not.toHaveBeenCalled()
+    await act(async () => found.resolve({id: '2', around: '$2'}))
+    expect(loadOlder).toHaveBeenCalledOnce()
+  })
+
+  it('what was scrolled before and still goes on doesn’t call it off', async () => {
+    await open(roomHref(ROOM))
+    await scrollTo(500)
+    holdBack()
+    await act(() => jump(ROOM, '$2'))
+    await scrollTo(400, {byHand: false})
+    await answer()
+    expect(location.hash).toBe(old('$2'))
+  })
+
+  it('nor does it while achat finds out in which thread the message is, after the tap that asked for it', async () => {
+    await open(roomHref(ROOM))
+    await scrollTo(500)
+    const inThread = Promise.withResolvers<string | null>()
+    threadId = () => inThread.promise as unknown as null
+    await act(async () => void jump(ROOM, '$2'))
+    await scrollTo(400, {byHand: false})
+    await act(async () => inThread.resolve(null))
+    expect(location.hash).toBe(old('$2'))
+  })
+
+  it('a room that was opened for it still goes there after scrolling, and nothing unread counts as read before', async () => {
+    firstUnread = '$8'
+    const found = Promise.withResolvers<{id: string; around: string | null}>()
+    find = () => found.promise
+    await open('#/')
+    await act(() => jump(ROOM, '$2'))
+    await vi.waitFor(() => act(async () => expect(page.querySelector('.toast.waiting')).not.toBeNull()))
+    for (const top of [300, 200, 100]) await scrollTo(top)
+    expect(markRead).not.toHaveBeenCalled()
+    await act(async () => found.resolve({id: '2', around: '$2'}))
+    expect(location.hash).toBe(old('$2'))
+  })
 })
 
 it('at the end leads on to the same message among the newest, if it’s there', async () => {

@@ -70,6 +70,7 @@ const setUp = async ({page = async () => ({reached_end: true, added: false}), re
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), subscribe, markRead, unsubscribe: async () => null, listThreads,
       paginate: page, events: async ({limit}: {limit: number}) => events().slice(0, limit),
+      eventItems: async ({event_ids: ids}: {event_ids: string[]}) => [...room, ...thread].filter(({event_id}) => ids.includes(event_id!)),
       refreshThread,
       unreadDiagnostics: async () => {
         counting()
@@ -309,6 +310,19 @@ describe('what the room list says of threads instead of its newest message', () 
     expect(await about({...quiet, latest_event: newest('$unheard')})).toBe(0)
     expect(await about({...quiet, latest_event: newest('$mine', {own: true})}, {inbox, receipts: {main: '$read'}})).toBe(2)
     expect(await about({...quiet, latest_event: newest('$read')}, {inbox, receipts: {main: '$read'}})).toBe(2)
+  })
+
+  it('goes by what was said before a program’s steps: the words of a new reply, or how many are new if that was read', async () => {
+    const stored = ({event_id, sender, thread_root}: TimelineItemView, msgtype = 'm.text') => ({type: 'm.room.message', event_id, sender, content: {msgtype, 'm.relates_to': thread_root ? {rel_type: 'm.thread', event_id: thread_root} : undefined}})
+    const step = item('3', {event_id: '$step', ...inThread})
+    /** The room isn't open, so only what the device has stored tells what was said. */
+    const shows = async (said: TimelineItemView[], expected: object) => {
+      const {chat} = await setUp({inbox, room: said, events: () => [stored(step, 'm.notice'), ...said.toReversed().map(one => stored(one))], listed: {latest_event: newest('$step', {body: 'reading'})}}, false)
+      await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+      await vi.waitFor(() => expect(chat.room(ROOM)).toMatchObject(expected))
+    }
+    await shows([aside, one, two], {preview: '2', newOnlyInThreads: 0})
+    await shows([one, two, aside], {preview: '9', newOnlyInThreads: 2})
   })
 
   it('doesn’t take what a program says in passing for new, counted or not', async () => {
