@@ -61,7 +61,7 @@ const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name
   const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
   const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD
-  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(placed)
+  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
 }
 
 export const notify = async (
