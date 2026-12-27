@@ -1,6 +1,7 @@
 import {backgroundFacet, composerSuggestersFacet, type ComposerSuggester} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {loadEarly} from '../loadEarly'
+import {DEFAULTS} from '../reactions/quick'
 import {savedSkinTone, withTone} from '../reactions/skinTone'
 import {endsInCode} from './code'
 
@@ -34,7 +35,7 @@ export const emojiSuggester: ComposerSuggester = {
     const isWhole = typed.endsWith(':')
     const name = typed.replace(':', '')
     const whole = isWhole ? emojiNamed(name) : undefined
-    const found = isWhole ? (whole ? [{text: whole, name}] : []) : findNamed(name, usedMost(chat))
+    const found = isWhole ? (whole ? [{text: whole, name}] : []) : findNamed(name, [...usedMost(chat), ...DEFAULTS])
     return found.map(({text, name}) => {
       const toned = withTone(text, savedSkinTone())
       return {id: toned, label: toned, detail: `:${name}:`, text: toned, ...(isWhole && {atOnce: true})}

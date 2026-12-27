@@ -74,6 +74,10 @@ it('asks which they are once after each reaction, and not for each letter', asyn
   expect([await first(), await first(), asked]).toEqual(['💚', '💛', 2])
 })
 
+it('has those before the rest that most people use, for someone who hasn’t used any', async () => {
+  expect((await offers(':he'))[0].text).toBe('❤️')
+})
+
 it('offers none where the only keyboard is on the screen, because that has emoji', async () => {
   hasKeyboard = false
   expect(await offers(':tada')).toEqual([])
