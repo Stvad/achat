@@ -9,7 +9,7 @@ import {bring} from './extensions/offer'
 
 const told: string[] = []
 const work = (id: string): BackgroundWork => ({id, start: () => (told.push(`${id} starts`), () => void told.push(`${id} ends`))})
-const pointsOf = ({read, subscribe}: ReturnType<typeof createLayers>) => ({read, subscribe, isWhole: () => true})
+const pointsOf = ({read, broughtBy, subscribe}: ReturnType<typeof createLayers>) => ({read, broughtBy, subscribe, waiting: () => []})
 const begin = (...all: BackgroundWork[]) => {
   told.length = 0
   const layers = createLayers(resolveFacetRuntimeSync(all.map(each => backgroundFacet.of(each))))

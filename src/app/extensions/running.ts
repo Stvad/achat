@@ -32,9 +32,9 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     safe,
     layers: runner.layers,
     contributed: {
-      read: runner.layers.read, subscribe: runner.subscribe,
+      read: runner.layers.read, broughtBy: runner.layers.broughtBy, subscribe: runner.subscribe,
       // One that waits for the person to look at its code counts, too: it can be a new version of one that had something to say.
-      isWhole: () => own.list().every(extension => !own.isOn(extension) || own.state(extension.id).kind === 'on'),
+      waiting: roomId => own.list().filter(extension => own.isOn(extension) && (extension.rooms?.includes(roomId) ?? true) && own.state(extension.id).kind !== 'on').map(({id}) => own.keyOf(id)),
     } satisfies Contributed,
     subscribe: runner.subscribe,
     version: runner.version,

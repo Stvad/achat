@@ -418,26 +418,27 @@ it('says whose shortcut it was that failed, and knows at the next start which on
   expect(noted()).toEqual([])
 })
 
-it('says whether all of a person’s own that they have on run, which they don’t yet at the start, nor if one can’t', async () => {
+it('says which of a person’s own that they have on don’t run: all at first, and then those that can’t', async () => {
   const [{extensions}, told] = [start(), vi.fn()]
-  const {isWhole, subscribe} = extensions.contributed
-  expect(isWhole(), 'with none').toBe(true)
-  subscribe(told)
-  await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')
-  await settle()
-  expect(isWhole()).toBe(true)
   const chat = {ownExtensions: {list: () => undefined}, roomExtensions: {}, subscribe: () => () => {}} as unknown as ChatApi
-  const next = start()
-  expect(next.extensions.contributed.isWhole(), 'it hasn’t begun').toBe(false)
-  next.extensions.connect(chat)
-  await vi.waitFor(() => expect(next.extensions.contributed.isWhole()).toBe(true))
-  expect(start({safe: true}).extensions.contributed.isWhole()).toBe(false)
+  const waiting = ({contributed}: typeof extensions, roomId = ROOM) => contributed.waiting(roomId)
+  expect(waiting(extensions)).toEqual([])
+  await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')
+  await extensions.own.put({name: 'Two', source: 'better', rooms: [ROOM]}, 'two')
+  await settle()
+  expect(waiting(extensions)).toEqual([])
+  expect(extensions.contributed.read(textLinksFacet, ROOM).map(extensions.contributed.broughtBy)).toEqual(['own two']) // both have the same id
+  const next = start().extensions
+  expect([waiting(next), waiting(next, OTHER)], 'they haven’t begun').toEqual([['own one', 'own two'], ['own one']])
+  next.connect(chat)
+  await vi.waitFor(() => expect(waiting(next)).toEqual([]))
+  expect(waiting(start({safe: true}).extensions)).toEqual(['own one', 'own two'])
   delete programs.good
-  const broken = start()
-  broken.extensions.connect(chat)
-  await vi.waitFor(() => expect(broken.extensions.own.state('one').kind).toBe('failed'))
-  expect(broken.extensions.contributed.isWhole()).toBe(false)
-  await broken.extensions.own.turnOff('one')
-  expect(broken.extensions.contributed.isWhole(), 'off is what they want').toBe(true)
-  expect(told).toHaveBeenCalled()
+  const broken = start().extensions
+  broken.connect(chat)
+  await vi.waitFor(() => expect(broken.own.state('one').kind).toBe('failed'))
+  expect(waiting(broken)).toEqual(['own one'])
+  broken.contributed.subscribe(told)
+  broken.own.turnOff('one')
+  expect([waiting(broken), told.mock.calls.length > 0], 'off is what they want').toEqual([[], true])
 })

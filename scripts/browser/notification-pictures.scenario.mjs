@@ -75,12 +75,28 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   await page.evaluate(() => document.getElementById('shelf').remove())
   step('an extension of one’s own decides how those of a conversation look, and only of that')
 
+  await addExtension(page, app, `/** @name Broken */ export default () => { throw new Error('no') }`)
+  await page.goto(`${app}/?safe#/screen/extensions`)
+  await page.getByText('Notifications still look as your extensions wanted.').waitFor()
+  // Marked, to see when achat has written it anew.
+  await page.evaluate(async () => {
+    const cache = await caches.open('achat-room-names-v1')
+    await cache.put('/rooms', Response.json({...await (await cache.match('/rooms')).json(), marked: {look: 'yes'}}))
+  })
+  await page.reload()
+  await until('achat to have told the service worker again', async () => await page.evaluate(async () => !('marked' in await (await (await caches.open('achat-room-names-v1')).match('/rooms')).json())))
+  assert.equal((await lookOf(group)).title, 'Dentist')
+  assert.equal(await iconOf(group), sign)
+  await shot('safe')
+  step('that stays while achat runs without extensions')
+
   await page.goto(`${app}/#/screen/extensions`)
-  await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Turn off'}).click()
+  await page.getByText('On, but it couldn’t be started.').waitFor()
+  await page.locator('section', {hasText: 'Surprise'}).last().getByRole('button', {name: 'Turn off'}).click()
   await until('the picture to be back', async () => await iconOf(group) === icons[0])
   assert.equal(await lookOf(group), null)
   await page.goto(app)
-  step('and they’re as before once it’s off')
+  step('and they’re as before once it’s off, though another one doesn’t run')
 
   await signOut(page)
   assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)

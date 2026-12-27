@@ -603,11 +603,12 @@ export interface BackgroundWork {
   start(chat: ChatApi, points: Contributed): () => void
 }
 /** What's contributed, for work outside of React. */
-export interface Contributed extends Pick<Layers, 'read'> {
-  /** Also when `isWhole` changes. */
+export interface Contributed extends Pick<Layers, 'read' | 'broughtBy'> {
+  /** Also when what's `waiting` changes. */
   subscribe(listener: () => void): () => void
-  /** False while one of the person's own extensions that they have on doesn't run: it's still starting, or something is wrong with it. */
-  isWhole(): boolean
+  /** The person's own extensions, by key, that they have on for this room and that don't run: they're still starting, or something is
+   *  wrong with them. */
+  waiting(roomId: string): readonly string[]
 }
 const starts: Check<BackgroundWork['start']> = (value, guard, before) => {
   const start = asks<[ChatApi], () => void>(asks<[], void>(ignored, undefined), () => {})(value, guard, before)
@@ -633,15 +634,17 @@ export interface NotificationLooks {
   /** Undefined if it couldn't say, which isn't the same as wanting nothing. */
   look(room: RoomSummary): NotificationLook | null | undefined
 }
-const [SEEN, LONGEST_SIGN] = [/[^\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u, 40]
+const [SEEN, LONGEST_SIGN, LONGEST_TITLE] = [/[^\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u, 40, 200]
 const sign: Check<string> = (value, guard) => {
   const letters = text(value, guard).trim()
   if (!SEEN.test(letters) || letters.length > LONGEST_SIGN || [...new Intl.Segmenter().segment(letters)].length > 2) throw new Error('should be an emoji, or one or two letters')
   return letters
 }
+const shortTitle: Check<string> = (value, guard) => [...text(value, guard)].slice(0, LONGEST_TITLE).join('')
 /** Each part by itself: a sign that's no use mustn't cost the wish to show nothing. */
 const notificationLook: Check<NotificationLook> = (value, guard) => {
-  if (typeof value !== 'object') throw new Error('should be an object')
+  // An answer that comes later would seem to want nothing.
+  if (typeof value !== 'object' || Array.isArray(value) || 'then' in value!) throw new Error('should be an object, and at once')
   const {show, ...given} = value as Record<string, unknown>
   const part = <Value>(name: string, check: Check<Value>): Value | undefined => {
     if (given[name] === undefined || given[name] === null) return undefined
@@ -655,7 +658,7 @@ const notificationLook: Check<NotificationLook> = (value, guard) => {
   return {
     // Whatever else it is was meant to hide something, as in public/sw.js.
     show: show === undefined || show === null || show === 'message' ? undefined : show === 'name' ? 'name' : 'nothing',
-    silent: part('silent', flag), sign: part('sign', sign), title: part('title', text),
+    silent: part('silent', flag), sign: part('sign', sign), title: part('title', shortTitle),
   }
 }
 export const notificationLooksFacet = Object.assign(listFacet<NotificationLooks>('notification-looks', 'person', {look: asks<[RoomSummary], NotificationLook | null | undefined>(orNothing(notificationLook), undefined)}), {isReadPerRoom: true} as const)

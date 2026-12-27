@@ -383,8 +383,9 @@ const lookIn = async roomId => {
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   const {room, show} = await knownOf(roomId)
-  // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it.
-  await self.registration.showNotification(isOpen(leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
+  // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
+  // notifications are off, and one can still be on its way then.
+  await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
     body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
@@ -441,7 +442,8 @@ const leastOf = (show, most) =>
 /** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [show, room = {}] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
+  const [show, known] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
+  const room = known ?? {}
   return {room, show: leastOf(show, room.look?.show)}
 }
 

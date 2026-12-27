@@ -7,7 +7,7 @@ import {
   clearReadNotifications, closeWhatSaysTooMuch, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
-import {createLooks} from './notificationLooks'
+import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
@@ -17,7 +17,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
-  const pictures = createPictureKeeper(openKept, picture => chat.pictures.url(picture))
+  const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
   /** What was said about how they look. */
   let said = ''
@@ -31,11 +31,15 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
     done = chat.rooms()
     wasLive = isLive
-    const looks = looksOf(done)
+    const [these, looks, opened] = [done, looksOf(done), openKept()]
     said = JSON.stringify([...looks])
-    const known = done.map(room => ({...room, ...looks.get(room.id)!}))
-    rememberRooms(known).then(closeWhatSaysTooMuch).catch(e => console.warn('Rooms not saved for notifications', e))
-    void pictures.follow(known.map(room => ({...room, sign: room.look?.sign, isSignSure: room.isSure})))
+    rememberRooms(opened, async before => {
+      const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
+      return these.map(room => ({...room, ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
+    }).then(known => {
+      if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
+      return closeWhatSaysTooMuch(known)
+    }).catch(e => console.warn('Rooms not saved for notifications', e))
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)

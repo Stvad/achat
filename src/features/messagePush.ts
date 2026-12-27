@@ -174,37 +174,31 @@ export interface KnownRoom {
   encrypted: boolean | null
   /** How one's own extensions want it (notificationLooks.ts). */
   look: KnownLook | null
-  /** False while an extension that may want something can't say so. Then what it wanted before goes on, or a notification that
-   *  comes just while achat starts would show what it shouldn't. */
-  isSure: boolean
+  /** The same by extension, for the next time. */
+  looks: object
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
  *  to this one comes back. */
 export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
-/** What's wanted now and what was before, where nobody can say whether that has changed. */
-const orBefore = (now: KnownLook | null, before: KnownLook | undefined): KnownLook | null => {
-  if (!before) return now
-  const show = [now?.show, before.show].filter(each => each !== undefined).toSorted((a, b) => SAYS.indexOf(a) - SAYS.indexOf(b)).at(0)
-  return {show, silent: now?.silent ?? before.silent, title: now?.title ?? before.title}
-}
 let turn: Promise<unknown> = Promise.resolve()
-/** Gives them back with how they look now. One after the other, because each can go on from what the last one left. */
-export const rememberRooms = (rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
-  const opened = openKept() // not only when it's its turn
-  const mine = turn.then(async () => write(await opened, rooms))
+/** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
+export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
+  const mine = turn.then(async () => {
+    const cache = await opened
+    await rememberShown(cache)
+    const rooms = await make(async () => {
+      const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
+      return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
+    })
+    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks}) =>
+      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks})}]))))
+    return rooms
+  })
   opened.catch(() => {})
   turn = mine.catch(() => {})
   return mine
-}
-const write = async (cache: Cache, rooms: readonly KnownRoom[]): Promise<readonly KnownRoom[]> => {
-  await rememberShown(cache)
-  const before = rooms.every(({isSure}) => isSure) ? {} : await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {look?: KnownLook} | undefined> | undefined ?? {}
-  const known = rooms.map(room => (room.isSure ? room : {...room, look: orBefore(room.look, before[room.id]?.look)}))
-  await cache.put('/rooms', Response.json(Object.fromEntries(known.map(({id, name, personId, encrypted, look}) =>
-    [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}})}]))))
-  return known
 }
 
 /** Takes down those that say more of a room than its `look` wants by now. */

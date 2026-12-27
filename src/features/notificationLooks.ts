@@ -2,10 +2,13 @@ import {askTogether} from '@/app/shortcuts'
 import {notificationLooksFacet, type Contributed, type NotificationLook, type NotificationLooks} from '@/app/extensionPoints'
 import type {RoomSummary} from '@/chat/api'
 
-/** What's known of a room. `isSure` is false while an extension that may have something to say about it can't. */
-export interface Known {
-  look: NotificationLook | null
-  isSure: boolean
+/** By the key of the extension that wants it. */
+export type Looks = Readonly<Record<string, NotificationLook>>
+/** What was said about a room. */
+export interface Said {
+  looks: Looks
+  /** Those that may want something, and can't say so now. */
+  unsaid: readonly string[]
 }
 
 /** How several want it, as one. */
@@ -20,29 +23,43 @@ export const together = (looks: readonly (NotificationLook | null)[]): Notificat
 }
 
 /** What extensions say about each room. They're asked again only when something about it changed, because each new message brings all rooms. */
-export const createLooks = (points: Pick<Contributed, 'read' | 'isWhole'>) => {
-  const known = new WeakMap<RoomSummary, {by: readonly NotificationLooks[]} & Known>()
-  const lookOf = (room: RoomSummary): Known => {
+export const createLooks = (points: Pick<Contributed, 'read' | 'broughtBy' | 'waiting'>) => {
+  const known = new WeakMap<RoomSummary, {by: readonly NotificationLooks[]} & Said>()
+  const ask = (room: RoomSummary): Said => {
     const by = points.read(notificationLooksFacet, room.id)
     const before = known.get(room)
     if (before?.by === by) return before
-    const looks = by.map(one => {
+    const looks: Record<string, NotificationLook> = {}
+    const unsaid: string[] = []
+    for (const one of by) {
+      const key = points.broughtBy(one) ?? ''
       try {
-        return one.look(room)
+        const look = one.look(room)
+        if (look === undefined) unsaid.push(key)
+        else if (look) looks[key] = together([looks[key] ?? null, look])!
       } catch (error) {
         console.warn(`“${one.id}” couldn’t say how notifications look`, error)
-        return undefined
+        unsaid.push(key)
       }
-    })
-    const now = {by, look: together(looks.map(look => look ?? null)), isSure: !looks.includes(undefined)}
+    }
+    const now = {by, looks, unsaid}
     known.set(room, now)
     return now
   }
-  return (rooms: readonly RoomSummary[]): ReadonlyMap<string, Known> => {
-    const isWhole = points.isWhole()
-    return askTogether(() => new Map(rooms.map(room => {
-      const {look, isSure} = lookOf(room)
-      return [room.id, {look, isSure: isSure && isWhole}]
-    })))
-  }
+  return (rooms: readonly RoomSummary[]): ReadonlyMap<string, Said> => askTogether(() => new Map(rooms.map(room => {
+    const {looks, unsaid} = ask(room)
+    return [room.id, {looks, unsaid: [...unsaid, ...points.waiting(room.id)]}]
+  })))
+}
+
+/** What counts of a room, with what was wanted `before` by those that can't say now whether that has changed. Or a notification
+ *  that comes just while achat starts would show what it shouldn't. */
+export const settleLooks = ({looks, unsaid}: Said, before: Looks = {}): {look: NotificationLook | null; looks: Looks} => {
+  const waiting = new Set(unsaid)
+  const keys = [...new Set([...Object.keys(looks), ...waiting])].sort()
+  const settled = Object.fromEntries(keys.flatMap(key => {
+    const look = together([(waiting.has(key) && before[key]) || null, looks[key] ?? null])
+    return look ? [[key, look]] : []
+  }))
+  return {look: together(Object.values(settled)), looks: settled}
 }

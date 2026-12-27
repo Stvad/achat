@@ -6,17 +6,18 @@ import {bring, type Extension} from '@/app/extensions/offer'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {backgroundFacet} from '@/app/extensionPoints'
 import {messageNotificationsFeature} from './messageNotifications'
-import {createLooks, together} from './notificationLooks'
+import {createLooks, settleLooks, together} from './notificationLooks'
 
 const FOLLOWS = 'notifications-follow-rooms'
 
 const room = (id: string) => ({id, name: id, direct: false}) as RoomSummary
+const NONE = {looks: {}, unsaid: []}
 const [A, B] = [room('!a:x'), room('!b:x')]
 const start = () => {
   const layers = createLayers(resolveFacetRuntimeSync([]))
-  const state = {isWhole: true}
+  const state = {waiting: [] as string[]}
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
-  return {state, looksOf: createLooks({read: layers.read, isWhole: () => state.isWhole}), add: (key: string, extension: Extension, rooms: string[] | null = null) => layers.set(key, {kind: 'person', rooms}, bring(extension, 'person', guard, () => {}, rooms))}
+  return {state, looksOf: createLooks({read: layers.read, broughtBy: layers.broughtBy, waiting: () => state.waiting}), add: (key: string, extension: Extension, rooms: string[] | null = null) => layers.set(key, {kind: 'person', rooms}, bring(extension, 'person', guard, () => {}, rooms))}
 }
 
 it('makes one of what several want: the least shown, silent if one says so, and otherwise the last word', () => {
@@ -28,20 +29,20 @@ it('makes one of what several want: the least shown, silent if one says so, and 
 
 it('asks about a room again only when something about it or an extension changed', () => {
   const {looksOf, add} = start()
-  expect(looksOf([A, B]).get(A.id)).toEqual({look: null, isSure: true})
+  expect(looksOf([A, B]).get(A.id)).toEqual(NONE)
   const look = vi.fn(({name}: RoomSummary) => ({title: `${name}!`}))
   add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look}), [A.id])
-  expect([...looksOf([A, B])]).toEqual([[A.id, {look: expect.objectContaining({title: '!a:x!'}), isSure: true}], [B.id, {look: null, isSure: true}]])
+  expect([...looksOf([A, B])]).toEqual([[A.id, {looks: {one: expect.objectContaining({title: '!a:x!'})}, unsaid: []}], [B.id, NONE]])
   looksOf([A, B])
   expect(look).toHaveBeenCalledOnce()
-  expect(looksOf([{...A, name: 'New'}, B]).get(A.id)?.look?.title).toBe('New!')
+  expect(looksOf([{...A, name: 'New'}, B]).get(A.id)?.looks.one.title).toBe('New!')
 })
 
-it.each<[string, () => unknown]>([['fails', () => { throw new Error('no') }], ['gives words', () => 'nothing']])('leaves a room as it is where one %s', (_, look) => {
+it.each<[string, () => unknown]>([['fails', () => { throw new Error('no') }], ['gives words', () => 'nothing'], ['answers later', async () => ({show: 'nothing'})], ['gives a list', () => [{show: 'nothing'}]]])('leaves a room as it is where one %s', (_, look) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {looksOf, add} = start()
   add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: look as () => null}))
-  expect(looksOf([A]).get(A.id), 'and isn’t taken for one that wants nothing').toEqual({look: null, isSure: false})
+  expect(looksOf([A]).get(A.id), 'and isn’t taken for one that wants nothing').toEqual({looks: {}, unsaid: ['one']})
   vi.restoreAllMocks()
 })
 
@@ -50,9 +51,10 @@ it('goes on with the rest where one part is no use, and hides rather too much', 
   const {looksOf, add} = start()
   const made = (look: object) => {
     add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: () => look}))
-    return looksOf([A]).get(A.id)?.look
+    return looksOf([A]).get(A.id)?.looks.one
   }
   for (const sign of ['', ' ', 'abc', null, 7, '\u200b', '\u202e', '\u3164', '\u2800', `e${'\u0301'.repeat(5000)}`]) expect(made({show: 'nothing', sign}), JSON.stringify(sign)?.slice(0, 20)).toEqual({show: 'nothing', silent: undefined, sign: undefined, title: undefined})
+  expect(made({title: '🎁'.repeat(300)})?.title).toBe('🎁'.repeat(200))
   expect(made({title: 7, silent: 'yes', show: 'name', sign: 'A'})).toEqual({show: 'name', silent: undefined, sign: 'A', title: undefined})
   expect([made({show: 'message'})?.show, made({show: null})?.show, made({show: 'hidden'})?.show, made({show: false})?.show]).toEqual([undefined, undefined, 'nothing', 'nothing'])
   vi.restoreAllMocks()
@@ -62,17 +64,38 @@ it('takes an emoji of several parts, or two letters, for a sign', () => {
   const {looksOf, add} = start()
   for (const sign of ['👩‍👩‍👧', 'AB', 'é', '🏳️‍🌈']) {
     add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: () => ({sign})}))
-    expect(looksOf([A]).get(A.id)?.look?.sign).toBe(sign)
+    expect(looksOf([A]).get(A.id)?.looks.one.sign).toBe(sign)
   }
 })
 
-it('isn’t sure of any while an extension that’s on doesn’t run', () => {
+it('keeps what those wanted that can’t say so now, and nothing of others', () => {
   const {looksOf, add, state} = start()
-  add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: () => ({silent: true})}))
-  state.isWhole = false
-  expect(looksOf([A]).get(A.id)).toEqual({look: expect.objectContaining({silent: true}), isSure: false})
-  state.isWhole = true
-  expect(looksOf([A]).get(A.id)?.isSure).toBe(true)
+  const now = (before?: Parameters<typeof settleLooks>[1]) => settleLooks(looksOf([A]).get(A.id)!, before)
+  const wants = (look: object | null) => add('own quiet', ({notificationLooksFacet: looks}) => looks.of({id: 'quiet', look: () => look}))
+  wants({show: 'nothing', silent: true})
+  const {looks} = now()
+  expect(looks).toEqual({'own quiet': expect.objectContaining({show: 'nothing', silent: true})})
+  state.waiting = ['own other']
+  expect(now({'own other': {title: 'Lake', sign: 'L'}, ...looks}).look, 'both').toEqual({show: 'nothing', silent: true, title: 'Lake', sign: 'L'})
+  wants({show: 'name'})
+  expect(now(looks).look, 'one that runs may want to show more again').toEqual({show: 'name'})
+  wants(null)
+  expect(now(looks), 'or nothing any more, which is as when it’s off').toEqual({look: null, looks: {}})
+  state.waiting = ['own quiet']
+  expect(now(looks), 'as when achat starts').toEqual({look: looks['own quiet'], looks})
+  wants({show: 'name', title: 'New'})
+  expect(now(looks).look, 'rather too little').toEqual({show: 'nothing', silent: true, title: 'New'})
+  expect(now({})).toEqual(now())
+})
+
+it('is only for a person’s own', () => {
+  const guard = createGuard({onlyIn: A.id, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const one = {id: 'one', look: () => null}
+  const [adding, changing]: Extension[] = [({notificationLooksFacet: looks}) => looks.of(one), ({notificationLooksFacet: looks, change}) => change(looks, 'one', () => one)]
+  for (const extension of [adding, changing]) {
+    expect(() => bring(extension, 'room', guard, () => {})).toThrow('Only your own extensions')
+    expect(() => bring(extension, 'person', guard, () => {})).not.toThrow()
+  }
 })
 
 it('can’t get between achat and what it leaves for the service worker', () => {

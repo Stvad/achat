@@ -15,8 +15,6 @@ const [PERSON, GROUP] = [0.5, 0.3]
 type Room = Pick<RoomSummary, 'id' | 'name' | 'direct' | 'personId' | 'picture' | 'lastActivity'> & {
   /** What one's own extension wants there instead: an emoji, or letters. */
   sign?: string
-  /** False while it can't be asked. Then the one from before stays. */
-  isSignSure?: boolean
 }
 const lettersOf = ({sign, name}: Room) => sign ?? initialsOf(name)
 const pictureOf = ({sign, picture}: Room) => (sign === undefined ? picture : null)
@@ -54,7 +52,6 @@ interface Kept {
   source: string
   /** Letters, because the picture couldn't be had, or a sign. */
   isStandIn: boolean
-  sign?: string
 }
 const sourceOf = (room: Room, picture = pictureOf(room)) => JSON.stringify([room.direct, picture ?? [lettersOf(room), hueOf(room.personId ?? room.id)]])
 const newest = (rooms: readonly Room[]) => rooms.toSorted((a, b) => b.lastActivity - a.lastActivity).slice(0, MOST)
@@ -67,10 +64,7 @@ const inTime = <T>(work: Promise<T>): Promise<T> => {
 /** Says whether it has all of them. */
 const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
   // Without a picture or letters, achat's icon says more.
-  const placeOf = ({id}: Room) => PLACE + encodeURIComponent(id)
-  const now = await Promise.all(rooms.map(async room => (room.isSignSure !== false || room.sign !== undefined ? room
-    : {...room, sign: (await cache.match(placeOf(room)).then(kept => kept?.json() as Promise<Kept> | undefined))?.sign})))
-  const wanted = new Map(now.filter(room => pictureOf(room) ?? lettersOf(room)).toSorted((a, b) => Number(!!pictureOf(a)) - Number(!!pictureOf(b))).map(room => [placeOf(room), room])) // first what needs no download
+  const wanted = new Map(rooms.filter(room => pictureOf(room) ?? lettersOf(room)).toSorted((a, b) => Number(!!pictureOf(a)) - Number(!!pictureOf(b))).map(room => [PLACE + encodeURIComponent(room.id), room])) // first what needs no download
   for (const {url} of await cache.keys()) {
     const {pathname} = new URL(url)
     if (pathname.startsWith(PLACE) && !wanted.has(pathname)) await cache.delete(pathname)
@@ -80,7 +74,7 @@ const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: st
     const kept = await (await cache.match(place))?.json() as Kept | undefined
     if (kept?.source === sourceOf(room)) continue
     const put = async (address: string | null, source: string, isStandIn: boolean) =>
-      cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn, sign: room.sign} satisfies Kept))
+      cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn} satisfies Kept))
     try {
       const picture = pictureOf(room)
       await put(picture && await inTime(urlOf(picture)), sourceOf(room), room.sign !== undefined)
@@ -96,20 +90,20 @@ const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: st
 
 /** Leaves a picture of each room for the service worker (public/sw.js), which can't get any: the homeserver
  *  gives them only to who is signed in. */
-export const createPictureKeeper = (open: () => Promise<Cache>, urlOf: (picture: string) => Promise<string>, draw: Draw = drawPicture) => {
+export const createPictureKeeper = (urlOf: (picture: string) => Promise<string>, draw: Draw = drawPicture) => {
   /** What there are pictures for, or will be once `drawing` is through. */
   let done = ''
   let hasFailed = false
   let drawing = Promise.resolve()
   return {
-    /** Does nothing unless a picture or a name changed. */
-    follow: (rooms: readonly Room[]): Promise<void> => {
+    /** Does nothing unless a picture or a name changed. `opened` is from when the rooms were read: nothing written to it comes back
+     *  after signing out. */
+    follow: (rooms: readonly Room[], opened: Promise<Cache>): Promise<void> => {
       const now = newest(rooms)
-      const needed = now.map(room => room.id + sourceOf(room) + sourceOf(room, null) + (room.isSignSure ?? true)).toSorted().join()
+      const needed = now.map(room => room.id + sourceOf(room) + sourceOf(room, null)).toSorted().join()
       if (needed === done) return drawing
       done = needed
       hasFailed = false
-      const opened = open()
       opened.catch(() => {})
       return drawing = drawing.then(async () => {
         if (done !== needed) return // there's more to do by now
