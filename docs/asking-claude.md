@@ -208,7 +208,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
 | It's merged or closed | The message says so |
 
-Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
+Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. Both are there as they were written, also what GitHub hides, such as remarks in `<!-- -->`, and end in “…” after 1,200 characters. If the description says more than that, Claude says so beside the link. A ✅ is for all of it: whatever changes in the description, shown or not, ends it. If there's a link to the session, Claude passes that on when something has to be fixed.
 
 ### Each request starts afresh
 
@@ -225,6 +225,7 @@ If a request's pull request no longer fits with `main`, or its checks fail on Gi
 - It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
 - What the session says about it notifies nobody.
 - After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
+- When it can go in after all, Claude asks for a ✅ anew, even if nothing was pushed. The same goes for one that was closed and is open again.
 - A draft that its session has left isn't finished, so nobody else brings it up to date.
 - After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
