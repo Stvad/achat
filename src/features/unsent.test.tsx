@@ -7,6 +7,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {createDevice} from '@/chat/drafts.testing'
 import {stagingOf} from './media/staging'
+import {isHidden} from './keptFile'
 import {unsentFeature} from './unsent'
 
 let page: HTMLElement
@@ -194,6 +195,20 @@ it('keeps a file that a closed room refused with those that wait, and lets go of
   await act(async () => onDevice())
   expect(chat.outbox.drop).toHaveBeenCalledExactlyOnceWith(failed)
   expect(page.querySelector('button:disabled'), 'if it’s still there').toBeNull()
+})
+
+it('keeps what’s hidden in a photo hidden, and doesn’t say its name, which can give it away', async () => {
+  const hiding = (filename: string) => ({filename, mime: 'image/jpeg', spoiler: ''}) as Message['attachment']
+  const chat = await show([photo('failed', {transactionId: 'hidden', attachment: hiding('lake.jpg'), caption: null})], {}, null, {isClosed: true})
+  expect(page.querySelector('[role=status]')?.textContent).toBe('The hidden photo wasn’t sent.')
+  await press('Keep as a draft')
+  await act(async () => void await vi.waitFor(() => expect(chat.outbox.drop).toHaveBeenCalled()))
+  expect(stagingOf(chat).of('!r').items.map(({file}) => isHidden(file))).toEqual([true])
+  await act(async () => root.render(null))
+  const other = await show([photo('failed', {transactionId: 'open'})], {}, null, {isClosed: true})
+  await press('Keep as a draft')
+  await act(async () => void await vi.waitFor(() => expect(other.outbox.drop).toHaveBeenCalled()))
+  expect(stagingOf(other).of('!r').items.map(({file}) => isHidden(file)), 'but only such a one').toEqual([false])
 })
 
 it('says so when a refused file can’t be read any more, and doesn’t let go of it', async () => {

@@ -16,7 +16,7 @@ const fields = (value: unknown): Record<string, unknown> => Object(value) as Rec
 interface Closing {
   next: Replacement['next']
   by: Person
-  /** Null if it doesn't say. */
+  /** What was sent after this came too late. Null if it doesn't say. */
   at: number | null
   /** When this person last said something there. The engine's latest message doesn't tell: it can be an edit, or that they joined. */
   lastSaidAt: number
@@ -26,6 +26,9 @@ interface Closing {
 const SETTLED = 'dev.achat.closed_room'
 /** What was sent too late is told of for this long, or everybody's goodbyes in rooms that were closed long ago would be. */
 const TELL_MS = 7 * 24 * 3_600_000
+/** How far the clocks of two servers may differ. Saying that somebody was too late who wasn't is worse than saying nothing. */
+const CLOCKS_MS = 2 * 60_000
+const SAVE_MS = 10_000
 const numberIn = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 /** Of the stored messages. */
 const NEARBY = 50
@@ -33,7 +36,7 @@ const TRIES = 3
 const AGAIN_MS = 1000
 /** What's in the engine's memory about a room: null if there's nothing, undefined while that isn't known. It's read again once
  *  the engine says anything new of the room. Until that's there, or if it's nothing, the last answer counts. */
-const lookedUp = <Answer,>(look: (roomId: string, before: Answer | null | undefined) => Promise<Answer | null>, changed: () => void) => {
+const lookedUp = <Answer,>(look: (room: RoomListItemView, before: Answer | null | undefined) => Promise<Answer | null>, changed: () => void) => {
   const known = new Map<string, {room: RoomListItemView; answer: Answer | null | undefined}>()
   return (room: RoomListItemView): Answer | null | undefined => {
     const id = room.room_id
@@ -49,7 +52,7 @@ const lookedUp = <Answer,>(look: (roomId: string, before: Answer | null | undefi
         now.answer = answer
         changed()
       }
-      look(id, now.answer).then(learn, error => {
+      look(room, now.answer).then(learn, error => {
         if (triesLeft > 1) return void setTimeout(ask, AGAIN_MS, triesLeft - 1)
         console.warn('Where a closed room goes on couldn’t be read', error)
         learn(null) // so nothing waits for it, and what isn't confirmed is warned of
@@ -70,7 +73,7 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
   checkIsOpen(roomId: string): void
   addTo(room: RoomListItemView, summary: RoomSummary): RoomSummary
 } => {
-  const closingOf = lookedUp<Closing>(async (roomId, before) => {
+  const closingOf = lookedUp<Closing>(async ({room_id: roomId, latest_event: latest}, before) => {
     const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
     const by = typeof closing?.sender === 'string' ? closing.sender : ''
     const server = PERSON_ID.exec(by)?.[1]
@@ -79,15 +82,21 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
     const servers = address ? await rpc.rooms.upgradeServers({room_id: roomId}).catch(() => []) : []
     const next = address && address !== roomId ? {address, via: [...new Set([server, ...servers])]} : null
     const member = await inTime(rpc.members.member({room_id: roomId, user_id: by}), null, LOOK_UP_MS)
+    const closedAt = numberIn(closing.origin_server_ts)
+    const known = {
+      next, by: !member && before?.by.id === by ? before.by : toPerson(member ?? {user_id: by}, userId),
+      at: closedAt === null ? null : closedAt + (server === PERSON_ID.exec(userId)?.[1] ? 0 : CLOCKS_MS),
+    }
+    // Most closed rooms have been quiet for long, and there can be hundreds.
+    if (latest?.timestamp && latest.timestamp < Date.now() - TELL_MS) return {...known, lastSaidAt: 0, settledTo: before?.settledTo ?? 0}
     const messages = (await rpc.timeline.events({room_id: roomId, event_type: 'm.room.message', limit: NEARBY}).catch(() => [])).map(event => readRaw(event, userId))
     const settled = fields(await rpc.room_state.accountData({room_id: roomId, event_type: SETTLED}).catch(() => null))
     return {
-      next, by: !member && before?.by.id === by ? before.by : toPerson(member ?? {user_id: by}, userId),
-      at: numberIn(closing.origin_server_ts), lastSaidAt: messages.find(({sender, isSaid}) => isSaid && sender === userId)?.at ?? 0,
+      ...known, lastSaidAt: messages.find(({sender, isSaid}) => isSaid && sender === userId)?.at ?? 0,
       settledTo: numberIn(settled.settled_to) ?? before?.settledTo ?? 0,
     }
   }, changed)
-  const beforeOf = lookedUp<string>(async roomId => {
+  const beforeOf = lookedUp<string>(async ({room_id: roomId}) => {
     const created = fields(await rpc.room_state.event({room_id: roomId, event_type: 'm.room.create', state_key: ''}))
     return roomIn(fields(created.predecessor).room_id)
   }, changed)
@@ -145,9 +154,10 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
     settle: ({roomId, sentAt}) => {
       settledHere.set(roomId, Math.max(sentAt, settledHere.get(roomId) ?? 0))
       changed()
-      // One after the other, so that the last one stays.
-      saving = saving.then(() => rpc.room_state.setAccountData({room_id: roomId, event_type: SETTLED, content: {settled_to: settledHere.get(roomId)}}))
+      const save = () => rpc.room_state.setAccountData({room_id: roomId, event_type: SETTLED, content: {settled_to: settledHere.get(roomId)}})
         .catch((error: unknown) => console.warn('Your other devices will tell again of what was sent too late', error))
+      // One after the other, so that the last one stays. One that hangs doesn't keep the others.
+      saving = saving.then(() => inTime<unknown>(save(), null, SAVE_MS))
     },
   }
 }

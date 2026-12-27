@@ -189,18 +189,19 @@ describe('what this person wrote that got there only once the room was closed', 
   const mine = (id: string, timestamp: number, over: object = {}) => item(id, {is_own: true, sender: '@me:x', timestamp, ...over})
   /** The same, as the server sent it. */
   const stored = ({event_id, sender, timestamp}: ReturnType<typeof item>): object => ({event_id, sender, origin_server_ts: timestamp, content: {msgtype: 'm.text'}})
-  const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored)} = {}) => {
+  const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored), closer = '@bea:x'} = {}) => {
     const setAccountData = vi.fn(async () => null)
+    const [read, accountData] = [vi.fn<(params: {event_type: string}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
     const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said}}, {
-      timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: async () => events.toReversed()},
+      timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: read},
       room_state: {
-        eventsRaw: async () => [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', origin_server_ts: closed, content: goesOnIn(NEW)}],
-        event: async () => ({}), accountData: async () => dealtWith, setAccountData,
+        eventsRaw: async () => [{type: 'm.room.tombstone', state_key: '', sender: closer, origin_server_ts: closed, content: goesOnIn(NEW)}],
+        event: async () => ({}), accountData, setAccountData,
       },
     })
     chat.messages(OLD)
     await settle()
-    return {chat, setAccountData, late: () => chat.replaced.tooLate(OLD).map(({id}) => id), isTold: () => chat.room(OLD)?.sentTooLate}
+    return {chat, setAccountData, read, accountData, late: () => chat.replaced.tooLate(OLD).map(({id}) => id), isTold: () => chat.room(OLD)?.sentTooLate}
   }
 
   it('is told of, but not what came before, what others wrote, or what hasn’t been sent', async () => {
@@ -241,6 +242,20 @@ describe('what this person wrote that got there only once the room was closed', 
     chat.dispose()
   })
 
+  it('saves the next answer even if one hangs', async () => {
+    const {chat, setAccountData} = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)])
+    setAccountData.mockImplementationOnce(() => new Promise(() => {}))
+    vi.useFakeTimers()
+    try {
+      chat.replaced.tooLate(OLD).forEach(message => chat.replaced.settle(message))
+      await vi.advanceTimersByTimeAsync(60_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(setAccountData).toHaveBeenCalledTimes(2)
+    chat.dispose()
+  })
+
   it('is told of in a thread as well', async () => {
     const {chat, late} = await open([item('root', {timestamp: closedAt - 1}), mine('reply', closedAt + 1, {thread_root: '$root'})])
     expect(chat.messages(OLD).map(({id}) => id), 'which only the thread shows').toEqual(['root'])
@@ -265,6 +280,27 @@ describe('what this person wrote that got there only once the room was closed', 
     const {chat, late, isTold} = await open([mine('goodbye', longAgo + 1)], {closed: longAgo, said: longAgo + 1})
     expect([late(), isTold()]).toEqual([[], false])
     chat.dispose()
+  })
+
+  it('asks nothing of a room that has been quiet for a week, but tells of what came yesterday into one that was closed long ago', async () => {
+    const longAgo = Date.now() - 30 * 24 * HOUR
+    const quiet = await open([], {closed: longAgo, said: longAgo + 1})
+    expect(quiet.read.mock.calls.filter(([{event_type}]) => event_type === 'm.room.message')).toEqual([])
+    expect(quiet.accountData).not.toHaveBeenCalled()
+    const {chat, late, isTold} = await open([mine('late', closedAt)], {closed: longAgo, said: closedAt})
+    expect([late(), isTold()]).toEqual([['late'], true])
+    quiet.chat.dispose()
+    chat.dispose()
+  })
+
+  it('counts two minutes after the closing as in time if another server says when it was, because its clock may differ', async () => {
+    const MINUTE = 60_000
+    const soon = await open([mine('soon', closedAt + MINUTE)], {closer: '@bea:away.org', said: closedAt + MINUTE})
+    expect([soon.late(), soon.isTold()]).toEqual([[], false])
+    const later = await open([mine('later', closedAt + 3 * MINUTE)], {closer: '@bea:away.org', said: closedAt + 3 * MINUTE})
+    expect([later.late(), later.isTold()]).toEqual([['later'], true])
+    soon.chat.dispose()
+    later.chat.dispose()
   })
 
   it.each([null, 'x', Infinity])('says nothing if the closing doesn’t say when it was (%s)', async closed => {

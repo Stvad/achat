@@ -5,6 +5,7 @@ import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message} from '@/chat/api'
 import {canKeepAsDraft, keepAsDraft} from './keepAsDraft'
+import {isMarked, nameOf} from './media/covered'
 import './unsent.css'
 
 /** Longer than it takes to send something that nothing holds up. */
@@ -14,6 +15,8 @@ const shortened = (body: string) => {
   const letters = [...body.trim()]
   return letters.length > MOST_LETTERS ? `${letters.slice(0, MOST_LETTERS).join('').trimEnd()}…` : letters.join('')
 }
+/** A file's name can give away what was hidden in it. */
+const whatWasSaid = (message: Message) => (isMarked(message) && !message.caption ? `The hidden ${nameOf(message)}` : `“${shortened(message.body)}”`)
 
 /** Those on their way to the drafts. They stay so for whoever leaves the room and comes back meanwhile. */
 const beingKept = new Set<string>()
@@ -60,7 +63,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   const [retry, drop] = [useAction('message', 'retry', at), useAction('message', 'drop', at)]
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
   const {error, run} = useRun()
-  const {body, threadId, eventId, notSentBecause: why} = message
+  const {threadId, eventId, notSentBecause: why} = message
   const whole = useWholeChat()
   const jump = useJump()
   /** A change to a message that has been sent. */
@@ -79,7 +82,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   }
   return (
     <aside className="unsent">
-      <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
+      <p role="status">{refused && 'Your change '}{whatWasSaid(message)} wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
       {retry && <button className="chip" onClick={() => run(retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
       {canKeep && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
@@ -102,7 +105,7 @@ const SentTooLate = ({message, others}: {message: Message; others: readonly Mess
   const {isBeingKept, keep} = useKeeping(message, () => replaced.settle(message))
   return (
     <aside className="unsent">
-      <p role="status">“{shortened(message.body)}” was sent after this chat was closed, so maybe nobody reads it.{more > 0 && ` So ${more > 1 ? `were ${more}` : 'was one'} more.`}</p>
+      <p role="status">{whatWasSaid(message)} was sent after this chat was closed, so maybe nobody reads it.{more > 0 && ` So ${more > 1 ? `were ${more}` : 'was one'} more.`}</p>
       {canKeepAsDraft(message) && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
       <button className="chip" onClick={() => replaced.settle(message)}>Leave it</button>
       {more > 0 && <button className="chip" onClick={() => replaced.settle(others.at(-1)!)}>Leave all</button>}
