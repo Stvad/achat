@@ -26,6 +26,10 @@ export const useKeyboardFocus = () => {
 const CONVERSATION = '.conversation, .thread'
 const ROW = '.message[data-id]'
 const PANEL = '.room > .panel:not(.thread)'
+const BESIDE = '.room > .panel.beside'
+
+/** Whether someone is reading or writing in a conversation while a page is open beside it. */
+export const isAtConversationBeside = () => !!document.querySelector(BESIDE) && !!document.activeElement?.closest('.timeline, .composer')
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
@@ -88,7 +92,7 @@ const isUsable = (element: Element) => !element.closest('[inert]') && element.ge
 const sections = (): {part: Element; enter(): void}[] => {
   const list = document.querySelector('nav > .screen') ?? document.querySelector('nav')
   const panel = document.querySelector('.shell > main .screen') ?? document.querySelector(PANEL)
-  const conversations = panel ? [] : [...document.querySelectorAll(CONVERSATION)]
+  const conversations = panel && !panel.matches(BESIDE) ? [] : [...document.querySelectorAll(CONVERSATION)]
   return [
     ...(list ? [{part: list, enter: () => {
       const links = roomLinks().filter(isUsable)

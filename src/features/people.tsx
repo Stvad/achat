@@ -259,8 +259,8 @@ export const COPY_ID = 'copy-person-id'
 
 export const peopleFeature = [
   actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
-  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
-  panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
+  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, beside: true, Component: About}),
+  panelsFacet.of({id: 'invite', title: 'Add people', beside: true, Component: Invite}),
   actionsFacet.of({
     about: 'openRoom', id: 'invite', label: 'Add people', searchWords: 'invite',
     run: async ({roomId, threadId, chat, open}) => {

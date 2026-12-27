@@ -64,5 +64,5 @@ export const threadsFeature = [
     about: 'openRoom', id: 'threads', label: 'Threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
     run: ({roomId, open}) => open(panelHref(roomId, LIST)),
   }),
-  panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
+  panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, beside: true, Component: ThreadList}),
 ]
