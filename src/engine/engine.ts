@@ -11,6 +11,8 @@ export class EngineError extends Error {
   readonly errcode: string | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
+  /** Nothing came back from the Matrix server, neither an answer nor a failure of its own. */
+  readonly isUnreachable: boolean
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -21,12 +23,13 @@ export class EngineError extends Error {
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
     const http = detail.report?.http // none if it isn't about a request
-    const isUnreachable = detail.code === 'unavailable' && http?.status === null
+    const hasNoAnswer = detail.code === 'unavailable' && http?.status === null
     /** The engine goes by the status alone. A firewall, a proxy or a hotel's network says 403 too, and knows nothing about Matrix. */
     const isFromElsewhere = !!http && http.errcode === null && (detail.code === 'denied' || detail.code === 'not_found')
-    super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
+    super(hasNoAnswer ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
     this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
     this.errcode = http?.errcode ?? null
+    this.isUnreachable = hasNoAnswer || isFromElsewhere
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }

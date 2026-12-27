@@ -19,7 +19,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   const sendPhoto = async () => ids.push((await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'icon.png', url, info: {mimetype: 'image/png', w: 192, h: 192}})).event_id)
   for (let i = 0; i < LINES; i++) await (i === PHOTO ? sendPhoto() : say(`line ${i}.`))
   const react = (client, eventId, key) => client.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: eventId, key}})
-  await react(bob, ids[OLD], '🎉') // long after the message
+  const {event_id: party} = await react(bob, ids[OLD], '🎉') // long after the message
   await sendInThread(bob, roomId, ids[OLD + 1], 'said in the thread')
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'remember this?', 'm.relates_to': {'m.in_reply_to': {event_id: ids[OLD]}}})
 
@@ -69,8 +69,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await page.getByRole('heading', {name: 'Old times'}).getByRole('link').click()
   await page.locator('.panel').waitFor()
   const over = page.url()
-  // It asks for late reactions once it has the messages.
-  const hasThem = page.waitForRequest(/\/relations\//)
+  const hasThem = page.waitForResponse(/\/context\//)
   around.resolve()
   await hasThem
   assert.equal(page.url(), over, 'what was opened meanwhile must stay open')
@@ -182,6 +181,12 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await isAtOld()
   step('going back leads to the newest, and reloading stays')
 
+  await line(OLD).getByRole('button', {name: /🎉 2/}).waitFor()
+  await bob.redactEvent(roomId, party)
+  await line(OLD).getByRole('button', {name: /🎉 2/}).waitFor({state: 'detached'})
+  assert.equal(await line(OLD).getByRole('button', {name: /🎉/}).count(), 1)
+  step('a reaction that only the server knew goes when it’s taken back')
+
   await bob.redactEvent(roomId, ids[OLD + 5])
   await line(OLD + 5).waitFor({state: 'detached'})
   await toNewest.click()
@@ -198,6 +203,30 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await line(OLD - 2).waitFor({state: 'detached'})
   await until('its number', async () => / new/.test(await back.getAttribute('aria-label')))
   step('what happened while offline shows once there’s a connection')
+
+  await toNewest.or(back).click()
+  await isAtNewest('said while you were away')
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'and this?', 'm.relates_to': {'m.in_reply_to': {event_id: ids[10]}}})
+  const [asked, answered] = [Promise.withResolvers(), Promise.withResolvers()]
+  gate.meddle = ({path}) => {
+    if (!/\/context\//.test(path) || !decodeURIComponent(path).includes(ids[10])) return undefined
+    asked.resolve()
+    return {before: () => answered.promise}
+  }
+  await row('and this?').locator('.quote').click()
+  await asked.promise
+  await box.fill('never mind')
+  await send.click()
+  await onScreen(row('never mind'))
+  const isAnswered = page.waitForResponse(/\/context\//)
+  answered.resolve()
+  await isAnswered
+  await settled()
+  await onScreen(row('never mind'))
+  assert.equal(await isOld.count(), 0)
+  gate.meddle = null
+  step('sending something while achat looks for a message stays among the newest')
+  await goThere()
 
   await page.setViewportSize({width: 1400, height: 844})
   const isUnmoved = await readOn()

@@ -8,7 +8,8 @@ import {createEngineChat} from './engineChat'
 
 const ROOM = '!r:x'
 const missing = () => new EngineError('request', JSON.stringify({code: 'failed', report: {frames: [{message: 'the event could not be found'}]}}))
-const offline = () => new EngineError('request', JSON.stringify({code: 'unavailable'}))
+const http = (status: number | null, code: string) => new EngineError('request', JSON.stringify({code, report: {frames: [], http: {status, errcode: null}}}))
+const offline = () => http(null, 'unavailable')
 
 /** A room that has loaded only its newest message, and what the server has around others. */
 const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item('new')], older = [] as TimelineItemView[]} = {}) => {
@@ -28,7 +29,7 @@ const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item(
     markRead: vi.fn(async () => {}),
     listThreads: vi.fn(async () => ({roots: [], next_batch: null})),
     events: vi.fn<(about: {event_type: string}) => Promise<unknown[]>>(async () => []),
-    eventReactions: vi.fn<(about: {event_id: string}) => Promise<{key: string; senders: string[]}[]>>(async () => []),
+    roomEventRelations: vi.fn<(about: {event_id: string}) => Promise<{chunk: unknown[]; next_batch: null}>>(async () => ({chunk: [], next_batch: null})),
   }
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => {}, data: async () => null},
@@ -97,6 +98,14 @@ describe('finding a message', () => {
     expect(calls.paginate).not.toHaveBeenCalled()
   })
 
+  it('doesn’t go through everything in between when the server has a fault, nor take the message for gone', async () => {
+    for (const code of ['failed', 'unavailable']) {
+      const {chat, calls} = setUp({$2: () => { throw http(500, code) }}, {older: [item('1')]})
+      await expect(chat.history.find(ROOM, '$2'), code).rejects.not.toThrow('isn’t there')
+      expect(calls.paginate).not.toHaveBeenCalled()
+    }
+  })
+
   it('goes back through what’s saved when the server can’t be asked, also from an older place', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const {chat} = setUp({$1: () => { throw offline() }}, {older: [item('1')]})
@@ -132,11 +141,25 @@ describe('an older place', () => {
     expect(calls.listThreads).toHaveBeenCalledOnce()
   })
 
-  it('shows reactions that came long after its messages', async () => {
-    const {chat, calls} = setUp({$2: old})
-    calls.eventReactions.mockImplementation(async ({event_id}) => (event_id === '$2' ? [{key: '🎉', senders: ['@b:x']}] : []))
+  it('shows reactions that came long after its messages, and asks for them only while somebody looks', async () => {
+    const {chat, calls} = setUp({$2: old, $5: () => [item('4'), item('5')]})
+    calls.roomEventRelations.mockImplementation(async ({event_id: id}) => ({next_batch: null, chunk: id === '$2'
+      ? [{event_id: '$r', type: 'm.reaction', sender: '@b:x', content: {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '🎉'}}}] : []}))
+    const asked = () => calls.roomEventRelations.mock.calls.map(([{event_id: id}]) => id)
     await chat.history.find(ROOM, '$2')
-    await vi.waitFor(() => expect(chat.around.in(ROOM, '$2').messages(ROOM).map(({reactions}) => reactions.map(({key}) => key))).toEqual([[], ['🎉'], []]))
+    await chat.history.find(ROOM, '$5')
+    const there = chat.around.in(ROOM, '$2')
+    await new Promise(resolve => setTimeout(resolve))
+    expect(asked()).toEqual([])
+    const [end, other] = [there.subscribe(() => {}), there.subscribe(() => {})]
+    end()
+    end()
+    await vi.waitFor(() => expect(there.messages(ROOM).map(({reactions}) => reactions.map(({key}) => key))).toEqual([[], ['🎉'], []]))
+    await vi.waitFor(() => expect(asked().toSorted()).toEqual(['$1', '$2', '$3']))
+    other()
+    chat.around.in(ROOM, '$5').subscribe(() => {})()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(asked(), 'left at once').toHaveLength(3)
   })
 
   it('has the calls from its time, with who called, and not those that came later', async () => {

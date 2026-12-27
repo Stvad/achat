@@ -126,11 +126,18 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const openAround = (roomId: string, eventId: string, place: string): Timeline => {
     const centre = centres.take(eventId)
     const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre})
-    timeline.opened.then(() => {
-      centres.learn(centre, timeline.items)
-      late.ask(roomId, timeline.items, eventId, () => open.get(place) === timeline).catch(error => console.warn('Reactions may be missing', error))
-    }, () => centres.giveBack(centre))
+    timeline.opened.then(() => centres.learn(centre, timeline.items), () => centres.giveBack(centre))
     return timeline
+  }
+  /** For as long as somebody looks at an old message. */
+  const lookAround = (roomId: string, eventId: string) => {
+    let [isOver, stop] = [false, () => {}]
+    const list = openIn(roomId, null, eventId)
+    list.opened.then(() => { if (!isOver) stop = late.follow(roomId, list, eventId) }, () => {}) // `find` tells of it
+    return () => {
+      isOver = true
+      stop()
+    }
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)
@@ -307,7 +314,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
-    around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn)),
+    around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})

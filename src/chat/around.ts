@@ -118,7 +118,8 @@ export const createFinding = ({usual, around}: Lists, {threadIn, aroundIn}: Wher
       } catch (error) {
         if (error instanceof Gone) throw error
         if (isMissing(error)) throw new Gone({cause: error})
-        if (error instanceof EngineError && error.code === 'rate_limited') throw error // loading all in between would ask far more
+        // Loading all in between would only ask the server for far more.
+        if (!(error instanceof EngineError && error.isUnreachable)) throw error
         console.warn('The messages around that one didn’t load', error)
       }
       // Without a connection, what this device has saved is only in the usual list.
@@ -145,14 +146,35 @@ export const readingAround = (reading: ChatApi['reading'], aroundIn: AroundIn): 
   }
 }
 
-/** Makes the chat objects that show a room around one message. `whole` is only there once all of the chat is. */
-export const createAround = (whole: () => ChatApi, viewOf: (aroundIn: AroundIn) => Pick<ChatApi, 'messages' | 'history' | 'reading'>): ChatApi['around'] => {
+/** Calls `look` with the first listener, and what that gives after the last one. Only what's on screen listens. */
+const whileHeard = (subscribe: ChatApi['subscribe'], look: () => () => void): ChatApi['subscribe'] => {
+  let listening = 0
+  let stop = () => {}
+  return listener => {
+    const end = subscribe(listener)
+    if (listening++ === 0) stop = look()
+    let hasEnded = false
+    return () => {
+      end()
+      if (hasEnded) return
+      hasEnded = true
+      if (--listening === 0) stop()
+    }
+  }
+}
+
+/** Makes the chat objects that show a room around one message. `whole` is only there once all of the chat is. `look` begins
+ *  what's to be done while somebody looks there. */
+export const createAround = (whole: () => ChatApi, viewOf: (aroundIn: AroundIn) => Pick<ChatApi, 'messages' | 'history' | 'reading'>, look: (roomId: string, eventId: string) => () => void): ChatApi['around'] => {
   const known = new Map<string, ChatApi>()
   const around: ChatApi['around'] = {
     here: null,
     in: (roomId, eventId) => {
       const place = placeAround(roomId, eventId)
-      const chat = known.get(place) ?? {...whole(), ...viewOf(id => (id === roomId ? eventId : null)), around: {...around, here: eventId}}
+      const chat = known.get(place) ?? {
+        ...whole(), ...viewOf(id => (id === roomId ? eventId : null)), around: {...around, here: eventId},
+        subscribe: whileHeard(whole().subscribe, () => look(roomId, eventId)),
+      }
       known.set(place, chat)
       return chat
     },

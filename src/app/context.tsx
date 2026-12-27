@@ -140,6 +140,8 @@ export const useJump = () => {
     else location.hash = to
   }, [wholeChat, here, room])
 }
+/** Calls off a jump that's still finding out in which room or thread its message is. */
+export const forgetNewestJump = () => { newestJump++ }
 /** Changes a room between its newest messages and those around an old one, under whatever else is open, and goes to a
  *  message there. */
 export const useMove = () => {
