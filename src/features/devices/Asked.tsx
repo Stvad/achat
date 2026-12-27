@@ -25,7 +25,7 @@ export const Asked = () => {
   }
   if (!asked.canVerify) {
     return (
-      <aside className="banner">
+      <aside className="banner" key={asked.id}>
         <span>Another device wants to compare emoji with this one. Did you start that?</span>
         <span className="choices"><button className="chip" onClick={decline}>No</button><a className="chip" href={screenHref(ANOTHER_DEVICE)}>Yes, go on</a></span>
       </aside>
@@ -36,7 +36,7 @@ export const Asked = () => {
     setWarning(true)
   }
   return (
-    <aside className="banner">
+    <aside className="banner" key={asked.id}>
       <span>A device wants to be verified. Did you just sign in somewhere?</span>
       <span className="choices"><button className="chip" onClick={no}>No</button><a className="chip" href={settingsHref} onClick={() => setSeen(asked.id)}>Yes, show my devices</a></span>
     </aside>

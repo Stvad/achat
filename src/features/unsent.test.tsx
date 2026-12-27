@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {AppProvider, composersOf} from '@/app/context'
 import {roomStatusFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -25,8 +25,8 @@ afterEach(async () => {
 const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, status, notSentBecause: null, ...over}) as Message
 const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
   const chat = {
-    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here},
-    outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
+    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
+    outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
   } as unknown as ChatApi
   const runtime = resolveFacetRuntimeSync(unsentFeature)
   const [{Component}] = runtime.read(roomStatusFacet)
@@ -76,4 +76,70 @@ it('tries again or gives up the one it names, and says when that doesn’t work'
   expect(page.querySelector('[role=alert]')?.textContent).toBe('Too late, it has just been sent.')
   await show([message('b', 'failed')])
   expect(page.querySelector('[role=alert]'), 'that was about the one before').toBeNull()
+})
+
+describe('a change that the server refused', () => {
+  const change = message('at 8', 'failed', {eventId: '$x', senderId: '@me:x', notSentBecause: 'The server refused it'})
+  const refusedText = () => ({body: 'at 8', mentions: []})
+
+  it('says that it’s a change, and leaves the text box to whoever is typing', async () => {
+    const chat = await show([change], {refusedText})
+    expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
+    composersOf(chat).setText('!r', 'see you th')
+    expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('can only be edited if sending it again would undo something', async () => {
+    await show([change], {refusedText, canRetry: () => false})
+    expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['Edit', 'Don’t send'])
+  })
+
+  it('goes into the box when asked to, and what was there comes back', async () => {
+    const chat = await show([change], {refusedText})
+    const composers = composersOf(chat)
+    composers.setText('!r', 'see you th')
+    await press('Edit')
+    expect(composers.read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit', message: change}})
+    expect(chat.outbox.drop).toHaveBeenCalledWith(change)
+    composers.start('!r', {id: 'edit', message: message('b', 'sent', {eventId: '$b'}), label: '', text: 'b'})
+    composers.finish('!r')
+    expect(composers.read('!r').text, 'nor does beginning something else lose it').toBe('at 8')
+    composers.finish('!r')
+    expect(composers.read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('goes to where the message is', async () => {
+    const {threads} = await show([{...change, threadId: '$t'}], {refusedText})
+    await press('Edit')
+    expect(threads.of).toHaveBeenCalledWith('!r', '$x')
+    vi.mocked(threads.of).mockClear()
+    await show([change], {refusedText})
+    await press('Edit')
+    expect(threads.of).not.toHaveBeenCalled()
+  })
+
+  it('goes into the box also when that’s for another message, or for a newer change to the same one, which comes back', async () => {
+    const chat = await show([change], {refusedText: () => ({body: 'at 8', mentions: [{userId: '@bea:x', text: 'Bea'}]})})
+    const composers = composersOf(chat)
+    const reply = {id: 'reply', message: message('b', 'sent', {eventId: '$b'}), label: ''}
+    const newer = {id: 'edit', message: change, label: '', text: 'at 7'}
+    for (const mode of [reply, newer]) {
+      composers.start('!r', mode)
+      composers.setText('!r', 'half a sent')
+      await press('Edit')
+      expect(composers.read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit', message: change}, mentions: [{userId: '@bea:x', text: 'Bea'}]})
+      composers.finish('!r')
+      expect(composers.read('!r')).toMatchObject({text: 'half a sent', mode: {id: mode.id}})
+      composers.clear('!r')
+      composers.finish('!r')
+    }
+  })
+
+  it('goes into the box of its thread, as the text of a file if it is that', async () => {
+    const inThread = {...change, threadId: '$t', attachment: {}} as Message
+    const chat = await show([inThread], {refusedText}, '$t')
+    await press('Edit')
+    expect(composersOf(chat).read('!r').mode).toBeNull()
+    expect(composersOf(chat).in('$t').read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit-caption'}})
+  })
 })

@@ -109,12 +109,12 @@ const coming = new Map()
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
   if (coming.has(path)) return coming.get(path)
-  // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
-  // in the browser's own cache, would break the file for good if another deploy brings it back.
+  // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
+  // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const answer = fetch(path, {cache: 'no-cache'})
   const kept = answer.then(async response => {
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
-    if (isPage) void tellMissing()
+    if (isPage || response.status === 404) void tellMissing()
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
     await (await caches.open(CACHE)).put(path, response.clone())
   })
@@ -156,12 +156,14 @@ const keepShared = async request => {
 // the hash of the code. Nothing else may be answered here: not the network, not the app's page.
 const EXTENSIONS = 'achat-extensions-v1'
 
+/** For the page to load as a script. In a window or frame it can do nothing, and ask for nothing (`HEADERS`). */
+const NOT_A_PAGE = {...HEADERS, 'Content-Type': 'text/javascript', 'Content-Security-Policy': "default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; sandbox", 'Cross-Origin-Opener-Policy': 'same-origin'}
 const extension = async pathname => {
   const code = await (await (await caches.open(EXTENSIONS)).match(pathname))?.arrayBuffer()
   const hash = code && [...new Uint8Array(await crypto.subtle.digest('SHA-256', code))].map(byte => byte.toString(16).padStart(2, '0')).join('')
   return hash && pathname.endsWith(`/${hash}.js`)
-    ? new Response(code, {headers: {'Content-Type': 'text/javascript'}})
-    : new Response(null, {status: 404})
+    ? new Response(code, {headers: NOT_A_PAGE})
+    : new Response(null, {status: 404, headers: NOT_A_PAGE})
 }
 
 self.addEventListener('fetch', event => {

@@ -45,7 +45,7 @@ export const isLocked = ({content, thread_root}: TimelineItemView) => content.ki
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
 /** What a message has only next to others: what it answers, the thread it began, and who has seen it. */
-export type FromOthers = Pick<Message, 'replyTo' | 'thread' | 'seenBy'>
+export type FromOthers = Pick<Message, 'replyTo' | 'thread' | 'seenBy' | 'isChanging'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null

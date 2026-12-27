@@ -8,6 +8,7 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
 
 /** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
@@ -33,6 +34,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const banners = useFacet(roomBannersFacet)
+  const settled = useSettled<HTMLDivElement>()
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const extensions = useExtensions()
@@ -58,7 +60,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
-  const roomBanners = <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
+  const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
     <div className="room" data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>

@@ -3,7 +3,7 @@
 import {knock, type Door} from './door'
 
 /** What the build puts beside the app (vite.config.ts). The page isn't called .html, so that it can't be
- *  confused with the app's own page, which is the answer for any file that's missing. */
+ *  confused with the app's own page. */
 const FILES = {'page.txt': 'text/html', 'page.js': 'text/javascript', 'page.css': 'text/css'} as const
 
 /** The window has no part in any other: the app can't open it and then act in it, nor show it in a frame. */
