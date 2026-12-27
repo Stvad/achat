@@ -3,10 +3,11 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {Jump} from './jumps'
+import {rowOf, useKeepPlace, type Scroller} from './keepPlace'
 import {MessageList} from './MessageList'
-import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
+import {LANDING_MS, useOpening} from './opening'
 import {Undrawn} from './Undrawn'
-import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
+import {rowsAt, useSteadyScroll} from './steadyScroll'
 
 const RETRY_MS = 5000
 const AHEAD_PX = 600
@@ -50,47 +51,7 @@ export const useOlderPages = (scroller: RefObject<Element | null>, marker: RefOb
   return {failed: !!error, retry: () => setError('')}
 }
 
-type Scroller = RefObject<HTMLElement | null>
 type Steady = ReturnType<typeof useSteadyScroll>
-
-const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
-
-/** Goes back to where someone was reading after the list started over with the newest messages, as it
- *  does when too much was missed while offline. */
-const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[], {lost, goTo, letGo}: Steady, {drawBackTo, doubt}: {drawBackTo: (id: string) => void; doubt: () => void}) => {
-  const chat = useChat()
-  const [found, setFound] = useState<{lost: Place; id: string} | null>(null)
-  useEffect(() => {
-    if (!lost) return
-    let stale = false
-    const giveUp = () => {
-      if (stale) return
-      doubt()
-      letGo()
-    }
-    chat.history.loadBackTo(roomId, lost.eventId).then(id => {
-      if (stale) return
-      drawBackTo(id)
-      setFound({lost, id})
-    }, giveUp)
-    const timer = setTimeout(giveUp, PATIENCE_MS)
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [chat, roomId, lost, letGo, drawBackTo, doubt])
-  // Meanwhile nothing shows, and this can take as long as the server likes.
-  const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
-  useEffect(() => {
-    if (!lost || !isHeldUp) return
-    doubt()
-    letGo()
-  }, [lost, isHeldUp, letGo, doubt])
-  useLayoutEffect(() => {
-    const row = lost && found?.lost === lost && rowOf(scroller, found.id)
-    if (row) goTo(row, lost.top)
-  }, [scroller, lost, found, messages, goTo])
-}
 
 const READ_PAUSE_MS = 500
 
@@ -227,7 +188,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
-  useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt})
+  const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
 
@@ -245,8 +206,9 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useLayoutEffect(() => {
     if (!justSent) return
     clearLine()
+    stay()
     goToBottom()
-  }, [justSent, goToBottom, clearLine])
+  }, [justSent, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">
