@@ -53,7 +53,7 @@ export interface Timeline {
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}, arrive: (items: readonly TimelineItemView[]) => void = () => {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
@@ -82,6 +82,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
 
   const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
+    arrive(answer.items)
     items.push(...answer.items)
     fillIn()
     void changed()
@@ -97,6 +98,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         starts++
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
+      arrive(event.diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? diff.value : [])))
       applyDiffs(items, event.diffs)
       fillIn()
       if (isNew) {
