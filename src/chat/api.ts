@@ -892,6 +892,8 @@ export interface ChatApi {
   reactionNotifications: {
     /** Null until it's known, or while nobody has chosen and no device has asked for them. */
     isOn(): boolean | null
+    /** They can't be turned on: that would put other rules of the account in another order, and change what those do. */
+    isBlocked(): boolean
     set(on: boolean): Promise<void>
     /** Puts them right, and turns them on for who hasn't chosen. For a device with notifications on. */
     keep(): Promise<void>

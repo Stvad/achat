@@ -34,24 +34,46 @@ const isOnIn = (rules: readonly Raw[]): boolean | null => {
   return ours?.enabled === false ? false : isSame(ours?.actions, NOTIFY) ? true : null
 }
 
-type Step = {put: Raw; isOff?: boolean} | {actions: unknown[]} | {enabled: boolean}
-/** What to do next, so that in the end reactions to `me` notify, but none in a muted room. A new rule comes before all others, and so does
- *  one that's written again. So ours says nothing until the person's others have been written after it: all of them, or one that mutes a room
- *  would come before one that makes an exception to it. */
-const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | null => {
+const conditionsOf = ({conditions}: Raw) => (Array.isArray(conditions) ? conditions.map(fieldsOf) : [])
+const isSilent = ({actions}: Raw) => Array.isArray(actions) && actions.every(action => action === 'dont_notify')
+/** As every app mutes a room. Among these the order changes nothing. */
+const isMute = (rule: Raw) => {
+  const [{kind, key, pattern} = {} as Raw, ...more] = conditionsOf(rule)
+  return isSilent(rule) && !more.length && kind === 'event_match' && key === 'room_id' && typeof pattern === 'string' && !/[*?]/.test(pattern)
+}
+/** Such as those with which the engine silences what isn't a message, in rooms that notify of everything. */
+const isAboutOthers = (rule: Raw) => conditionsOf(rule).some(({kind, key, pattern, value}) => {
+  const type = kind === 'event_match' ? pattern : kind === 'event_property_is' ? value : null
+  return key === 'type' && typeof type === 'string' && !/[*?]/.test(type) && type.toLowerCase() !== 'm.reaction'
+})
+
+type Step = {put: Raw} | {actions: unknown[]} | {enabled: boolean}
+/**
+ * What to do next, so that in the end reactions to `me` notify, but none in a muted room. A new rule comes before all others, and so does one
+ * that's written again: the engine can't say where. So ours says nothing until the mutes have been written after it.
+ *
+ * These rules count in the person's other apps, too. So none is written again but plain mutes, and not even those where another one says
+ * something: it can be an exception to a mute. Then it's `blocked`.
+ */
+const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | 'blocked' | null => {
   const ours = find(rules)
-  if (!ours || !isFor(me, ours.conditions)) return {put: {rule_id: RULE, conditions: conditionsFor(me), actions: []}}
-  if ((ours.enabled !== false) !== wanted) return {enabled: wanted}
-  if (!wanted) return null
-  // The last one first, so they keep their order.
-  const below = rules.slice(rules.indexOf(ours) + 1).findLast(rule => rule.default !== true)
-  if (below) return {put: {rule_id: below.rule_id, conditions: below.conditions ?? [], actions: below.actions ?? []}, isOff: below.enabled === false}
+  const isOurs = !!ours && isFor(me, ours.conditions)
+  if (!wanted) return !isOurs ? {put: {rule_id: RULE, conditions: conditionsFor(me), actions: []}} : ours.enabled === false ? null : {enabled: false}
+  const others = rules.filter(rule => rule !== ours && rule.default !== true)
+  const below = isOurs ? others.filter(rule => rules.indexOf(rule) > rules.indexOf(ours)) : others
+  const first = below.filter(rule => rule.enabled !== false && isSilent(rule) && !isAboutOthers(rule))
+  if (first.length && !(first.every(isMute) && others.every(isSilent))) return ours && ours.enabled !== false && !isSilent(ours) ? {actions: []} : 'blocked'
+  if (!isOurs) return {put: {rule_id: RULE, conditions: conditionsFor(me), actions: []}}
+  if (ours.enabled === false) return {enabled: true}
+  const mute = first.at(-1)
+  if (mute) return {put: {rule_id: mute.rule_id, conditions: mute.conditions, actions: mute.actions}}
   return isSame(ours.actions, NOTIFY) ? null : {actions: NOTIFY}
 }
 
 export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCore): ChatApi['reactionNotifications'] => {
   const {notifications, account} = engine.rpc
   let known: boolean | null = null
+  let isBlocked = false
   let isAsked = false
   let turn: Promise<unknown> = Promise.resolve()
 
@@ -68,11 +90,8 @@ export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCor
     return rules
   }
   const take = async (step: Step) => {
-    if ('put' in step) {
-      await notifications.addPushRule({kind: 'override', rule: step.put})
-      // Synapse keeps that by itself, but it's written nowhere that a server has to.
-      if (step.isOff) await notifications.setPushRuleEnabled({kind: 'override', rule_id: String(step.put.rule_id), enabled: false})
-    } else if ('actions' in step) await notifications.setPushRuleActions({kind: 'override', rule_id: RULE, actions: step.actions})
+    if ('put' in step) await notifications.addPushRule({kind: 'override', rule: step.put})
+    else if ('actions' in step) await notifications.setPushRuleActions({kind: 'override', rule_id: RULE, actions: step.actions})
     else await notifications.setPushRuleEnabled({kind: 'override', rule_id: RULE, enabled: step.enabled})
   }
   /** `wanted` is left out by who only puts right what's there. */
@@ -81,7 +100,11 @@ export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCor
       const rules = await read()
       // Asked each time, because somebody can turn it off on another device meanwhile.
       const step = nextStep(rules, userId, wanted ?? known ?? IS_ON_AT_FIRST)
-      if (!step) return
+      if (isBlocked !== (step === 'blocked')) {
+        isBlocked = !isBlocked
+        void changed()
+      }
+      if (!step || step === 'blocked') return
       // With many muted rooms there are as many rounds.
       if (round > MOST_ROUNDS + rules.length) throw new Error('Something else keeps changing the notifications of this account.')
       await take(step)
@@ -103,6 +126,7 @@ export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCor
       }
       return known
     },
+    isBlocked: () => isBlocked,
     set: on => inTurn(() => settle(on)),
     keep: () => inTurn(() => settle()),
     // The rule stays, because somebody can turn it off on another device just now, and its switch is where that's kept.

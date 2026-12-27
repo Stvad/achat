@@ -271,7 +271,7 @@ it('is taken down once it was seen, here or elsewhere, or taken back, and a mess
   await seen.act(() => clearReadNotifications(room(['$mine']), unreadPlaces(room(['$mine']))))
   expect(seen.now()).toHaveLength(2)
   await seen.react('👏', {to: '$other'})
-  await seen.act(() => clearReadNotifications(room(null)))
+  await seen.act(() => clearReadNotifications(room(null, 0))) // the message’s stays too: until it’s known, the number can be too low
   expect(seen.now()).toHaveLength(3)
   await seen.act(() => clearReadNotifications(room(['$other'])))
   expect(seen.now().map(([, body]) => body), 'only the one that was taken back').toEqual(['New message from Ann', 'Ann reacted 👏'])

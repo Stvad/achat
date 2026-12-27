@@ -42,9 +42,10 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     (await timeline.events({room_id: roomId, event_type: type, limit: MOST})).filter(isThere).map(fieldsOf)
   const look = async (room: RoomListItemView): Promise<Found> => {
     const roomId = room.room_id
-    const reactions = (await eventsIn(roomId, 'm.reaction')).filter(({content}) => fieldsOf(content)[REACTS_TO] === userId)
+    const everyReaction = await eventsIn(roomId, 'm.reaction')
+    const reactions = everyReaction.filter(({content}) => fieldsOf(content)[REACTS_TO] === userId)
     if (!reactions.length) return NOTHING
-    const [{items}, {main}, ...calls] = await Promise.all([
+    const [{items}, {main}, ...callsByType] = await Promise.all([
       // Whoever reacts can't know whether that notifies here: it's turned off, or was then.
       notifications.inbox({filter: 'all', include_read: true, limit: MOST, room_id: roomId}), timeline.unreadDiagnostics({room_id: roomId, thread_roots: []}),
       ...CALLS.map(type => eventsIn(roomId, type)),
@@ -54,8 +55,12 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     // By time, because nothing here says what comes after what. One server's clock can be ahead, so there's a limit.
     const isNew = ({origin_server_ts: at}: Raw) => Number(at) > readAt
     const unread = reactions.filter(event => notified.has(event.event_id) && isNew(event))
+    const calls = callsByType.flat().filter(isNew)
+    const noMessages = new Set<unknown>([...everyReaction, ...calls].map(({event_id: id}) => id))
+    // In some rooms not all messages notify, and not only mentions do.
+    const messages = items.filter(({event_id: id, thread_root: thread, ts}) => ts > readAt && thread === null && !noMessages.has(id)).length
     return {
-      count: Math.max(0, Math.min(besides(main, room) - calls.flat().filter(isNew).length, unread.length)),
+      count: Math.max(0, Math.min(Math.min(besides(main, room), main.notifying - messages) - calls.length, unread.length)),
       about: [...new Set(unread.map(({content}) => fieldsOf(fieldsOf(content)['m.relates_to']).event_id).filter(id => typeof id === 'string'))],
     }
   }

@@ -58,7 +58,7 @@ const quiet = (): ChatApi => ({
   search: {messages: none, index: none},
   spaces: {list: none, invitations: none, create: none, roomsIn: none, allowed: none, add: none, remove: none},
   notifications: {session: 'session', register: none, unregister: none, isRegistered: none, registeredKeys: none},
-  reactionNotifications: {isOn: none, set: none, keep: none, leave: none},
+  reactionNotifications: {isOn: none, isBlocked: none, set: none, keep: none, leave: none},
 })
 
 const isPart = (value: unknown): value is object => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype

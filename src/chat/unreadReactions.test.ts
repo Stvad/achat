@@ -23,7 +23,7 @@ const start = (reactions: unknown[], {quiet = [], calls = [], notify = 'all'}: {
     return type === 'm.reaction' ? [...state.reactions, ...quiet] : type === 'm.call.invite' ? calls : []
   })
   const {engine, emit} = fakeEngine({
-    notifications: {inbox: async () => ({items: state.noted, has_more: false})},
+    notifications: {inbox: async () => ({items: state.noted.map(event => ({...event as object, ts: (event as {origin_server_ts?: number}).origin_server_ts, thread_root: null})), has_more: false})},
     timeline: {
       events, eventSource: async () => ({source: JSON.stringify({origin_server_ts: state.readAt})}),
       unreadDiagnostics: async () => {

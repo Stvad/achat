@@ -41,13 +41,15 @@ export const turnOffNotifications = async ({notifications, reactionNotifications
 export const AboutReactions = () => {
   const {reactionNotifications} = useChat()
   const isOn = useChatData(chat => chat.reactionNotifications.isOn(), [])
+  const isBlocked = useChatData(chat => chat.reactionNotifications.isBlocked(), [])
   const {busy, error, attempt} = useAttempt()
   if (!isOn && messagePushState().kind !== 'on') return null
   return (
     <div className="reaction-notifications">
-      <label className="switch"><input type="checkbox" checked={isOn ?? false} disabled={busy || isOn === null} onChange={({target: {checked}}) => void attempt(() => reactionNotifications.set(checked))} />
+      <label className="switch"><input type="checkbox" checked={isOn ?? false} disabled={busy || (isOn !== true && isBlocked) || isOn === null} onChange={({target: {checked}}) => void attempt(() => reactionNotifications.set(checked))} />
         Reactions to your messages</label>
-      <p className="quiet">On all your devices, and in other apps with this account, such as Element. Only for reactions sent with achat.</p>
+      <p className="quiet">{isBlocked && !isOn ? 'Not possible yet, because this account has its own notification rules from another app, and this could change what they do.'
+        : 'On all your devices, and in other apps with this account, such as Element. Only for reactions sent with achat.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )

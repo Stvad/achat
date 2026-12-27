@@ -13,11 +13,11 @@ const chat = vi.hoisted(() => ({
 }))
 /** Whether those about reactions are on for the account, and what was asked of them. */
 const reactions = vi.hoisted(() => ({
-  isOn: null as boolean | null, asked: [] as string[], isFailing: false,
+  isOn: null as boolean | null, isBlocked: false, asked: [] as string[], isFailing: false,
   become: (what: string, isOn: boolean | null) => {
     reactions.asked.push(what)
     if (reactions.isFailing) throw new Error('no connection')
-    reactions.isOn = isOn
+    reactions.isOn = reactions.isBlocked ? null : isOn
     chat.count++
     chat.listeners.forEach(listener => listener())
   },
@@ -35,7 +35,7 @@ vi.mock('@/chat/engineChat', () => ({
       register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
     },
     reactionNotifications: {
-      isOn: () => reactions.isOn,
+      isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
       keep: async () => reactions.become('keep', reactions.isOn ?? true), leave: async () => reactions.become('leave', null), set: async (on: boolean) => reactions.become(`${on}`, on),
     },
   }),
@@ -136,7 +136,7 @@ beforeEach(() => {
   localStorage.clear()
   registered.clear()
   chat.listeners.clear()
-  Object.assign(reactions, {isOn: null, asked: [], isFailing: false})
+  Object.assign(reactions, {isOn: null, isBlocked: false, asked: [], isFailing: false})
   chat.settled = true
   chat.live = true
   chat.threads = {}
@@ -217,6 +217,13 @@ describe('notifications about reactions', () => {
     await act(async () => box()!.click())
     await settle()
     expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, 'no connection'])
+  })
+
+  it('say why they can’t be turned on where the account has rules that this would change', async () => {
+    reactions.isBlocked = true
+    wantNotifications()
+    await open(SETTINGS)
+    expect([box()!.checked, box()!.disabled, page.querySelector('.reaction-notifications .quiet')?.textContent]).toEqual([false, true, expect.stringContaining('rules from another app')])
   })
 
   it('are there to turn off as long as they’re on for the account, also with notifications off here', async () => {

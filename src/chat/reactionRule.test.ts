@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import {RULE} from './reactionRule'
-import {createServer, ME, muted} from './reactionRule.testing'
+import {createServer, exception, ignored, ME, muted, silenced} from './reactionRule.testing'
 
 const [ROOM, QUIET, QUIETER] = ['!room:x', '!quiet:x', '!quieter:x']
 const ids = ({own}: ReturnType<typeof createServer>) => own.map(({rule_id: id}) => id)
@@ -95,20 +95,53 @@ it('puts right what another version of achat wrote, and leaves its switch', asyn
   }
 })
 
-it('leaves every other rule as it was, in the same order: one can be an exception to the next', async () => {
-  const boss = {rule_id: 'boss', enabled: true, default: false, actions: ['notify', {set_tweak: 'highlight'}], conditions: [{kind: 'event_match', key: 'sender', pattern: '@boss:x'}]}
-  const others = [boss, muted(QUIET), muted(QUIETER)]
-  const server = createServer(others)
+it('writes no rule again but plain mutes', async () => {
+  const topic = silenced('m.room.topic')
+  const server = createServer([topic, muted(QUIET), muted(QUIETER)])
   await server.device().keep()
-  expect(server.own.slice(0, 3)).toEqual(others)
-  expect(ids(server)[3]).toBe(RULE)
-  // One that's off can be turned on again later.
-  const withOff = [{...boss, enabled: false}, muted(QUIET)]
-  for (const keepsSwitch of [true, false]) {
-    const another = createServer(withOff, {keepsSwitch})
-    await another.device().keep()
-    expect(another.own.slice(0, 2)).toEqual(withOff)
-  }
+  expect(ids(server), 'which silences something else, so the mutes may pass it').toEqual([QUIET, QUIETER, RULE, topic.rule_id])
+  expect([server.notifies(ROOM), server.notifies(QUIET)]).toEqual([true, false])
+  const alone = createServer([exception, topic])
+  await alone.device().keep()
+  expect([ids(alone), alone.notifies(ROOM)], 'there’s no mute to write').toEqual([[RULE, exception.rule_id, topic.rule_id], true])
+})
+
+it.each([
+  ['an exception to a mute', [exception, muted(QUIET)]],
+  ['one that’s off', [{...exception, enabled: false}, muted(QUIET)]],
+  ['somebody who is silenced', [ignored]],
+  ['a mute of more than one thing', [{...muted(QUIET), conditions: [...muted(QUIET).conditions!, {kind: 'event_match', key: 'sender', pattern: '@ann:x'}]}]],
+  ['a mute of several rooms', [muted('!*:x')]],
+  ['one that nobody here understands', [{rule_id: 'odd', enabled: true, actions: []}]],
+])('leaves everything alone where there’s %s, and says so', async (_, others) => {
+  const server = createServer(others)
+  const device = server.device()
+  expect(device.isBlocked()).toBe(false)
+  await device.keep()
+  await device.set(true)
+  expect([server.own, server.writes, device.isOn(), device.isBlocked()]).toEqual([others, 0, null, true])
+  server.own = []
+  await device.set(true)
+  expect([server.notifies(ROOM), device.isBlocked()]).toEqual([true, false])
+})
+
+it('goes silent if a mute that it may not write again is below it', async () => {
+  const server = createServer()
+  const device = server.device()
+  await device.keep()
+  server.own = [...server.own, exception, muted(QUIET)]
+  await device.keep()
+  expect([server.notifies(QUIET), device.isBlocked()]).toEqual([false, true])
+  expect(server.own.slice(1)).toEqual([exception, muted(QUIET)])
+})
+
+it('stays on when somebody makes an exception later, which every app puts first', async () => {
+  const server = createServer([muted(QUIET)])
+  await server.device().keep()
+  server.put(exception)
+  const {writes} = server
+  await server.device().keep()
+  expect([server.notifies(ROOM), server.writes]).toEqual([true, writes])
 })
 
 it('doesn’t write anything if the server’s answer makes no sense', async () => {

@@ -6,10 +6,16 @@ import {createReactionRule, firstRules} from './reactionRule'
 export const ME = '@me:x'
 export interface Rule {rule_id: string; enabled?: boolean; default?: boolean; actions: unknown[]; conditions?: object[]}
 export const muted = (roomId: string): Rule => ({rule_id: roomId, enabled: true, default: false, actions: [], conditions: [{kind: 'event_match', key: 'room_id', pattern: roomId}]})
+/** One that lets somebody through, whatever is below it. */
+export const exception: Rule = {rule_id: 'boss', enabled: true, default: false, actions: ['notify', {set_tweak: 'highlight'}], conditions: [{kind: 'event_match', key: 'sender', pattern: '@boss:x'}]}
+/** As the engine makes them for a room that notifies of everything. */
+export const silenced = (type: string): Rule => ({rule_id: `moe.sable.suppress.${type}`, enabled: true, default: false, actions: [], conditions: [{kind: 'event_match', key: 'type', pattern: type}]})
+/** Somebody whom this person doesn't want to hear of. */
+export const ignored: Rule = {rule_id: 'loud', enabled: true, default: false, actions: [], conditions: [{kind: 'event_match', key: 'sender', pattern: '@loud:x'}]}
 const DEFAULTS: Rule[] = [{rule_id: '.m.rule.master', enabled: false, default: true, actions: []}, {rule_id: '.m.rule.reaction', enabled: true, default: true, actions: [], conditions: [{kind: 'event_match', key: 'type', pattern: 'm.reaction'}]}]
 
-/** The part of a server that keeps push rules, as Synapse does it: what's written comes first, and keeps its switch, which others may turn on. */
-export const createServer = (own: Rule[] = [], {keepsSwitch = true} = {}) => {
+/** The part of a server that keeps push rules, as Synapse does it: what's written comes first, and keeps its switch. */
+export const createServer = (own: Rule[] = []) => {
   const server = {
     own: structuredClone(own),
     /** What a device waits for before a request is done, and before it hears of it. */
@@ -17,7 +23,7 @@ export const createServer = (own: Rule[] = [], {keepsSwitch = true} = {}) => {
     writes: 0,
     content: () => ({global: {override: [DEFAULTS[0], ...server.own, DEFAULTS[1]], underride: []}}),
     put: (rule: Rule) => {
-      const enabled = keepsSwitch ? server.own.find(({rule_id: id}) => id === rule.rule_id)?.enabled ?? true : true
+      const enabled = server.own.find(({rule_id: id}) => id === rule.rule_id)?.enabled ?? true
       server.own = [{default: false, ...rule, enabled}, ...server.own.filter(({rule_id: id}) => id !== rule.rule_id)]
     },
     /** Another device or app of the same person. */
@@ -49,12 +55,14 @@ export const createServer = (own: Rule[] = [], {keepsSwitch = true} = {}) => {
       const changed = vi.fn()
       return {...createReactionRule({engine, userId: ME, changed, onDispose: () => {}} as unknown as ChatCore), changed, emit}
     },
-    /** What the server does with a reaction that says it's for this person, in a room. */
-    notifies: (roomId: string, to = ME): boolean => {
-      const event: Record<string, unknown> = {type: 'm.reaction', room_id: roomId, 'content.dev\\.achat\\.reacts_to': to}
-      const matches = ({conditions = []}: Rule) => (conditions as {key: string; pattern?: string; value?: string}[]).every(({key, pattern, value}) => event[key] === (pattern ?? value))
-      return firstRules(server.content())!.map(rule => rule as unknown as Rule).find(rule => rule.enabled && matches(rule))!.actions.includes('notify')
+    /** What the server does with something that happens. */
+    actionsFor: (event: {type: string; room: string; sender: string; to?: string}): unknown[] => {
+      const fields: Record<string, unknown> = {type: event.type, room_id: event.room, sender: event.sender, 'content.dev\\.achat\\.reacts_to': event.to}
+      const matches = ({conditions = []}: Rule) => (conditions as {key: string; pattern?: string; value?: string}[]).every(({key, pattern, value}) => fields[key] === (pattern ?? value))
+      return firstRules(server.content())!.map(rule => rule as unknown as Rule).find(rule => rule.enabled && matches(rule))?.actions ?? ['by another kind of rule']
     },
+    /** A reaction that says it's for this person. */
+    notifies: (roomId: string, to = ME): boolean => server.actionsFor({type: 'm.reaction', room: roomId, sender: '@ann:x', to}).includes('notify'),
   }
   return server
 }

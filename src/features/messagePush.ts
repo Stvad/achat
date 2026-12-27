@@ -247,8 +247,9 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
+  // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(REACTIONS.exec(tag)?.[1] ?? ''))
+  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0]))
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
