@@ -26,7 +26,8 @@ export const createSheets = () => {
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
     openerFor: (by: Shown['by']) => {
       const nth = ++count
-      return (sheet: SheetToShow) => set({...sheet, by, nth})
+      const open = (sheet: SheetToShow) => set({...sheet, by, nth})
+      return Object.assign(open, {isShown: () => shown?.nth === nth})
     },
     close: () => { if (shown) set(null) },
     /** Not one that has taken its place since. */

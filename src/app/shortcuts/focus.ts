@@ -42,8 +42,8 @@ export const rowsIn = (conversation: Element | null) => [...conversation?.queryS
 /** The message that keys went to, not something in it. */
 export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[tabindex]`) ? target as HTMLElement : null)
 
-/** Call it once a dialog that keys opened has closed. Chromium gives the focus back to the text box, but often what's typed then goes
- *  nowhere, and the selection reads as if it were at the start. Taking the focus again helps. */
+/** Call it once a dialog that keys opened has closed. Chromium gives the focus back to the text box, but loses the cursor when the dialog
+ *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. */
 export const wakeTextBox = () => {
   const box = document.activeElement
   if (!(box instanceof HTMLTextAreaElement)) return

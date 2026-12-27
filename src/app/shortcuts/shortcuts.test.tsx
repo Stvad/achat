@@ -7,11 +7,12 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {panelHref, readRoute, recoveryHref, roomHref, threadHref} from '../route'
+import {panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
 import {hereAt} from './place'
+import {isSecondEnter} from './typing'
 import {shellShortcuts} from './shell'
 
 // What keys do in a page that has the shell's landmarks, without a real conversation.
@@ -42,6 +43,10 @@ const runtime = resolveFacetRuntimeSync([
     open(roomHref(NEXT))
     await ready.promise
     show({label: 'There', Component: () => <p>…</p>})
+  }}),
+  actionsFacet.of({about: 'app', id: 'elsewhere', label: 'Elsewhere', keys: 'Mod+b', run: async ({open}) => {
+    await ready.promise
+    open(roomHref(ROOM))
   }}),
   actionsFacet.of({about: 'openRoom', id: 'away', label: 'Away', keys: 'Mod+u', run: async ({open}) => {
     await ready.promise
@@ -79,7 +84,7 @@ const Page = ({sheet}: {sheet: boolean}) => {
 const restored = vi.fn()
 const placeHere = () => hereAt({
   target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
-  viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored} as unknown as Composers}),
+  viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored, start: () => {}} as unknown as Composers}),
 })
 
 let root: Root
@@ -389,8 +394,16 @@ it('leaves the focus to whoever writes somewhere else by the time it writes', ()
   means.write('late')
   expect(document.activeElement).toBe(threadBox())
   expect([box().value, threadBox().value]).toEqual(['late', ''])
-  document.querySelector<HTMLElement>('nav a')!.focus()
   means.write('r')
+  expect([box().value, box().selectionStart], 'after the words before').toEqual(['later', 5])
+  box().setSelectionRange(0, 0)
+  means.write('a bit ')
+  means.write('too ')
+  expect([box().value, box().selectionStart]).toEqual(['a bit too later', 10])
+  means.compose({id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message})
+  expect(document.activeElement, 'nor does a mode take it').toBe(threadBox())
+  document.querySelector<HTMLElement>('nav a')!.focus()
+  means.write('!')
   expect(document.activeElement, 'but not to a link').toBe(box())
 })
 
@@ -403,4 +416,53 @@ it('puts the text box in a mode in the conversation on the screen, whatever its 
   const mode = {id: 'reply', label: 'Replying', message: {roomId: NEXT} as Message}
   means.compose(mode)
   expect(start).toHaveBeenCalledWith(ROOM, mode)
+})
+
+it('opens nothing late over something else that’s open, or while someone writes', async () => {
+  const labels = () => [...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))
+  await press('l', {ctrlKey: true})
+  await press('u', {ctrlKey: true})
+  await press('k', {ctrlKey: true})
+  await act(async () => ready.resolve())
+  expect(labels(), 'another sheet').toEqual(['Sheet'])
+  await press('k', {ctrlKey: true})
+  ready = Promise.withResolvers()
+  await press('l', {ctrlKey: true})
+  await render(true)
+  await act(async () => ready.resolve())
+  expect(labels(), 'a menu').toEqual(['Open'])
+  await render()
+  ready = Promise.withResolvers()
+  box().focus()
+  await press('l', {ctrlKey: true})
+  await press('w')
+  await act(async () => ready.resolve())
+  expect(labels(), 'writing').toEqual([])
+})
+
+it('takes no Enter for the text box that comes right after one for a sheet', async () => {
+  await press('k', {ctrlKey: true})
+  const dialog = document.querySelector('dialog')!
+  const enter = (at: number, target: Element, key = 'Enter') => {
+    const event = Object.defineProperties(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}), {isTrusted: {value: true}, timeStamp: {value: at}})
+    const wasSecond = isSecondEnter(event)
+    target.dispatchEvent(event)
+    return wasSecond
+  }
+  await act(async () => void enter(1000, dialog))
+  expect(enter(1200, box())).toBe(true)
+  await act(async () => void enter(2000, dialog))
+  expect(enter(2500, box()), 'a moment later').toBe(false)
+  await act(async () => void enter(3000, dialog))
+  enter(3050, box(), 'k')
+  expect(enter(3100, box()), 'after writing something').toBe(false)
+})
+
+it('leads nobody away late from one screen to another, such as where a new recovery key is', async () => {
+  location.hash = settingsHref
+  await press('b', {ctrlKey: true})
+  location.hash = recoveryHref
+  await told()
+  await act(async () => ready.resolve())
+  expect(location.hash).toBe(recoveryHref)
 })

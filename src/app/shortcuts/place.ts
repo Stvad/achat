@@ -3,20 +3,24 @@ import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import {readRoute, type Route} from '../route'
-import type {Sheets} from '../sheets'
+import type {Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
+import {isWrittenIn, sinceNow} from './typing'
 
 const setValue = (box: HTMLTextAreaElement, text: string) => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
   box.dispatchEvent(new Event('input', {bubbles: true}))
 }
-const isWrittenIn = (element: Element | null) => !!element?.matches('input, textarea')
+const isBusyElsewhere = (box: HTMLTextAreaElement | null) => document.activeElement !== box && isWrittenIn(document.activeElement)
 
 /** Changes the text box as typing would, so that undo takes it back. Undo doesn't know of it if somebody writes elsewhere by
  *  now, because then the focus stays there. */
 const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
   const before = box.value
-  if (document.activeElement !== box && isWrittenIn(document.activeElement)) return setValue(box, text)
+  if (isBusyElsewhere(box)) {
+    setValue(box, text)
+    return box.setSelectionRange(start, end)
+  }
   const most = Math.min(before.length, text.length)
   let same = 0
   while (same < most && before[same] === text[same]) same++
@@ -41,16 +45,23 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
-const roomHere = () => readRoute(location.hash).roomId
-/** Someone can go to another conversation while an action goes on. Then it doesn't lead them away from there, and opens nothing over it. */
-export const whileHere = <Some extends Means['app']>(means: Some): Some => {
-  let at = roomHere()
+/** The conversation, or the screen without one. A thread or a panel is still the same place. */
+const whereabouts = () => {
+  const {roomId, screen} = readRoute(location.hash)
+  return roomId ?? `screen ${screen}`
+}
+/** With `open` and `show` for one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or
+ *  begun to write. Then neither does anything: the next key would be for what they don't expect. */
+export const whileHere = <Some extends Omit<Means['app'], 'show'>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
+  let at = whereabouts()
+  const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
+  const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
   const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (roomHere() !== at) return
+    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) return
     act(given)
-    at = roomHere() // it can have led there itself
+    at = whereabouts() // it can have led there itself
   }
-  return {...means, open: whileThere(means.open), show: whileThere(means.show)}
+  return {...means, open: whileThere(means.open), show: whileThere(showNow)}
 }
 
 interface Around {
@@ -93,7 +104,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
       open: goTo,
       compose: mode => {
         composers?.start(roomId!, mode) // not where the message says it's from, which an extension can write
-        box?.focus()
+        if (!isBusyElsewhere(box)) box?.focus()
       },
       write: words => writeIn(box, words, composers, roomId),
       // What was written meanwhile, or in another conversation, isn't what this is about.
@@ -131,5 +142,5 @@ export const labelHere = (action: Action, here: Here): string | null => {
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = SUBJECTS[action.about](here)
   if (!subject) throw new Error(GONE)
-  await runAction(asAny(action), {...subject, ...whileHere({...here.means, show: sheets.openerFor({id: keyOf(action), here})})})
+  await runAction(asAny(action), {...subject, ...whileHere(here.means, sheets, {id: keyOf(action), here})})
 }
