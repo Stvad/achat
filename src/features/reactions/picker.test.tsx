@@ -1,9 +1,10 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 
-const chat = {subscribe: () => () => {}, version: () => 0, reactions: {recent: () => null, frequent: async () => [], canReact: () => true}} as unknown as ChatApi
+const chat = standIn({reactions: {recent: () => null, frequent: async () => [], canReact: () => true}})
 const message = {roomId: '!r', reactions: []} as unknown as Message
 const loaded = vi.fn()
 

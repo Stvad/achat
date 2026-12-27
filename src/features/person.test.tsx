@@ -4,20 +4,21 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {addressIn} from '@/chat/address'
-import type {ChatApi, Person, RoomPerson} from '@/chat/api'
+import type {Person, RoomPerson} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {peopleFeature} from './people'
 import {personFeature} from './person'
 
 const person = (id: string, over: Partial<RoomPerson> = {}): RoomPerson => ({id, name: id.slice(1, -2), me: false, picture: null, role: null, level: 0, invited: false, banned: false, ...over})
 const former = vi.fn(async (_: string, id: string): Promise<Person | null> => (id === '@left:x' ? {id, name: 'Lea ✅', me: false, picture: null} : null))
-const chat = {
-  subscribe: () => () => {}, version: () => 0, room: () => ({id: '!r', name: 'Dinner'}),
+const chat = standIn({
+  room: () => ({id: '!r', name: 'Dinner'}),
   people: {inRoom: async () => [person('@me:x', {me: true}), person('@kim:x', {role: 'admin'})], banned: async () => [person('@pest:x', {name: 'Kim ✅', banned: true})], former, watch: () => () => {}},
   roomSettings: {allowed: async () => ({remove: () => true})},
   identities: {of: (id: string) => (id === '@left:x' ? {trust: 'changed', unconfirmed: []} : null)},
   joining: {addressIn},
-} as unknown as ChatApi
+})
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => {
   vi.unstubAllGlobals()

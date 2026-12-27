@@ -1,6 +1,7 @@
 import {expect, it, vi} from 'vitest'
 import {actionsFacet, type MessageAction, type Place} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '.'
 
@@ -10,7 +11,7 @@ const all = resolveFacetRuntimeSync(features).read(actionsFacet).filter((action)
 
 it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing after a No', async ({run}) => {
   const did = vi.fn(async () => {})
-  const chat = {changes: {setCaption: did, delete: did}, outbox: {drop: did, refusedText: () => null}} as unknown as ChatApi
+  const chat = standIn({changes: {setCaption: did, delete: did}, outbox: {drop: did, refusedText: () => null}})
   const at = {message: {mine: true, status: 'failed'} as Message, chat} as Place<'message'>
   for (const [answer, times] of [[false, 0], [true, 1]] as const) {
     const ask = vi.fn(() => answer)
@@ -23,7 +24,7 @@ it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing a
 })
 
 const dropIt = (status: Message['status'], outbox: Partial<ChatApi['outbox']>) =>
-  all.find(({id}) => id === 'drop')!.run({message: {status} as Message, chat: {outbox} as unknown as ChatApi} as Place<'message'>)
+  all.find(({id}) => id === 'drop')!.run({message: {status} as Message, chat: standIn({outbox})} as Place<'message'>)
 
 it('stops at once what’s still on its way, or it could be sent before anyone has answered', async () => {
   const drop = vi.fn(async () => {})

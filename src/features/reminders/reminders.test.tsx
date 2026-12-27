@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, noticesFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message, Reminder} from '@/chat/api'
+import type {Message, Reminder} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messagePushState, turnOnMessagePush} from '../messagePush'
@@ -30,7 +31,7 @@ const changed = () => {
   listeners.forEach(listener => listener())
 }
 const remind = (id: string, at: number): Reminder => ({id, roomId: '!r', eventId: `$${id}`, at, senderName: 'Bea', text: `about ${id}`, trustIssue: null})
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -48,7 +49,7 @@ const chat = {
       changed()
     },
   },
-} as unknown as ChatApi
+})
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

@@ -2,6 +2,7 @@ import {expect, it, vi} from 'vitest'
 import {composersOf} from '@/app/context'
 import {actionsFacet, type OpenRoomAction, type Place} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
@@ -15,7 +16,7 @@ const threadDrafts = (drafts: ChatApi['drafts']): ChatApi['drafts'] => {
     saved: part => new Map([...drafts.saved(part)].flatMap(([place, value]) => (place.endsWith(END) ? [[place.slice(0, -END.length), value]] : [])))}
 }
 const setUp = ({mayWrite = true, replaced = false, device = createDevice()} = {}) => {
-  const chat = {room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: device.reopen()} as unknown as ChatApi
+  const chat = standIn({room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: device.reopen()})
   const inThread = {...chat, drafts: threadDrafts(chat.drafts)}
   Object.assign(chat, {threads: {in: () => inThread}})
   return {chat, inThread, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}

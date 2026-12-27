@@ -85,6 +85,8 @@ From its copy, a device starts extensions at once and without a connection, and 
 
 **Moving up.** The file is the same everywhere. "Offer it to this conversation" puts it into the room, where each person is asked. "Suggest it for everyone" sends it to the group chat as a request to Claude, who makes it part of achat.
 
+**And back.** "Make it yours" on a conversation's extension copies it into your own, to have it everywhere. Like any code, you see it once more before it's on. The conversation's one is turned off for you then, or you'd have it twice there. It's a copy: a new version in the conversation changes nothing in yours.
+
 ## The owner's answers
 
 Given 2026-12-27.

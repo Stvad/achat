@@ -3,8 +3,8 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, panelsFacet, type RoomAction, type Subjects} from '@/app/extensionPoints'
-import type {ChatApi, RoomPerson, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {RoomPerson, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {leave, peopleFeature} from './people'
 import {rolesFeature} from './roles'
@@ -24,11 +24,11 @@ afterEach(() => {
 
 /** All that the page about a conversation says, with its form open and with somebody's menu. */
 const wordsAbout = async (direct: boolean) => {
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, room: () => room(direct), drafts: createDevice().reopen(), identities: {of: () => null}, threads: {here: null}, replaced: {before: () => null},
+  const chat = standIn({
+    room: () => room(direct), identities: {of: () => null}, replaced: {before: () => null},
     people: {inRoom: async () => [person('@me:x', true), person('@bea:x')], banned: async () => [], watch: () => () => {}},
     roomSettings: {allowed: async () => ({change: true, invite: false, remove: () => true, ban: () => true, unban: () => false, roles: () => []})},
-  } as unknown as ChatApi
+  })
   const {Component} = runtime.read(panelsFacet).find(({id}) => id === 'about')!
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))
@@ -50,7 +50,7 @@ it('speaks of a chat with a friend, and of a room only where there’s a group',
 it('asks about a chat with a friend, not about leaving the friend', async () => {
   const confirm = vi.fn<(question: string) => boolean>(() => false)
   vi.stubGlobal('confirm', confirm)
-  await leave({room: room(true), chat: {} as ChatApi})
+  await leave({room: room(true), chat: standIn()})
   expect(confirm.mock.calls[0][0]).toMatch(/^Remove the chat “Bea”\? You leave it/)
   const action = runtime.read(actionsFacet).find((each): each is RoomAction => each.id === 'leave')!
   const label = action.label as (at: Subjects['room']) => string
@@ -60,10 +60,10 @@ it('asks about a chat with a friend, not about leaving the friend', async () => 
 it('lets “Leave this room” stay where it is during a tap, however late the people arrive', async () => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', encrypted: true} as unknown as RoomSummary
   const {promise: people, resolve: arrive} = Promise.withResolvers<readonly RoomPerson[]>()
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, room: () => room, rooms: () => [room], drafts: createDevice().reopen(), identities: {of: () => null}, threads: {here: null}, replaced: {before: () => null},
+  const chat = standIn({
+    room: () => room, rooms: () => [room], identities: {of: () => null}, replaced: {before: () => null},
     people: {watch: () => () => {}, inRoom: () => people, banned: async () => []}, roomSettings: {allowed: async () => ({change: true, invite: true, unban: () => false})},
-  } as unknown as ChatApi
+  })
   const About = runtime.read(panelsFacet).find(({id}) => id === 'about')!.Component
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><About roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))

@@ -1,7 +1,8 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Doubt, Identity} from '@/chat/api'
+import type {Doubt, Identity} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {Doubts} from './Doubts'
@@ -10,7 +11,7 @@ import {plainName, TrustSign} from './TrustSign'
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 const page = document.createElement('div')
 const show = async (what: React.ReactNode, {identity = null as Identity | null, doubts = [] as Doubt[]} = {}) => {
-  const chat = {subscribe: () => () => {}, version: () => 0, identities: {of: () => identity, doubts: () => doubts}} as unknown as ChatApi
+  const chat = standIn({identities: {of: () => identity, doubts: () => doubts}})
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{what}</AppProvider>))
   const html = page.innerHTML

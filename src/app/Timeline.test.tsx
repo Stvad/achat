@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Happening, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {happeningWordsFacet} from './extensionPoints'
@@ -28,7 +28,7 @@ const load = (now: Message[]) => act(async () => {
   version++
   listeners.forEach(listener => listener())
 })
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -40,10 +40,7 @@ const chat = {
   replaced: {before: () => null},
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
-  threads: {here: null},
-  around: {here: null},
-  drafts: createDevice().reopen(),
-} as unknown as ChatApi
+})
 
 const open = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Timeline roomId="!r" covered={false} /></AppProvider>))
 const firstUnread = () => page.querySelector('.unread-line')?.nextElementSibling?.getAttribute('data-event')
@@ -164,7 +161,7 @@ it('looks again for where to begin when the mark comes while it’s still lookin
 
 it('goes on reading a thread when its room is marked', async () => {
   firstUnreadId = null
-  vi.spyOn(chat, 'threads', 'get').mockReturnValue({here: '$t', unread: () => 0} as unknown as ChatApi['threads'])
+  vi.spyOn(chat, 'threads', 'get').mockReturnValue(standIn({threads: {here: '$t', unread: () => 0}}).threads)
   await open()
   await mark()
   expect(markRead).toHaveBeenCalled()

@@ -201,7 +201,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return null
     },
   }
-  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
+  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded)
   const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
     ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
       // With a `send_state`, it hasn't come back from the server, and its time is this device's.

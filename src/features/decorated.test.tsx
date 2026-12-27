@@ -12,8 +12,8 @@ import {RoomList} from '@/app/RoomList'
 import {roomHref} from '@/app/route'
 import {Shortcuts} from '@/app/shortcuts'
 import {focusRow} from '@/app/shortcuts/focus'
-import type {ChatApi, Message, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from './media'
 import {Upload} from './media/Picture'
@@ -29,11 +29,11 @@ const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderN
 const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, preview: '', topic: ''} as unknown as RoomSummary
 const done = vi.fn<(what: string) => void>()
 const nobody = () => false
-const chat = {
-  threads: {here: null}, subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}, outbox: {failed: () => []},
-  drafts: createDevice().reopen(), joining: {addressIn: () => null, leave: async () => done('left')},
+const chat = standIn({
+  rooms: () => [room], room: () => room, messages: () => [message], happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}, outbox: {failed: () => []},
+  joining: {addressIn: () => null, leave: async () => done('left')},
   people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
-} as unknown as ChatApi
+})
 const all = [
   peopleFeature,
   actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', inBar: '♥', run: () => done('thanked')}),
@@ -219,7 +219,7 @@ it('also if an extension changes it only in that conversation, in the list as we
 it('with the buttons beside a message that wasn’t sent, and under a file on its way', async () => {
   const failing = {...message, mine: true, threadId: null, attachment: {upload: {sent: 1, total: 2}}, status: 'sending'} as unknown as Message
   const outbox = {failed: () => [failing], isHeldUp: nobody, refusedText: () => null, canRetry: () => true, canDrop: () => true, retry: async () => done('retried'), drop: async () => done('dropped')}
-  const unsent = {...chat, outbox, threads: {here: null}, identities: {mayWrite: () => true}} as unknown as ChatApi
+  const unsent = standIn({...chat, outbox, identities: {mayWrite: () => true}})
   const around = (action: Action) => ({...action, run: (at: never) => { done('before'); return action.run(at) }}) as Action
   const changed = resolveFacetRuntimeSync([unsentFeature, change(actionsFacet, '*', around)])
   const NotSent = changed.read(roomStatusFacet)[0].Component
@@ -235,7 +235,7 @@ it('with the rows and links that lead to what an action does, and says why it di
   const no = () => { throw new Error('Not today.') }
   const refusing = resolveFacetRuntimeSync([peopleFeature, startChatFeature, change(actionsFacet, '*', (action: Action) => ({...action, run: no}) as Action)])
   const [Page, NewChat] = [refusing.read(panelsFacet).find(({id}) => id === 'about')!.Component, refusing.read(screensFacet).find(({id}) => id === 'new')!.Component]
-  const allowing = {...chat, roomSettings: {...chat.roomSettings, allowed: async () => ({invite: true, unban: nobody})}, people: {...chat.people, known: async () => [], met: async () => []}} as unknown as ChatApi
+  const allowing = standIn({...chat, roomSettings: {...chat.roomSettings, allowed: async () => ({invite: true, unban: nobody})}, people: {...chat.people, known: async () => [], met: async () => []}})
   const follow = async (what: ReactNode, name: string) => {
     await act(async () => root.render(<AppProvider chat={allowing} runtime={refusing}>{what}</AppProvider>))
     await act(async () => [...document.querySelectorAll('a')].find(({textContent}) => textContent.endsWith(name))!.click())

@@ -1,18 +1,19 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {createCaches} from './cache.testing'
 
 const room = (id: string, more: Partial<RoomSummary> = {}) => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: 'hello', lastActivity: 0, ...more}) as RoomSummary
 const sendText = vi.fn()
 const send = vi.fn()
-const chat = {
-  subscribe: () => () => {}, version: () => 0, ready: () => true, sendText,
+const chat = standIn({
+  sendText,
   rooms: () => [room('a'), room('b', {encrypted: false}), room('c', {invited: true}), room('d', {lowPriority: true})],
   attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send},
-} as unknown as ChatApi
+})
 
 /** What was shared, by its key. */
 const kept = new Map<string, FormData>()

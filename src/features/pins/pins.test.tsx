@@ -5,7 +5,8 @@ import {AppProvider, useJumpTarget} from '@/app/context'
 import {messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import {startTapping} from '@/app/settled.testing'
-import type {ChatApi, Message, Quote} from '@/chat/api'
+import type {Message, Quote} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pinsFeature} from '.'
 
@@ -33,11 +34,10 @@ const Timeline = () => {
 const load = vi.fn<(message: {linked: readonly Quote[]}) => Promise<void>>(async () => {})
 const [unpin, stop] = [vi.fn(async () => {}), vi.fn()]
 const watch = vi.fn(() => stop)
-const chat = {
-  subscribe: () => () => {}, version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null}, around: {here: null},
-  messages: () => ['$a', '$b'].map(eventId => ({eventId})), reading: {firstUnread: async () => (hasUnread ? '$a' : null)},
+const chat = standIn({
+  version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null}, messages: () => ['$a', '$b'].map(eventId => ({eventId})), reading: {firstUnread: async () => (hasUnread ? '$a' : null)},
   pins: {list: () => list, watch, mayChange: () => mayChange, isPinned: ({eventId}: Message) => !!list?.some(({id}) => id === eventId), unpin},
-} as unknown as ChatApi
+})
 const show = (what: 'line' | 'panel') => act(async () => {
   version++
   root.render(<AppProvider chat={chat} runtime={runtime}><Timeline />{what === 'line' ? <Line roomId={ROOM} /> : <Panel roomId={ROOM} argument={null} onClose={() => {}} />}</AppProvider>)

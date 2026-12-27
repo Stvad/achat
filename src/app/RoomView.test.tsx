@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {peopleFeature} from '@/features/people'
 import {AppProvider} from './context'
@@ -36,14 +36,13 @@ const PAGES = [['photo', 'list'], ['list'], ['one', 'other'], ['other', 'one']].
 const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
 const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, argument = null, of: isIn = async () => null}: {threadId?: string | null; panel?: string | null; argument?: string | null; of?: ChatApi['threads']['of']} = {}) => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
-  const chat = {
-    subscribe: nothing, version: () => 0, ready: () => true, room: () => room, rooms: () => [room], drafts: createDevice().reopen(),
-    roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null},
+  const chat = standIn({
+    subscribe: nothing, room: () => room, rooms: () => [room], roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null},
     threads: {here: null, of: isIn, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     replaced: {by: () => null, before: () => null},
-    joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
-  } as unknown as ChatApi
+    joining: {invitation: async () => ({from: null, known: false})},
+  })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} panel={panel} argument={argument} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)

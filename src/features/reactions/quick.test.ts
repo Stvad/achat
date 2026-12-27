@@ -1,5 +1,6 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {asSent, DEFAULTS, forgetQuickReactions, pickToned, place, quickReactions, togglesFor} from './quick'
 import {saveSkinTone} from './skinTone'
 
@@ -39,7 +40,7 @@ it('takes back the very one that was picked, also beside another tone', () => {
 it('puts the new tone before it takes yours in another one back, which stays if that fails', async () => {
   const message = {reactions: [{key: '👏', mine: true}, {key: '👏🏿', mine: false}, {key: '🎉', mine: true}]} as unknown as Message
   const toggle = vi.fn<ChatApi['reactions']['toggle']>(async () => {})
-  const chat = {reactions: {toggle}} as unknown as ChatApi
+  const chat = standIn({reactions: {toggle}})
   const toggled = () => toggle.mock.calls.map(([, key]) => key)
   await pickToned(chat, message, '👏🏽')
   expect(toggled()).toEqual(['👏🏽', '👏'])

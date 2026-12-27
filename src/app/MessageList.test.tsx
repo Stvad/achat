@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {ChatApi, Happening, Message, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Happening, Message, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {groupingFeature} from '@/features/grouping'
 import {happeningsFeature} from '@/features/happenings'
@@ -31,7 +31,7 @@ const show = async (room: Partial<RoomSummary>, ...senders: string[]) => showFro
 /** Without drawing those before `first`. */
 const showFrom = async (first: number, room: Partial<RoomSummary>, ...senders: string[]) => {
   const all = senders.map(from)
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, happenings: () => [], drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+  const chat = standIn({room: () => room, happenings: () => [], identities: {others}})
   const page = document.createElement('div')
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={all.slice(first)} rest={all.slice(0, first)} /></AppProvider>))
@@ -57,7 +57,7 @@ it('also if that person’s messages are too far back to be drawn', async () => 
 })
 
 it('doesn’t name a photo that its sender hid, even where nothing can draw it', async () => {
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({personId: null}), happenings: () => [], drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+  const chat = standIn({room: () => ({personId: null}), happenings: () => [], identities: {others}})
   const page = document.createElement('div')
   const root = createRoot(page)
   const photo = {...from('mika', 1), kind: 'm.image', body: 'they-marry.jpg', attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message
@@ -70,7 +70,7 @@ it('doesn’t name a photo that its sender hid, even where nothing can draw it',
 describe('groups', () => {
   /** `rest` isn't drawn, and `before` was drawn first, in the same list. */
   const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), {unreadFrom = null, rest = [], before, happenings = []}: {unreadFrom?: string | null; rest?: readonly Message[]; before?: readonly Message[]; happenings?: readonly Happening[]} = {}) => {
-    const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, happenings: () => happenings, drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+    const chat = standIn({room: () => room, happenings: () => happenings, identities: {others}})
     const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
     const page = document.createElement('div')
     const root = createRoot(page)
