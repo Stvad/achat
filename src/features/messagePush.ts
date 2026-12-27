@@ -167,12 +167,15 @@ export interface KnownLook {
 const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
 /** How much of a room somebody still wants to be told about, for the number in a notification's title. */
 export interface KnownCounts {
-  all: number
-  /** Without what's in threads. */
-  room: number
+  /** With its threads. */
+  all: KnownCount
+  room: KnownCount
   /** By thread. One that's missing has nothing. */
-  threads: Record<string, number>
-  /** The newest messages that these numbers include. A push can come sooner than achat hears of its message, or later. */
+  threads: Record<string, KnownCount>
+}
+export interface KnownCount {
+  left: number
+  /** Messages that this number includes, the newest last. A push can come sooner than achat hears of its message, or later. */
   heard: readonly string[]
 }
 /** What a notification needs to know about a room. */

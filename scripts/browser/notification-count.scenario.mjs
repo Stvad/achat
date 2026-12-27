@@ -80,17 +80,16 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', 'Bob: a small one\n\u2002\u2002a big one']})
   step('and only those that are left, once achat hears that some were read elsewhere')
 
-  await page.goto('about:blank')
-  await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
-  const {event_id: question} = await (await plainText(bob, id, 'You could.')).json()
-  await push(question, 'You could.', null, {user_ids: [alice.getUserId()]})
-  await untilShown()
-  assert.deepEqual((await shown()).room, ['Lake house (2)', 'You were mentioned\nBob: Who can?\n\u2002\u2002You could.'])
-  step('and whether this person was mentioned')
-
-  await page.goto(app)
-  assert.equal((await read(question, 'main')).status, 200)
+  assert.equal((await read(sent[2], 'main')).status, 200)
   await until('the room’s own to go', async () => !(await shown()).room)
   assert.equal((await shown()).thread?.[0], 'Thread in Lake house (2)')
   step('until none is left')
+
+  // Last, because achat can forget what's new in a thread if it's closed right after starting (issue 638).
+  await page.goto('about:blank')
+  await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
+  await push('$answer', 'You could.', null, {user_ids: [alice.getUserId()]})
+  await untilShown()
+  assert.deepEqual((await shown()).room, ['Lake house', 'You were mentioned\nBob: You could.'])
+  step('it says that this person was mentioned')
 }
