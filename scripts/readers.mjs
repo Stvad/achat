@@ -4,9 +4,10 @@ import {execFileSync} from 'node:child_process'
 
 const READERS = [
   [/^public\//, ['service-worker', 'message-notification', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
-  [/^src\/.*\.css$/, ['scripts/styles.test.mjs']],
+  [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'worker/claude/touched.test.ts']],
   [/^scripts\/cloud-/, ['scripts/cloud-hook.test.mjs']],
+  [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],
   [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts']],
 ]
 export const readersOf = files => [...new Set(READERS.flatMap(([which, tests]) => (files.some(file => which.test(file)) ? tests : [])))]
