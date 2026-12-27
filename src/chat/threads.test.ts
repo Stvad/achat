@@ -45,6 +45,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
   const markRead = vi.fn(async () => null)
   const edit = vi.fn(async () => null)
   const sendLocation = vi.fn(async () => null)
+  const outgoing = {retrySend: vi.fn(async () => null), cancelSend: vi.fn(async () => true)}
   const subscribe = vi.fn(async ({focus}: {focus?: {kind: string; root_event_id: string}}) => (focus ? {subscription: 2, items: thread} : {subscription: 1, items: room}))
   const notifications = {inbox: vi.fn(async () => {
     const items = [...inbox]
@@ -55,7 +56,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
   const eventSource = vi.fn(async () => ({source: JSON.stringify(await source), encrypted: true, encryption: null}))
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null}, notifications,
-    messages: {send, edit, sendLocation},
+    messages: {send, edit, sendLocation, ...outgoing},
     members: {list: async () => []},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), subscribe, markRead, unsubscribe: async () => null, listThreads,
@@ -76,7 +77,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
     chat.messages(ROOM)
     await vi.waitFor(() => expect([only.messages(ROOM).length, chat.messages(ROOM).length > 0]).toEqual([thread.length, room.length > 0]))
   }
-  return {chat, only, send, sendLocation, edit, markRead, subscribe, listThreads, eventSource, emit}
+  return {chat, only, outgoing, send, sendLocation, edit, markRead, subscribe, listThreads, eventSource, emit}
 }
 
 const root = item('0', {event_id: ROOT, timestamp: 1})
@@ -127,6 +128,40 @@ it('says in the room that something written in a thread didn’t send', async ()
   expect(inRoom(chat)).toEqual([[ROOT, expect.objectContaining({replies: 1, failed: true})]])
   expect(chat.threads.failed(ROOM)).toBe(true)
   expect((await setUp({room: [root, echo('1', waiting)], thread: [root]})).chat.threads.failed(ROOM)).toBe(false)
+})
+
+it('says what didn’t send in a room and its threads, the oldest first, but not what goes on trying', async () => {
+  const echo = (id: string, send_state: object, over: object = {}) => item(id, {event_id: null, transaction_id: id, ...mine, send_state, ...over})
+  const {chat} = await setUp({room: [root, echo('1', waiting), echo('2', refused, inThread), echo('3', refused), item('4')], thread: [root]})
+  expect(chat.outbox.failed(ROOM).map(({body, threadId, status}) => [body, threadId, status])).toEqual([['2', ROOT, 'failed'], ['3', null, 'failed']])
+  expect(chat.outbox.failed('!never-opened:x')).toEqual([])
+})
+
+it('tries again or gives up exactly the message it names, although a room and its thread number theirs alike', async () => {
+  const echo = (id: string, transaction_id: string, send_state: object) => item(id, {event_id: null, transaction_id, ...inThread, ...mine, send_state})
+  const {chat, only, outgoing} = await setUp({room: [root, echo('7', 'refused', refused), echo('8', 'behind it', waiting)], thread: [root, echo('8', 'refused', refused), echo('7', 'behind it', waiting)]})
+  only.messages(ROOM)
+  for (const from of [chat, only]) {
+    const [failed] = from.outbox.failed(ROOM)
+    await from.outbox.drop(failed)
+    await from.outbox.retry(failed)
+  }
+  const refusedOne = {room_id: ROOM, transaction_id: 'refused'}
+  expect(outgoing.cancelSend.mock.calls).toEqual([[refusedOne], [refusedOne]])
+  expect(outgoing.retrySend.mock.calls).toEqual([[refusedOne], [refusedOne]])
+})
+
+it('knows whether something that failed holds up what was written after it, threads included', async () => {
+  const echo = (id: string, send_state: object, over: object = {}) => item(id, {event_id: null, transaction_id: id, ...mine, send_state, ...over})
+  const forbidden = {...refused, error: 'the server returned an error: [403 / M_FORBIDDEN] no'}
+  const holds = async (...items: TimelineItemView[]) => (await setUp({room: [root, ...items], thread: [root]})).chat.outbox.isHeldUp(ROOM)
+  expect(await holds(echo('1', refused), echo('2', waiting))).toBe(true)
+  expect(await holds(echo('1', refused, inThread), echo('2', waiting))).toBe(true)
+  expect(await holds(echo('1', refused), echo('2', waiting, inThread))).toBe(true)
+  expect(await holds(echo('1', refused))).toBe(false)
+  expect(await holds(echo('1', waiting), echo('2', waiting))).toBe(false)
+  expect(await holds(echo('1', forbidden), echo('2', waiting)), 'the engine goes on after that one').toBe(false)
+  expect(await holds(echo('1', forbidden), echo('2', refused), echo('3', waiting))).toBe(true)
 })
 
 it('says who wrote in a thread, the latest first, and what came last', async () => {
