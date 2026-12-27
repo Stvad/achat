@@ -21,7 +21,7 @@ vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.for
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
 vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
-  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}}),
+  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}}}),
 }))
 vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}, unsentHere: {now: () => outside.unsent, subscribe: () => () => {}}}))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))

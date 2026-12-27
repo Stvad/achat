@@ -82,6 +82,12 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     if (event.type === 'timeline_diff') return hasState(event.diffs, POINTER) ? known.keys() : []
     return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id).filter(id => !known.get(id)?.behind) : []
   }
+  /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
+  const catchUp = (roomId: string) => {
+    const carried = carriedIn(roomId)
+    carried.behind = true
+    if (roomId === onScreen || carried.list.length) refresh(roomId)
+  }
   let wasGone = false
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status') {
@@ -89,15 +95,14 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       else if (event.state === 'live' && wasGone) {
         wasGone = false
         gaps++ // perhaps, for rooms whose conversation isn't open to tell
+        known.forEach(({list}, roomId) => { if (list.length && roomId !== onScreen) catchUp(roomId) })
       }
     }
     for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refresh(roomId)
   }))
   core.onGap(roomId => {
     gaps++
-    if (!known.has(roomId)) return
-    carriedIn(roomId).behind = true
-    if (roomId === onScreen) refresh(roomId)
+    if (known.has(roomId)) catchUp(roomId)
   })
 
   /** Ids of those that were added with an error. It may have worked all the same, so trying again takes the same one. */

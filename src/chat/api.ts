@@ -47,6 +47,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
+  /** The server's id of that message, or of the last one that has none in words. */
+  lastEventId: string | null
   /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
   unsent: 'waits' | 'failed' | null
   /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
@@ -347,6 +349,20 @@ export interface ExtensionCode {
   trustIssue: TrustIssue | null
 }
 
+/** Something from someone else that has just been sent: nearly always a message. Nothing here is confirmed, as a
+ *  `trustIssue` would say, so it's no ground for deciding anything that matters. */
+export interface Arrival {
+  roomId: string
+  /** The server's id for it. */
+  eventId: string
+  senderId: string
+  /** What a notification would say. Only that something came, if the key to it wasn't there yet. It's plain text, so it can have
+   *  words that the sender hid behind a spoiler. Don't show it where others may look. */
+  text: string
+  /** It's meant for this person in particular. */
+  mention: boolean
+}
+
 export interface FoundMessage {
   /** The server's id for it. */
   id: string
@@ -530,15 +546,15 @@ export interface ChatApi {
      *  about that, and what's sent there goes into it. So whatever works for a room works for a thread.
      *  Always the same object for the same thread. Any message in the room can be the first of one. */
     in(roomId: string, threadId: string): ChatApi
-    /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, or can't be found soon. */
-    of(roomId: string, eventId: string): Promise<string | null>
+    /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, undefined when that can't be found out soon. */
+    of(roomId: string, eventId: string): Promise<string | null | undefined>
     /** How many replies are new to you, in one thread or in all of the room's. `mayBeFewer` says whether that's a number to show. */
     unread(roomId: string, threadId?: string): number
     /** Whether what a program said in passing may be among those, which isn't new. Until achat can tell, there's no number to show. */
     mayBeFewer(roomId: string, threadId?: string): boolean
-    /** The room's threads with something new, when the last of that was sent, and how much of it this person
+    /** The room's threads with something new, the last of that and when it was sent, and how much of it this person
      *  wants to be told about. */
-    news(roomId: string): readonly {threadId: string; at: number; notifying: number}[]
+    news(roomId: string): readonly {threadId: string; eventId: string; at: number; notifying: number}[]
     /** False while there may be news in threads that isn't counted yet, such as after starting. */
     settled(): boolean
     /** Whether something you wrote in a thread there didn't send. */
@@ -840,6 +856,12 @@ export interface ChatApi {
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
+  }
+  /** Messages as they come in, in every room (src/chat/arrivals.ts). */
+  arrivals: {
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, or of what was sent more
+     *  than a minute ago, such as while there was no connection. Returns how to stop. */
+    watch(listener: (arrival: Arrival) => void): () => void
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
