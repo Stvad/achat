@@ -1,8 +1,13 @@
 // Reacting to a message, taking it back, and seeing who reacted.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, pressLong, until} from './fixture.mjs'
+import {addExtension, hold, menuOf, openRoom, pressLong, until} from './fixture.mjs'
 
-export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, signIn, unlock, step, shot}) => {
+/** Says what achat has heard of last, whether or not the conversation shows it already. */
+const HEARS = `/** @name Hears */
+export default ({roomStatusFacet, React: {createElement: h}, useChatData}) => roomStatusFacet.of({id: 'hears/last', Component: ({roomId}) =>
+  h('p', {className: 'heard'}, useChatData(chat => chat.messages(roomId).at(-1)?.body, [roomId]))})`
+
+export const run = async ({page, app, gate, refuseOnce, refusing, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -119,4 +124,29 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   await page.keyboard.press('Escape')
   assert.ok(reactions().includes('alice 👏'), 'holding must not take the reaction back')
   step('holding a reaction shows who reacted')
+
+  await addExtension(page, app, HEARS)
+  await openRoom(page, /Secret plans/)
+  await row.waitFor()
+  const heard = text => page.locator('.heard', {hasText: text})
+  const pressDuring = async text => {
+    const before = reactions().includes('alice 👏')
+    const letArrive = hold(gate, 'syncsHeld')
+    await bob.sendTextMessage(roomId, text)
+    await chip('👏').hover()
+    await page.mouse.down()
+    const since = Date.now()
+    letArrive()
+    await heard(text).waitFor()
+    const drawn = await page.locator('.message', {hasText: text}).count()
+    await page.mouse.up()
+    return {before, drawn, took: Date.now() - since}
+  }
+  let press
+  for (let i = 1; !press || (press.took > 900 && i <= 5); i++) press = await pressDuring(`said during press ${i}`) // after a second it's no tap any more
+  assert.deepEqual([press.took <= 900, press.drawn], [true, 0], 'what comes during a tap waits for its end')
+  await until('the tap to count', () => reactions().includes('alice 👏') !== press.before)
+  await page.locator('.message', {hasText: 'said during press'}).last().waitFor()
+  await until('the view to be at the end', () => page.locator('.timeline').evaluate(({scrollHeight, clientHeight, scrollTop}) => scrollHeight - clientHeight - scrollTop < 2))
+  step('a tap counts also when a message comes during it')
 }

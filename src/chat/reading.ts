@@ -4,6 +4,7 @@ import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, sentAt, type ChatCore} from './core'
 import {fewAtOnce, TookTooLong} from './fewAtOnce'
 import {loadBackTo} from './history'
+import {createKeptMarks, type KeptMark} from './keptMarks'
 import {isForNow} from './lockedReplies'
 import {isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
@@ -41,8 +42,9 @@ export interface ReadUpTo {
   told?: 'yes' | 'later'
 }
 /** Something read here. */
-interface Mark extends ReadUpTo {
+interface Mark extends ReadUpTo, KeptMark {
   eventId: string
+  at: number
   /** Somebody chose not to share it when they read it. The engine has only one choice for all, so once that's another, this
    *  can't be told any more. */
   isPrivate: boolean
@@ -118,7 +120,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   })
 
   /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
-  const readHere = new Map<string, Mark>()
+  const kept = createKeptMarks(core.userId)
+  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...mark, told: 'later', failures: 0}]))
+  /** There's nothing more to tell of it. */
+  const setDone = (place: string, mine: Mark) => { if (readHere.get(place) === mine) kept.forget(place) }
 
   /** The server keeps how far you've read apart for each thread. */
   const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
@@ -144,6 +149,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       throw error
     }
     mine.told = 'yes'
+    setDone(placeOf(roomId, threadId), mine)
   }
   const tell = async (roomId: string, threadId: string, mine: Mark) => {
     mine.told = undefined
@@ -152,6 +158,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     } catch (error) {
       if (!isForNow(error) && !(error instanceof TookTooLong)) mine.failures++
       if (mine.failures < MOST_TRIES) mine.told = 'later'
+      else setDone(placeOf(roomId, threadId), mine)
       throw error
     }
   }
@@ -171,6 +178,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const mine: Mark = {eventId, at, isPrivate, failures: 0}
       readHere.set(placeOf(roomId, threadId), mine)
       if (threadId !== null) {
+        kept.keep(placeOf(roomId, threadId), mine)
         onThreadRead(roomId)
         return tell(roomId, threadId, mine)
       }
@@ -283,8 +291,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     readHere: (roomId: string, threadId: string): ReadUpTo | undefined => readHere.get(placeOf(roomId, threadId)),
     /** The server has heard that it was read this far or further, as on another device. */
     wasHeard: (roomId: string, threadId: string) => {
-      const mine = readHere.get(placeOf(roomId, threadId))
-      if (mine) mine.told = 'yes'
+      const [place, mine] = [placeOf(roomId, threadId), readHere.get(placeOf(roomId, threadId))]
+      if (!mine) return
+      mine.told = 'yes'
+      setDone(place, mine)
     },
     stop: stopListening,
   }

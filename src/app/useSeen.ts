@@ -47,8 +47,9 @@ export const GIVE_UP_MS = 10_000
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
  *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
- *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom, isCurrent}: {ready: boolean; unreadFrom: string | null; isCurrent: boolean}) => {
+ *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. With
+ *  another `search`, nothing holds any more that was known about how far they've read. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom, isCurrent, search}: {ready: boolean; unreadFrom: string | null; isCurrent: boolean; search: string}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -88,6 +89,8 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   const answeredFor = useRef<string | null>(null)
   /** What was here when it was asked for the first time. */
   const atFirst = useRef<readonly Message[] | null>(null)
+  // Something can have come above what was unread before, or have been marked as unread there.
+  useLayoutEffect(() => tracker.set({...tracker.get(), read: null}), [tracker, search])
   /** Since when nobody can say, though there's a connection. Without one, nothing that's held back could be told either. */
   const refusedSince = useRef<number | null>(null)
   useEffect(() => {
@@ -135,6 +138,6 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       stale = true
       clearTimeout(timer)
     }
-  }, [chat, roomId, tracker, ready, unreadFrom, isCurrent, unread, newest, isLost, turn])
+  }, [chat, roomId, tracker, ready, unreadFrom, isCurrent, search, unread, newest, isLost, turn])
   return {tracker, update, heldAt}
 }
