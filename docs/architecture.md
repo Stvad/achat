@@ -267,12 +267,14 @@ Each thread has a notification of its own, beside the one for what's said in the
 
 "Reply" in a notification opens achat with the cursor in the text box of that room or thread (`writeHref` in `src/app/route.ts`). It can't send anything itself, because the service worker must not use the login. iPhones and iPads show no buttons in a web app's notifications, so nothing depends on it.
 
+**Reactions to your messages** notify too, if whoever reacts uses achat ([decision 24](decisions/0024-reactions-that-notify.md)). Each message has one notification, with all who reacted. A tap leads to the message. The service worker looks it up in what the engine has kept on this device (`keptMessage` in `public/sw/decrypt.js`), only reading, and only if it's your own. It's taken down once the reaction was seen or taken back, or the room is opened here. For one in a thread, nothing says that it was seen on another device.
+
 People choose in Settings what notifications show. With "Only that something came", the homeserver leaves everything out but the ids and the count (`event_id_only`). Then nobody can tell the threads apart, so the room has one notification, until all of it is read. "Only who and where" is up to the service worker.
 
 | | Learns |
 |---|---|
 | Homeserver | The device's push address, on top of what it already knew |
-| Our gateway | The push address, your Matrix user id, room id, event id and unread count, while passing them on. Unless you chose "Only that something came", also who wrote, the room's name, which thread it's in, and the message, which it can't read if it's encrypted. Which thread it's in is never encrypted, because the homeserver counts unread messages by thread. It stores nothing and doesn't use the user id; Sable's core includes it |
+| Our gateway | The push address, your Matrix user id, room id, event id and unread count, while passing them on. Unless you chose "Only that something came", also who wrote, the room's name, which thread it's in, and the message, which it can't read if it's encrypted. Of a reaction to your message, also the emoji and the message's id. Which thread it's in is never encrypted, because the homeserver counts unread messages by thread. It stores nothing and doesn't use the user id; Sable's core includes it |
 | Google, Apple or Mozilla | That this device got something from achat, when, and how big. The content is encrypted |
 
 **Reading an encrypted message** happens without the engine: two of them would damage the key store, and starting one takes too long. `decrypt.js` looks up one key in the engine's database, only reading, and decrypts with the browser's own cryptography. It knows the layout of that database, so a new version of the engine can break it. Then notifications say only who and where, and the browser scenario `notifications` fails.

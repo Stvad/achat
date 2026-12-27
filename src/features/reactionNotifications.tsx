@@ -47,7 +47,7 @@ export const AboutReactions = () => {
     <div className="reaction-notifications">
       <label className="switch"><input type="checkbox" checked={isOn ?? false} disabled={busy || isOn === null} onChange={({target: {checked}}) => void attempt(() => reactionNotifications.set(checked))} />
         Reactions to your messages</label>
-      <p className="quiet">For all your devices, and other apps you use with this account notify too. Only for reactions sent with achat.</p>
+      <p className="quiet">On all your devices, and in other apps with this account, such as Element. Only for reactions sent with achat.</p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
