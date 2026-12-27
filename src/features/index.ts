@@ -14,6 +14,7 @@ import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
 import {remindersFeature} from './reminders'
 import {repliesFeature} from './replies'
+import {rolesFeature} from './roles'
 import {roomMarksFeature} from './roomMarks'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
@@ -25,6 +26,7 @@ import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
+import {verifyPersonFeature} from './verifyPerson'
 import {voiceFeature} from './voice'
 
 /** One per line, by name, so that two added at once don't collide. When two renderers match the
@@ -46,6 +48,7 @@ export const features: AppExtension[] = [
   reactionsFeature,
   readingFeature,
   remindersFeature,
+  rolesFeature,
   roomMarksFeature,
   searchPeopleFeature,
   searchMessagesFeature,
@@ -56,5 +59,6 @@ export const features: AppExtension[] = [
   transcriptionFeature,
   unreadInTitleFeature,
   unsentFeature,
+  verifyPersonFeature,
   voiceFeature,
 ]

@@ -4,7 +4,8 @@ import type {Drafts, KeptFile} from './drafts'
 export const createDevice = () => {
   const texts = new Map<string, string>()
   const files = new Map<string, KeptFile & {part: string}>()
-  let count = 0
+  const dropped = new Set<string>()
+  let [count, isFull, whileFailing] = [0, false, () => {}]
   let places: ReadonlySet<string> = new Set()
   const listeners = new Set<() => void>()
   const changed = () => {
@@ -23,6 +24,7 @@ export const createDevice = () => {
         if (value === null) texts.delete(key)
         else texts.set(key, JSON.stringify(value))
       },
+      texts: {areKept: () => true, subscribe: () => () => {}},
       files: {
         all: async part => [...files.values()].filter(file => file.part === part && 0 in file.pieces && !made.has(file.id)),
         newId: () => {
@@ -31,6 +33,11 @@ export const createDevice = () => {
         },
         keep: async (part, place, id, value, piece = 0) => {
           const key = JSON.stringify([part, place, id])
+          if (dropped.has(key)) return false
+          if (isFull) {
+            whileFailing()
+            return false
+          }
           const pieces = [...files.get(key)?.pieces ?? []]
           pieces[piece] = value
           files.set(key, {part, place, id, pieces})
@@ -38,7 +45,9 @@ export const createDevice = () => {
           return true
         },
         drop: async (part, place, id) => {
-          files.delete(JSON.stringify([part, place, id]))
+          const key = JSON.stringify([part, place, id])
+          dropped.add(key)
+          files.delete(key)
           changed()
         },
         places: () => places,
@@ -49,5 +58,7 @@ export const createDevice = () => {
       },
     }
   }
-  return {reopen, isEmpty: () => texts.size === 0 && files.size === 0}
+  /** `meanwhile` happens while something can't be written. */
+  const fill = (full = true, meanwhile = () => {}) => { [isFull, whileFailing] = [full, meanwhile] }
+  return {reopen, fill, isEmpty: () => texts.size === 0 && files.size === 0}
 }

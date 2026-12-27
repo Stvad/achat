@@ -209,7 +209,7 @@ export const deviceIdOf = async (homeserver, token) =>
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
-  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
+  const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
   await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
@@ -217,7 +217,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, alice, bob, recoveryKey, roomId}
+  return {me, friend, alice, bob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /**

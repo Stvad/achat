@@ -5,7 +5,7 @@ import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {useNames} from '../names'
-import {bare, quickReactions} from './quick'
+import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
 const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
@@ -20,8 +20,8 @@ const loadEarly = () => {
   return () => clearTimeout(timer)
 }
 
-const toggle = (chat: ChatApi, message: Message, key: string) =>
-  void chat.reactions.toggle(message, key).catch(e => console.warn('The reaction wasn’t sent', e))
+const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
+const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
 
 const WhoReacted = ({message}: {message: Message}) => {
   const names = useNames(message.roomId)
@@ -57,16 +57,15 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
   // Not again while the menu is open: a button must not change under the thumb.
   const [quick] = useState(() => quickReactions(chat.reactions.recent()))
   const pick = (key: string) => {
-    toggle(chat, message, key)
+    void pickToned(chat, message, key).catch(warn)
     close()
   }
-  // Taking a reaction back needs the form it was sent in.
-  const mine = new Map(message.reactions.filter(reaction => reaction.mine).map(({key}) => [bare(key), key]))
+  const mine = yours(message)
   if (all) return <Suspense fallback={<p className="quiet pad">Loading…</p>}><EmojiPicker frequent={chat.reactions.frequent} onPick={pick} /></Suspense>
   return (
     <>
       <div className="quick-reactions">
-        {quick.map(key => <button key={key} aria-pressed={mine.has(bare(key))} aria-label={`React with ${key}`} onClick={() => pick(mine.get(bare(key)) ?? key)}>{key}</button>)}
+        {quick.map(key => <button key={key} aria-pressed={asSent(mine, key) !== undefined} aria-label={`React with ${key}`} onClick={() => pick(asSent(mine, key) ?? key)}>{key}</button>)}
         <button aria-label="More emoji" onClick={() => setAll(true)}>＋</button>
       </div>
       {message.reactions.length > 0 && <WhoReacted message={message} />}

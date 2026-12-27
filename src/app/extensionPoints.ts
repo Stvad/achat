@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
+import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
@@ -191,9 +191,11 @@ export interface RoomFilter {
   id: string
   label: string
   matches(room: RoomSummary): boolean
+  /** Where to read and change more about it. Leads there from the list while it's on. */
+  about?: {label: string; href: string}
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person', {
-  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false)})), []),
+  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
 })
 
 /** More results under the rooms that match, while someone types in the search box above the list. */
@@ -218,6 +220,15 @@ export interface RoomListButton {
 }
 export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons', 'person', {Component: component})
 
+/** A row on the screen "New chat", over the people. It leads somewhere. */
+export interface NewChatRow {
+  id: string
+  label: string
+  href: string
+  Icon: ComponentType
+}
+export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {label: text, href: text, Icon: component})
+
 /** Something to do with a room, in the menu it opens in the room list. */
 export interface RoomMenuItem {
   id: string
@@ -228,6 +239,25 @@ export interface RoomMenuItem {
   run(room: RoomSummary, app: {chat: ChatApi}): void | Promise<void>
 }
 export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu', 'person', {
+  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
+})
+
+/** Something to do with someone in a room, in the menu they open in the list of its people. */
+export interface PersonAction {
+  id: string
+  label(person: RoomPerson, where: PersonPlace): string
+  destructive?: boolean
+  applies?(person: RoomPerson, where: PersonPlace): boolean
+  /** If it rejects, the menu shows the reason. The list follows by itself. */
+  run(person: RoomPerson, where: PersonPlace): void | Promise<void>
+}
+export interface PersonPlace {
+  chat: ChatApi
+  room: RoomSummary
+  /** What you may do there. */
+  allowed: Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
+}
+export const personActionsFacet = listFacet<PersonAction>('person-actions', 'person', {
   label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
 })
 
@@ -280,7 +310,7 @@ export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], me
   return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
 }
 
-/** Those that apply to a message or room. */
-export const pickActions = <Subject, Action extends {applies?(subject: Subject, chat: ChatApi): boolean}>(
-  actions: readonly Action[], subject: Subject, chat: ChatApi,
-): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, chat) ?? true))
+/** Those that apply to a message, room or person. `where` is the chat, and for a person also the room. */
+export const pickActions = <Subject, Where, Action extends {applies?(subject: Subject, where: Where): boolean}>(
+  actions: readonly Action[], subject: Subject, where: Where,
+): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, where) ?? true))

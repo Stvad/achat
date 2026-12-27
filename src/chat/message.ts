@@ -62,6 +62,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
     threadId: shownIn ?? repliesTo(item),
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
+    highlighted: item.mention === 'loud',
     trustIssue: toTrustIssue(item.shield),
     attachment: toAttachment(item.content, item.send_state),
     content: item.content,
