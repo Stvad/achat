@@ -2,20 +2,13 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
 import type {ChatCore} from './core'
-import {createLocation, hasLocation, withoutLocation} from './location'
-import {heic, jpeg} from './photos.testing'
+import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
+import {heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
 // outside the parts that say where it was taken. After it, nothing says that any more.
 
-const latin1 = (text: string) => Uint8Array.from(text, letter => letter.charCodeAt(0))
 const textOf = (bytes: Uint8Array) => Array.from(bytes, byte => String.fromCharCode(byte)).join('')
-const joined = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap(part => [...part]))
-const uint32 = (value: number, little = false) => {
-  const bytes = new Uint8Array(4)
-  new DataView(bytes.buffer).setUint32(0, value, little)
-  return bytes
-}
 
 const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer())
 const clean = async (bytes: Uint8Array<ArrayBuffer>, type: string) => {
@@ -48,7 +41,7 @@ const tiff: fc.Arbitrary<Tiff> = fc.record({
   little: fc.boolean(),
   others: fc.array(fc.nat(0x7fff), {maxLength: 4}),
   /** Kind, type, how many. 5 are fractions, 2 is text, 7 is anything. */
-  values: fc.uniqueArray(fc.record({kind: fc.nat(31), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
+  values: fc.uniqueArray(fc.record({kind: fc.oneof(fc.nat(31), fc.nat(6)), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
   secret: fc.uint8Array({minLength: 32, maxLength: 32}).map(bytes => bytes.map(byte => byte | 0x80)),
   gap: noise(12),
 }).map(({little, others, values, secret, gap}) => {
@@ -111,7 +104,8 @@ const place = fc.oneof(
   exifPart(length => joined(uint32(length), latin1('eXIf'))), // PNG
   exifPart(length => joined(latin1('EXIF'), uint32(length, true))), // WebP
   textPart(coordinates),
-  textPart(digits(3).map(value => `exif:GPSLatitude="${value},5N"`)),
+  textPart(digits(3).map(value => ` exif:GPSLatitude="${value},5N"`)),
+  textPart(digits(3).map(value => ` drone-dji:GpsLongtitude="${value}.5"`)),
   textPart(digits(3).map(value => `<exif:GPSAltitude>${value}/1</exif:GPSAltitude>`)),
   fc.uint8Array({minLength: 20, maxLength: 60}).map((inside): Part => {
     const size = uint32(inside.length + 8)
@@ -156,9 +150,32 @@ const lastBox = fc.oneof(brokenBox, videoBox(fc.constant<Wrap>(type => claiming(
 const video = fc.tuple(fc.array(videoBox(fc.constantFrom<Wrap>(box, longBox)), {maxLength: 4}), fc.oneof(lastBox, noise(7).map(plain))).map(([boxes, last]) => joinParts([...boxes, last]))
 fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(video, all => checkPart(all, 'video/mp4')))
 
+const how = fc.constantFrom('plain', 'compressed', 'compressed, international')
+/** What a converter wrote into a PNG, and exactly what must be left of it. */
+const pngPart = fc.oneof(
+  fc.tuple(fc.constantFrom('Raw profile type exif', 'Raw profile type APP1'), tiff, fc.boolean()).map(([keyword, {bytes, cleaned}, withMark]) => {
+    const [before, after] = [bytes, cleaned].map(one => (withMark ? joined(latin1('Exif\0\0'), one) : one)).map(one => `\nexif\n    ${one.length}\n${hex(one)}\n`)
+    return {keyword, before, after}
+  }),
+  fc.tuple(fc.constantFrom('XML:com.adobe.xmp', 'Comment'), fc.string({unit: fc.constantFrom('a', ' ', '<', '=', '1')}), digits(3)).map(([keyword, around, value]) => {
+    const secret = `exif:GPSLatitude="${value},5N"`
+    return {keyword, before: `${around} ${secret}${around}`, after: `${around} ${' '.repeat(secret.length)}${around}`}
+  }),
+  digits(3).map(value => ({keyword: 'exif:GPSLatitude', before: `${value}/1`, after: null})),
+  fc.string({unit: fc.constantFrom('a', ' ', '<', '=', '1')}).map(text => ({keyword: 'Comment', before: text, after: text})),
+)
+fuzz('takes every place out of what a PNG says and changes nothing else', 100, fc.asyncProperty(fc.array(fc.tuple(how, pngPart), {maxLength: 5}), async all => {
+  const file = png(...await Promise.all(all.map(([way, {keyword, before}]) => pngText(way, keyword, before))))
+  const {file: after, unclear} = await takeOutLocation(file)
+  expect(unclear).toBe(false)
+  expect((await png.texts(after)).map(({keyword, content}) => [keyword, content])).toEqual(all.flatMap(([, {keyword, after: left}]) => (left === null ? [] : [[keyword, left]])))
+  expect(after === file).toBe(all.every(([, {before, after: left}]) => before === left))
+  expect(await withoutLocation(after)).toBe(after)
+}))
+
 // Files that are broken, or made to be. What must hold then is less, but it must always hold.
 
-const pieces = fc.constantFrom('II*\0', 'MM\0*', 'Exif\0\0', 'eXIf', 'EXIF', '\0\0\0\0', '\xff\xe1', '\x88\x25', '\x25\x88', 'loci', 'moov', 'mdat', 'free', '\0\0\0\x1c', '\0\0\0\x01',
+const pieces = fc.constantFrom('II*\0', 'MM\0*', 'Exif\0\0', 'eXIf', 'EXIF', '\0\0\0\0', '\xff\xe1', '\x88\x25', '\x25\x88', 'loci', '\0\0\0\x20CMT4', 'IIRO', 'IIU\0', 'moov', 'mdat', 'free', '\0\0\0\x1c', '\0\0\0\x01',
   'exif:GPSLatitude="', '<exif:GPSAltitude>', '</exif:GPSAltitude>', '"', '+48.8582+002.2945/', '+48.', '58+002.2').map(latin1)
 const soup = fc.array(fc.oneof(pieces, fc.uint8Array({maxLength: 20})), {maxLength: 30}).map(all => joined(...all))
 const damage = fc.array(fc.record({at: share, byte: fc.oneof(fc.constantFrom(0, 1, 8, 255), fc.nat(255))}), {maxLength: 12})
@@ -170,12 +187,22 @@ const damaged = fc.record({
   if (broken.length) changes.forEach(({at, byte}) => { broken[Math.floor(at * broken.length)] = byte })
   return type ? box(type)(broken) : broken
 })
-const anyType = fc.constantFrom('image/jpeg', 'image/heic', 'video/mp4', 'video/quicktime')
+const anyType = fc.constantFrom('image/jpeg', 'image/heic', 'image/x-canon-cr3', 'video/mp4', 'video/quicktime')
 
 fuzz('copes with any bytes: same length, and nothing left that it would take out', 300, fc.asyncProperty(fc.oneof(soup, damaged), anyType, async (bytes, type) => {
   const {after, bytes: result} = await clean(bytes, type)
   expect(result.length).toBe(bytes.length)
   expect(await withoutLocation(after)).toBe(after)
+}))
+
+fuzz('copes with any damage to a PNG', 200, fc.asyncProperty(how, pngPart, damage, fc.option(share), async (way, {keyword, before}, changes, cut) => {
+  const bytes = await bytesOf(png(await pngText(way, keyword, before)))
+  const broken = bytes.slice(0, cut === null ? undefined : 8 + Math.floor(cut * (bytes.length - 8)))
+  changes.forEach(({at, byte}) => { broken[8 + Math.floor(at * (broken.length - 8))] = byte })
+  const {file, unclear} = await takeOutLocation(new File([broken], 'a.png', {type: 'image/png'}))
+  expect(await withoutLocation(file)).toBe(file)
+  // Whatever can still be read says no place, unless achat said that it can't tell.
+  if (!unclear) (await png.texts(file)).forEach(({keyword: one, content}) => expect(`${one} ${content}`).not.toMatch(/GPSLatitude/))
 }))
 
 /** Whether a program that reads more than ours could still find a place in this EXIF. */
@@ -202,6 +229,33 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
     // Then what is read goes on into the picture.
     expect(mayTellPlace(after.subarray(10 + marks.length, hiddenBehind ? undefined : 10 + exif.length))).toBe(false)
   }))
+
+/** What each GPS value says, in the order they stand, read with other code than the app's. */
+const valuesIn = (exif: Uint8Array): [kind: number, type: number, value: string][] => {
+  const [all, end] = [Buffer.from(exif), exif[0] === 0x49 ? 'LE' : 'BE'] as const
+  const [short, long] = [(at: number) => all[`readUInt16${end}`](at), (at: number) => all[`readUInt32${end}`](at)]
+  const entries = (list: number) => Array.from({length: short(list)}, (_, i) => list + 2 + i * 12)
+  const list = long(entries(long(4)).find(entry => short(entry) === 0x8825)! + 8)
+  return entries(list).map(entry => {
+    const size = {2: 1, 5: 8, 7: 1}[short(entry + 2)]! * long(entry + 4)
+    const at = size > 4 ? long(entry + 8) : entry + 8
+    return [short(entry), short(entry + 2), all.toString('hex', at, at + size)]
+  })
+}
+fuzz('gives a redrawn photo exactly the place it had, and nothing else about it', 200, fc.asyncProperty(tiff, noise(), noise(), fc.boolean(), async ({bytes}, before, picture, hasStart) => {
+  const photo = new File([joined(before, latin1('\0\0\0\0'), bytes)], 'a.heic')
+  const start = latin1(hasStart ? '\xff\xd8\xff\xe0\0\x04ab' : '\xff\xd8')
+  const drawn = joined(start, latin1('\xff\xdb'), picture)
+  const after = await bytesOf(await withPlaceOf(photo, new File([drawn], 'a.jpg')))
+  const place = valuesIn(bytes).filter(([kind]) => kind <= 6).sort(([a], [b]) => a - b)
+  if (!place.some(([kind]) => kind === 2)) {
+    expect(after).toEqual(drawn)
+    return
+  }
+  const end = start.length + 2 + new DataView(after.buffer).getUint16(start.length + 2)
+  expect(joined(after.slice(0, start.length), after.slice(end))).toEqual(drawn)
+  expect(valuesIn(after.slice(start.length + 10, end))).toEqual(place)
+}))
 
 // The choice about it, which goes to the server and comes back later, and which other devices change too.
 

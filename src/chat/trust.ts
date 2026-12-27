@@ -2,7 +2,7 @@ import type {MessageShieldView} from '@/engine/generated/protocol'
 import type {TrustIssue} from './api'
 
 const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
-  authenticity_not_guaranteed: 'Restored from backup, so this device can’t confirm who sent it',
+  authenticity_not_guaranteed: 'Unlocked later, so this device can’t check who wrote it',
   unknown_device: 'Sent from an unknown or deleted device',
   unsigned_device: 'Sent from a device its owner hasn’t verified',
   unverified_identity: 'You haven’t verified this person',
@@ -10,6 +10,10 @@ const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   mismatched_sender: 'The sender doesn’t match the device that encrypted this',
   sent_in_clear: 'Not encrypted',
 }
+
+/** What the sign for a key that came later says once it's tapped, after its text above. The key came from the backup, or
+ *  from whoever invited you. */
+export const ABOUT_SIGN = 'Most messages from before you signed in here say this. On a newer one, ask the person if it matters.'
 
 export const toTrustIssue = (shield: MessageShieldView | null): TrustIssue | null => {
   // Nearly everyone is unverified, so saying it on every message would hide what matters.

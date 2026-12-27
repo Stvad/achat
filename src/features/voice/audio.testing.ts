@@ -20,7 +20,10 @@ export class FakeAudio extends EventTarget {
   }
   removeAttribute() { this.#src = '' }
   async play() {
-    if (!this.#src) return void (this.paused = false)
+    if (!this.#src) {
+      this.paused = false
+      return void this.dispatchEvent(new Event('play')) // it says so before it looks for something to play
+    }
     if (this.broken) throw new DOMException('no', 'NotSupportedError')
     this.paused = false
     this.duration = 10

@@ -58,6 +58,7 @@ fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncPro
       await settle()
       expect(models).toBeLessThanOrEqual(1)
       if (models) expect(loaded).toBe(true)
+      if (stopped) expect(models).toBe(0)
     }
     await answerAll(settle)
     await vi.advanceTimersByTimeAsync(IDLE_MS)

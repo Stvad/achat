@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet` and `When` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign` and `When` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -66,6 +66,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
+| `personActionsFacet` | An entry in the menu that someone opens in the list of a room's people |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
@@ -124,7 +125,9 @@ The engine misses changes to this kind of state in a gap in syncing, for example
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
-The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured on a phone.
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
+
+So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
 ### Threads
 
@@ -200,6 +203,13 @@ Picking doesn't send, for two reasons: the wrong conversation is one slip away, 
 
 A share opens achat anew. What was half written is still there afterwards ([decision 12](decisions/0012-keeping-what-isnt-sent.md)). Only the newest share waits.
 
+## Without a connection
+
+achat opens, and shows what's on the device: messages, photos that were seen, and search. What's written goes out later, if achat is open by then. Files can't be sent, but stay in their dialog.
+
+- **Opening.** The service worker opens the last version that's complete on the device. A new one takes its place only with every part that a start needs, which the page names (`startParts` in `vite.config.ts`, `keepWhole` in `public/sw.js`). On the very first visit the service worker isn't there yet when achat is loaded, so achat tells it once it runs. Then it also deletes what only older versions used (`settle`). If the version that runs has another engine than the one that's kept, that one goes first: its engine might not get along with what the new one has stored. Until the new version is kept, achat then doesn't open without a connection. What's loaded only when somebody needs it, such as the emoji, works without a connection only if that has happened with this version.
+- **Saying so.** A line over the app says when there has been no connection for five seconds, by the word of the browser and the engine (`src/app/connection.ts`). When syncing fails although the browser has a connection, there's another line instead, after five seconds too (see "When syncing fails again and again").
+
 ## Searching messages
 
 The engine keeps an index of message text on the device, because no server can search encrypted messages.
@@ -230,6 +240,7 @@ The engine keeps an index of message text on the device, because no server can s
 
 - **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 17](decisions/0017-your-devices.md)).
 - **A device with the account's keys never accepts a request to compare emoji.** Whoever is verified gets the keys, and the engine doesn't say which device asks. So it only starts a comparison itself, with one picked from the list (`src/chat/verification.ts`).
+- **Only the engine's word makes someone look verified** (`src/chat/identities.ts`), never a finished comparison or anything a server sends. Names lose characters that look like the sign where one can stand beside them. When a verified person's identity changes, the text box makes way for a question. The engine itself would go on sending, so `guardSending.ts` looks right before each thing that goes out ([decision 21](decisions/0021-verifying-people.md)).
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link says where it goes if its words, with all up to the next spaces, name another address.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
@@ -241,7 +252,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
-- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. The engine has two syncs, one for rooms and one for keys. When the network was gone, one that gets on is enough: the other is kept open by the server and couldn't prove it for five seconds. When the server refuses, each has to get on by itself.
 
 The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 

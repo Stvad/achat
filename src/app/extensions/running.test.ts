@@ -179,6 +179,16 @@ it('keeps decisions apart by account, and signing out forgets them all', async (
   expect(start().state(), 'whatever fails').toBe('new')
 })
 
+it('keeps what the next login approves, although the tab in which someone signed out was frozen meanwhile', async () => {
+  let goOn = () => {}
+  const deleted = new Promise<boolean>(resolve => { goOn = () => resolve(true) })
+  const forgotten = (vi.spyOn(caches, 'delete').mockReturnValue(deleted), forgetExtensions())
+  await running() // in another tab, but this device's storage is the same
+  goOn()
+  await forgotten
+  expect(start().state()).not.toBe('new')
+})
+
 it('says when one can’t be started', async () => {
   programs = {throws: () => { throw new Error('broken') }, empty: () => [], other: () => ({type: 'facet-contribution', facet: {id: 'else'}, value: 1})}
   for (const source of ['throws', 'empty', 'other', 'missing']) {

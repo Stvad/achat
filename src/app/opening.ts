@@ -36,6 +36,7 @@ const isInView = (row: Element, scroller: Element) => {
  *
  * `sure` is false until that's settled, and after giving up a lost place (`doubt`): nothing counts as read
  * then until the person does something in the conversation (`vouch`).
+ * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
  * `jumping` skips the search, unless the message can't be found.
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
@@ -111,7 +112,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
-    showing, unreadFrom, sure: sure && !behind,
+    showing, unreadFrom, ahead: view === 'ahead', sure: sure && !behind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => (now.sure || !now.showing ? now : {...now, sure: true})), []),
     clear: useCallback(() => setOpening(DONE), []),

@@ -417,6 +417,14 @@ describe('the end', () => {
     expect(world.briefs).toHaveLength(2)
   })
 
+  it('doesn’t give a session that calls again what was reported lost, or it’s done twice when they ask again', async () => {
+    await add(OWNER, 'in bold')
+    pass(30)
+    await world.checkUp()
+    expect(world.last().body).toContain('“in bold” didn’t reach')
+    expect(await world.session()).toEqual(NOTHING)
+  })
+
   it('is called overdue when the session’s last words never got through', async () => {
     await world.session({state: 'leaving'})
     pass(4 * 60)
