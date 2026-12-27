@@ -69,6 +69,17 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert(!isLoaded(), 'what’s hidden isn’t even loaded')
   step('what its sender hid is covered in the chat, among all photos, and when one swipes to it')
 
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/search`)
+  const found = page.getByRole('region', {name: 'Messages'})
+  for (const [name, instead] of [['lake', 'lake.png'], ['marry', 'Hidden photo'], ['dance', 'Hidden video']]) {
+    await page.getByLabel('Search in this conversation').fill(name)
+    await found.getByRole('link', {name: new RegExp(`: ${instead}`)}).waitFor()
+    assert.equal(await found.getByRole('link').count(), 1)
+  }
+  await shot('found')
+  step('a search finds it by its name, without giving that away')
+
+  await page.goBack()
   await tile.click()
   await cover.click()
   await until('the picture', async () => await large.count() === 1 && await large.getAttribute('alt') === 'they-marry.png')

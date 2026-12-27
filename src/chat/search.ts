@@ -1,8 +1,9 @@
-import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchOrder} from '@/engine/generated/protocol'
+import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchHitView, SearchOrder} from '@/engine/generated/protocol'
 import type {ChatApi, SearchPage, SearchReach} from './api'
 import {namesIn, type ChatCore} from './core'
 import {personIn} from './rooms'
 import {possibleTime} from './time'
+import {hiddenName} from './words'
 
 const PAGE = 30
 const REACH: Record<SearchCoverageState, SearchReach> = {complete: 'everything', indexing: 'still-reading', partial: 'some-unreadable', stopped: 'full'}
@@ -15,6 +16,18 @@ const EVERYWHERE: SearchFilter = {
 /** Chinese, Japanese and Thai are written without spaces, so the browser has to say where words end. */
 const wordsOf = (text: string): string[] =>
   [...new Intl.Segmenter(undefined, {granularity: 'word'}).segment(text)].flatMap(({segment, isWordLike}) => (isWordLike ? segment : []))
+
+/** The words of a result, without the name of a photo or video that its sender hid. The result doesn't tell, but the list of
+ *  photos comes from the same index on this device. What a spoiler hides in a text isn't known here, so it shows. */
+const shownWords = async ({rpc}: ChatCore['engine'], {room_id, event_id, body, origin_server_ts}: SearchHitView): Promise<string> => {
+  // That list goes back from a time and an id, without that one itself. Nothing comes between an id and the same with a space.
+  const {items} = await rpc.rooms.attachments({room_id, kind: 'media', limit: 1, from: `${origin_server_ts}:${event_id} `})
+  let lines = `\n${body}\n` // each name has its own
+  for (const {event_id: id, content} of items) {
+    if (id === event_id && 'spoiler' in content && typeof content.spoiler === 'string') lines = lines.replace(`\n${content.filename}\n`, () => `\n${hiddenName(content.kind === 'video')}\n`)
+  }
+  return lines.slice(1, -1)
+}
 
 export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
   const {rpc} = engine
@@ -37,14 +50,15 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
         })
         const roomsById = new Map(rooms().map(room => [room.room_id, room]))
         const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(engine, id)] as const)))
+        const bodies = await Promise.all(hits.map(hit => shownWords(engine, hit)))
         return {
-          found: hits.map(hit => {
+          found: hits.map((hit, i) => {
             const room = roomsById.get(hit.room_id)
             const senderName = senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender
             return {
               id: hit.event_id, roomId: hit.room_id, roomName: room?.display_name ?? '',
               from: hit.sender === userId ? 'You' : room && hit.sender === personIn(room) && senderName === room.display_name ? null : senderName,
-              body: hit.body, sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
+              body: bodies[i], sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
             }
           }),
           more: hits.length === PAGE ? () => read(order, offset + PAGE) : null,
