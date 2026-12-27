@@ -41,6 +41,8 @@ const story = fc.record({
   checks: fc.array(fc.record({takes: fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), fails: fc.oneof({weight: 3, arbitrary: fc.constant(0)}, fc.integer({min: 1, max: 4}))}), {minLength: 1, maxLength: 5}),
   /** After how long somebody opens a room, for which the engine gives up what it asks for rooms and asks anew. */
   opens: fc.array(fc.oneof(fc.integer({min: 100, max: 100_000}), fc.integer({min: 5000, max: 28_000})), {maxLength: 12}),
+  /** Somebody goes from room to room, beginning when one of the times is over, such as an outage. */
+  walks: fc.option(fc.record({after: fc.nat(3), every: fc.integer({min: 2000, max: 20_000}), times: fc.integer({min: 5, max: 60})})),
   /** After how long the clock changes, and by how much: it was set, or the device slept and nothing ran meanwhile. */
   clock: fc.array(fc.record({after: fc.integer({min: 100, max: 300_000}), by: fc.oneof(fc.constantFrom(-3_600_000, 3_600_000), fc.integer({min: -120_000, max: 300_000}))}), {maxLength: 3}),
 })
@@ -57,13 +59,15 @@ const SHOWN_MS = 5000
 /** After so long in which the server works for rooms, messages arrive soon, and nothing says that they don't. */
 const RECOVERED_MS = 120_000
 const SOON_MS = 60_000
+/** When the server is back, what it has had since then must be here after so long. */
+const BACK_MS = 100_000
 
 const OPENED = new Error('a room was opened')
 const OTHER_FAILED = new Error('the other one failed')
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const fine: Mode = {kind: 'works'}
 
-fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, clock}) => {
+fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, walks, clock}) => {
   vi.useFakeTimers()
   const began = performance.now()
   const wrong = new Set<string>()
@@ -71,11 +75,12 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const over = ends.at(-1)!
   const phaseAt = (time: number) => phases.find((_, i) => time < ends[i]) ?? {rooms: fine, keys: fine}
   const modeOf = (name: string) => phaseAt(performance.now())[name === ROOMS ? 'rooms' : 'keys']
-  /** Whether that worked for long enough. */
-  const hasWorked = (...of: ('rooms' | 'keys')[]) => {
+  /** For how long that has worked. */
+  const worksFor = (...of: ('rooms' | 'keys')[]) => {
     const lastBad = phases.findLastIndex((phase, i) => (i === 0 || ends[i - 1] <= performance.now()) && of.some(name => phase[name].kind !== 'works'))
-    return performance.now() - (lastBad < 0 ? began : ends[lastBad]) >= RECOVERED_MS
+    return performance.now() - (lastBad < 0 ? began : ends[lastBad])
   }
+  const hasWorked = (...of: ('rooms' | 'keys')[]) => worksFor(...of) >= RECOVERED_MS
   let check = 0
   let fails = 0
 
@@ -106,9 +111,12 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
+  /** How often somebody went to another room since something new came last. */
+  let opened = 0
   const look = setInterval(() => {
     const waitsFor = performance.now() - news[ROOMS].next
     if (waitsFor > TOLD_MS && told !== 'failing') wrong.add('a message doesnâ€™t arrive, and nobody says so')
+    if (worksFor('rooms') > BACK_MS && waitsFor > BACK_MS) wrong.add('the server is back, and messages donâ€™t come')
     if (!hasWorked('rooms')) return
     if (told === 'failing') wrong.add('the server works, and it says that messages donâ€™t arrive')
     if (waitsFor > SOON_MS) wrong.add('the server works, and a message doesnâ€™t arrive')
@@ -127,6 +135,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       if (said === 'news') {
         news[name].deliver()
         asked = []
+        opened = 0
       }
       return Response.json(said)
     }
@@ -170,8 +179,8 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
     asked = [...asked.filter(at => at > performance.now() - 60_000), performance.now()]
     // The first few go at once each time that one begins anew, and going down the list takes one for every 100 rooms. What runs
-    // away asks thousands of times.
-    if (asked.length > 100 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
+    // away asks thousands of times. Somebody who goes to another room makes it two more.
+    if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
@@ -236,10 +245,20 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       }
     }
   }
+  const open = () => {
+    opened++
+    inFlight.get(ROOMS)?.abort(OPENED)
+  }
   const visitor = async () => {
     for (const after of opens) {
       await sleep(after)
-      inFlight.get(ROOMS)?.abort(OPENED)
+      open()
+    }
+    if (!walks) return
+    await sleep(Math.max(0, (ends[walks.after] ?? over) - performance.now()))
+    for (let i = 0; i < walks.times; i++) {
+      await sleep(walks.every)
+      open()
     }
   }
   const moveClock = async () => {

@@ -27,7 +27,7 @@ interface Asked {
   tries: number
   /** The same since the server refused last. */
   repeats: number
-  /** Null as long as there's no answer. */
+  /** Null as long as there's no answer. By `performance.now()`, which setting the clock doesn't change. */
   ended: number | null
   accepted: boolean
   /** Something asked after this one was given up by the engine. */
@@ -119,7 +119,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     /** The server may take its time. */
     const waits = hasAll && !mustAnswer
     const reach = waits ? Infinity : lastRoom // it does that once it has all rooms
-    const since = before?.ended == null ? Infinity : Math.max(0, Date.now() - before.ended) // a clock can go back
+    const since = before?.ended == null ? Infinity : performance.now() - before.ended
     // The first answer always brings a position, so getting one proves nothing.
     const isRepeated = !!before && (before.position === position || !before.position || !position)
     /** It asks for something else than what was answered: more of the list, or from the position that brought. */
@@ -151,7 +151,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     // keys new messages can't be read, so a single failure doesn't make it wait.
     if (!isForRooms && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
 
-    const began = performance.now() // which the clock doesn't change
+    const began = performance.now()
     let tookMs = 0
     // The engine would wait for ever, as long as the other connection gets answers.
     const ending = new AbortController()
@@ -172,7 +172,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     } finally {
       clearTimeout(unanswered)
       tookMs ||= performance.now() - began
-      asked.ended = Date.now()
+      asked.ended = performance.now()
       const isLeft = request.signal.aborted
       // The one for rooms asks to wait only after an answer for all of them. The one for keys always does, so if it's
       // open for a while, it can as well be about to fail.
@@ -181,7 +181,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       if (isForRooms && hasWaited && asked.accepted) rooms.arrived()
       if (isLeft) {
         // It says nothing: the engine does so to ask for another room too, and when the other connection failed.
-        if (before) last.set(connection, {...before, tries: asked.tries, repeats: asked.repeats, accepted: false, ended: asked.ended, wasLeft: true})
+        if (before) last.set(connection, {...before, tries: asked.tries, repeats: asked.repeats, accepted: false, wasLeft: true})
         else last.delete(connection)
       } else if (!asked.accepted) asked.repeats = 0
     }

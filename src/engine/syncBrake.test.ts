@@ -693,6 +693,7 @@ describe('says that messages aren’t arriving', () => {
     const began = performance.now()
     const servers = {rooms, keys, position: '1'}
     const fetch = brakeSyncs(async input => {
+      if (typeof input !== 'string') (input as Request).signal.throwIfAborted()
       if (typeof input !== 'string') return (input as Request).url.includes('/rooms/') ? servers.rooms(input as Request) : servers.keys(input as Request)
       await new Promise(resolve => setTimeout(resolve, check))
       return new Response('{}', {status: isThere() ? 200 : 502})
@@ -777,6 +778,25 @@ describe('says that messages aren’t arriving', () => {
     await vi.advanceTimersByTimeAsync(1_800_000)
     expect(said.map(([state]) => state)).toEqual(['failing'])
     expect(said[0][1]).toBeLessThan(200)
+    stop()
+  })
+
+  it.each([2000, 5000, 14_000])('has messages come again soon after an outage, also when someone goes to another room every %i ms', async every => {
+    let answeredAt = 0
+    const answer: Server = input => {
+      answeredAt ||= performance.now()
+      return quiet(input)
+    }
+    const {servers, open, stop} = await run({rooms: refuses(20), keys: refuses(20)})
+    await vi.advanceTimersByTimeAsync(302_000) // just after it has begun to wait for 15 s
+    Object.assign(servers, {rooms: answer, keys: quiet})
+    const backAt = performance.now()
+    for (let i = 0; i < 300_000 / every; i++) {
+      await vi.advanceTimersByTimeAsync(every)
+      open()
+    }
+    expect(answeredAt).toBeGreaterThan(0)
+    expect(answeredAt - backAt).toBeLessThanOrEqual(20_000)
     stop()
   })
 
