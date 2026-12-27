@@ -1,5 +1,4 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import type {Message} from '@/chat/api'
 import type {About, Action, Fixed, ShortcutKeys, Writing} from '../extensionPoints'
 import {bind, pick, pressed as having, type KeyAction} from './bind'
 import type {Press} from './keys'
@@ -15,9 +14,9 @@ const press = (keys: string): Press => {
   const [metaKey, altKey, shiftKey] = ['Mod', 'Alt', 'Shift'].map(part => parts.includes(part))
   return {key, code: `Key${key.toUpperCase()}`, metaKey, altKey, shiftKey, ctrlKey: false}
 }
-const JOINED = {room: () => ({invited: false})}
-const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, message: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
-const [ON_MESSAGE, WRITING] = [place({message: {} as Message}), place({writing: {} as Writing})]
+const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
+const place = (at: object = {}) => ({roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: null, writing: null, rooms: [], means: {}, ...at}) as unknown as Here
+const [ON_MESSAGE, WRITING] = [place({messageId: 'one'}), place({writing: {} as Writing})]
 const setUp = (own: Own[], {main = [], keys = [], room = [], roomKeys = []}: {main?: Own[]; keys?: ShortcutKeys[]; room?: Own[]; roomKeys?: ShortcutKeys[]} = {}) => {
   const fixed = main.map((action): Action & Fixed => ({...action, about: 'app', fixed: true}) as Action & Fixed)
   const all = bind({actions: [...own, ...fixed], keys}, {actions: room, keys: roomKeys}, true)

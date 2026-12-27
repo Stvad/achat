@@ -35,7 +35,7 @@ export const roomMarksFeature = [
     run: ({room, chat}) => chat.marks.favourite(room.id, !room.favourite),
   }),
   actionsFacet.of({
-    about: 'room', id: 'mute', label: ({room}) => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies,
+    about: 'room', id: 'mute', searchWords: 'mute unmute', label: ({room}) => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies,
     run: ({room, chat}) => chat.marks.notify(room.id, room.notify === 'none' ? 'on' : 'none'),
   }),
   actionsFacet.of({

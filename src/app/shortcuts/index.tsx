@@ -1,18 +1,19 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, shortcutKeysFacet, type Point} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
-import {bind, pick, pressed, type Bound} from './bind'
+import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus} from './focus'
 import {isComposing, isMac} from './keys'
-import {hereAt, runHere} from './place'
+import {hereAt, runHere, type Here} from './place'
 import './shortcuts.css'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
+export {labelHere} from './place'
 
 /** What there is without the room, and what its extensions bring. What they take away is in neither. */
 const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
@@ -38,6 +39,15 @@ const SAID_MS = 5000
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
 
+/** Where the person was when keys opened the sheet this is in, and what runs an action there, exactly as keys do. `event` is what
+ *  they did for it, because code can press a button, too. */
+interface Reached {
+  here: Here
+  run(action: KeyAction, event: Event): void
+}
+const ReachedContext = createContext<Reached | null>(null)
+export const useReached = (): Reached | null => useContext(ReachedContext)
+
 /** Listens to the keys, for as long as someone is signed in. */
 export const Shortcuts = () => {
   const shortcuts = useShortcuts()
@@ -51,6 +61,17 @@ export const Shortcuts = () => {
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
   useEffect(() => sheets.close(), [sheets, route]) // something in it led there
+
+  const run = useCallback((action: KeyAction, here: Here) => {
+    const from = location.hash
+    if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
+    runHere(action, here, sheets).catch(error => {
+      console.warn(`“${action.id}” didn’t work`, error)
+      setSaid(reasonOf(error))
+    })
+    if (action.about === 'message' && location.hash === from) takeFocus()
+  }, [sheets])
+  const reached = useMemo((): Reached | null => (shown?.here ? {here: shown.here, run: (action, event) => { if (event.isTrusted) run(action, shown.here!) }} : null), [shown, run])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -77,13 +98,7 @@ export const Shortcuts = () => {
       }
       event.preventDefault()
       if (event.repeat && !action.repeats) return
-      const from = location.hash
-      if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
-      runHere(action, here, sheets).catch(error => {
-        console.warn(`“${action.id}” didn’t work`, error)
-        setSaid(reasonOf(error))
-      })
-      if (action.about === 'message' && location.hash === from) takeFocus()
+      run(action, here)
     }
     const onPointerDown = (event: Event) => {
       noteUse(event)
@@ -98,7 +113,7 @@ export const Shortcuts = () => {
       removeEventListener('pointerdown', onPointerDown, true)
       removeEventListener('focusin', noteUse)
     }
-  }, [viewIn, wholeChat, shownRooms, sheets])
+  }, [viewIn, wholeChat, shownRooms, sheets, run])
 
   useEffect(() => {
     if (!said) return
@@ -108,7 +123,7 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => sheets.closed(shown.nth)}>{close => <shown.Component close={close} />}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => sheets.closed(shown.nth)}>{close => <ReachedContext value={reached}><shown.Component close={close} /></ReachedContext>}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

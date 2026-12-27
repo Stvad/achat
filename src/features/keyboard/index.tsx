@@ -32,11 +32,11 @@ const Setting = () => {
 
 export const keyboardFeature = [
   actionsFacet.of({
-    fixed: true, about: 'app', id: 'jump', label: 'Go to a conversation, person or message', keys: 'Mod+K',
+    fixed: true, about: 'app', notIn: ['jump'], id: 'jump', label: 'Go to a conversation, person or message', keys: 'Mod+K',
     run: ({show}) => show({label: 'Go to', wide: true, Component: Jump}),
   }),
   actionsFacet.of({
-    fixed: true, about: 'app', id: 'shortcuts', label: 'This list', keys: ['Mod+/', 'F1'],
+    fixed: true, about: 'app', id: 'shortcuts', label: LIST, listedAs: 'This list', keys: ['Mod+/', 'F1'],
     run: ({show}) => show({label: LIST, wide: true, Component: ShortcutList}),
   }),
   format('bold', 'Bold', 'Mod+B', mark('**')),

@@ -31,7 +31,7 @@ export const ShortcutList = () => {
   const chat = useChat()
   const room = useChatData(c => (roomId === null ? null : c.room(roomId)), [roomId])
   /** Null for what's about the conversation on the screen while there's none. */
-  const labelHere = (action: KeyAction) => (action.about !== 'room' ? action.label : room && labelOf(action, {room, chat}))
+  const labelHere = (action: KeyAction) => action.listedAs ?? (action.about !== 'room' ? action.label : room && labelOf(action, {room, chat}))
   // They come with the ones that go first at the beginning, so the last contributed. Here it's the other way round.
   const all = useShortcuts().toReversed().flatMap(bound => {
     const label = bound.combinations.length > 0 && !bound.action.notIn?.includes('shortcuts') && labelHere(bound.action)

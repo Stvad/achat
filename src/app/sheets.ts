@@ -1,9 +1,12 @@
 import type {SheetToShow} from './extensionPoints'
+import type {Here} from './shortcuts/place'
 
 /** `by` is the action whose keys opened it, which close it too. `nth` tells it from the one before, which the browser says has
  *  closed only a moment after it did. */
 export interface Shown extends SheetToShow {
   by: string | null
+  /** Where the person was when keys opened it. */
+  here: Here | null
   nth: number
 }
 
@@ -23,9 +26,9 @@ export const createSheets = () => {
     },
     shown: () => shown,
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
-    openerFor: (by: string | null) => {
+    openerFor: (by: string | null, here: Here | null = null) => {
       const nth = ++count
-      return (sheet: SheetToShow) => set({...sheet, by, nth})
+      return (sheet: SheetToShow) => set({...sheet, by, here, nth})
     },
     close: () => { if (shown) set(null) },
     /** Not one that has taken its place since. */

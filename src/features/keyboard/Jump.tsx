@@ -5,8 +5,9 @@ import {useFacet, useWholeChat} from '@/app/context'
 import {searchSectionsFacet} from '@/app/extensionPoints'
 import {Picture, RoomPicture} from '@/app/Picture'
 import {readRoute, roomHref, screenHref} from '@/app/route'
-import {goTo, isComposing} from '@/app/shortcuts'
+import {goTo, isComposing, labelHere, showCombination, useReached, useShortcuts, type KeyAction} from '@/app/shortcuts'
 import type {ChatApi, Person, RoomSummary} from '@/chat/api'
+import {findActions} from './findActions'
 import {visitedIn} from './visited'
 
 const TYPING_MS = 300
@@ -37,7 +38,33 @@ const useOthers = (query: string, rooms: readonly RoomSummary[]) => {
   return found.for !== query ? [] : found.people.filter(({id, me}) => !me && !rooms.some(({personId}) => personId === id))
 }
 
-/** Goes to a conversation, a person or a message by a few letters of it. */
+interface Offered {
+  action: KeyAction
+  label: string
+  words?: string
+  destructive?: boolean
+  keys?: string
+  ofRoom: boolean
+}
+/** What can be done where the person was. Asked once, when it opens: an extension can take its time to answer. */
+const useOffered = (): readonly Offered[] => {
+  const reached = useReached()
+  const shortcuts = useShortcuts()
+  const [offered] = useState(() => (reached ? shortcuts.toReversed().flatMap(({action, combinations: [first], ofRoom}): Offered[] => {
+    const label = action.notIn?.includes('jump') ? null : labelHere(action, reached.here)
+    return label === null ? [] : [{action, label, words: action.searchWords, destructive: action.destructive, keys: first && showCombination(first), ofRoom}]
+  }) : []))
+  return offered
+}
+
+const ABOUT: Partial<Record<KeyAction['about'], string>> = {message: 'The message', room: 'This conversation', openRoom: 'This conversation'}
+const Actions = ({offered, onPick}: {offered: readonly Offered[]; onPick: (action: KeyAction, event: Event) => void}) => offered.map(({action, label, destructive, keys}) => (
+  <li key={`action-${action.id}`}><button className={destructive ? 'jump-to destructive' : 'jump-to'} data-action={action.id} data-asks={destructive || undefined} onClick={({nativeEvent}) => onPick(action, nativeEvent)}>
+    <span className="room-name">{label}</span><small className="quiet">{ABOUT[action.about]}</small>{keys && <kbd aria-hidden>{keys}</kbd>}
+  </button></li>
+))
+
+/** Goes to a conversation, a person or a message by a few letters of it, or does something by a word of what it's called. */
 export const Jump = ({close}: {close: () => void}) => {
   const chat = useWholeChat()
   const sections = useFacet(searchSectionsFacet)
@@ -51,6 +78,14 @@ export const Jump = ({close}: {close: () => void}) => {
   }, [chat, rooms, query])
   const others = useOthers(query, rooms)
   const address = chat.joining.addressIn(query)
+  const reached = useReached()
+  const actions = useOffered()
+  // Those of a room's extension can call themselves anything, so they don't stand among achat's own.
+  const [ours, theirs] = [findActions(actions.filter(({ofRoom}) => !ofRoom), query), findActions(actions.filter(({ofRoom}) => ofRoom), query)]
+  const pick = (action: KeyAction, event: Event) => {
+    close() // first, because nothing outside can take the focus while it's open
+    reached!.run(action, event)
+  }
   const box = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
   // Not those for what was typed before: a busy section still shows them.
@@ -61,15 +96,19 @@ export const Jump = ({close}: {close: () => void}) => {
     const all = choices()
     const at = all.indexOf(document.activeElement as HTMLElement)
     const move = {ArrowDown: 1, ArrowUp: -1}[event.key]
+    /** What Enter takes from the text box. Never what can't be undone: that has to be gone to first. */
+    const first = all[0]?.dataset.asks ? undefined : all[0]
     if (move) {
       event.preventDefault()
-      // The first is what Enter takes already, so the arrow goes on from there.
-      const next = Math.min((at < 0 ? 0 : at) + move, all.length - 1)
-      if (next <= 0) box.current!.focus()
+      const next = Math.min((at < 0 && first ? 0 : at) + move, all.length - 1)
+      if (next < 0 || all[next] === first) box.current!.focus()
       else all[next].focus()
     } else if (event.key === 'Enter' && at < 0) {
       event.preventDefault()
-      all[0]?.click()
+      const action = [...ours, ...theirs].find(({action: {id}}) => first?.dataset.action === id)?.action
+      // A click that code makes isn't the person's, and an extension could send nothing.
+      if (action) pick(action, event.nativeEvent)
+      else first?.click()
     } else if (event.key.length === 1 && event.key !== ' ' && at >= 0) box.current!.focus() // what's typed goes there
   }
   return (
@@ -80,7 +119,7 @@ export const Jump = ({close}: {close: () => void}) => {
       close() // first, because nothing outside can take the focus while it's open
       goTo(link.getAttribute('href')!)
     }}>
-      <input className="search" type="search" ref={box} autoFocus placeholder="Go to a conversation, person or message" aria-label="Go to a conversation, person or message"
+      <input className="search" type="search" ref={box} autoFocus placeholder="A conversation, person, message or action" aria-label="Go to a conversation, person or message, or find an action"
         autoCapitalize="off" autoCorrect="off" spellCheck={false} value={text} onChange={event => setText(event.target.value)} />
       <div className="jump-results" ref={results}>
         <ul>
@@ -91,12 +130,14 @@ export const Jump = ({close}: {close: () => void}) => {
             </a></li>
           ))}
           {address && <li><a className="jump-to" href={screenHref('join', query)}><span className="room-name">Open {query}</span></a></li>}
+          <Actions offered={ours} onPick={pick} />
           {others.map(person => (
             <li key={person.id}><a className="jump-to" href={screenHref('join', person.id)}>
               <Picture id={person.id} name={person.name} picture={person.picture} shape="person" /><span className="room-name">{person.name}</span><small className="quiet">{person.id}</small>
             </a></li>
           ))}
         </ul>
+        {theirs.length > 0 && <section aria-label="From extensions of this conversation"><h3>From extensions of this conversation</h3><ul><Actions offered={theirs} onPick={pick} /></ul></section>}
         {query && <Contributions items={sections} props={{query}} />}
       </div>
     </div>

@@ -164,8 +164,10 @@ export interface ActionOn<Of extends About> {
   /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
   before?: string
   after?: string
-  /** Where it would be no use, or something else speaks for it: a menu, or the list of shortcuts. */
-  notIn?: readonly ('menu' | 'shortcuts')[]
+  /** Where it would be no use, or something else speaks for it: a menu, the list of shortcuts, or what ⌘K finds (`jump`). */
+  notIn?: readonly ('menu' | 'shortcuts' | 'jump')[]
+  /** Other words that ⌘K finds it by. */
+  searchWords?: string
   applies?(at: Subjects[Of]): boolean
   /** Call it with `runAction`. If it rejects, the person sees the reason, except after a swipe. */
   run(at: Place<Of>): void | Promise<void>
@@ -178,7 +180,9 @@ interface WithKeys {
   keys?: Keys | readonly Keys[]
   /** Goes on for as long as the keys are held. */
   repeats?: boolean
-  /** Its heading in the list of shortcuts, if it isn't the usual one for what it's about. */
+  /** What the list of shortcuts says instead of `label`, where there's more to know about its keys. */
+  listedAs?: string
+  /** Its heading there, if it isn't the usual one for what it's about. */
   group?: typeof SHORTCUT_GROUPS[number]
 }
 /** Always the same words, because there's a list of all shortcuts, and nothing there that they're about. */
@@ -208,11 +212,11 @@ const words = <At extends object>(parts: readonly string[]): Check<string | ((at
 }
 /** `asked` and `chosen` name what an extension's action gets. A new part of `Subjects` or `Means` isn't theirs before it's named. */
 const actionOn = <Of extends About>(about: Of, asked: readonly (keyof Subjects[Of] & string)[], chosen: readonly (keyof Means[Of] & string)[] = []) => ({
-  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts'))),
+  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts', 'jump'))), searchWords: maybe(text),
   applies: maybe(withOnly<Subjects[Of], boolean>(asked, asks(yes, false))),
   run: withOnly([...asked, ...chosen], acts as Check<(at: Place<Of>) => Promise<void>>),
 } as Shape<ActionOn<Of> & Fixed>)
-const withKeys: Shape<WithKeys> = {keys: maybe(keys), repeats: maybe(flag), group: maybe(word(...SHORTCUT_GROUPS))}
+const withKeys: Shape<WithKeys> = {keys: maybe(keys), repeats: maybe(flag), listedAs: maybe(text), group: maybe(word(...SHORTCUT_GROUPS))}
 const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
 /** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
  *  same in every conversation, so no extension can take its place or its keys. */

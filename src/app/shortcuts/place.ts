@@ -1,6 +1,6 @@
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
-import {doesApply, runAction} from '../actions'
+import {doesApply, labelOf, runAction} from '../actions'
 import type {About, Action, ActionOn, Means, Subjects, Writing} from '../extensionPoints'
 import type {Route} from '../route'
 import type {Sheets} from '../sheets'
@@ -43,8 +43,8 @@ export interface Here {
   wholeChat: ChatApi
   roomId: string | null
   threadId: string | null
-  /** The one that has the focus. */
-  message: Message | null
+  /** The message that has the focus, by achat's own id. */
+  messageId: string | null
   writing: Writing | null
   /** The conversations as the list shows them. */
   rooms: readonly string[]
@@ -56,7 +56,6 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   const conversation = roomId === null ? null : conversationAt(target)
   const threadId = conversation?.matches('.thread') ? route.threadId : null
   const {chat, composers} = roomId === null ? {chat: wholeChat, composers: null} : viewIn(roomId, threadId)
-  const id = focusedRow(target)?.dataset.id
   const box = textBoxIn(conversation)
   const text = box?.value
   const writing: Writing | null = box && box === target ? {
@@ -64,7 +63,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   } : null
   return {
     chat, wholeChat, roomId, threadId, writing, rooms,
-    message: roomId !== null && id !== undefined ? chat.messages(roomId).find(message => message.id === id) ?? null : null,
+    messageId: focusedRow(target)?.dataset.id ?? null,
     means: {
       open: goTo,
       compose: mode => {
@@ -84,11 +83,14 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   }
 }
 
-/** What an action about this is about here, or null if there's nothing like it. */
-export const subjectIn = (about: About, {chat, wholeChat, roomId, threadId, message, writing, rooms}: Here): Subjects[About] | null => {
+/** What an action about this is about here, or null if there's nothing like it, for example any more: it can be asked again later. */
+export const subjectIn = (about: About, {chat, wholeChat, roomId, threadId, messageId, writing, rooms}: Here): Subjects[About] | null => {
   const room = roomId === null ? null : wholeChat.room(roomId)
   switch (about) {
-    case 'message': return message && {message, chat}
+    case 'message': {
+      const message = roomId !== null && messageId !== null && chat.messages(roomId).find(({id}) => id === messageId)
+      return message ? {message, chat} : null
+    }
     case 'writing': return writing && {writing, roomId: roomId!, threadId, chat}
     case 'openRoom': return room?.invited === false ? {roomId: roomId!, threadId, chat} : null
     case 'room': return room && {room, chat: wholeChat}
@@ -103,8 +105,13 @@ export const appliesHere = (action: Action, here: Here): boolean => {
   const subject = subjectIn(action.about, here)
   return subject !== null && doesApply(asAny(action), subject)
 }
+/** Its words there, or null if it doesn't apply. */
+export const labelHere = (action: Action, here: Here): string | null => {
+  const subject = subjectIn(action.about, here)
+  return subject && doesApply(asAny(action), subject) ? labelOf(asAny(action), subject) : null
+}
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = subjectIn(action.about, here)
   if (!subject) throw new Error('That isn’t possible any more.')
-  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(action.id)})
+  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(action.id, here)})
 }

@@ -2,9 +2,14 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {searchSectionsFacet} from '@/app/extensionPoints'
+import {actionsFacet, searchSectionsFacet, type Action} from '@/app/extensionPoints'
+import {roomHref} from '@/app/route'
+import {Shortcuts} from '@/app/shortcuts'
+import {focusRow} from '@/app/shortcuts/focus'
 import type {ChatApi} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {keyboardFeature} from '.'
 import {Jump} from './Jump'
 
 const chat = {
@@ -45,4 +50,104 @@ it('Enter goes to the first result', async () => {
 it('Enter doesn’t go to a result for the words before', async () => {
   await open(true)
   expect(close).not.toHaveBeenCalled()
+})
+
+// Doing something from there. The sheet is opened by keys, as it always is.
+
+const ROOM = '!a:x'
+const done = vi.fn<(what: string) => void>()
+let messages = [{id: 'one', roomId: ROOM, body: 'hello'}]
+const room = {id: ROOM, name: 'Lake', invited: false, unread: 0, notify: 'all', lastActivity: 1}
+const wholeChat = {
+  ...chat, rooms: () => [room], room: () => room, messages: () => messages, people: {find: async () => []}, drafts: createDevice().reopen(),
+} as unknown as ChatApi
+const asked = vi.fn(() => true)
+const onMessage = (id: string, more: object = {}) => actionsFacet.of({about: 'message', id, label: id, applies: asked, run: ({message}: {message: {id: string}}) => done(`${id} ${message.id}`), ...more} as Action)
+const runtime = () => resolveFacetRuntimeSync([
+  keyboardFeature,
+  onMessage('Quote it', {keys: 'q'}),
+  onMessage('Remove text', {destructive: true}),
+  actionsFacet.of({about: 'room', id: 'mute', searchWords: 'mute', label: ({room: {name}}) => `Turn notifications off in ${name}`, run: ({room: {name}}) => done(`mute ${name}`)}),
+  actionsFacet.of({about: 'person', id: 'ban', label: 'Ban', run: () => done('ban')}),
+])
+const real = (event: Event) => {
+  Object.defineProperty(event, 'isTrusted', {value: true})
+  return event
+}
+const press = (key: string, more: KeyboardEventInit = {}, isReal = true) => act(async () => {
+  const event = new KeyboardEvent('keydown', {key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true, ...more})
+  ;(document.activeElement ?? document.body).dispatchEvent(isReal ? real(event) : event)
+})
+const type = async (words: string) => act(async () => {
+  const box = document.querySelector('input')!
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, words)
+  box.dispatchEvent(new Event('input', {bubbles: true}))
+})
+const offered = () => [...document.querySelectorAll('button.jump-to .room-name')].map(({textContent}) => textContent)
+/** ⌘K while the message has the focus. */
+const openOnMessage = async () => {
+  done.mockClear()
+  asked.mockClear()
+  location.hash = roomHref(ROOM)
+  await act(async () => root.render(<AppProvider chat={wholeChat} runtime={runtime()}>
+    <section className="conversation"><div className="timeline"><ol><li className="message" data-id="one"><div className="bubble">hello</div></li></ol></div></section><Shortcuts />
+  </AppProvider>))
+  focusRow(document.querySelector('.message')!)
+  await press('k', {ctrlKey: true})
+  document.querySelector('input')!.focus()
+}
+afterEach(() => { messages = [{id: 'one', roomId: ROOM, body: 'hello'}] })
+
+it('finds what can be done where someone was, shows its keys, and does it with Enter', async () => {
+  await openOnMessage()
+  expect(offered()).toEqual([])
+  await type('quot')
+  expect(offered()).toEqual(['Quote it'])
+  expect(document.querySelector('button.jump-to kbd')!.textContent).toBe('Q')
+  await press('Enter')
+  expect(done.mock.calls.flat()).toEqual(['Quote it one'])
+})
+
+it('finds one by another word for it, with its words for this conversation, and none about people', async () => {
+  await openOnMessage()
+  await type('mute')
+  expect(offered()).toEqual(['Turn notifications off in Lake'])
+  await type('ban')
+  expect(offered()).toEqual([])
+})
+
+it('Enter doesn’t take what can’t be undone, until someone went to it', async () => {
+  await openOnMessage()
+  await type('remove')
+  await press('Enter')
+  expect(done).not.toHaveBeenCalled()
+  await press('ArrowDown')
+  expect(document.activeElement!.textContent).toContain('Remove text')
+  await act(async () => void document.activeElement!.dispatchEvent(real(new MouseEvent('click', {bubbles: true}))))
+  expect(done.mock.calls.flat()).toEqual(['Remove text one'])
+})
+
+it('does nothing for a press that no person made', async () => {
+  await openOnMessage()
+  await type('quot')
+  await press('Enter', {}, false)
+  await act(async () => document.querySelector<HTMLElement>('button.jump-to')?.click())
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('asks each once when it opens, not for each letter', async () => {
+  await openOnMessage()
+  const before = asked.mock.calls.length
+  for (const words of ['q', 'qu', 'quo']) await type(words)
+  expect(asked).toHaveBeenCalledTimes(before)
+})
+
+it('does nothing about a message that’s gone meanwhile, and says so', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await openOnMessage()
+  await type('quot')
+  messages = []
+  await press('Enter')
+  expect(done).not.toHaveBeenCalled()
+  expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
 })

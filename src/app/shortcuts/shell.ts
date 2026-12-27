@@ -64,7 +64,7 @@ export const shellShortcuts = [
   ...Array.from({length: MOST_PLACES}, (_, i) => i + 1).map(place => moving({
     id: chatShortcut(place), keys: [`Mod+${place}`, `Ctrl+${place}`], // Safari keeps ⌘ with a number for its tabs
     label: place === 1 ? `First conversation in the list, and so on up to ${MOST_PLACES}` : `Conversation ${place} in the list`,
-    notIn: place === 1 ? undefined : ['shortcuts'],
+    notIn: place === 1 ? ['jump'] : ['jump', 'shortcuts'],
     // Also where there are fewer, or the browser would go to another tab.
     run: ({rooms, open}) => { if (place <= rooms.length) open(roomHref(rooms[place - 1])) },
   })),
@@ -72,23 +72,23 @@ export const shellShortcuts = [
   moving({id: 'previous-chat', label: 'Previous conversation', keys: 'Alt+ArrowUp', run: step(-1)}),
   moving({id: 'next-unread', label: 'Next unread conversation', keys: 'Alt+Shift+ArrowDown', run: stepToNews(1)}),
   moving({id: 'previous-unread', label: 'Previous unread conversation', keys: 'Alt+Shift+ArrowUp', run: stepToNews(-1)}),
-  moving({id: 'next-part', label: 'Next part of the window: conversations, messages, text box', keys: 'F6', run: () => focusSection(1)}),
-  moving({id: 'previous-part', label: 'Previous part of the window', keys: 'Shift+F6', run: () => focusSection(-1)}),
+  moving({id: 'next-part', notIn: ['jump'], label: 'Next part of the window: conversations, messages, text box', keys: 'F6', run: () => focusSection(1)}),
+  moving({id: 'previous-part', notIn: ['jump'], label: 'Previous part of the window', keys: 'Shift+F6', run: () => focusSection(-1)}),
   // F6 takes two hands on a Mac's own keyboard.
-  actionsFacet.of({fixed: true, about: 'writing', group: MOVING, id: 'to-messages', label: 'From an empty text box to the messages', keys: 'Mod+ArrowUp', applies: ({writing}) => writing.text === '', run: () => focusSection(-1)}),
-  moving({id: 'list-down', label: 'Next in the list of conversations', keys: 'ArrowDown', repeats: true, notIn: ['shortcuts'], applies: isInRoomList, run: stepInList(1)}),
-  moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
+  actionsFacet.of({fixed: true, about: 'writing', group: MOVING, notIn: ['jump'], id: 'to-messages', label: 'From an empty text box to the messages', keys: 'Mod+ArrowUp', applies: ({writing}) => writing.text === '', run: () => focusSection(-1)}),
+  moving({id: 'list-down', label: 'Next in the list of conversations', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(1)}),
+  moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
   moving({id: 'settings', label: 'Settings', keys: 'Mod+,', run: ({open}) => open(settingsHref)}),
-  moving({id: 'close', label: 'Close what’s over the conversation', keys: 'Escape', applies: () => isOver() && !isInFilledField(), run: leave}),
-  moving({id: 'close-side', label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || route().threadId !== null, run: leave}),
-  actionsFacet.of({about: 'message', notIn: ['menu'], id: 'message-above', label: 'Message above', keys: 'ArrowUp', repeats: true, run: stepInMessages(-1)}),
-  actionsFacet.of({about: 'message', notIn: ['menu'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
+  moving({id: 'close', notIn: ['jump'], label: 'Close what’s over the conversation', keys: 'Escape', applies: () => isOver() && !isInFilledField(), run: leave}),
+  moving({id: 'close-side', notIn: ['jump'], label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || route().threadId !== null, run: leave}),
+  actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-above', label: 'Message above', keys: 'ArrowUp', repeats: true, run: stepInMessages(-1)}),
+  actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
   actionsFacet.of({
-    about: 'message', notIn: ['menu'], id: 'message-options', label: 'Everything else you can do with it', keys: 'Enter',
+    about: 'message', notIn: ['menu', 'jump'], id: 'message-options', label: 'Everything else you can do with it', keys: 'Enter',
     run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble > .more')?.click(),
   }),
   actionsFacet.of({
-    fixed: true, about: 'message', notIn: ['menu'], id: 'back-to-writing', label: 'Back to the text box', keys: 'Escape',
+    fixed: true, about: 'message', notIn: ['menu', 'jump'], id: 'back-to-writing', label: 'Back to the text box', keys: 'Escape',
     run: () => {
       const box = textBoxIn(conversationAt(document.activeElement))
       if (box) box.focus()
