@@ -469,7 +469,7 @@ it('merges nothing by itself when the main branch moves in the last moment, and 
   let hasMoved = false
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const response = await world.fakeFetch(url, init)
-    if (!hasMoved && init?.method === 'DELETE') {
+    if (!hasMoved && world.checks === 'success' && init?.method === 'DELETE') { // it has just looked what merging changes
       hasMoved = true
       Object.assign(world, {main: 'main-1', files: SERVER})
     }
