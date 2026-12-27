@@ -36,7 +36,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   return (
     <aside className="unsent">
       <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
-      <button className="chip" onClick={() => run(outbox.retry)}>Try again</button>
+      {outbox.canRetry(message) && <button className="chip" onClick={() => run(outbox.retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
       <button className="chip" onClick={() => run(outbox.drop)}>Don’t send</button>
       {error && <p className="error" role="alert">{error}</p>}

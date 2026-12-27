@@ -1,143 +1,216 @@
 import fc from 'fast-check'
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest'
+import type {EditNews} from '@/engine/editWatch'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {createAnswers, fuzz} from '@/fuzz.testing'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
 
-// One message, edited here again and again, and on another device too, while its edits wait to be sent. The room shows it and so
-// does its thread, but nobody has to look. The engine shows the first edit that waits here, or else what the server has.
+// Two messages in one room, edited here again and again, and on another device too, while achat is started anew at any moment.
+// The engine has one queue for the room. It shows the first edit of a message that waits, and one that was refused in place of
+// all else. After most refusals it sends nothing more in the room until it's told to let go of that one, or to try it again.
 
 const ROOM = '!r:x'
+const IDS = ['$x', '$y'] as const
+type Id = typeof IDS[number]
 const step = fc.record({
-  act: fc.constantFrom('edit' as const, 'edit' as const, 'edit' as const, 'handOver' as const, 'handOver' as const, 'send' as const, 'send' as const, 'breakOff' as const, 'elsewhere' as const, 'openThread' as const, 'later' as const, 'restart' as const),
+  act: fc.constantFrom(...(['edit', 'edit', 'edit', 'handOver', 'handOver', 'sendOut', 'sendOut', 'respond', 'respond', 'respond', 'hear', 'hear', 'hear', 'breakOff', 'elsewhere', 'openThread', 'later', 'restart'] as const)),
+  id: fc.constantFrom<Id>('$x', '$x', '$y'),
   /** Whether the engine, or the server, takes it. */
-  ok: fc.integer({min: 0, max: 4}).map(n => n > 0),
+  ok: fc.integer({min: 0, max: 2}).map(n => n > 0),
+  /** Whether the engine goes on after a refusal, as it does after a 403. */
+  goesOn: fc.boolean(),
   /** People go back to what a message said before. */
   text: fc.constantFrom('0', '1', '2', null),
   /** Whether anybody looks after that. */
   looks: fc.boolean(),
 })
+interface Queued {id: string; about: Id; text: string; isOut: boolean; isRefused: boolean; goesOn: boolean}
 
-fuzz('shows what was typed last here as long as that waits, and else what the server has', 300, fc.asyncProperty(
-  fc.array(step, {maxLength: 25}), fc.boolean(), fc.boolean(), async (steps, isCaption, hasOneFromBefore) => {
+fuzz('shows what was typed last here as long as that waits, and names exactly what was refused, whenever achat is started anew', 300, fc.asyncProperty(
+  fc.array(step, {maxLength: 40}), fc.boolean(), async (steps, isCaption) => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     localStorage.clear()
-    const {later, answer, answerAll, isOpen} = createAnswers()
     const settle = async () => {
       await new Promise<void>(resolve => { setImmediate(resolve) })
       await vi.advanceTimersByTimeAsync(0)
     }
     const contentOf = (text: string) => (isCaption ? {kind: 'image', filename: 'a.jpg', caption: text, html: null, edited: true} : {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null})
-    let onServer = '0'
-    /** The engine names each. One from before achat was started is on its way again by itself. */
-    const queue: {text: string; id: string}[] = hasOneFromBefore ? [{text: 'before', id: 'before'}] : []
-    let edited = 0
-    /** What the server refused, which the engine shows instead of all else until it's told not to. */
-    let refused: {text: string; id: string} | null = null
-    const engineSays = () => refused?.text ?? queue[0]?.text ?? onServer
-    const own = (): TimelineItemView => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: contentOf(engineSays())})
-    const lists = new Set<number>()
-    const say = () => lists.forEach(subscription => emit({type: 'timeline_diff', subscription, diffs: [{op: 'set', index: 0, value: own()}]}))
-    const {engine, emit, tellOfEdit} = fakeEngine({
-      account: {setReadReceipts: async () => null}, members: {list: async () => []},
-      messages: {
-        edit: ({body}: {body: string}) => later(() => {
-          queue.push({text: body, id: `edit ${++edited}`})
-          say()
-          return null
-        }),
-        cancelSend: async ({transaction_id: id}: {transaction_id: string}) => {
-          expect(id).toBe(refused?.id)
-          refused = null
-          say()
-          return true
-        },
-      },
-      timeline: {
-        subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
-        subscribe: async ({focus}: {focus?: object}) => {
-          lists.add(focus ? 2 : 1)
-          return {subscription: focus ? 2 : 1, items: [own()]}
-        },
-      },
-    })
+    const onServer: Record<Id, string> = {$x: '0', $y: '0'}
+    let queue: Queued[] = []
+    let made = 0
+    const engineSays = (about: Id) => (queue.findLast(one => one.about === about && one.isRefused) ?? queue.find(one => one.about === about))?.text ?? onServer[about]
+    const own = (about: Id): TimelineItemView => item(about, {event_id: about, is_own: true, sender: '@me:x', content: contentOf(engineSays(about))})
+    /** What the page hasn't heard yet. */
+    let news: EditNews[] = []
+    const tell = ({id, about}: Queued, fate: EditNews['fate']) => void news.push({roomId: ROOM, messageId: about, transactionId: id, fate})
+
     const start = async () => {
-      lists.clear()
+      const answers = createAnswers()
+      const {later} = answers
+      const lists = new Map<number, readonly Id[]>()
+      const say = () => lists.forEach((ids, subscription) => emit({type: 'timeline_diff', subscription, diffs: ids.map((id, index) => ({op: 'set', index, value: own(id)}))}))
+      /** Done within the engine, so sooner than anything from the server. A start in between can still cut them off. */
+      const calls: (() => void)[] = []
+      const withQueued = (act: (id: string) => void) => ({transaction_id: id}: {transaction_id: string}) => new Promise<true>(resolve => {
+        calls.push(() => {
+          act(id)
+          say()
+          resolve(true)
+        })
+      })
+      const {engine, emit, tellOfEdit} = fakeEngine({
+        account: {setReadReceipts: async () => null}, members: {list: async () => []},
+        messages: {
+          edit: ({body, event_id: about}: {body: string; event_id: Id}) => later(() => {
+            queue.push({id: `edit ${++made}`, about, text: body, isOut: false, isRefused: false, goesOn: true})
+            say()
+            return null
+          }),
+          cancelSend: withQueued(id => { queue = queue.filter(one => one.id !== id) }),
+          retrySend: withQueued(id => queue.forEach(one => { if (one.id === id) one.isRefused = false })),
+        },
+        timeline: {
+          subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
+          subscribe: async ({focus}: {focus?: object}) => {
+            const [subscription, ids] = focus ? [2, ['$x'] as const] : [1, IDS]
+            lists.set(subscription, ids)
+            return {subscription, items: ids.map(own)}
+          },
+        },
+      })
+      queue.forEach(one => { one.isOut = false })
       const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
       chat.messages(ROOM)
       await settle()
-      return {chat, thread: chat.threads.in(ROOM, '$x'), message: chat.messages(ROOM)[0]}
+      return {chat, say, tellOfEdit, answers, calls, thread: chat.threads.in(ROOM, '$x'), hasThread: () => lists.has(2), messages: new Map(chat.messages(ROOM).map(message => [message.eventId, message]))}
     }
-    let {chat, thread, message} = await start()
-    let run = 0
-    const textIn = (list: typeof chat | typeof thread) => {
-      const [{body, caption, content}] = list.messages(ROOM)
+    let app = await start()
+
+    /** What was typed since the start, as long as nothing was heard of it or anything later. */
+    let typed: {about: Id; text: string}[] = []
+    /** What someone has to decide about, unless something newer is on its way. */
+    const refused = new Map<Id, string>()
+    /** Everything that was typed, by message, and which the server has decided about as far as achat has heard. */
+    const history: {about: Id; text: string; id: string | null}[] = []
+    /** An answer just came, and it takes a moment until the screen goes by it. */
+    let isUnsettled = false
+
+    const hear = () => {
+      const one = news.shift()
+      if (!one) return
+      app.tellOfEdit(one)
+      if (one.fate === 'sending') return
+      const about = one.messageId as Id
+      const mine = history.filter(edit => edit.about === about)
+      const at = mine.findIndex(({id}) => id === one.transactionId)
+      const {text} = mine[at]
+      if (one.fate === 'accepted') refused.delete(about)
+      else refused.set(about, text)
+      const over = new Set(mine.slice(0, at + 1))
+      history.splice(0, Infinity, ...history.filter(edit => !over.has(edit)))
+      typed = typed.filter(edit => !over.has(edit as never))
+      isUnsettled = true
+    }
+    const respond = (ok: boolean, goesOn: boolean) => {
+      const one = queue.find(({isOut}) => isOut)
+      if (!one) return
+      one.isOut = false
+      if (ok) {
+        onServer[one.about] = one.text
+        queue = queue.filter(other => other !== one)
+      } else Object.assign(one, {isRefused: true, goesOn})
+      app.say()
+      tell(one, ok ? 'accepted' : 'refused')
+    }
+    const sendOut = () => {
+      if (queue.some(({isOut, isRefused, goesOn}) => isOut || (isRefused && !goesOn))) return
+      const one = queue.find(({isRefused}) => !isRefused)
+      if (!one) return
+      one.isOut = true
+      tell(one, 'sending')
+      while (news.length) hear() // long before there's an answer
+    }
+    const restart = async () => {
+      app.chat.dispose()
+      news = []
+      typed = []
+      // What the engine didn't get is the text box's to keep.
+      history.splice(0, Infinity, ...history.filter(({id}) => id !== null))
+      app = await start()
+    }
+    const textIn = (list: typeof app.chat | typeof app.thread, about: Id) => {
+      const {body, caption, content} = list.messages(ROOM).find(({eventId}) => eventId === about)!
       expect(content[isCaption ? 'caption' : 'body'], 'both say the same').toBe(isCaption ? caption : body)
       return isCaption ? caption : body
     }
-    const look = () => {
-      const last = mine.at(-1)
-      const expected = last?.run === run ? last.typed : engineSays()
-      for (const list of lists.has(2) ? [chat, thread] : [chat]) expect(textIn(list)).toBe(expected)
-    }
-    /** What was typed here, as long as the server hasn't answered. */
-    const mine: {typed: string; run: number}[] = []
-    /** The newest one, if that was refused, until a later one gets through. */
-    let kept: string | null = null
-    const tell = (fate: 'sending' | 'accepted' | 'refused') => tellOfEdit({roomId: ROOM, messageId: '$x', transactionId: queue[0].id, fate})
-    const send = async (ok: boolean) => {
-      if (!queue.length) return
-      tell('sending')
-      const [one] = queue
-      const edit = one.id === 'before' ? null : mine.shift()!
-      if (ok) onServer = one.text
-      if (ok && edit) kept = null
-      // Of one from before, nobody has the words but the engine, which goes on showing it. That's issue #361.
-      else if (edit) {
-        refused = one
-        if (!mine.length) kept = edit.typed
+    const look = async () => {
+      if (isUnsettled) await vi.advanceTimersByTimeAsync(1000)
+      for (const about of IDS) {
+        const expected = typed.findLast(edit => edit.about === about)?.text ?? engineSays(about)
+        for (const list of app.hasThread() && about === '$x' ? [app.chat, app.thread] : [app.chat]) expect(textIn(list, about)).toBe(expected)
       }
-      say()
-      tell(ok ? 'accepted' : 'refused')
-      queue.shift()
-      say()
-      await vi.advanceTimersByTimeAsync(1000)
+      isUnsettled = false
     }
-    if (hasOneFromBefore) tell('sending')
-    for (const [nr, {act, ok, text, looks}] of steps.entries()) {
-      const typed = text ?? `new ${nr}`
-      if (act === 'edit') {
-        const edit = {typed, run}
-        mine.push(edit)
-        chat.changes[isCaption ? 'setCaption' : 'edit'](message, {body: typed}).catch(() => void mine.splice(mine.indexOf(edit), 1))
-      } else if (act === 'handOver') answer(0, ok)
-      else if (act === 'send') await send(ok)
-      else if (act === 'breakOff') {
-        if (queue.length) tell('sending') // and it's sent again later
-      }
-      else if (act === 'elsewhere') {
-        onServer = typed
-        say()
-      } else if (act === 'restart') {
-        await answerAll(settle) // what the engine doesn't have yet is the text box's to keep
-        if (queue[0]?.id === 'before') await send(true) // an achat that keeps nothing of its edits was there only once
-        chat.dispose()
-        run++
-        ;({chat, thread, message} = await start())
-      } else if (act === 'openThread') thread.messages(ROOM)
-      else if (!isOpen()) await vi.advanceTimersByTimeAsync(60_000)
+    const checkNamed = () => {
+      const isNewer = (about: Id) => history.some(edit => edit.about === about)
+      expect(Object.fromEntries(app.chat.outbox.failed(ROOM).map(({eventId, body}) => [eventId, body]))).toEqual(Object.fromEntries([...refused].filter(([about]) => !isNewer(about))))
+    }
+
+    const finishCalls = async () => {
+      app.calls.splice(0).forEach(call => call())
       await settle()
-      if (looks) look()
-      expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(kept === null ? [] : [kept])
     }
-    await answerAll(settle)
-    while (queue.length) await send(true)
-    await settle()
-    look()
-    expect(textIn(chat)).toBe(onServer)
-    chat.dispose()
+
+    for (const [nr, {act, id: about, ok, goesOn, text, looks}] of steps.entries()) {
+      if (act !== 'restart') await finishCalls()
+      if (act === 'edit') {
+        const edit = {about, text: text ?? `new ${nr}`, id: null as string | null}
+        typed.push(edit)
+        history.push(edit)
+        const forget = () => {
+          typed = typed.filter(other => other !== edit)
+          if (history.includes(edit)) history.splice(history.indexOf(edit), 1)
+        }
+        app.chat.changes[isCaption ? 'setCaption' : 'edit'](app.messages.get(about)!, {body: edit.text}).then(() => {}, forget)
+      } else if (act === 'handOver') {
+        const before = made
+        app.answers.answer(0, ok)
+        if (made > before) history.find(edit => edit.id === null && edit.about === queue.at(-1)!.about)!.id = `edit ${made}`
+      } else if (act === 'sendOut') sendOut()
+      else if (act === 'respond') respond(ok, goesOn)
+      else if (act === 'hear') hear()
+      else if (act === 'breakOff') queue.forEach(one => { one.isOut = false })
+      else if (act === 'elsewhere') {
+        onServer[about] = text ?? `new ${nr}`
+        app.say()
+      } else if (act === 'openThread') app.thread.messages(ROOM)
+      else if (act === 'restart') await restart()
+      else if (!app.answers.isOpen()) await vi.advanceTimersByTimeAsync(60_000)
+      await settle()
+      if (looks) {
+        await finishCalls()
+        await look()
+      }
+      checkNamed()
+    }
+
+    // Whatever was cut off, after one more start all of it goes out.
+    await restart()
+    for (let i = 0; i < 200 && (queue.length || news.length || app.calls.length); i++) {
+      await finishCalls()
+      sendOut()
+      respond(true, true)
+      while (news.length) hear()
+      await settle()
+    }
+    await finishCalls()
+    expect(queue, 'nothing is held up').toEqual([])
+    await look()
+    for (const about of IDS) expect(textIn(app.chat, about)).toBe(onServer[about])
+    checkNamed()
+    app.chat.dispose()
     vi.useRealTimers()
   }))
 
@@ -242,16 +315,53 @@ describe('a refused one', () => {
   })
 
   it('copes with what another version of achat has kept', async () => {
-    const good = {text: {body: 'B'}, isRefused: true, at: Date.now()}
+    const good = {body: 'B', state: 'refused', at: Date.now()}
     const message = {id: '1', eventId: '$x', roomId: ROOM, senderId: '@me:x'}
     const odd = [
-      {...good, message: {...message, eventId: '$0'}}, {...good, message: {...message, eventId: '$1'}, text: {body: 'B', mentions: [{userId: 3}, null]}},
-      null, 3, {}, {...good, message, text: null}, {...good, message, text: {body: 3}}, {...good, message: null}, {...good, message: {id: '1', roomId: ROOM}}, {...good, message, at: 'x'},
+      {...good, message: {...message, eventId: '$0'}}, {...good, message: {...message, eventId: '$1'}, mentions: [{userId: 3}, null]},
+      null, 3, {}, {...good, message, body: 3}, {...good, message: null}, {...good, message: {id: '1', roomId: ROOM}}, {...good, message, at: 'x'},
     ]
     for (const [i, value] of odd.entries()) localStorage.setItem(`achat.draft @me:x changes $${i}`, JSON.stringify([value]))
     localStorage.setItem('achat.draft @me:x changes $x', '{}')
     const {chat} = await setUp()
     expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(['B', 'B'])
+  })
+
+  it('goes with its message when that’s deleted', async () => {
+    const {set, first, failed} = await refuse()
+    set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'redacted'}}))
+    first()
+    expect(failed()).toEqual([])
+    expect(Object.keys(localStorage).filter(key => key.includes(' changes '))).toEqual([])
+  })
+
+  it('stays on the device until the engine has let go of it, also if the message is deleted', async () => {
+    const {set, first, change, server, cancelSend} = await setUp()
+    let letGo = () => {}
+    cancelSend.mockReturnValueOnce(new Promise(resolve => { letGo = () => resolve(true) }))
+    await change('B')
+    server('b', 'sending', 'refused')
+    set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'redacted'}}))
+    first()
+    const kept = () => Object.keys(localStorage).filter(key => key.includes(' changes ')).length
+    expect(kept(), 'or the room would stay blocked after a restart').toBe(1)
+    letGo()
+    await tick()
+    first()
+    expect(kept()).toBe(0)
+  })
+
+  it('isn’t sent again over what the message says by now, or when that isn’t known', async () => {
+    const {chat, set, failed, first} = await refuse()
+    expect(chat.outbox.canRetry(failed()[0])).toBe(true)
+    set(0, own('from another device'))
+    first()
+    expect(chat.outbox.canRetry(failed()[0])).toBe(false)
+    await expect(chat.outbox.retry(failed()[0])).rejects.toThrow('something else')
+    set(0, own('A'))
+    expect(chat.outbox.canRetry(failed()[0])).toBe(true)
+    set(0, item('7'))
+    expect(chat.outbox.canRetry(failed()[0]), 'it isn’t loaded').toBe(false)
   })
 
   it('is let go of after a restart if achat ended before that', async () => {

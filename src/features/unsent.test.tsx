@@ -89,6 +89,11 @@ describe('a change that the server refused', () => {
     expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
   })
 
+  it('can only be edited if sending it again would undo something', async () => {
+    await show([change], {refusedText, canRetry: () => false})
+    expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['Edit', 'Don’t send'])
+  })
+
   it('goes into the box when asked to, and what was there comes back', async () => {
     const chat = await show([change], {refusedText})
     const composers = composersOf(chat)

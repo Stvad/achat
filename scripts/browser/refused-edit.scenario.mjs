@@ -2,6 +2,17 @@
 import assert from 'node:assert/strict'
 import {menuOf, openRoom, until} from './fixture.mjs'
 
+/** With `isDeaf`, the page doesn't hear from its worker that an edit was refused. */
+export const prepare = context => context.addInitScript(() => {
+  const {get, set} = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')
+  Object.defineProperty(Worker.prototype, 'onmessage', {get, set(hear) {
+    set.call(this, event => {
+      if (window.isDeaf && event.data.editNews?.fate === 'refused') window.hasMissedIt = true
+      else hear.call(this, event)
+    })
+  }})
+})
+
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
@@ -121,4 +132,24 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await refused.waitFor({state: 'detached'})
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(' changes ')).length), 0)
   step('all of that is so after a restart too')
+
+  // As if achat ended the moment the server refuses, so nobody hears of it. The engine wouldn't say so again by itself.
+  let edits = 0
+  gate.meddle = ({method, path, body}) => {
+    if (method !== 'PUT' || !/\/send\//.test(path) || !body.includes('m.replace')) return
+    edits++
+    return {status: 400, json: {errcode: 'M_BAD_JSON', error: 'Not allowed'}}
+  }
+  await page.evaluate(() => { window.isDeaf = true })
+  await edit('dinner at 12', 'dinner at 14')
+  await page.waitForFunction(() => window.hasMissedIt)
+  assert.equal(await refused.count(), 0)
+  await page.reload()
+  await refused.getByText('dinner at 14').waitFor()
+  await own('dinner at 12').waitFor()
+  assert.equal(edits, 2, 'it has to be tried again for that')
+  await box.fill('and a torch')
+  await send.click()
+  await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'and a torch'))
+  step('nor is it lost when achat ends just then')
 }

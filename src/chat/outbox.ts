@@ -2,7 +2,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
 import {didFail, type OwnMessage} from './message'
-import type {KeptChanges} from './keptChanges'
+import type {NewestEdits} from './newestEdits'
 
 /** Why a message won't be sent, in words for the person. Null when there's nothing useful to say. */
 export const reasonNotSent = ({send_state: state}: TimelineItemView): string | null => {
@@ -20,10 +20,10 @@ const holdsUp = ({send_state: state}: TimelineItemView) => state?.status === 'fa
 const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
 
 /** `itemsIn` gives what a room has loaded, threads included, and `read` what one of those says. */
-export const createOutbox = (core: ChatCore, {itemsIn, read, kept, changes}: {
+export const createOutbox = (core: ChatCore, {itemsIn, read, edits, changes}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
-  kept: KeptChanges
+  edits: NewestEdits
   changes: Pick<ChatApi['changes'], 'edit' | 'setCaption'>
 }): ChatApi['outbox'] => {
   const {messages} = core.engine.rpc
@@ -36,23 +36,27 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, kept, changes}: {
     failed: roomId => [...itemsIn(roomId).filter(didFail).flatMap(item => {
       const own = read(roomId, item)
       return own ? [{...own, replyTo: null, thread: null, seenBy: [], isChanging: false}] : []
-    }), ...kept.failedIn(roomId)],
-    refusedText: message => kept.refusedOf(message)?.text ?? null,
+    }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],
+    refusedText: message => edits.refusedOf(message)?.text ?? null,
     isHeldUp: roomId => {
       const items = itemsIn(roomId)
       return items.some(holdsUp) && items.some(isPending)
     },
-    canRetry: message => message.status === 'failed',
+    canRetry: message => {
+      const change = edits.refusedOf(message)
+      return change ? edits.isUpToDate(change) : message.status === 'failed'
+    },
     retry: async message => {
-      const change = kept.refusedOf(message)
+      const change = edits.refusedOf(message)
       if (!change) return void await messages.retrySend(target(message))
+      if (!edits.isUpToDate(change)) throw new Error('The message says something else by now.')
       await changes[message.attachment ? 'setCaption' : 'edit'](message, change.text)
-      kept.drop(change)
+      edits.drop(change)
     },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
-      const change = kept.refusedOf(message)
-      if (change) return kept.drop(change)
+      const change = edits.refusedOf(message)
+      if (change) return edits.drop(change)
       if (!(await messages.cancelSend(target(message)))) throw new Error('Too late, it has just been sent.')
     },
   }

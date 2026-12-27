@@ -24,7 +24,6 @@ import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
-import {createKeptChanges} from './keptChanges'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
@@ -156,8 +155,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     void changed(roomId)
   }})
   const drafts = createDrafts(session.userId)
-  const kept = createKeptChanges(core, drafts)
-  const edits = createNewestEdits(core, kept)
+  const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
@@ -218,7 +216,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts,
     replies: replies.api,
-    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), kept, changes}),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits, changes}),
     reactions: createReactions(core),
     reminders: createReminders(core),
     changes,
