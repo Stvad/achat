@@ -83,7 +83,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} under={under} beside={isPanelBeside} argument={argument} onBack={() => void way.fromPanel(under?.id)} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
-    <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || isPanelBeside || undefined}>
+    <div className="room" data-room={roomId} data-thread={threadId ?? undefined} style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || isPanelBeside || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <BackToRooms roomId={roomId} />

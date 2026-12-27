@@ -13,9 +13,9 @@ export interface Registrar {
 }
 
 export type MessagePushState =
-  | {kind: 'unsupported' | 'on' | 'blocked'}
-  /** `asked` once someone has answered, or been told what it needs. */
-  | {kind: 'off' | 'needs-home-screen'; asked: boolean}
+  | {kind: 'unsupported' | 'needs-home-screen' | 'on' | 'blocked'}
+  /** `asked` once someone has answered. */
+  | {kind: 'off'; asked: boolean}
   /** Wanted, but it couldn't be set up again without the person's help. */
   | {kind: 'broken'}
 
@@ -41,7 +41,6 @@ const load = (): Saved | null => {
 const readState = (): MessagePushState => {
   const support = pushSupport()
   const saved = load()
-  if (support === 'needs-home-screen') return {kind: support, asked: !!saved}
   if (support !== 'ok') return {kind: support}
   if (!saved?.wanted) return {kind: 'off', asked: !!saved}
   return {kind: Notification.permission === 'granted' ? 'on' : 'blocked'}

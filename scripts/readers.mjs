@@ -3,7 +3,7 @@
 import {execFileSync} from 'node:child_process'
 
 const READERS = [
-  [/^public\//, ['service-worker', 'message-notification', 'start', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^public\//, ['manifest', 'service-worker', 'message-notification', 'start', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'worker/claude/touched.test.ts']],
   [/^scripts\/cloud-/, ['scripts/cloud-hook.test.mjs']],

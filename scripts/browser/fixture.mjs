@@ -61,7 +61,7 @@ export const serveApp = async homeserver => {
   const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
     .replace('connect-src', `connect-src ${homeserver}`)
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
-    '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json'}
   const port = await freePort()
   const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')

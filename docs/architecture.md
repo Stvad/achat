@@ -303,6 +303,10 @@ A reminder is an entry in an encrypted list in the account's data (`src/chat/rem
 | Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device is signed out, or the subscription dies. A device with notifications off calls it too, if another has them on; nothing of that device is stored |
 | Google, Apple or Mozilla | The same as for a message |
 
+## Installing achat
+
+Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. There the app on the home screen also has storage of its own, apart from the browser's, so the sign-in screen says that the home screen comes first. Not to somebody whom the server signed out, because their keys are in that browser. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
+
 ## Sharing into achat
 
 On Android, an installed achat is in the share sheet of other apps (`share_target` in `public/manifest.webmanifest`). It takes text, links and any files. Apple doesn't let web apps do this.
