@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect, it} from 'vitest'
-import {compareFix, describe, findOpen, idOfIssue, idsInPatch, judge, readAdvisories} from './engine-advisories.mjs'
+import {compareFix, describe, findOpen, idOfIssue, idsInPatch, judge, readAdvisories, versionIn} from './engine-advisories.mjs'
 
 /** As GitHub answered on 27 December 2026, with what we read of it. */
 const published = ([ghsa_id, cve_id, severity, name, vulnerable_version_range, patched_versions], more) =>
@@ -37,6 +37,7 @@ it('says that it can’t tell instead of that all is well', () => {
   expect(judge(advisory, {versions: {}, named: []})).toBe('unclear')
   expect(judge({...advisory, parts: []}, at('0.21.0'))).toBe('unclear')
   for (const part of [{range: 'all of them', fixed: 'soon'}, {range: '', fixed: ''}]) expect(compareFix(part, '0.21.0')).toBe('unclear')
+  expect(compareFix({range: '<= 0.20.0, 0.21.0', fixed: '0.20.1'}, '0.21.0')).toBe('unclear')
   // Both can’t be right.
   expect(compareFix({range: '<= 0.21.0', fixed: '0.20.1'}, '0.21.0')).toBe('unclear')
   // One that has no fix yet.
@@ -59,6 +60,11 @@ it('writes what others wrote only as code, and finds its issue again', () => {
   expect(body.split('\n').filter(line => line.startsWith('#'))).toEqual([])
   expect(idOfIssue(body)).toBe('GHSA-pmx6-3xfv-mh87')
   expect(idOfIssue(`Something else\n${body}`)).toBeNull()
+})
+
+it('reads the version of a crate, and of nothing else', () => {
+  expect(versionIn('[package]\nauthors = ["Somebody"]\nkeywords = ["matrix"]\nname = "matrix-sdk-crypto"\nversion = "0.21.0"\n\n[dependencies]\n')).toBe('0.21.0')
+  expect(versionIn('[package]\nversion.workspace = true\n\n[dependencies.serde]\nversion = "1.0.0"\n')).toBeNull()
 })
 
 it('looks in a patch only at what we say about it', () => {

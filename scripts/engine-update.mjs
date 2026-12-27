@@ -9,7 +9,8 @@
 // What it found goes into .local/engine/update/plan.json, and engine-offer.mjs makes the pull request's text from it.
 import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
-import {basename, dirname, join, resolve} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
+import {quote} from './quote.mjs'
 import {inputsHash, LIBRARY_PATCHES, LOCAL, LOCK, main, PATCHES, patchFiles, readJson} from './engine-bundle.mjs'
 
 export const UPSTREAM = 'engine/upstream.json'
@@ -77,9 +78,9 @@ export const findMoved = (before, after) => {
 /** The files that decide what's stored on a device and how, in Sable's core and in the library. Without the search
  *  index, which is made anew from the messages. */
 const STORES = [
-  /^crates\/sable-core\/src\/(?:store\w*|credentials|open_databases|account_lock|secrets)\.rs$/, /^crates\/sable-wasm\/src\/session_store\.rs$/,
+  /^crates\/sable-core\/src\/(?:store\w*|session|sealed_account_data|credentials|open_databases|account_lock|secrets)\.rs$/, /^crates\/sable-wasm\/src\/session_store\.rs$/,
   /^crates\/matrix-sdk-(?:indexeddb|store-encryption)\/src\//, /^crates\/matrix-sdk-(?:base|crypto|common)\/src\/(?:store|olm|\w*_store)(?:\.rs$|\/)/,
-  /^crates\/.*migrat/i,
+  /^crates\/matrix-sdk-base\/src\/room\/room_info\.rs$/, /^crates\/.*migrat/i,
 ]
 const IS_TEST = /(?:^|[/_])tests?(?:\.rs$|\/)|\/changelog\.d\/|\.md$/
 export const findStores = paths => paths.filter(path => !IS_TEST.test(path) && STORES.some(store => store.test(path)))
@@ -133,13 +134,15 @@ export const clone = (name, url) => {
 export const movePatches = (repository, from, to, patches) => {
   const index = resolve(repository, 'update-index')
   const inIndex = (...args) => git(repository, args, {env: {GIT_INDEX_FILE: index}})
+  let said = ''
   const apply = (tree, patch, ...options) => {
     rmSync(index, {force: true})
     inIndex('read-tree', tree)
     try {
       git(repository, ['apply', '--cached', ...options, '-'], {env: {GIT_INDEX_FILE: index}, input: patch})
       return inIndex('write-tree').trim()
-    } catch {
+    } catch (error) {
+      said = error.stderr
       return null
     }
   }
@@ -160,7 +163,12 @@ export const movePatches = (repository, from, to, patches) => {
       if (path === TYPES_PATCH) continue
       const without = apply(tree, text, `--exclude=${TYPES}`)
       const next = without ?? apply(tree, text, '--3way', `--exclude=${TYPES}`)
-      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged()}]}
+      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged(), said}]}
+      // They have the same now.
+      if (next === tree) {
+        moved.push({path, text, outcome: 'taken'})
+        continue
+      }
       const about = text.slice(0, text.search(/^diff --git /m))
       moved.push({path, text: about + git(repository, ['diff', '--full-index', tree, next]), outcome: without ? 'types' : 'merged'})
       tree = next
@@ -188,16 +196,26 @@ const writeInputs = inputs => {
 const withoutTypes = inputs => Object.fromEntries(Object.entries(inputs).filter(([path]) => path !== TYPES_PATCH))
 const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort())
 
+/** What else of Sable's decides what's built. */
+export const ALSO = ['Cargo.toml', 'Cargo.lock', '.cargo']
+
 /** From the pins of `before` to those of `after`, or to Sable's newest commit. */
 const makePlan = (before, patches, after) => {
   const [core, library] = [clone('core', before.repository), clone('library', before.library.repository)]
   const read = (commit, path) => git(core, ['show', `${commit}:${path}`])
   const commit = after?.commit ?? git(core, ['rev-parse', 'refs/heads/main']).trim()
   after ??= readPins(before, commit, {manifest: read(commit, 'Cargo.toml'), lock: read(commit, 'Cargo.lock'), toolchain: read(commit, 'rust-toolchain.toml'), tools: read(commit, '.mise/mise.lock')})
+  let isBackwards = false
+  try {
+    git(core, ['merge-base', '--is-ancestor', before.commit, commit])
+  } catch {
+    isBackwards = true
+  }
   const crates = cratesOf(['sable-wasm', 'sable-search-worker'], name => read(commit, `crates/${name}/Cargo.toml`)).map(name => `crates/${name}`)
   const look = (repository, from, to, dir, paths) => {
     const diff = from === to ? '' : git(repository, ['diff', '--no-renames', '--unified=0', from, to, '--', ...paths])
     const files = [...diff.matchAll(/^diff --git a\/.* b\/(.*)$/gm)].map(([, path]) => path)
+    // The library is put on top of a newer one now and then, so there it says nothing.
     return {
       from, to, files: files.length, stores: findStores(files), versions: findVersions(diff),
       commits: from === to ? [] : git(repository, ['log', '--no-merges', '--format=%h %s', `${from}..${to}`, '--', ...paths]).split('\n').filter(Boolean),
@@ -205,30 +223,36 @@ const makePlan = (before, patches, after) => {
     }
   }
   return {
-    pins: {before, after}, moved: findMoved(read(before.commit, 'Cargo.lock'), read(commit, 'Cargo.lock')),
-    core: look(core, before.commit, commit, PATCHES, [...crates, 'Cargo.toml', 'Cargo.lock']),
+    pins: {before, after}, isBackwards, moved: findMoved(read(before.commit, 'Cargo.lock'), read(commit, 'Cargo.lock')),
+    core: look(core, before.commit, commit, PATCHES, [...crates, ...ALSO]),
     library: look(library, before.library.commit, after.library.commit, LIBRARY_PATCHES, ['crates', 'Cargo.toml']),
   }
 }
 
 /** The engine that a plan makes. Of patches after one that doesn't fit, nothing is known, so they stay as they were. */
 const inputsOf = ({pins, core, library}, patches) => {
-  const planned = [...core.patches, ...library.patches]
+  const all = [...core.patches, ...library.patches]
+  const planned = all.filter(({outcome}) => outcome !== 'taken')
   const isStuck = planned.some(({outcome}) => outcome === 'conflict')
-  const kept = isStuck ? patches.filter(({path}) => path !== TYPES_PATCH && !planned.some(patch => patch.path === path)) : []
+  const kept = isStuck ? patches.filter(({path}) => path !== TYPES_PATCH && !all.some(patch => patch.path === path)) : []
   return Object.fromEntries([[UPSTREAM, `${JSON.stringify(pins.after, null, 2)}\n`], ...[...planned, ...kept].map(({path, text}) => [path, text])])
 }
 
-/** The branch's newest commit, or null, and what's offered in its open pull request. After a merge there can be a branch without one. */
+/** The branch's newest commit, or null, and what's offered there: in an open pull request, or by somebody who has no pull
+ *  request yet. A branch that was merged is over. */
 const readOffer = () => {
   const head = here('ls-remote', 'origin', `refs/heads/${BRANCH}`).split('\t')[0] || null
-  const [pull] = JSON.parse(execFileSync('gh', ['api', `repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:${BRANCH}`], {encoding: 'utf8'}))
-  if (!head || !pull) return {head, offer: null}
+  const pulls = JSON.parse(execFileSync('gh', ['api', `repos/{owner}/{repo}/pulls?state=all&base=main&head={owner}:${BRANCH}&per_page=100`], {encoding: 'utf8'}))
+  const pull = pulls.find(({state}) => state === 'open')
+  if (!head || (!pull && pulls.some(({merged_at: at, head: {sha}}) => at && sha === head))) return {head, offer: null}
   here('fetch', '--quiet', '--no-tags', 'origin', head)
-  const authors = here('log', '--format=%ae', `HEAD..${head}`).split('\n').filter(Boolean)
+  // Who amends a commit stays only its committer.
+  const isSomebodys = here('log', '--format=%ae%n%ce', `HEAD..${head}`).split('\n').filter(Boolean).some(who => who !== ROBOT)
+  if (!pull && !isSomebodys) return {head, offer: null}
   return {head, offer: {
     inputs: inputsAt(head), hash: JSON.parse(here('show', `${head}:${LOCK}`)).hash,
-    isBeingMerged: !pull.draft, isSomebodys: authors.some(author => author !== ROBOT),
+    isOpen: !!pull, isBeingMerged: pull?.draft === false, isSomebodys,
+    files: here('diff', '--name-only', `HEAD...${head}`).split('\n').filter(path => path && path !== LOCK),
   }}
 }
 
@@ -242,23 +266,22 @@ const writeTypes = () => {
 }
 
 const update = () => {
+  const range = (what, {from, to, files, commits}) => console.log(`engine: ${what} from ${from} to ${to}: ${commits.length} commits, ${files} files in what we use`)
   const patches = [...readPatches(PATCHES), ...readPatches(LIBRARY_PATCHES)]
   const {head, offer} = process.argv.includes('--offered') ? readOffer() : {head: null, offer: null}
   if (offer?.isBeingMerged) return {state: 'nothing', why: 'The open pull request isn’t a draft any more, so it’s left as it is.'}
   const before = readJson(UPSTREAM)
-  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: head, byHand: [], isSomebodys: offer?.isSomebodys ?? false}
+  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: head, byHand: offer?.isSomebodys ? offer.files : null}
   let inputs = inputsOf(plan, patches)
-  if (offer?.isSomebodys) {
-    // What our own update would have made is still what tells which patches somebody had to change.
-    const names = Object.keys({...inputs, ...offer.inputs})
-    plan.byHand = names.filter(path => path !== TYPES_PATCH && inputs[path] !== offer.inputs[path])
-  }
+  range('Sable', plan.core)
+  range('matrix-rust-sdk', plan.library)
+  if (head) console.log(`engine: the branch ${BRANCH} is at ${head}, ${!offer ? 'without an open pull request' : offer.isSomebodys ? 'with somebody’s commits, which stay' : 'made by this workflow'}`)
   if (offer && (offer.isSomebodys || isSame(withoutTypes(inputs), withoutTypes(offer.inputs)))) inputs = offer.inputs
   const old = inputsHash()
   writeInputs(inputs)
   const hash = inputsHash()
   if (hash === old) return {...plan, state: 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
-  if (hash === offer?.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
+  if (offer?.isOpen && hash === offer.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
   const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict')
   return {...plan, state: isStuck ? 'conflict' : 'build', why: isStuck ? 'A patch no longer fits.' : 'There is a new engine to build.'}
 }
@@ -270,8 +293,9 @@ if (import.meta.main) await main(() => {
   writeFileSync(PLAN, JSON.stringify(plan, null, 2))
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${plan.state}\n`)
   console.log(`engine: ${plan.why}`)
-  for (const {path, outcome, files} of [...plan.core?.patches ?? [], ...plan.library?.patches ?? []]) {
-    const words = {fits: 'fits', merged: 'fits after a merge; read it', types: 'fits, but the generated types have to be written again', conflict: `doesn’t fit any more: ${files?.join(', ')}`}
-    console.log(`  ${basename(path)}: ${words[outcome]}`)
+  for (const {path, outcome, files, said} of [...plan.core?.patches ?? [], ...plan.library?.patches ?? []]) {
+    const words = {fits: 'fits', taken: 'Sable has the same now, so it goes', merged: 'fits after a merge; read it', types: 'fits, but the generated types have to be written again', conflict: `DOESN’T FIT ANY MORE${files?.length ? `, in ${files.map(file => quote(file)).join(', ')}` : ''}. The ones after it weren’t tried. Git says:`}
+    console.log(`  ${path}: ${words[outcome]}`)
+    for (const line of said?.trim().split('\n') ?? []) console.log(`    ${quote(line, 300)}`)
   }
 })

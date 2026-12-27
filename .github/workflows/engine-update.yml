@@ -79,8 +79,6 @@ jobs:
       - run: node scripts/engine-build.mjs || { node scripts/engine-update.mjs --types && node scripts/engine-build.mjs; }
         env:
           LLVM_BIN: /opt/homebrew/opt/llvm@18/bin
-      - if: always()
-        run: df -h /System/Volumes/Data; du -sh .local/engine/* || true
       - run: |
           mkdir "$RUNNER_TEMP/built"
           cp .local/engine/bundles/*/engine-*.tar.gz "$RUNNER_TEMP/built/engine.tar.gz"

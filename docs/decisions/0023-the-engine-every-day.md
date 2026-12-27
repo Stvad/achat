@@ -9,10 +9,11 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
 - **Every night a workflow moves the engine to Sable's newest commit**, builds it, has it checked and offers it as one pull request. It never merges.
 - **It may go live without asking the owner** once every check has passed and a Claude session has read what changed. The pull request says first whether that's so.
 - **The owner is asked** if:
-  - one of our patches no longer fits by itself, most of all one about keys, encryption or who a message goes to
+  - one of our patches no longer fits, or fits only after a merge by Git and is about keys, encryption or who a message goes to
+  - somebody had to change something by hand
   - how messages or keys are stored on a device may have changed
   - the test that opens what the old engine has stored with the new one, the old one and the new one again failed, or doesn't exist yet
-  - a dependency comes from another place than before
+  - a dependency comes from another place than before, or Sable took commits back
   - the one who reads it finds something odd, or isn't sure
 - **Changes to the engine of our own** wait for the owner, as before. So does everything that changes this rule, the workflow or its scripts.
 

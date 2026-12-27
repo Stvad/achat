@@ -55,7 +55,7 @@ describe('what somebody has to know', () => {
   })
 
   it('knows the files that store something', () => {
-    const stores = ['crates/matrix-sdk-indexeddb/src/crypto_store/migrations/v105_to_v107.rs', 'crates/matrix-sdk-crypto/src/olm/account.rs', 'crates/matrix-sdk-base/src/store/mod.rs', 'crates/sable-core/src/store_encryption.rs', 'crates/sable-wasm/src/session_store.rs', 'crates/matrix-sdk-base/src/room/migration.rs']
+    const stores = ['crates/matrix-sdk-indexeddb/src/crypto_store/migrations/v105_to_v107.rs', 'crates/matrix-sdk-crypto/src/olm/account.rs', 'crates/matrix-sdk-base/src/store/mod.rs', 'crates/sable-core/src/store_encryption.rs', 'crates/sable-wasm/src/session_store.rs', 'crates/matrix-sdk-base/src/room/migration.rs', 'crates/matrix-sdk-base/src/room/room_info.rs', 'crates/sable-core/src/session.rs']
     expect(findStores([...stores, 'crates/sable-core/src/rooms.rs', 'crates/matrix-sdk-crypto/src/olm/tests.rs', 'crates/matrix-sdk-indexeddb/changelog.d/1.md', 'src/lib/settings/migrations.ts'])).toEqual(stores)
   })
 
@@ -129,7 +129,15 @@ describe('moving our patches', () => {
     const patches = patchesAfter(from, {b: lines([1, 'ours'])}, {a: lines([3, 'ours'])}, {b: lines([1, 'ours'], [20, 'ours'])})
     git('checkout', '--quiet', from)
     const to = commit({a: lines([3, 'theirs'])})
-    expect(move(from, to, patches).patches).toEqual([{...patches[0], outcome: 'fits'}, {...patches[1], outcome: 'conflict', files: ['a']}])
+    expect(move(from, to, patches).patches).toEqual([{...patches[0], outcome: 'fits'}, {...patches[1], outcome: 'conflict', files: ['a'], said: expect.stringContaining('with conflicts')}])
+  })
+
+  it('drops one that they have themselves by now', () => {
+    const from = commit({a: lines()})
+    const patches = patchesAfter(from, {a: lines([3, 'ours'])}, {a: lines([3, 'ours'], [20, 'ours too'])})
+    git('checkout', '--quiet', from)
+    const to = commit({a: lines([3, 'ours'])})
+    expect(move(from, to, patches).patches).toEqual([{...patches[0], outcome: 'taken'}, {...patches[1], outcome: 'fits'}])
   })
 
   it('never merges the generated types', () => {

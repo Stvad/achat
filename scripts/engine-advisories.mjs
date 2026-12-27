@@ -11,11 +11,12 @@ import {quote} from './quote.mjs'
 
 const SDK = 'matrix-org/matrix-rust-sdk'
 const LABEL = 'security update'
-const ROBOT = 'github-actions[bot]'
 
 const IDS = /\b(?:GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,})\b/gi
 const idsIn = text => text.match(IDS) ?? []
 const isNamed = (id, named) => named.some(each => each.toUpperCase() === id?.toUpperCase())
+/** Of a crate's Cargo.toml. */
+export const versionIn = manifest => /^version = "([\d.]+)"$/m.exec(manifest.split(/^(?=\[)/m).find(part => part.startsWith('[package]\n')) ?? '')?.[1] ?? null
 /** Of a patch, what we say about it. The rest quotes the library. */
 export const idsInPatch = patch => idsIn(patch.split(/^diff --git /m)[0])
 
@@ -25,8 +26,9 @@ const parse = text => /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(text)?.slice(1).m
 const compare = (a, b) => a.map((part, i) => part - b[i]).find(difference => difference !== 0) ?? 0
 const HOLDS = {'<': n => n < 0, '<=': n => n <= 0, '>': n => n > 0, '>=': n => n >= 0, '=': n => n === 0}
 
-/** “>= 0.8.0, < 0.16.1”, or null if it's written in another way. */
+/** “>= 0.8.0, < 0.16.1” or “0.7.0”, or null if it's written in another way. */
 const readRange = text => {
+  if (parse((text ?? '').trim())) return [{sign: '=', version: parse(text.trim())}]
   const bounds = (text ?? '').split(',').map(part => {
     const [, sign, version] = /^\s*(<=|>=|<|>|=)\s*(\S+)\s*$/.exec(part) ?? []
     return sign && parse(version) && {sign, version: parse(version)}
@@ -41,7 +43,7 @@ export const compareFix = ({range, fixed}, version) => {
   const isIn = bounds?.every(({sign, version: bound}) => HOLDS[sign](compare(ours, bound)))
   if (!fix) return isIn ? 'affected' : 'fixed' // no fix yet, or several
   if (compare(ours, fix) < 0) return isIn ?? true ? 'affected' : 'fixed' // or from before the mistake was made
-  return isIn && bounds.some(({sign}) => !sign.startsWith('>')) ? 'unclear' : 'fixed'
+  return !bounds || (isIn && bounds.some(({sign}) => !sign.startsWith('>'))) ? 'unclear' : 'fixed'
 }
 
 /** `versions` by crate, and the ids that the changelogs there and our patches name. Such a fix can be in there before
@@ -97,7 +99,7 @@ const pages = path => JSON.parse(gh(['api', path, '--paginate', '--slurp'])).fla
 const readVersions = (library, commit, crates) => Object.fromEntries(crates.map(crate => {
   if (!/^[a-z][\w-]*$/.test(crate)) return [crate, null]
   try {
-    return [crate, /^\[package\]$[^[]*?^version = "([\d.]+)"$/m.exec(git(library, ['show', `${commit}:crates/${crate}/Cargo.toml`]))?.[1] ?? null]
+    return [crate, versionIn(git(library, ['show', `${commit}:crates/${crate}/Cargo.toml`]))]
   } catch {
     return [crate, null]
   }
@@ -118,16 +120,14 @@ if (import.meta.main) await main(() => {
   versions.forEach((found, i) => {
     if (!Object.values(found).some(Boolean)) throw new Error(`no version could be read at ${commits[i]}.`)
   })
-  // Reading them takes a while, and mostly the versions say enough.
-  const isClear = findOpen(advisories, {versions: versions[0], named: []}, {versions: versions[1], named: []}).length === 0
-  const [ours, newest] = commits.map((commit, i) => ({versions: versions[i], named: isClear ? [] : readNamed(library, commit)}))
+  const [ours, newest] = commits.map((commit, i) => ({versions: versions[i], named: readNamed(library, commit)}))
   ours.named.push(...patchFiles(LIBRARY_PATCHES).flatMap(path => idsInPatch(readFileSync(path, 'utf8'))))
   const open = findOpen(advisories, ours, newest)
   console.log(`engine: ${advisories.length} advisories, and ${open.length} without a fix in our version and Sable’s newest`)
   if (!open.length) return
   if (process.argv.includes('--dry-run')) return open.forEach(advisory => console.log(describe(advisory, ours)))
   gh(['label', 'create', LABEL, '--repo', RELEASES, '--color', 'b60205', '--description', 'A published security fix to take into the engine', '--force'])
-  const known = pages(`repos/${RELEASES}/issues?state=all&per_page=100&labels=${encodeURIComponent(LABEL)}`).filter(({user}) => user?.login === ROBOT).map(({body}) => idOfIssue(body))
+  const known = pages(`repos/${RELEASES}/issues?state=all&per_page=100&labels=${encodeURIComponent(LABEL)}`).filter(({user}) => user?.login === 'github-actions[bot]').map(({body}) => idOfIssue(body))
   for (const advisory of open.filter(({id}) => !known.includes(id))) {
     gh(['api', '--silent', '--method', 'POST', `repos/${RELEASES}/issues`, '--input', '-'], JSON.stringify({...describe(advisory, ours), labels: [LABEL]}))
   }

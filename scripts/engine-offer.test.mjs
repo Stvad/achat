@@ -8,7 +8,7 @@ import {describe, isOnlyTypes, reasonsToAsk, sayResult, withChecks} from './engi
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const patch = (name, outcome = 'fits', more = {}) => ({path: `engine/patches/${name}.patch`, outcome, text: 'diff --git a/crates/x/src/rooms.rs b/crates/x/src/rooms.rs\n', ...more})
 const planOf = ({core, library, ...more} = {}) => ({
-  pins: {before, after: {...before, commit: 'a'.repeat(40)}}, moved: [], byHand: [], state: 'build',
+  pins: {before, after: {...before, commit: 'a'.repeat(40)}}, moved: [], byHand: null, isBackwards: false, state: 'build',
   core: {from: before.commit, to: 'a'.repeat(40), files: 3, stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
   library: {from: before.library.commit, to: before.library.commit, files: 0, stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
 })
@@ -20,12 +20,15 @@ group('whether the owner has to agree', () => {
 
   it('not for an update in which nothing of that kind changed', () => {
     expect(reasons({core: {patches: [patch('0001-one'), patch('0002-two', 'merged'), patch('0003-three', 'types')]}})).toEqual([])
-    expect(describe(planOf(), about)).toMatch(/^\*\*This may go live without asking the owner\*\*, once every check has passed and a Claude session has read what changed\.\n/)
+    expect(describe(planOf(), about)).toMatch(/^\*\*This may go live without asking the owner\*\*, once every check has passed and a Claude session has read what changed\. That holds only while every commit in here is by `github-actions`\.\n/)
   })
 
   it.each([
     ['a patch no longer fits', {core: {patches: [patch('0001-one', 'conflict', {files: ['crates/x/src/rooms.rs']})]}}, '`0001-one.patch` no longer fits'],
-    ['a patch was changed by hand', {byHand: ['engine/patches/0001-one.patch']}, '`engine/patches/0001-one.patch` was changed by hand'],
+    ['Git merged one about keys', {library: {patches: [patch('0005-hold-back-from-a-changed-identity', 'merged')]}}, 'Git merged our patch `0005-hold-back-from-a-changed-identity.patch`'],
+    ['Sable has the same as a patch', {core: {patches: [patch('0001-one', 'taken')]}}, 'what our patch `0001-one.patch` does'],
+    ['somebody changed something by hand', {byHand: ['src/engine/worker.ts']}, 'these differ from `main`: `src/engine/worker.ts`'],
+    ['Sable went back', {isBackwards: true}, 'doesn’t come after ours'],
     ['a number of the stores changed', {library: {versions: [{path: 'x', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}]}}, '`CURRENT_DB_VERSION` from `16` to `17`'],
     ['the code of a store changed', {core: {stores: ['crates/sable-core/src/store.rs']}}, '`crates/sable-core/src/store.rs`'],
     ['a dependency moved', {moved: [{name: 'serde', source: 'git+https://example.org/serde'}]}, '`serde` from `git+https://example.org/serde`'],
@@ -96,6 +99,9 @@ it('takes a patch for the generated types only if it changes nothing else', () =
     expect(isTaken(change('src/generated/protocol.ts'))).toBe(true)
     expect(isTaken(change('src/generated/protocol.ts') + change('build.rs'))).toBe(false)
     expect(isTaken(change('build.rs'))).toBe(false)
+    const rename = 'diff --git a/build.rs b/src/generated/protocol.ts\nsimilarity index 100%\nrename from build.rs\nrename to src/generated/protocol.ts\n'
+    const link = change('src/generated/protocol.ts').replace('\n', '\nold mode 100644\nnew mode 120000\n')
+    expect([rename, link].map(isTaken)).toEqual([false, false])
   } finally {
     rmSync(folder, {recursive: true, force: true})
   }
@@ -115,6 +121,10 @@ group('the workflow', () => {
     // Only the job that builds runs what it builds.
     expect(jobs.filter(job => job.includes('engine-build.mjs')).map(job => job.split(':')[0])).toEqual(['build'])
     expect(jobCalled('build')).not.toContain('github.token')
+  })
+
+  it('puts what was built where nothing is run from', () => {
+    expect(jobCalled('offer')).toContain('          name: built\n          path: ${{ runner.temp }}/built\n')
   })
 
   it('takes what was found from the job that found it, not by a name that the build could give away again', () => {

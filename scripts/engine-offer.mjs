@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process'
 import {appendFileSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {assetName, inputsHash, LOCAL, LOCK, main, PATCHES, readJson, RELEASES, sha256, withOlder} from './engine-bundle.mjs'
-import {BRANCH, isCommit, PLAN, ROBOT, TYPES, TYPES_PATCH, UPSTREAM} from './engine-update.mjs'
+import {ALSO, BRANCH, PLAN, ROBOT, TYPES, TYPES_PATCH, UPSTREAM} from './engine-update.mjs'
 import {quote} from './quote.mjs'
 
 /** Whether a check signs in with the old engine, and then opens that with the new one, the old one and the new one again. */
@@ -26,14 +26,19 @@ const patchesOf = ({core, library}) => [...core.patches, ...library.patches]
 
 /** Why the owner has to agree before this goes live. Without a reason, a session that has read it is enough. */
 export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {}) => {
-  const {core, library, moved, byHand} = plan
+  const {core, library, moved, byHand, isBackwards} = plan
   const conflicts = patchesOf(plan).filter(({outcome}) => outcome === 'conflict')
+  const taken = patchesOf(plan).filter(({outcome}) => outcome === 'taken')
+  const merged = patchesOf(plan).filter(patch => patch.outcome === 'merged' && aboutKeys(patch))
   const parts = [core, library]
   const versions = parts.flatMap(part => part.versions)
   const stores = parts.flatMap(part => part.stores)
   return [
     ...conflicts.map(patch => `Our patch ${quote(basename(patch.path))} no longer fits, and somebody has to decide how it goes on.${aboutKeys(patch)}`),
-    ...byHand.filter(path => !conflicts.some(patch => patch.path === path)).map(path => `${quote(path)} was changed by hand for this.${aboutKeys({path, text: patchesOf(plan).find(patch => patch.path === path)?.text ?? ''})}`),
+    ...merged.map(patch => `Git merged our patch ${quote(basename(patch.path))} with what changed around it.${aboutKeys(patch)}`),
+    ...taken.map(({path}) => `Sable seems to have what our patch ${quote(basename(path))} does, so that one is gone.`),
+    byHand && `Not all of it was made by the workflow: somebody else’s commits are in here. With them, these differ from \`main\`: ${several(byHand, path => quote(path)).join(', ')}.`,
+    isBackwards && 'Sable’s newest commit doesn’t come after ours. They may have taken something back.',
     versions.length && `A number that says how things are stored changed: ${several(versions, ({name, from, to}) => `${quote(name)} from ${quote(from)} to ${quote(to)}`).join(', ')}.`,
     stores.length && `The code that stores things on a device changed: ${several(stores, path => quote(path)).join(', ')}.`,
     moved.length && `These come from another place than before: ${several(moved, ({name, source}) => `${quote(name)} from ${quote(source)}`).join(', ')}.`,
@@ -63,7 +68,7 @@ export const describe = (plan, {built, run, until, ...options}) => {
   const [merged, types] = [names('merged'), names('types')]
   return `${missing ? `**Not ready.** ${missing}\n\n` : ''}${reasons.length
     ? `**The owner has to agree before this goes live:**\n\n${listed(reasons)}`
-    : '**This may go live without asking the owner**, once every check has passed and a Claude session has read what changed.'}
+    : '**This may go live without asking the owner**, once every check has passed and a Claude session has read what changed. That holds only while every commit in here is by `github-actions`.'}
 
 ${CHECKS} ${missing ? 'not started, because there’s no engine to check.' : 'started, without a result yet.'}
 
@@ -79,7 +84,7 @@ ${options.testsStoredLogin ?? TESTS_STORED_LOGIN ? '' : 'Whether somebody stays 
 
 Only titles are listed here. They were written by others, and say nothing for sure.
 
-${sayPart('Sable, the parts that we use', core, before.repository, 'crates Cargo.toml Cargo.lock')}
+${sayPart('Sable, the parts that we use', core, before.repository, ['crates', ...ALSO].join(' '))}
 
 ${sayPart('matrix-rust-sdk', library, before.library.repository, 'crates Cargo.toml')}
 
@@ -113,7 +118,8 @@ const thisRun = () => `https://github.com/${RELEASES}/actions/runs/${process.env
 /** What the generated types are beyond our patches: nothing else may be in there. */
 export const isOnlyTypes = path => {
   const files = run('git', ['apply', '--numstat', '-z', path]).split('\0').filter(Boolean)
-  return files.length === 1 && files[0].split('\t')[2] === TYPES
+  // Which has a line for whatever is made, deleted, renamed or gets another mode.
+  return files.length === 1 && files[0].split('\t')[2] === TYPES && run('git', ['apply', '--summary', path]) === ''
 }
 
 const takeBundle = (folder, live) => {
@@ -126,8 +132,9 @@ const takeBundle = (folder, live) => {
   const hash = inputsHash()
   const tag = `engine-${hash}`
   const releases = api(`repos/${RELEASES}/releases?per_page=100`)
-  const digest = releases.find(release => release.tag_name === tag)?.assets.find(({name}) => name === assetName(hash))?.digest
+  const digest = releases.find(release => release.tag_name === tag && !release.draft)?.assets.find(({name}) => name === assetName(hash))?.digest
   // One that's published never changes.
+  console.log(`engine: ${tag} is ${digest ? 'published already, and stays as it is' : 'new'}`)
   if (digest) return withOlder({hash, sha256: digest.replace('sha256:', '')}, live, Date.now())
   const named = join(LOCAL, 'update', assetName(hash))
   mkdirSync(join(LOCAL, 'update'), {recursive: true})
@@ -138,42 +145,48 @@ const takeBundle = (folder, live) => {
 }
 
 /** On top of somebody's commits, or else instead of what was offered before. */
-const pushBranch = ({offered, isSomebodys}, message) => {
+const pushBranch = ({offered, byHand}, message) => {
   if (offered) run('git', ['fetch', '--quiet', '--no-tags', 'origin', `refs/heads/${BRANCH}`])
-  const base = isSomebodys ? offered : run('git', ['rev-parse', 'HEAD'])
+  const base = byHand ? offered : run('git', ['rev-parse', 'HEAD'])
   const index = {env: {...process.env, GIT_INDEX_FILE: `${process.env.RUNNER_TEMP}/offer-index`}}
   run('git', ['read-tree', base], index)
   run('git', ['add', '--all', '--', UPSTREAM, PATCHES, LOCK], index)
   const tree = run('git', ['write-tree'], index)
-  if (offered && tree === run('git', ['rev-parse', `${offered}^{tree}`])) return offered
+  if (offered && tree === run('git', ['rev-parse', `${offered}^{tree}`])) return console.log(`engine: ${BRANCH} has all of it already`)
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap(role => [[`GIT_${role}_NAME`, 'github-actions[bot]'], [`GIT_${role}_EMAIL`, ROBOT]]))
   const commit = run('git', ['commit-tree', tree, '-p', base, '-m', message], {env: {...process.env, ...identity}})
   // Refused if somebody pushed since we looked.
   run('git', ['push', '--quiet', `--force-with-lease=refs/heads/${BRANCH}:${offered ?? ''}`, 'origin', `${commit}:refs/heads/${BRANCH}`])
-  return commit
+  console.log(`engine: pushed ${commit} to ${BRANCH}, on top of ${base}`)
 }
 
 const findPull = () => api(`repos/${RELEASES}/pulls?state=open&base=main&head=${RELEASES.split('/')[0]}:${BRANCH}`)[0]
 
 const offer = folder => {
   const plan = readJson(PLAN)
-  const {commit} = plan.pins.after
-  if (!isCommit(commit)) throw new Error('the plan names no commit.')
+  const pull = findPull()
+  // It was marked while this built.
+  if (pull && !pull.draft) return console.log(`engine: #${pull.number} isn’t a draft any more, so it’s left as it is`)
   const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
   const live = readJson(LOCK)
   if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(folder, live), null, 2)}\n`)
-  pushBranch(plan, `The engine moves to Sable at ${commit.slice(0, 10)}`)
   const body = describe(plan, {built, run: thisRun(), until: readJson(LOCK).older?.[live.hash]})
   const title = `The engine moves to Sable’s version of ${new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', timeZone: 'UTC'})}`
-  const pull = findPull()
-  if (pull) send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {title, body})
-  else {
+  const push = () => pushBranch(plan, `The engine moves to Sable at ${plan.pins.after.commit.slice(0, 10)}`)
+  if (pull) {
+    // The text first: if one of them fails, the next run finds the branch as it was, and does both again. The other way
+    // round it would find nothing to do, under a text that is about another engine.
+    send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {title, body})
+    push()
+  } else {
+    push()
     try {
       send('POST', `repos/${RELEASES}/pulls`, {title, body, head: BRANCH, base: 'main', draft: true})
     } catch (error) {
       throw new Error(`the branch ${BRANCH} is there, but its pull request couldn’t be opened. Is “Allow GitHub Actions to create and approve pull requests” on, under Settings → Actions → General? ${error.stderr}`, {cause: error})
     }
   }
+  console.log(`engine: ${pull ? `wrote #${pull.number} anew` : 'opened a pull request'}, ${built ? 'with a new engine' : 'without an engine'}`)
   appendFileSync(process.env.GITHUB_OUTPUT, `built=${built === true}\n`)
 }
 
@@ -195,6 +208,7 @@ const check = async () => {
     await wait(20_000)
     found = api(`repos/${RELEASES}/actions/workflows/check.yml/runs?event=workflow_dispatch&head_sha=${pull.head.sha}&per_page=1`).workflow_runs[0]
   }
+  console.log(`engine: the checks: ${found?.html_url ?? 'no run was found'} ${found?.conclusion ?? 'didn’t end'}`)
   const says = found?.status === 'completed' ? sayResult(found, api(`repos/${RELEASES}/actions/runs/${found.id}/jobs?per_page=100`).jobs) : 'they didn’t end in time.'
   send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {body: withChecks(findPull().body, says)})
 }
