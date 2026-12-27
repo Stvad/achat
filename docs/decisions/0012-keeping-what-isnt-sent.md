@@ -15,6 +15,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
 | Photos and files that were picked, and their caption, which starts with what was in the text box | Yes, a moment later | Opening the room shows them, ready to send |
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
+| All of these in a room that was closed for a newer one | Yes | Opening the new room from there takes them along. The room list shows "Draft" for the old one until then |
 | A new group's name and people, a new space's name, a room's or space's name, topic and new picture | Yes | Opening the same screen |
 | What to ask Claude for, after tapping something | Yes | Tapping something again |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room, or "Your extensions" |

@@ -2,6 +2,8 @@ export interface Jump {
   roomId: string
   /** The server's id of the message to go to. */
   eventId: string
+  /** Its view was already on screen, so there's a way back. */
+  fromHere?: boolean
 }
 
 /** The message someone asked to see, until its room shows it. */

@@ -262,6 +262,58 @@ it('puts what a room’s extension adds last, under a heading of its own, and le
   expect(done.mock.calls.flat()).toEqual(['greeted'])
 })
 
+it('shows few of those that Enter leaves out, so that what it takes stays in sight, and the rest when asked', async () => {
+  const many = (of: string, count: number, more: object = {}) => Array.from({length: count}, (_, i) => onMessage(`hello ${of} ${i + 1}`, more))
+  const layers = createLayers(resolveFacetRuntimeSync([
+    keyboardFeature, ...many('gone', 5, {destructive: true}),
+    searchSectionsFacet.of({id: 'found', Component: () => <section><ul><li><a href="#/room/found">Found</a></li></ul></section>}),
+  ]))
+  const guard = createGuard({onlyIn: ROOM, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  let count = 6
+  const bringTheirs = () => layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => Array.from({length: count}, (_, i) =>
+    actions.of({about: 'openRoom', id: `x/${i + 1}`, label: `hello theirs ${i + 1}`, run: () => {}})), 'room', guard, () => {}))
+  bringTheirs()
+  await openOnMessage({layers} as unknown as Extensions)
+  await type('hello')
+  const names = () => [...document.querySelectorAll('.jump-results .jump-to')].map(each => each.querySelector('.room-name')?.textContent ?? each.textContent)
+  const few = ['hello gone 1', 'hello gone 2', 'More that can’t be undone', 'hello theirs 1', 'hello theirs 2', 'More']
+  expect(names()).toEqual(few)
+  for (let i = 0; i < 4; i++) await press('ArrowUp')
+  expect(document.activeElement!.textContent).toBe('More that can’t be undone')
+  await act(async () => (document.activeElement as HTMLElement).click())
+  expect(names()).toEqual(['hello gone 1', 'hello gone 2', 'hello gone 3', 'hello gone 4', 'hello gone 5', ...few.slice(3)])
+  expect(document.activeElement!.textContent, 'the arrows go on from there').toContain('hello gone 3')
+  const tapFocused = (afterMs: number) => act(async () => {
+    const click = Object.defineProperty(real(new MouseEvent('click', {bubbles: true, cancelable: true})), 'timeStamp', {value: performance.now() + afterMs})
+    document.activeElement!.dispatchEvent(click)
+  })
+  await tapFocused(0)
+  expect(done, 'the second half of a double tap was for the button').not.toHaveBeenCalled()
+  const more = [...document.querySelectorAll<HTMLElement>('button.jump-to')].at(-1)!
+  expect(more.textContent).toBe('More')
+  await act(async () => more.click())
+  expect(names()).toHaveLength(11)
+  const seen: (string | null)[] = []
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { seen.push(this.textContent) })
+  document.querySelector('input')!.focus()
+  expect(seen, 'what Enter takes, after going elsewhere').toEqual(['Found'])
+  await type('hell')
+  expect(names()).toEqual(few)
+  document.querySelector('input')!.focus()
+  await press('Enter')
+  expect(location.hash).toBe('#/room/found')
+  count = 3
+  bringTheirs()
+  await openOnMessage({layers} as unknown as Extensions)
+  await type('hello theirs')
+  expect(names(), 'one more takes as much room as the button for it').toEqual(['hello theirs 1', 'hello theirs 2', 'hello theirs 3'])
+  await type('hello gone')
+  await press('ArrowUp')
+  await act(async () => (document.activeElement as HTMLElement).click())
+  await tapFocused(1000)
+  expect(done.mock.calls.flat()).toEqual(['hello gone 3 one'])
+})
+
 it('does nothing of an extension that was switched off meanwhile', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {layers, extensions} = withExtension()
@@ -296,6 +348,7 @@ it('switches off an extension that takes long for all of its actions together', 
   const applies = vi.fn(() => { now += 150; return true })
   layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => Array.from({length: 20}, (_, i) => actions.of({about: 'openRoom', id: `x/${i}`, label: 'Slow', applies, run: () => {}})), 'room', guard, () => {}))
   await openOnMessage({layers} as unknown as Extensions)
+  vi.mocked(performance.now).mockRestore()
   expect(onSlow).toHaveBeenCalledOnce()
   expect(applies.mock.calls.length).toBeLessThan(6)
 })

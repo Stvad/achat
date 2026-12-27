@@ -24,6 +24,8 @@ const NEAR = [['Yesterday', -1], ['Today', 0], ['Tomorrow', 1]] as const
 /** The day in one word, if it's right beside today. */
 export const nearDay = (at: number, now: number) => NEAR.find(([, days]) => onDay(at, 0) === onDay(now, days))?.[0] ?? null
 
+export const dayOf = (at: number) => new Date(at).toDateString()
+
 export const formatTime = (at: number) => format.time.format(at)
 
 /** Heads a day in a conversation. In the interface, use `Day`, which is still right tomorrow. */

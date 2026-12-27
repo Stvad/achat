@@ -1,0 +1,136 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {AppProvider, RoomProvider} from './context'
+import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
+import {MessageList} from './MessageList'
+import {roomHref} from './route'
+import {SECOND_TAP_MS} from './settled'
+import {Shortcuts} from './shortcuts'
+import {focusRow} from './shortcuts/focus'
+import {shellShortcuts} from './shortcuts/shell'
+
+const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
+const all = ['one', 'two'].map(message)
+const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, happenings: () => [], replaced: {before: () => null}, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const run = vi.fn()
+let isLate = false
+let fail: (error: Error) => void
+const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.of({about: 'message', id, label: id, inBar: id[0], run: () => run(id), ...more})
+const runtime = resolveFacetRuntimeSync([
+  shellShortcuts, action('reply', {applies: () => !isLate}), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
+  action('fails', {run: () => new Promise((_, reject) => { fail = reject })}), action('emoji', {before: 'reply', notIn: ['menu']}),
+  messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
+  messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
+])
+
+let page: HTMLElement
+let root: Root
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  location.hash = roomHref('!r')
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r"><section className="conversation"><div className="timeline"><ol><MessageList roomId="!r" messages={all} /></ol></div></section><Shortcuts /></RoomProvider></AppProvider>))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  run.mockClear()
+  vi.unstubAllGlobals()
+})
+let at = 0
+/** `still`: what's under the mouse has moved, and not the mouse. */
+const point = (what: string, {still = false, ...more}: PointerEventInit & {still?: boolean} = {}) =>
+  act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', clientX: still ? at : ++at, ...more})))
+const leave = (id = 'one') => act(async () => void page.querySelector(`[data-id=${id}]`)!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
+const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({textContent}) => textContent)
+
+it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble')
+  expect(inBar()).toEqual(['two', 'e', 'r', 'f', '⋯'])
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
+  expect(run).toHaveBeenCalledWith('reply')
+})
+
+it('says why something didn’t work, also once the mouse has gone', async () => {
+  await point('[data-id=one] .bubble')
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=fails]')!.click())
+  await leave()
+  expect(page.querySelector('[role=alert]'), 'not yet').toBeNull()
+  await act(async () => fail(new Error('Not now.')))
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('Not now.')
+})
+
+it('comes only when a hand moves the mouse there, or a double click could be for two messages', async () => {
+  await point('[data-id=one] .bubble')
+  await point('[data-id=one] .message-bar button')
+  expect(inBar()[0], 'it stays while the mouse is on it').toBe('one')
+  await leave()
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble', {still: true})
+  expect(inBar()).toEqual([])
+  await point('.timeline')
+  await point('[data-id=two] .bubble', {still: true})
+  expect(inBar(), 'it came to rest somewhere else').toEqual([])
+  await point('[data-id=two] .bubble')
+  expect(inBar()[0]).toBe('two')
+})
+
+it('doesn’t come up while a hand trembles between two clicks', async () => {
+  const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', clientX: at})))
+  await point('.timeline')
+  await click()
+  await point('[data-id=two] .bubble')
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble', {clientX: at += 20})
+  expect(inBar()[0], 'on its way elsewhere').toBe('two')
+  await leave('two')
+  await click()
+  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)) // a timer can be a little early
+  await point('[data-id=two] .bubble')
+  expect(inBar()[0], 'later').toBe('two')
+})
+
+it('isn’t for a finger, nor while text is being selected, nor over the name and what else is around the message', async () => {
+  await point('[data-id=one] .bubble', {pointerType: 'touch'})
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .bubble', {buttons: 1})
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .reaction')
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .sender')
+  expect(inBar()).toEqual([])
+  await point('[data-id=one]')
+  expect(inBar()[0], 'beside it is fine').toBe('one')
+  await point('[data-id=one] .reaction')
+  expect(inBar()).toEqual([])
+})
+
+it.each([['with', true], ['without', false]])('leaves Enter for the menu of a message, %s the bar', async (_, isPointedAt) => {
+  if (isPointedAt) await point('[data-id=one] .bubble')
+  focusRow(page.querySelector<HTMLElement>('[data-id=one]')!)
+  const enter = Object.defineProperty(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}), 'isTrusted', {value: true})
+  await act(async () => void document.activeElement!.dispatchEvent(enter))
+  expect(page.querySelector('dialog')?.getAttribute('aria-label')).toBe('Message options')
+})
+
+it('leaves the focus where someone was typing', async () => {
+  await point('[data-id=one] .bubble')
+  const press = new MouseEvent('mousedown', {bubbles: true, cancelable: true})
+  page.querySelector('[aria-label=reply]')!.dispatchEvent(press)
+  expect(press.defaultPrevented).toBe(true)
+})
+
+it('does nothing that isn’t possible any more', async () => {
+  await point('[data-id=one] .bubble')
+  isLate = true
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
+  isLate = false
+  expect(run).not.toHaveBeenCalled()
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
+})
