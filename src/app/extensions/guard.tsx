@@ -10,9 +10,11 @@ class SaidAlready extends ExtensionError {}
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
-/** False while something goes on that code made happen, such as with `button.click()`. The browser knows. Without an event
- *  going on, achat itself is what calls, some time after a tap. */
-const isRealEvent = () => window.event?.isTrusted !== false
+/** What a person does on purpose. Moving the mouse or getting the focus isn't that. */
+const TAPS = ['click', 'dblclick', 'contextmenu', 'keydown', 'keyup', 'keypress', 'paste', 'drop', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend']
+/** False while something goes on that code made happen, such as with `button.click()`. The browser knows. */
+const isReal = () => window.event?.isTrusted !== false
+const isTap = () => window.event !== undefined && isReal() && TAPS.includes(window.event.type)
 /** True while an extension by itself calls what it changed. That can be another one's, which would take the call for achat's. */
 let isByCode = false
 const byCode = <Answer,>(is: boolean, act: () => Answer): Answer => {
@@ -32,17 +34,31 @@ const CHECKED: Readonly<Record<string, Check<unknown>>> = {compose: composerMode
 const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
 const SLOW_TIMES = 2
+/** So long after a tap it can still begin to send something. Otherwise one that never ends would be a tap for good. */
+const TAP_MS = 60_000
+/** What comes within this counts as at once. */
+const AT_ONCE_MS = 1000
 
 /** How long each extension has taken so far, while several questions count as one. */
 let together: Map<object, number> | null = null
 /** For many questions at once, such as whether each action applies: one after the other, quick answers add up, too. */
-export const askTogether = <Answer,>(ask: () => Answer): Answer => {
+export const askTogether = <Answer,>(ask: () => Answer, times = new Map<object, number>()): Answer => {
   const before = together
-  together ??= new Map()
+  together ??= times
   try {
     return ask()
   } finally {
     together = before
+  }
+}
+
+/** The same for what comes by itself, many at once or none for long, such as new messages. */
+export const createTogether = () => {
+  let [began, times] = [-Infinity, new Map<object, number>()]
+  return <Answer,>(ask: () => Answer): Answer => {
+    const now = performance.now()
+    if (now - began > AT_ONCE_MS) [began, times] = [now, new Map()]
+    return askTogether(ask, times)
   }
 }
 
@@ -93,8 +109,14 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   let slow = 0
   let isInside = false
   let isAsked = false
-  /** How many things that the person asked for are still going on. */
-  let acting = 0
+  /** What the person asked for and is still going on, by when they did. */
+  const taps = new Set<{at: number}>()
+  const beginTap = () => {
+    const tap = {at: performance.now()}
+    taps.add(tap)
+    return () => void taps.delete(tap)
+  }
+  const isActing = () => [...taps].some(({at}) => performance.now() - at < TAP_MS)
   /** What it sent because of that. The person should hear when it fails, also if the extension doesn't wait for it. */
   let sending: Promise<unknown>[] = []
   /** Whose code runs, and how long the extension's has. What it calls of achat's, or of another one's, is not its fault, unless
@@ -122,18 +144,18 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   /** What it was called with, by what it really got. */
   const wholes = new WeakMap<object, unknown>()
   const limitedChats = new WeakMap<object, object>()
-  /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
+  /** Lets it begin to send only while something goes on that the person asked for, and not for long. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
   const pass: Pass = send => {
     if (!isOn()) throw new ExtensionError('This extension is off.')
-    if (acting > 0) {
+    if (isActing()) {
       const sent = send()
       sending.push(sent)
       sent.catch(() => {}) // or the browser would complain, too
       return sent
     }
     tell('It tried to send or change something by itself. That works only when you tap or press something.')
-    throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
+    throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done, and within a minute. Not in onSubmit, onChange or onInput, which code can cause, too.')
   }
   const here = (chat: ChatApi) => (onlyIn === null ? chat : typeof onlyIn === 'string' ? onlyRoom(chat, onlyIn) : onlyRooms(chat, onlyIn))
   const saying = <Answer,>(act: () => Answer): Answer => {
@@ -211,12 +233,10 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       }
     },
     act: async (act, asked) => {
-      const byPerson = asked && !isByCode && isRealEvent()
+      const byPerson = asked && !isByCode && isReal() // without an event, achat calls it, some time after a tap
       const sent: Promise<unknown>[] = []
-      if (byPerson) {
-        acting++
-        sending = sent
-      }
+      const endTap = byPerson ? beginTap() : () => {}
+      if (byPerson) sending = sent
       try {
         const done = await run(act)
         await Promise.all(sent)
@@ -226,7 +246,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         console.warn('An extension couldn’t do that', error)
         throw new SaidAlready(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
       } finally {
-        if (byPerson) acting--
+        endTap()
       }
     },
     component: <Props extends object>(Component: ComponentType<Props>) => {
@@ -242,12 +262,12 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         return createElement(value as ComponentType<object>, props)
       }]
       if (typeof value !== 'function') return [part, value]
-      const theirs = (chat: ChatApi) => (acting > 0 ? takeOff(chat, pass) : byTap(takeOff(chat, pass)))
+      const theirs = (chat: ChatApi) => (isActing() ? takeOff(chat, pass) : byTap(takeOff(chat, pass)))
       return [part, (...given: unknown[]) => {
         checkRooms(given)
         const isAgain = called.has(value)
         called.add(value)
-        return running(isAgain, () => byCode(acting === 0, () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), theirs))))
+        return running(isAgain, () => byCode(!isActing(), () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), theirs))))
       }]
     })) as typeof original,
   }
@@ -255,17 +275,17 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     ...guard,
     isAsked: () => isAsked,
     handle: act => {
-      if (!isRealEvent()) return run(act)
-      acting++
+      if (!isTap()) return run(act) // its own code can call it, too
+      const endTap = beginTap()
       sending = []
       let goesOn = false
       try {
         const doing = run(act)
         if (!(doing instanceof Promise)) return doing
         goesOn = true
-        return doing.finally(() => acting--)
+        return doing.finally(endTap)
       } finally {
-        if (!goesOn) acting--
+        if (!goesOn) endTap()
       }
     },
     effect: act => {
