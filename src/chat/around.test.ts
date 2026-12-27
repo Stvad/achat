@@ -145,6 +145,15 @@ describe('an older place', () => {
     expect(bodies(there)).toEqual(['2', 'better'])
   })
 
+  it('knows who came there, and after which message', async () => {
+    const came = item('came', {row: 'event', content: {kind: 'membership', user_id: '@bea:x', change: 'joined', display_name: 'Bea', reason: null}, sender: '@bea:x'} as never)
+    const {chat} = setUp({$2: () => [item('1'), item('2'), came, item('3')]})
+    await chat.history.find(ROOM, '$2')
+    const there = chat.around.in(ROOM, '$2')
+    expect(there.happenings(ROOM)).toMatchObject([{kind: 'joined', after: there.messages(ROOM)[1].id}])
+    expect(chat.happenings(ROOM)).toEqual([])
+  })
+
   it('knows the threads begun there, also from what the server said of them', async () => {
     const reply = item('reply', {thread_root: '$2', timestamp: 90})
     const {chat} = setUp({$2: () => [item('1'), item('2', {thread_summary: {num_replies: 4, latest_timestamp: 50}})]}, {usual: [item('new'), reply]})

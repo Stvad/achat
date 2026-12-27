@@ -399,3 +399,17 @@ it('there’s no way back but to the newest from a link or a search result', asy
   await at('$2')
   expect([wayBack(), toNewest()?.hidden]).toEqual([null, false])
 })
+
+it('shows the newest message there when only that came meanwhile, and there’s nothing left to tell of it', async () => {
+  const {topOf} = layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await scrollTo(2500)
+  await act(() => jump(ROOM, '$2'))
+  await at('$2')
+  await change(() => { newest = lines(100, 161) })
+  goesBack()
+  await act(async () => wayBack()!.click())
+  await act(async () => {})
+  expect([isOld(), topOf('$160'), toNewest()]).toEqual([false, 450, null])
+})
