@@ -466,13 +466,12 @@ describe('a change whose branch is older than a change to a workflow', () => {
 
 it('merges nothing by itself when the main branch moves in the last moment, and looks again', async () => {
   world = createWorld({ownerSkipsApproval: true})
-  await world.write(OWNER, '@Claude show the weekday').catch(() => {})
   let hasMoved = false
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const response = await world.fakeFetch(url, init)
     if (!hasMoved && init?.method === 'DELETE') {
       hasMoved = true
-      Object.assign(world, {main: 'main-1', files: WORKFLOW})
+      Object.assign(world, {main: 'main-1', files: SERVER})
     }
     return response
   })
@@ -480,7 +479,7 @@ it('merges nothing by itself when the main branch moves in the last moment, and 
   await ready()
   expect(hasMoved).toBe(true)
   expect(world.titles).toEqual([])
-  expect(world.last().body).toContain('because it changes how checks and deploys run')
+  expect(world.last().body).toContain('because it changes the tools that test, build and deploy')
 })
 
 describe('what Claude says about it', () => {
