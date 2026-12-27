@@ -35,8 +35,10 @@ export const createVerifyPerson = (
   let hasKeys: boolean | null = null
   /** Requests from others that nobody answered yet, by who sent them. */
   const askers = new Map<string, string>()
-  /** Requests from others that this device knew of. */
+  /** Requests that this device knew of, from others and its own. News can come late or twice, also of one that was
+   *  declined, or that is over. */
   const heard = new Set<string>()
+  const keyOf = (personId: string, id: string) => `${personId} ${id}`
   /** When one of their devices calls off a request of ours, their others don't hear it. The request stays open to
    *  them, and they would call off the next one. They do hear it from here. */
   const closeForAll = ({userId: personId, roomId, id, sending}: WithPerson) => {
@@ -70,6 +72,7 @@ export const createVerifyPerson = (
         throw new Error(CANT_ASK, {cause: error})
       })
       const id = await mine.sending
+      heard.add(keyOf(personId, id))
       if (mine === flows.current) mine.id ??= id
     } catch (error) {
       if (mine !== flows.current) return
@@ -80,14 +83,13 @@ export const createVerifyPerson = (
     }
   }
   const hearRequest = (personId: string, id: string, {initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
+    if (heard.has(keyOf(personId, id))) return
+    heard.add(keyOf(personId, id))
     const mine = flows.current?.userId === personId ? flows.current : null
     if (initiated_by_us) {
       if (mine?.sending) mine.id ??= id // before that, it's one that was left
       return
     }
-    // News can come late or twice, also of one that was declined, or that is over.
-    if (heard.has(`${personId} ${id}`)) return
-    heard.add(`${personId} ${id}`)
     // While nothing of ours is open yet, theirs does as well.
     if (mine?.now.step === 'waiting' && mine.begins && !mine.id && !mine.sending) return accept(personId, id)
     askers.set(personId, id)
