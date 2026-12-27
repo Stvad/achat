@@ -68,7 +68,7 @@ const quoteOf = async (events: Record<string, {source: unknown; encrypted: boole
     members: {list: async () => []},
   })
   const {api, quoteIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
-  await api.load({roomId: '!r:x', replyTo: {id: '$q'}} as never)
+  await api.load({roomId: '!r:x', replyTo: {id: '$q'}, linked: []} as never)
   return quoteIn('!r:x', item('a', {in_reply_to: {event_id: '$q'}}), new Map())
 }
 const VERIFIED = {level: null, how: {encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}}
