@@ -3,6 +3,9 @@
 /** What can't be seen, or changes the order or look of what's around it. Line ends, tabs and spaces do what they seem to. */
 export const UNSEEN = /(?![\n\t ]|\r\n)[\p{C}\p{M}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}]/gu
 
+/** For a character that can't be seen. */
+export const nameOf = (character: string): string => `U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`
+
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/

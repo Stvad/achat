@@ -157,6 +157,14 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
 const KEPT = 'achat-room-names-v1'
 const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications()}))
 
+/** Of `NotificationLook`, what the service worker goes by. */
+export interface KnownLook {
+  show?: 'name' | 'nothing'
+  silent?: boolean
+  title?: string
+}
+/** From the least on, as in public/sw.js. */
+const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
   id: string
@@ -164,16 +172,42 @@ export interface KnownRoom {
   /** The other person in a direct chat. */
   personId: string | null
   encrypted: boolean | null
+  /** How one's own extensions want it (notificationLooks.ts). */
+  look: KnownLook | null
+  /** The same by extension, for the next time. */
+  looks: object
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
  *  to this one comes back. */
 export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
-export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
-  const cache = await openKept()
-  await rememberShown(cache)
-  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, person: personId, encrypted}]))))
+let turn: Promise<unknown> = Promise.resolve()
+/** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
+export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
+  const mine = turn.then(async () => {
+    const cache = await opened
+    await rememberShown(cache)
+    const rooms = await make(async () => {
+      const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
+      return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
+    })
+    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks}) =>
+      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks})}]))))
+    return rooms
+  })
+  opened.catch(() => {})
+  turn = mine.catch(() => {})
+  return mine
+}
+
+/** Takes down those that say more of a room than its `look` wants by now. */
+export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' | 'look'>[]): Promise<void> => {
+  const most = new Map(rooms.flatMap(({id, look}) => (look?.show ? [[id, SAYS.indexOf(look.show)]] : [])))
+  if (most.size) await closeNotifications((tag, data) => {
+    const {roomId, show} = (data ?? {}) as {roomId?: string; show?: unknown}
+    return isAboutMessages(tag) && SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
+  })
 }
 
 /** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */

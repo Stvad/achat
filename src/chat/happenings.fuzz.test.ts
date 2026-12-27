@@ -25,7 +25,7 @@ const state = fc.record({
 })
 const event = fc.record({
   sender: fc.option(person, {freq: 9}), sender_name: name, sender_name_ambiguous: fc.boolean(), timestamp: fc.maxSafeNat(),
-  content: fc.oneof(membership, state, fc.constant({kind: 'message', body: 'hi'})),
+  content: fc.oneof(membership, state, fc.constant({kind: 'call_invite'}), fc.constant({kind: 'message', body: 'hi'})),
 }).map(over => ({...over, row: over.content.kind === 'message' ? 'message' : 'event'}))
 const events = fc.array(event, {maxLength: 15}).map(all => all.map((over, i) => item(`${i}`, over)))
 const messagesOf = (items: readonly TimelineItemView[]) => new Set(items.filter(({content}) => content.kind === 'message').map(({id}) => id))
