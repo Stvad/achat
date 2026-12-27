@@ -38,6 +38,10 @@ const setUp = () => {
     world.loss = null
   }
   const isEngine = path => path.endsWith('.wasm')
+  /** Files that were here and whole when the server answered, and were written all the same. */
+  const writtenOver = []
+  const [storedAt, answeredAt] = [new Map(), new Map()]
+  let count = 0
   let isFreeing = false
   /** Chromium gives the room of a deleted file back only once nobody holds an answer with it that hasn't been read. */
   const handedOut = []
@@ -55,6 +59,10 @@ const setUp = () => {
       const isAnother = path => isEngine(path) && path !== pathOf(request)
       const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && (isFreeing || [...stored.keys()].some(isAnother) || handedOut.some(({path, answer}) => isAnother(path) && !stored.has(path) && !answer.bodyUsed))
       if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
+      // Somebody may be reading it, and that ends WebKit's process for the storage. Two downloads at once may still do it.
+      const isLate = storedAt.get(pathOf(request)) < answeredAt.get(pathOf(request))
+      if (isLate && await stored.get(pathOf(request))?.clone().text().catch(() => '')) writtenOver.push(pathOf(request))
+      storedAt.set(pathOf(request), ++count)
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
@@ -84,6 +92,7 @@ const setUp = () => {
     if (world.isWifiPage) return new Response('Welcome', {headers: {'content-type': 'text/html'}})
     if (world.hasTrouble) return new Response('sorry', {status: 503})
     const path = pathOf(request)
+    if (path.startsWith('/assets/')) answeredAt.set(path, ++count)
     if (fate === 'in pieces') return new Response(new ReadableStream({start: body => { world.send = piece => (piece ? body.enqueue(new TextEncoder().encode(piece)) : body.close()) }}), {headers: {'content-type': 'application/wasm'}})
     const inTwo = (text, then) => new ReadableStream({start: body => {
       body.enqueue(new TextEncoder().encode(text.slice(0, 5)))
@@ -144,6 +153,7 @@ const setUp = () => {
   /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together.
    *  With `stopsAfter`, the browser stops the worker after so many of the questions that it asks once achat runs. */
   const open = async ({stopsAfter} = {}) => {
+    expect(writtenOver, 'written although it was here').toEqual([])
     world.now += 5000 // it takes a while to close it and come back
     try {
       const [, version, engine] = /^page (\d+) (\d+)/.exec(await ask('/', 'navigate')) ?? []
