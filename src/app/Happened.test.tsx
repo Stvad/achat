@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Happening, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Happening, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {happeningsFeature} from '@/features/happenings'
 import {AppProvider} from './context'
@@ -35,7 +35,7 @@ const rows = () => [...document.querySelectorAll('ol > li')].map(row => {
   return row.classList.contains('message') ? `${row.querySelector('.sender') ? 'Bea: ' : ''}${row.querySelector('.text')!.textContent}` : row.textContent
 })
 const show = async (messages: Message[], happenings: Happening[], {rest = [] as Message[], unreadFrom = null as string | null, more = [] as Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({personId: null}), happenings: () => happenings, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+  const chat = standIn({room: () => ({personId: null}), happenings: () => happenings, identities: {others: () => null}})
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([happeningsFeature, more])}><MessageList roomId="!a:x" messages={messages} rest={rest} unreadFrom={unreadFrom} /></AppProvider>))
   return rows()
 }

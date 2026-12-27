@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useSheets, useShownRooms} from '../context'
@@ -22,12 +22,11 @@ import {shellShortcuts} from './shell'
 
 const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
-const chat = {
-  subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
+const chat = standIn({
   rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat}, around: {here: null, in: (): ChatApi => chat},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
-} as unknown as ChatApi
-const threadChat = {...chat, threads: {here: '$t'}} as unknown as ChatApi
+})
+const threadChat = standIn({...chat, threads: {here: '$t'}})
 let ready: PromiseWithResolvers<void>
 const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([

@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {fuzz} from '@/fuzz.testing'
 import {Composer} from './Composer'
@@ -46,7 +46,7 @@ fuzz('takes every name that was written whole, once and in its place, unless som
     const text = NAMES[name]
     return text ? [{id: name, label: name, text, atOnce: true}] : []
   }})
-  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
+  const chat = standIn()
   try {
     await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([names])}><Composer roomId="a" /></AppProvider>))
     const box = page.querySelector('textarea')!

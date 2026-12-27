@@ -2,8 +2,8 @@ import fc from 'fast-check'
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {createAnswers, createCatcher, fuzz, mostly, share} from '@/fuzz.testing'
@@ -95,7 +95,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       rows().forEach((row, i) => { if ((i + .5) * HEIGHT >= top && (i + .5) * HEIGHT <= top + VIEW) seen.add(numberOf(row)) })
     }
     const missed = (upTo: number) => said.flatMap(({highlighted}, n) => (highlighted && n <= upTo && isNew(n) && !seen.has(n) ? [n] : []))
-    const chat = {
+    const chat = standIn({
       subscribe: (listener: () => void) => {
         listeners.add(listener)
         return () => listeners.delete(listener)
@@ -133,9 +133,9 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
           ;[read, marked] = [Math.max(read, last), null]
         },
       },
-      around: {here: null}, threads: {here: null, of: async () => null},
-      happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
-    } as unknown as ChatApi
+      threads: {here: null, of: async () => null},
+      happenings: () => [], identities: {others: () => null}, replaced: {before: () => null},
+    })
 
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * HEIGHT)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)

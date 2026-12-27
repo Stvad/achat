@@ -5,12 +5,11 @@ import {ActionSheet} from '@/app/ActionSheet'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
 import {Sheet} from '@/app/Sheet'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import type {Extensions} from '@/app/extensions/running'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import {bring, type Extension} from '@/app/extensions/offer'
-import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {changeThisFeature} from './index'
 import {pointing} from './pointing'
@@ -41,7 +40,7 @@ const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRun
   const layers = createLayers(runtime)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   if (own) layers.set('own', {kind: 'person', rooms: null}, bring(own, 'person', guard, () => {}))
-  const chat = {subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [], room: (id: string) => (id === CLAUDES ? {id, name: 'Requests', encrypted: false} : null), people: {me: '@me:x'}, drafts: createDevice().reopen(), sendText: sent} as unknown as ChatApi
+  const chat = standIn({rooms: () => [], room: (id: string) => (id === CLAUDES ? {id, name: 'Requests', encrypted: false} : null), people: {me: '@me:x'}, sendText: sent})
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{layers} as Extensions}>{children}<Overlay /></AppProvider>))
 }
 const ALL = ['pointerdown', 'touchstart', 'pointerup', 'touchend', 'mousedown', 'mouseup', 'contextmenu', 'click']

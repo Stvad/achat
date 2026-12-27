@@ -1,7 +1,8 @@
 import fc from 'fast-check'
 import {expect} from 'vitest'
 import {composersOf} from '@/app/context'
-import type {ChatApi, Mention, Message, OutgoingAttachment} from '@/chat/api'
+import type {Mention, Message, OutgoingAttachment} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import type {Drafts} from '@/chat/drafts'
 import {createDevice} from '@/chat/drafts.testing'
 import {createAnswers, fuzz} from '@/fuzz.testing'
@@ -33,7 +34,7 @@ fuzz('never loses a word on its way to a caption and back', 200, fc.asyncPropert
       ...files, keep: async (...given) => isOpen && files.keep(...given), drop: async (...given) => { if (isOpen) await files.drop(...given) },
     }}
     const send = (_: string, {caption, mentions}: OutgoingAttachment) => answers.later(() => see(caption ?? '', mentions))
-    const chat = {attachments: {refusal: async () => null, location: {look: async () => 'none' as const}, send}, drafts} as unknown as ChatApi
+    const chat = standIn({attachments: {refusal: async () => null, location: {look: async () => 'none' as const, isKept: async () => false}, send}, drafts})
     return {chat, answers, composers: composersOf(chat), staging: stagingOf(chat), close: () => { isOpen = false }}
   }
   let app = open()

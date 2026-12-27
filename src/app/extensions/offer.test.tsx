@@ -2,7 +2,7 @@ import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message, RoomExtension, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {actionsAbout, labelOf} from '../actions'
@@ -21,13 +21,12 @@ const sent = vi.fn(async (..._: unknown[]) => {}) // eslint-disable-line @typesc
 const listeners = new Set<() => void>()
 let version = 0
 let said: string[] = []
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
   version: () => version, sendText: sent, messages: (roomId: string) => (roomId === ROOM ? said.map(body => ({body})) : [{body: 'private'}]),
-  rooms: () => [], room: () => null, ready: () => true, media: async () => new Blob(),
+  rooms: () => [], room: () => null, media: async () => new Blob(),
   reactions: {canReact: () => true, toggle: async () => {}}, people: {me: '@me:x', inRoom: async () => [], watch: () => () => {}},
-  drafts: createDevice().reopen(),
-} as unknown as ChatApi
+})
 
 let root: Root
 let page: HTMLElement

@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Person} from '@/chat/api'
+import type {Person} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {PersonSearch} from './PersonSearch'
 
@@ -15,14 +16,13 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   answers = new Map()
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, ready: () => true,
+  const chat = standIn({
     people: {
       known: async () => [person('ann')], met: () => new Promise<Person[]>(resolve => { meet = resolve }),
       find: (text: string) => new Promise<Person[]>(resolve => answers.set(text, resolve)),
     },
     joining: {addressIn: () => null},
-  } as unknown as ChatApi
+  })
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><PersonSearch onPick={() => {}} /></AppProvider>))

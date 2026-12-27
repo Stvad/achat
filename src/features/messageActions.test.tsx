@@ -4,16 +4,17 @@ import {createRoot} from 'react-dom/client'
 import {expect, it} from 'vitest'
 import {AppProvider, useSheets} from '@/app/context'
 import {overlaysFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageActionsFeature} from './messageActions'
 
 it('says when the server wouldn’t delete a message, and in which chat if that’s another one', async () => {
   const listeners = new Set<(message: Message) => void>()
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({name: 'Garden'}), changes: {onDeleteRefused: (listener: (message: Message) => void) => {
+  const chat = standIn({room: () => ({name: 'Garden'}), changes: {onDeleteRefused: (listener: (message: Message) => void) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)
-  }}} as unknown as ChatApi
+  }}})
   const runtime = resolveFacetRuntimeSync([messageActionsFeature])
   const said: string[] = []
   const Hear = () => {
