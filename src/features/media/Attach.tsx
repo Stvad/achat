@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} f
 import {useAnswering, useChat} from '@/app/context'
 import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
+import {useSettled} from '@/app/settled'
 import {formatSize} from '../format'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
@@ -93,6 +94,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const sendButton = useRef<HTMLButtonElement>(null)
   const captionBox = useRef<HTMLTextAreaElement>(null)
   const open = items.length > 0
+  const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
     if (!open) dialog.current?.close()
     // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
@@ -165,7 +167,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
-        <ul>
+        <ul {...settled}>
           {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />

@@ -14,7 +14,7 @@ const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editAnswered => send({editAnswered})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
+self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editNews => send({editNews})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {

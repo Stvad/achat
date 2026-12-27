@@ -169,7 +169,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
-  const edits = createNewestEdits(core)
+  const drafts = createDrafts(session.userId)
+  const edits = createNewestEdits(core, drafts)
+  const changes = createChanges(core, edits)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -195,7 +197,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const messages = assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? []}} : []
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], isChanging: edits.isWaiting(eventId)}} : []
     }))
     shown.set(place, {encrypted, messages})
     return messages
@@ -227,12 +229,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
     places: createPlaces(core),
-    drafts: createDrafts(session.userId),
+    drafts,
     replies: replies.api,
-    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item)}),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits}),
     reactions: createReactions(core),
     reminders: createReminders(core),
-    changes: createChanges(core, edits),
+    changes,
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),

@@ -31,6 +31,7 @@ import {RecoveryScreen} from './recovery/RecoveryScreen'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
 import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
+import {Settled} from './settled'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
@@ -142,10 +143,12 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
-            {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-            {screen !== RECOVERY && <RecoveryBanner me={me} />}
-            <OldVersionBanner engine={engine} userId={session.user_id} />
-            <Contributions items={runtime.read(noticesFacet)} props={{}} />
+            <Settled>
+              {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
+              {screen !== RECOVERY && <RecoveryBanner me={me} />}
+              <OldVersionBanner engine={engine} userId={session.user_id} />
+              <Contributions items={runtime.read(noticesFacet)} props={{}} />
+            </Settled>
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
