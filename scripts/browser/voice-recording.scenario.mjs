@@ -127,6 +127,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
 
   const letAnotherGo = await recordHeld()
   await own.getByRole('button', {name: 'Play'}).click()
+  await own.locator('.play[data-state=playing]').waitFor() // before that, pausing calls it off
   await own.getByRole('button', {name: 'Pause'}).click()
   await leaveRoom()
   letAnotherGo()
