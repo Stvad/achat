@@ -57,7 +57,9 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('it to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[rootId]?.['m.read'] ?? {}))
   await toList()
   await until('the count to go', async () => !(await badge(/Secret plans/).count()))
-  const {event_id: firstId} = await sendInThread(bob, roomId, rootId, 'I bring the salad')
+  // WebKit keeps what earlier runs had stored outside of the profile, and the search finds that too.
+  const ofThisRun = `nr${Date.now()}`
+  const {event_id: firstId} = await sendInThread(bob, roomId, rootId, `I bring the salad ${ofThisRun}`)
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
   await openRoom(page, /Secret plans/)
   const start = rowIn(room, 'who brings what?').getByRole('link', {name: /repl(y|ies)/})
@@ -195,11 +197,16 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await page.evaluate(() => { location.hash = '#/' })
   step('so does a reply to something from long ago')
 
+  const markAsRead = async () => {
+    const menu = await pressLong(page, page.getByRole('link', {name: /Long read/}))
+    await menu.getByRole('button', {name: 'Mark as read'}).click()
+    await until('nothing to be new', async () => !(await badge(/Long read/).count()))
+  }
+  // The room itself has unread messages. Their badge would be taken for that of the reply, and what comes after a press stays new.
+  await markAsRead()
   await sendInThread(bob, longRoom, farId, 'and another')
   await badge(/Long read/).waitFor()
-  const readAll = await pressLong(page, page.getByRole('link', {name: /Long read/}))
-  await readAll.getByRole('button', {name: 'Mark as read'}).click()
-  await until('nothing to be new', async () => !(await badge(/Long read/).count()))
+  await markAsRead()
   const {event_id: elsewhereId} = await sendInThread(bob, longRoom, farId, 'read on the other device')
   await badge(/Long read/).waitFor()
   await showing([`${longRoom} ${farId}`])
@@ -237,7 +244,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await thread.waitFor({state: 'detached'})
   await onScreen(rowIn(room, 'said in the room'))
   await toList()
-  await page.getByLabel('Search', {exact: true}).fill('salad')
+  await page.getByLabel('Search', {exact: true}).fill(ofThisRun)
   await page.getByRole('region', {name: 'Messages'}).getByRole('link', {name: /salad/}).click()
   await onScreen(rowIn(thread, 'I bring the salad'))
   step('links, notifications, quotes and search results lead to the thread or the room, wherever the message is')
