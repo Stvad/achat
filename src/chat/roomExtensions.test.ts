@@ -182,7 +182,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', addedBy: null, mayStillChange: true, trustIssue: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, addedBy: null, mayStillChange: true, trustIssue: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
 })
 

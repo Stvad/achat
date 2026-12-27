@@ -9,15 +9,13 @@ import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from 
 import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
-import {offer} from './offer'
+import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Offer} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
 import {useOrder} from './useOrder'
 
 export const SCREEN = 'extensions'
-/** Of a room, for those that it carries. */
-export const PANEL = 'extensions'
 const MOST_OF_NAME = 60
 /** Where code waits that isn't added yet. */
 const [PART, PLACE] = ['extension', 'own']
@@ -85,13 +83,11 @@ const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined;
 
 const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
-  const chat = useWholeChat()
   const [offering, setOffering] = useState(false)
   const [sending, setSending] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
-  const {nameOf} = useRoomNames()
   const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRun(id)})
   const isNew = state.kind === 'new'
   const isOn = !OFF.includes(state.kind)
@@ -124,16 +120,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
       {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
-      {offering && <Sheet label="Offer it to a conversation" wide onClose={() => setOffering(false)}>{close => (
-        <RoomPicker onPick={roomId => {
-          close()
-          void attempt(async () => {
-            const source = await own.code(hash)
-            if (source === null) throw new Error(NO_CODE)
-            await offer(chat, {id: roomId, name: nameOf(roomId)}, {name, source}, question => confirm(question))
-          })
-        }} />
-      )}</Sheet>}
+      {offering && <Offer name={name} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
     </section>
   )
 }
@@ -225,6 +212,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const isUnverified = useIsUnverified(from)
   const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
   const before = own.list().find(({id}) => id === replacing)
+  const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
@@ -240,7 +228,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
-      {before?.from && whose && before.from.id !== whose.id && <p className="error"><b>This new version is from somebody else.</b> The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></p>}
+      {before && isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {before.from ? <>The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
       <Whose from={whose} />
       {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}

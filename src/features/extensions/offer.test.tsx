@@ -1,0 +1,72 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {startTapping} from '@/app/settled.testing'
+import type {ChatApi, RoomExtension, RoomSummary} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {Offer} from './Offer'
+
+const CODE = '/** @name Quiet */\nexport default () => []'
+let page: HTMLElement
+let root: Root
+let clock: ReturnType<typeof startTapping>
+/** What the server says the conversation has, once it answers. */
+let answer: (all: readonly RoomExtension[]) => void
+const put = vi.fn(async () => {})
+const closed = vi.fn()
+const rooms = [{id: '!a:x', name: 'Lunch', encrypted: true, lastActivity: 1, unread: 0, preview: '', picture: null}] as unknown as RoomSummary[]
+const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent?.includes(name))!
+const press = async (name: string) => {
+  await clock.pass(1000)
+  await clock.tap(button(name))
+}
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.clearAllMocks()
+  clock = startTapping()
+  let known: Promise<readonly RoomExtension[]> | undefined
+  const chat = {
+    subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, room: () => rooms[0], roomSettings: {allowed: async () => ({change: true})},
+    roomExtensions: {
+      current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
+      load: async (_: string, {id}: RoomExtension) => {
+        if (id === 'lost') throw new Error('Its code can’t be read.')
+        return {source: `${CODE}\n// older`, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
+      },
+    },
+  } as unknown as ChatApi
+  page = document.body.appendChild(document.createElement('main'))
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Offer name="Quiet" load={async () => CODE} onClose={closed} /></AppProvider>))
+  await press('Lunch')
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  location.hash = ''
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('says whose one it takes the place of before anything is sent, and leads there afterwards', async () => {
+  expect(page.textContent).toContain('Looking at what this conversation has…')
+  expect(button('Offer it').disabled).toBe(true)
+  await act(async () => answer([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]))
+  expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
+  expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
+  expect(page.querySelector('pre')!.textContent).toBe(CODE)
+  expect(put).not.toHaveBeenCalled()
+  await press('Offer it')
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q']])
+  expect(closed).toHaveBeenCalledOnce()
+  expect(decodeURIComponent(location.hash)).toContain('!a:x')
+})
+
+it('sends nothing once it’s closed, whatever comes then', async () => {
+  await act(async () => root.render(null))
+  await act(async () => answer([]))
+  expect(put).not.toHaveBeenCalled()
+  expect(location.hash).toBe('')
+})
