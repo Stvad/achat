@@ -30,6 +30,10 @@ export const settingsHref = screenHref(SETTINGS)
 export const VERIFY_PERSON = 'verify'
 export const verifyHref = (personId: string) => screenHref(VERIFY_PERSON, personId)
 
+/** Who somebody in a room is, and what can be done about them. A panel, over a thread too. */
+export const PERSON = 'person'
+export const personHref = (roomId: string, personId: string, threadId: string | null) => panelHref(roomId, PERSON, personId, threadId)
+
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
