@@ -299,7 +299,8 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     if (why || isObjected) found.proposal = await end(desk, run, proposal, why || 'something was written here since')
     const device = signature && !why && !isObjected ? signature.device : null
     if (device !== null && state === 'passed') {
-      // Another look may have ended it while this one read the room.
+      // The homeserver answers when it likes, and meanwhile anything can have happened. `merge` looks at the rest.
+      if (await github.mainCommit() !== changes!.main || !await approvalOf(proposals, proposal, now)) throw new Error('Something changed while this one read the room')
       if (!await proposals.moveOffer(proposal, proposal.reported)) throw new Error('Another look was faster')
       if (!await merge(desk, found, pull, device)) return
       // As in `answer`.

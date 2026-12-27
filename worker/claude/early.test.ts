@@ -553,6 +553,29 @@ describe('an early approval that ended stays ended', () => {
     expect(world.shown(id)).toContain('no longer counts')
   })
 
+  // Whoever runs the homeserver can hold its answer for as long as a request may take.
+  it.each<[string, () => void]>([
+    ['the device is removed', () => void world.rows('DELETE FROM merge_passkeys RETURNING id')],
+    ['the main branch moves, so that merging does something else', () => Object.assign(world, {main: 'main-1', files: [{filename: 'worker/index.ts', additions: 1, deletions: 0}]})],
+  ])('also when %s while we read the room', async (_, happens) => {
+    await approved()
+    world.checks = 'success'
+    during(url => url.includes('/messages?'), async () => happens())
+    await look()
+    expect([world.merges, world.titles]).toEqual([[], []])
+    for (let minute = 0; minute < 3; minute++) await world.nextMinute()
+    expect(world.merges).toEqual([])
+    expect(world.shown(world.last().id)).toContain('The checks passed. It needs the owner’s approval')
+  })
+
+  it('and a device that’s removed while it signs doesn’t take the place of another one’s', async () => {
+    await approved()
+    const page = (await world.openPage())!
+    during(url => url.includes('/messages?'), async () => void world.rows("DELETE FROM merge_passkeys WHERE name = 'Mac' RETURNING id"))
+    expect(await world.sign(page, 'Mac')).not.toBeNull()
+    expect(kept()).toMatchObject([{passkey: 'id-iPhone'}])
+  })
+
   it('without taking the next one along when a look is slow to say so', async () => {
     await approved()
     during((_, init) => String(init?.body).includes('m.replace'), async () => {
