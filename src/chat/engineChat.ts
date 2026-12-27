@@ -25,6 +25,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
@@ -37,6 +38,7 @@ import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
+import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
@@ -111,7 +113,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
+    const own = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
+    const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
@@ -172,17 +175,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const lastSaid = createLastSaid(core, () => {
+    shownRooms = null
+    void changed(undefined, true) // a step may be showing until then
+  })
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
-  const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
-    content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
-  /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
-  const withDeletedStart = (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => {
-    const isStart = ({event_id}: TimelineItemView) => event_id === threadId
-    const isDeleted = threadId !== null && open.get(roomId)?.items.find(isStart)?.content.kind === 'redacted'
-    return isDeleted ? items.map(item => (isStart(item) ? asDeleted(item) : item)) : items
-  }
   const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
   /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */
   const withSendersApart = (items: readonly TimelineItemView[]) => {
@@ -191,12 +190,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const engineItems = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
+    const timeline = openIn(roomId, threadId)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
     const inRoom = (open.get(roomId)?.items ?? []).map(edits.shown)
-    const here = engineItems.map(edits.shown)
+    const here = timeline.items.map(edits.shown)
     const apart = withSendersApart([...inRoom, ...here])
     const items = here.map(apart)
     const {own, deleted, assemble} = readerOf(roomId, threadId)
@@ -219,7 +218,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
-  const withNews = (room: RoomListItemView) => news.addTo(summary(room), room.latest_event && !room.latest_event.own ? room.latest_event.event_id : null)
+  const withNews = (room: RoomListItemView) => {
+    const said = lastSaid.addTo(room, summary(room)) // first, because `messageOf` goes by it
+    const message = lastSaid.messageOf(room)
+    return news.addTo(said, message && !message.own ? message.eventId : null)
+  }
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {

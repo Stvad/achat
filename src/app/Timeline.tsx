@@ -53,7 +53,7 @@ export const useOlderPages = (scroller: RefObject<Element | null>, marker: RefOb
       removeEventListener('online', retry)
     }
   }, [error])
-  return {failed: !!error, retry: () => setError('')}
+  return {failed: more && !!error, retry: () => setError('')}
 }
 
 type Steady = ReturnType<typeof useSteadyScroll>

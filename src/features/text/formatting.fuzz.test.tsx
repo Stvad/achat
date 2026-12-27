@@ -7,12 +7,13 @@ import {fuzz} from '@/fuzz.testing'
 import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
-const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
+vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => ({threadId: null})}))
+const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted roomId="!r" html={html} />), 'text/html').body
 
 // HTML from strangers. What's drawn of it may contain only this, whatever they wrote.
 const ALLOWED: Record<string, RegExp> = {
-  'a.href': /^(https?:|mailto:)/, 'a.title': /^/, 'a.target': /^_blank$/, 'a.rel': /^noreferrer noopener$/,
-  'span.class': /^(as-typed|mention|mention me)$/, 'span.title': /^@/, 'span.aria-hidden': /^true$/,
+  'a.href': /^(https?:|mailto:|#\/room\/!r\/person\/%40[^/?#]*$)/, 'a.class': /^mention( me)?$/, 'a.draggable': /^false$/, 'a.data-hold': /^true$/, 'a.title': /^/, 'a.target': /^_blank$/, 'a.rel': /^noreferrer noopener$/,
+  'span.class': /^as-typed$/, 'span.aria-hidden': /^true$/,
   'button.class': /^spoiler$/, 'button.aria-label': /^/, 'div.class': /^wide$/, 'ol.start': /^-?[\d.e+-]+$|Infinity/,
 }
 const TAGS = 'a b strong i em u del s sub sup code pre blockquote p ul ol li h1 h2 h3 h4 h5 h6 table thead tbody tr th td br hr div span button'.split(' ')

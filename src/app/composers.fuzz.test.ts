@@ -8,7 +8,7 @@ import {createComposers, type ComposerMode, type Composers} from './composers'
 // What someone wrote for a message goes out for that message, once, or can still be sent for it. That holds
 // for answers and for changes, however many are on their way, and also when achat closes in between. Only the
 // person decides otherwise: by cancelling, by emptying the box, or by answering another message instead.
-// Who goes back to an answer finds there what they had written for it.
+// Who goes back to an answer or a change finds there what they had written for it.
 
 const step = fc.record({
   act: fc.constantFrom('type', 'type', 'type', 'reply', 'reply', 'edit', 'cancel', 'empty', 'send', 'send', 'send', 'fails', 'fails', 'arrives', 'closes'),
@@ -52,6 +52,11 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
     sent.settle(arrives)
     await sent.done
   }
+  /** What's neither out nor on its way. */
+  const writtenFor = (mode: ComposerMode) => {
+    const gone = [...arrived, ...pending.flatMap(({text}) => words(text))]
+    return [...meant].filter(([word, its]) => isTyped(word) && its === target(mode) && !gone.includes(word)).map(([word]) => word)
+  }
   for (const [i, {act, pick}] of steps.entries()) {
     const {text, mode} = read()
     const changing = mode?.id === 'edit'
@@ -64,13 +69,14 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
       const reply = {id: act, message, label: act}
       if (!changing) inBox().forEach(word => meant.set(word, target(reply)))
       composers.start('a', reply)
-      const gone = [...arrived, ...pending.flatMap(({text}) => words(text))]
-      const written = [...meant].filter(([word, its]) => its === target(reply) && !gone.includes(word)).map(([word]) => word)
-      expect(inBox(), `written for ${target(reply)} before`).toEqual(expect.arrayContaining(written))
+      expect(inBox(), `written for ${target(reply)} before`).toEqual(expect.arrayContaining(writtenFor(reply)))
     } else if (act === 'edit') {
       const edit = {id: act, message, label: act, text: `old${i}`}
       meant.set(`old${i}`, target(edit))
+      const written = writtenFor(edit)
       composers.start('a', edit)
+      // Maybe one that failed first, and only then what was written since.
+      if (written.length) expect(inBox(), `written for ${target(edit)} before`).not.toContain(`old${i}`)
     } else if (act === 'cancel') {
       inBox().forEach(word => (changing ? meant.delete(word) : meant.set(word, PLAIN)))
       composers.finish('a')

@@ -8,6 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
+import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 import {noteInput, noteKey} from './typing'
@@ -58,14 +59,16 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.close(), [sheets, route]) // something in it led there
+  useEffect(() => sheets.movedTo(location.hash), [sheets, route])
+
+  useEffect(() => sheets.onFailed(error => setSaid(reasonOf(error))), [sheets])
 
   const run = useCallback((action: KeyAction, here: Here) => {
     const from = location.hash
     if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
     runHere(action, here, sheets).catch(error => {
       console.warn(`“${action.id}” didn’t work`, error)
-      setSaid(reasonOf(error))
+      sheets.failed(error)
     })
     if (action.about === 'message' && location.hash === from) takeFocus()
   }, [sheets])
@@ -148,6 +151,7 @@ export const Shortcuts = () => {
         close()
         if (shown.by) wakeTextBox() // before whatever comes next
       }} /></ReachedContext>}</Sheet>}
+      <Missed />
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

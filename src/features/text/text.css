@@ -18,7 +18,7 @@
 .text :is(th, td) { max-width: 16rem; padding: .2rem .5rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 /* Unlike `anywhere`, this doesn't squeeze columns until words break. */
 .text table { border-collapse: collapse; overflow-wrap: break-word; }
-.mention { padding: 0 .3em; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.mention { padding: 0 .3em; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; text-decoration: none; }
 .mention.me { background: var(--accent); color: var(--on-accent); }
 .spoiler { padding: 0 .2em; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
 button.spoiler { background: var(--quiet); }

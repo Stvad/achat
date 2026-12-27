@@ -1,4 +1,5 @@
-import {useEffect, useRef, type PointerEvent} from 'react'
+import {useEffect, useRef, useState, type PointerEvent} from 'react'
+import {SECOND_TAP_MS} from './settled'
 
 const HOLD_MS = 450
 const MOVED_PX = 10
@@ -103,4 +104,29 @@ export const useSwipe = (onSwipe: (() => void) | null) => {
     },
     onPointerCancel: ({currentTarget}: PointerEvent<HTMLElement>) => end(currentTarget),
   }
+}
+
+/** The last place of a mouse, or of a pen held over the screen, wherever that was. */
+let at = {x: -1, y: -1}
+let press = {x: -1, y: -1, time: -Infinity}
+/** Whether a hand moved it there with the event that's going on. Safari also says so when only the page moved, and a hand trembles
+ *  between the two halves of a double click. */
+let isByHand = false
+addEventListener('pointermove', ({pointerType, screenX: x, screenY: y, timeStamp}: globalThis.PointerEvent) => {
+  isByHand = false
+  if (pointerType === 'touch') return
+  const isTrembling = timeStamp - press.time < SECOND_TAP_MS && Math.hypot(x - press.x, y - press.y) <= MOVED_PX
+  isByHand = !isTrembling && (x !== at.x || y !== at.y)
+  at = {x, y}
+}, true)
+addEventListener('pointerdown', ({screenX: x, screenY: y, timeStamp: time}: globalThis.PointerEvent) => { press = {x, y, time} }, true)
+
+/** Whether someone points at something without pressing, and the props that find out. What only comes to be under the mouse doesn't count:
+ *  buttons that show up for it would take the second half of a double click that was for something else. `isPart` leaves out some of what's in it. */
+export const usePointedAt = (isPart: (event: PointerEvent) => boolean) => {
+  const [isPointedAt, setPointedAt] = useState(false)
+  return [isPointedAt, {
+    onPointerMoveCapture: (event: PointerEvent) => { if (isByHand && event.buttons === 0) setPointedAt(isPart(event)) },
+    onPointerLeave: () => setPointedAt(false),
+  }] as const
 }

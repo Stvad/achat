@@ -49,7 +49,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   /** Undefined while the list can't be read, null when there's none. */
   let known: SealedList<Item> | null | undefined
   let own: SealedList<Item> | null = null
-  /** What was there when `own` was saved, and everything this device saved. Hearing of those again says nothing new. */
+  /** What `own` was made from, and everything this device saved. Hearing of those again says nothing new. */
   let before: string | undefined
   const written = new Set<string | undefined>()
   let asked = false
@@ -81,7 +81,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     // And none at all counts only with a connection that works.
     return state === 'plain' && can_seal && await isLive() ? null : undefined
   }
-  const read = async (): Promise<SealedList<Item> | null | undefined> => {
+  /** What counts now, and what the server has. */
+  const read = async () => {
     const mine = ++reads
     const synced = await fromServer()
     const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
@@ -92,7 +93,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
       known = now
       void core.changed()
     }
-    return now
+    return {now, synced}
   }
   const refresh = () => read().catch(error => {
     failed = true
@@ -117,13 +118,14 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     inTurn(async () => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
-      const now = await read()
+      const {now, synced} = await read()
       if (now === undefined) throw new Error(locked)
       const made = make(now)
       if (!made) return
       const next: SealedList<Item> = {id: made.id, revision: made.revision, items: made.items.toSorted(inOrder), ...(merges && {write: crypto.randomUUID()})}
       if (merges) {
-        before = (await fromServer())?.write
+        // Not asked for anew: what came since isn't in `next`, so it has to count as news.
+        before = synced?.write
         written.add(next.write)
       }
       await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}})

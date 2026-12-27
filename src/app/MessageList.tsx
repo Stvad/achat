@@ -1,11 +1,12 @@
-import {memo, useMemo, useState, type CSSProperties} from 'react'
+import {memo, useMemo, useState, type CSSProperties, type PointerEvent} from 'react'
 import type {Message} from '@/chat/api'
 import {doesApply, isInMenu, runAction, useActions, usePlaceOf} from './actions'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
 import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
-import {useHold, useSwipe} from './gestures'
+import {useHold, usePointedAt, useSwipe} from './gestures'
+import {MessageBar} from './MessageBar'
 import {MessageMenu} from './MessageMenu'
 import {personHref, useRoute} from './route'
 import {TrustNote} from './TrustNote'
@@ -21,6 +22,9 @@ const Sender = ({roomId, senderId, senderName}: Pick<Message, 'roomId' | 'sender
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[isChanging ? 'sending' : status] ?? formatTime(sentAt)}`
 
+/** The rest around a message has things of its own to show and to tap, which the bar would lie over: the name, a face, reactions. */
+const isAtMessage = ({currentTarget: row, target}: PointerEvent) => target === row || row.querySelector('.bubble')!.contains(target as Node)
+
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
@@ -29,11 +33,12 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
+  const [isPointedAt, pointed] = usePointedAt(isAtMessage)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe} {...pointed}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
@@ -48,7 +53,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
             ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
             : whenOf(message)}
         </span>
-        {hasMenu && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
+        {hasMenu && <MessageBar message={message} isOpen={isPointedAt}><button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button></MessageBar>}
       </div>
       {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
       <Extras message={message} place="below" />
