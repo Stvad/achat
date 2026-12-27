@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
+import {useChat, useChatData, useExtensions, useKept, useStill} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
@@ -23,7 +23,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const chat = useChat()
   const encrypted = useChatData(c => c.room(roomId)?.encrypted, [roomId])
   const extensions = useExtensions()
-  const [shown, setShown] = useState<Shown | null>(null)
+  const [loaded, setShown] = useState<Shown | null>(null)
+  const shown = useStill(loaded)
   const [problem, setProblem] = useState('')
   const {busy, error, attempt} = useAttempt()
   const load = async () => {
@@ -39,7 +40,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
-  const state = extensions.state(roomId, hasNewer ? shown.extension : extension)
+  const state = useStill(extensions.state(roomId, hasNewer ? shown.extension : extension))
   const isOn = !hasNewer && !OFF.includes(state.kind)
   /** Otherwise it's what the server has. */
   const isCopy = isOn && !!shown && shown.approved !== null
@@ -129,11 +130,12 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
 const RoomExtensions = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const {safe} = useExtensions()
-  const carried = useCarried(roomId)
+  const carried = useStill(useCarried(roomId))
   /** In the order they came here, so that a new one doesn't push another's buttons under a finger. */
   const [order] = useState(() => new Set<string>())
   carried.forEach(({id}) => order.add(id))
-  const [mayChange, setMayChange] = useState(false)
+  const [may, setMayChange] = useState(false)
+  const mayChange = useStill(may)
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.

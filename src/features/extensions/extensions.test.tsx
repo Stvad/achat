@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {panelsFacet} from '@/app/extensionPoints'
+import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
 import type {ChatApi, ExtensionCode, RoomExtension} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -11,6 +11,7 @@ import {extensionsFeature} from './index'
 const ROOM = '!a:x'
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const [{Component: Panel}] = runtime.read(panelsFacet)
+const [{Component: Own}] = runtime.read(screensFacet)
 const one = (id: string, eventId: string): RoomExtension => ({id, eventId, addedBy: '@ann:x'})
 const code = (name: string, more = '') => `/** @name ${name} */${more}`
 
@@ -20,6 +21,8 @@ let list: RoomExtension[]
 /** By message. */
 let sources: Record<string, string>
 let version: number
+/** The person's own, as the account has them. Undefined until that's known. */
+let account: undefined | null
 const listeners = new Set<() => void>()
 const chat = {
   subscribe: (listener: () => void) => {
@@ -27,7 +30,7 @@ const chat = {
     return () => listeners.delete(listener)
   },
   version: () => version, room: () => ({encrypted: false}), drafts: {saved: () => new Map()},
-  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => undefined},
+  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null},
   roomExtensions: {
     list: () => list,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),
@@ -68,6 +71,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   localStorage.clear()
   version = 0
+  account = undefined
   list = [one('b', '$1')]
   sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => { throw new Error('” says achat \u202e') }})
@@ -120,4 +124,55 @@ it('keeps what an extension says apart from what achat says', async () => {
   expect(page.querySelector('.claim')!.textContent).toContain('” says achat U+202E')
   await press('Turn off')
   expect(page.textContent).toContain('can go on until achat is opened again')
+})
+
+// A button that moves between a finger's touch and its lift gets no tap.
+const happen = (type: string) => act(async () => void window.dispatchEvent(new Event(type)))
+const showOwn = async () => {
+  await extensions.own.put({name: 'Links', source: sources.$1, rooms: null})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Own argument={null} /></AppProvider>))
+  await settle()
+}
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+it('takes no room for what mostly is over a moment later', async () => {
+  await showOwn()
+  expect(page.querySelector('.untold')).toBeNull()
+})
+
+it('says after a while that other devices don’t know, and lets nothing move during a tap once they do', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  try {
+    await act(async () => root.render(null))
+    void extensions.own.put({name: 'Links', source: sources.$1, rooms: null})
+    await vi.waitFor(() => expect(extensions.own.isUntold()).toBe(true), {interval: 0})
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Own argument={null} /></AppProvider>))
+    await wait(2800)
+    await happen('pointerdown')
+    await wait(400)
+    expect(page.querySelector('.untold'), 'nor may it come during one').toBeNull()
+    await happen('click')
+    await wait(0)
+    expect(page.querySelector('.untold')?.textContent).toContain('counts only on this device for now')
+    await happen('pointerdown')
+    vi.spyOn(extensions.own, 'isUntold').mockReturnValue(false)
+    version++
+    await act(async () => listeners.forEach(listener => listener()))
+    expect(page.querySelector('.untold')).not.toBeNull()
+    await happen('pointerup')
+    await happen('click')
+    await wait(0)
+    expect(page.querySelector('.untold')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('changes nothing in a conversation’s list during a tap', async () => {
+  await happen('pointerdown')
+  await roomHas(one('b', '$1'), one('a', '$3'))
+  expect(page.querySelectorAll('h3')).toHaveLength(1)
+  await happen('click')
+  await settle()
+  expect(page.querySelectorAll('h3')).toHaveLength(2)
 })

@@ -1,7 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {menuOf, useAction, useActions, usePlaceIn} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept, useStill} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
@@ -181,12 +181,13 @@ const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
-  const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
+  const [found, setFound] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
+  const loaded = useStill(found) // below it is what leaves the room
   const [error, setError] = useState('')
   const {editing, edit} = useEditing(roomId)
   useEffect(() => {
     const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
-      .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
+      .then(([people, banned, allowed]) => setFound({people, banned, allowed}), (e: Error) => setError(e.message))
     load()
     return chat.people.watch(roomId, load)
   }, [chat, roomId])
