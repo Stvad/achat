@@ -7,7 +7,9 @@ const READERS = [
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'worker/claude/touched.test.ts']],
   [/^scripts\/cloud-/, ['scripts/cloud-hook.test.mjs']],
-  [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts']],
+  [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts', 'worker/claude/early.test.ts']],
+  [/^merge\/page\//, ['scripts/merge-device.test.mjs']],
+  [/^(merge\/)?wrangler\.jsonc$/, ['merge/host.test.ts']],
 ]
 export const readersOf = files => [...new Set(READERS.flatMap(([which, tests]) => (files.some(file => which.test(file)) ? tests : [])))]
 
