@@ -1,4 +1,4 @@
-import {memo, useState, type CSSProperties} from 'react'
+import {memo, useMemo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
 import {doesApply, isInMenu, runAction, useActions, useMeans} from './actions'
 import {Boundary, Contributions} from './Boundary'
@@ -63,11 +63,26 @@ const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 export const isApart = (previous: Message | undefined, message: Message): boolean =>
   !previous || previous.senderId !== message.senderId || dayOf(previous) !== dayOf(message)
 
+/** Whether a message begins a new group. Asked once for two messages as they are: with each new message, all are drawn. */
+const useGroups = () => {
+  const reasons = useFacet(messageGroupsFacet)
+  return useMemo(() => {
+    const known = new WeakMap<Message, {previous: Message; begins: boolean}>()
+    return (previous: Message | undefined, message: Message): boolean => {
+      if (!previous || isApart(previous, message)) return true
+      const before = known.get(message)
+      if (before?.previous === previous) return before.begins
+      const begins = reasons.some(reason => reason.begins(previous, message))
+      known.set(message, {previous, begins})
+      return begins
+    }
+  }, [reasons])
+}
+
 /** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
  *  id of the first unread one. `rest` are those before them that aren't drawn. Goes inside a list. */
 export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {roomId: string; messages: readonly Message[]; rest?: readonly Message[]; unreadFrom?: string | null}) => {
-  const reasons = useFacet(messageGroupsFacet)
-  const startsGroup = (previous: Message | undefined, message: Message) => !previous || isApart(previous, message) || reasons.some(({begins}) => begins(previous, message))
+  const startsGroup = useGroups()
   const person = useChatData(chat => chat.room(roomId)?.personId, [roomId])
   const isOther = ({mine, senderId}: Message) => !mine && senderId !== person
   /** Not in a chat with one person, unless somebody else wrote there too: one can join, or be a bot. */

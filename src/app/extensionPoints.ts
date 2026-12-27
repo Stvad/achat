@@ -84,7 +84,8 @@ export const textLinksFacet = listFacet<TextLinks>('text-links', 'room', {find: 
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it.
  *
  *  `beside` is left of what others wrote, only where there's more than one of them: once for each group of messages, at its
- *  first. It's 30 px wide, and as long as anything is there, all messages of others keep that free. */
+ *  first. It's 30 px wide, and as long as anything is there, all messages of others keep that free.
+ *  Extensions can put anything there, so only the name above the message is achat's own word on who wrote it. */
 export interface MessageExtra {
   id: string
   place: 'top' | 'bottom' | 'below' | 'beside'

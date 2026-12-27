@@ -95,7 +95,7 @@ label input { color: var(--ink); font-size: 1rem; }
 /* What stands beside a message (`beside` of `messageExtrasFacet`) takes nothing from its bubble. */
 .message.has-beside { --beside: 38px; max-width: calc(min(36rem, 85%) + var(--beside)); padding-left: var(--beside); }
 /* No longer than its message, or it would stand beside somebody else's. */
-.message > .beside { position: absolute; left: 0; top: .55rem; bottom: 0; width: 30px; overflow: clip; overflow-clip-margin: 4px; }
+.message > .beside { position: absolute; left: 0; top: .55rem; bottom: 0; width: 30px; isolation: isolate; overflow: clip; overflow-clip-margin: 4px; }
 /* Mostly it's over before anyone needs to be told. */
 .toast.waiting { animation: appear .2s .4s backwards; }
 @keyframes appear { from { opacity: 0; } }

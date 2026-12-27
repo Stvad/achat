@@ -51,12 +51,12 @@ it('also if that person’s messages are too far back to be drawn', async () => 
 })
 
 describe('groups', () => {
-  const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime)) => {
+  const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), unreadFrom: string | null = null) => {
     const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen(), identities: {others: () => (there === null ? null : Array.from({length: there}))}} as unknown as ChatApi
     const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
     const page = document.createElement('div')
     const root = createRoot(page)
-    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{...extensions, layers}}><MessageList roomId="!a:x" messages={messages} /></AppProvider>))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{...extensions, layers}}><MessageList roomId="!a:x" messages={messages} unreadFrom={unreadFrom} /></AppProvider>))
     const found = [...page.querySelectorAll('.message')].map(row => `${row.classList.contains('starts') ? 'starts' : '-'}${row.classList.contains('has-beside') ? ', moved' : ''}${row.querySelector('.beside') ? `, beside: ${row.querySelector('.beside')!.textContent}` : ''}`)
     await act(async () => root.unmount())
     extensions.dispose()
@@ -88,7 +88,13 @@ describe('groups', () => {
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
     layers.set('calm', {kind: 'person', rooms: null}, bring(({change, messageGroupsFacet: groups}) => change(groups, 'after-a-pause', () => null), 'person', guard, () => {}))
     expect(await rows({personId: null}, all, runtime, layers)).toEqual(['starts', '-', 'starts', 'starts', '-'])
+    const overNight = [at('mika', 1), at('mika', 1 + 24 * 60), at('mika', 2 + 24 * 60)]
+    expect(await rows({personId: null}, overNight, runtime, layers), 'another day').toEqual(['starts', 'starts', '-'])
+    expect(await rows({personId: null}, overNight.slice(1), runtime, layers, `$${2 + 24 * 60}`), 'the line above new messages').toEqual(['starts', 'starts'])
     layers.set('calm', {kind: 'person', rooms: null}, bring(({messageGroupsFacet: groups}) => groups.of({id: 'each', begins: () => true}), 'person', guard, () => {}))
     expect(await rows({personId: null}, all, runtime, layers)).toEqual(all.map(() => 'starts'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    layers.set('calm', {kind: 'person', rooms: null}, bring(({messageGroupsFacet: groups}) => groups.of({id: 'fails', begins: () => { throw new Error('no') }}), 'person', guard, () => {}))
+    expect(await rows({personId: null}, all, runtime, layers), 'one that fails changes nothing').toEqual(['starts', 'starts', 'starts', 'starts', '-'])
   })
 })
