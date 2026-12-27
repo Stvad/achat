@@ -1,4 +1,5 @@
-// The number of messages in a notification's title, with real pushes and notifications: right again once some were read elsewhere.
+// The number of messages in a notification's title and the line about a mention, with real pushes and notifications. The number is right again
+// once some were read elsewhere.
 import assert from 'node:assert/strict'
 import {plainText, pretendPush, sendInThread, until} from './fixture.mjs'
 
@@ -52,8 +53,8 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     assert.deepEqual(await shown(), expected)
   }
   /** What the homeserver and our gateway would make of it (worker/matrixPush.ts). */
-  const push = async (eventId, body, threadId = null) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify({
-    type: 'message', roomId: id, eventId, unread: 1, threadId, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})})
+  const push = async (eventId, body, threadId = null, mentions = undefined) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify({
+    type: 'message', roomId: id, eventId, unread: 1, threadId, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body, 'm.mentions': mentions}}})})
   const read = (eventId, threadId) => fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/receipt/m.read/${encodeURIComponent(eventId)}`, {
     method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: JSON.stringify({thread_id: threadId})})
 
@@ -83,4 +84,12 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await until('the room’s own to go', async () => !(await shown()).room)
   assert.equal((await shown()).thread?.[0], 'Thread in Lake house (2)')
   step('until none is left')
+
+  // Last, because achat can forget what's new in a thread if it's closed right after starting (issue 638).
+  await page.goto('about:blank')
+  await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
+  await push('$answer', 'You could.', null, {user_ids: [alice.getUserId()]})
+  await untilShown()
+  assert.deepEqual((await shown()).room, ['Lake house', 'You were mentioned\nBob: You could.'])
+  step('it says that this person was mentioned')
 }

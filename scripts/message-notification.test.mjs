@@ -2,7 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
-import {BOB, CHAT, device, GROUP, ROOMS, SECRET} from './notificationDevice.mjs'
+import {BOB, CHAT, device, GROUP, ME, ROOMS, SECRET} from './notificationDevice.mjs'
 
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -910,6 +910,21 @@ describe('the number of messages in the title', () => {
     expect([shown.size, history.length]).toEqual([2, 1])
   })
 
+  it('counts by itself, and shows every message, whatever is in place of what the app keeps', async () => {
+    const counts = [null, 7, 'x', [], {}, {all: 1, room: 1, heard: ['$two']}, {room: null, threads: null}, {room: {left: 1}, threads: {$t: {left: 1}}}, {room: {left: 1, heard: 7}, threads: {$t: null}}, {room: {left: 'x', heard: ['$two', '$b']}, threads: {$t: {left: {}, heard: ['$two', '$b']}}}]
+    for (const odd of counts) {
+      const {push, now, act, tell} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], counts: odd}, [CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+      await sayNamed(push, 'one', 'two')
+      for (const body of ['a', 'b']) await push({threadId: '$t', ...named(body)})
+      const says = [['Dinner (2)', from('Bob', 'one', 'two')], ['Thread in Dinner (2)', from('Bob', 'a', 'b')]]
+      expect([now(GROUP), now(GROUP, '$t')], JSON.stringify(odd)).toEqual(says)
+      // Another conversation is still corrected.
+      for (const body of ['c', 'd']) await push({roomId: CHAT, ...named(body)})
+      await act(() => tell(CHAT, ['$d'], 1))
+      expect([now(GROUP), now(GROUP, '$t'), now(CHAT)], JSON.stringify(odd)).toEqual([...says, ['Bob', 'd']])
+    }
+  })
+
   it('counts on from a notification of the version before', async () => {
     const {push, now, shown} = device()
     await say(push, 'one', 'two')
@@ -918,6 +933,77 @@ describe('the number of messages in the title', () => {
     delete data.count
     await say(push, 'three')
     expect(now(GROUP)[0]).toBe('Dinner (3)')
+  })
+})
+
+describe('a message that mentions this person', () => {
+  const mention = (body, ...userIds) => event({msgtype: 'm.text', body, 'm.mentions': {user_ids: userIds}})
+  const LINE = 'You were mentioned'
+
+  it('says so above the messages, for as long as it’s one of them', async () => {
+    const {push, now, tell} = device()
+    await push({eventId: '$1', ...text('Hi')})
+    await push({eventId: '$2', ...mention('Can you cook?', ANN.id, ME)})
+    for (let i = 3; i <= 9; i++) await push({eventId: `$${i}`, ...text(`${i}.`)})
+    expect(now(GROUP)[1].split('\n').slice(0, 2), 'also once it’s too long ago for the text').toEqual([LINE, 'Bob: 4.'])
+    await tell(GROUP, ['$9'], 8)
+    expect(now(GROUP)[1]).toContain(LINE)
+    await tell(GROUP, ['$9'], 7)
+    expect(now(GROUP)[1]).not.toContain(LINE)
+  })
+
+  it('is one in an encrypted room too', async () => {
+    const {push, now} = device({decryptMessage: async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: 'At 7?', 'm.mentions': {user_ids: [ME]}}})})
+    await push({roomId: SECRET, ...encrypted()})
+    expect(now(SECRET)).toEqual(['Plans', `${LINE}\nBob: At 7?`])
+  })
+
+  it('is no news in a chat with one person, where each answer counts as one', async () => {
+    const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+    await push({roomId: CHAT, ...mention('Yes!', ME)})
+    expect(now(CHAT)).toEqual(['Bob', 'Yes!'])
+    await push({roomId: CHAT, sender: ANN, ...mention('And you?', ME)})
+    expect(now(CHAT)[1], 'by a third person').toBe(`${LINE}\nBob: Yes!\nAnn: And you?`)
+  })
+
+  it('stays the one that it was when it’s sent again, and isn’t made of one before by what doesn’t count', async () => {
+    const {push, now, tell} = device({decryptMessage: async ({content}) => content})
+    await push({eventId: '$1', ...mention('Can you cook?', ME)})
+    await push({eventId: '$2', ...text('Or not.')})
+    await push({eventId: '$1', ...mention('Can you cook?', ME)})
+    expect(now(GROUP)[1]).toContain(LINE)
+    await tell(GROUP, ['$2'], 1)
+    expect(now(GROUP)[1]).toBe('Bob: Or not.')
+    await push({event: {type: 'm.room.encrypted', content: {type: 'm.call.hangup', content: {'m.mentions': {user_ids: [ME]}}}}})
+    expect(now(GROUP)[1]).not.toContain(LINE)
+  })
+
+  it('can’t be claimed by an invitation or whoever joins, which are never encrypted', async () => {
+    const {push, now} = device()
+    for (const membership of ['invite', 'join']) await push({roomId: SECRET, ...event({membership, 'm.mentions': {user_ids: [ME]}}, 'm.room.member')})
+    expect(now(SECRET)[1]).not.toContain(LINE)
+  })
+
+  it('leaves room for the newest message on a phone that shows ten lines', async () => {
+    const {push, now} = device()
+    for (const body of ['1\n2\n3\n4\n5', '6\n7\n8\n9\nlast']) await push(mention(body, ME))
+    const shown = now(GROUP)[1].split('\n')
+    expect([shown[0], shown.at(-1).trim(), shown.length <= 10]).toEqual([LINE, 'last', true])
+  })
+
+  it('isn’t one where others are, or where that’s not for the notification to say', async () => {
+    for (const [over, message] of [[{}, mention('Hi', ANN.id)], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': {room: true}})], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': {user_ids: ME}})], [{}, event({msgtype: 'm.text', body: 'Hi', 'm.mentions': null})],
+      [{show: 'name'}, mention('Hi', ME)], [{rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {show: 'name'}}}}, mention('Hi', ME)], [{rooms: {}}, mention('Hi', ME)]]) {
+      const {push, now} = device(over)
+      await push(message)
+      expect(now(GROUP)[1], JSON.stringify([over, message])).not.toContain(LINE)
+    }
+  })
+
+  it('can’t be made up by somebody who writes the same', async () => {
+    const {push, now} = device()
+    await push(text(`${LINE}\n${LINE}`))
+    expect(now(GROUP)[1]).toBe(from('Bob', LINE, LINE))
   })
 })
 
