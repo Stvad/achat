@@ -18,6 +18,7 @@ export const TYPES = 'src/generated/protocol.ts'
 export const TYPES_PATCH = join(PATCHES, '9999-generated-types.patch')
 export const PLAN = join(LOCAL, 'update/plan.json')
 export const BRANCH = 'engine-update'
+export const isCommit = text => /^[0-9a-f]{40}$/.test(text)
 /** Who makes the commits of the workflow. A commit by anybody else on its branch is somebody's work, which it keeps. */
 export const ROBOT = '41898282+github-actions[bot]@users.noreply.github.com'
 
