@@ -3,6 +3,7 @@ import {actionsFacet, backgroundFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {showCombination, useKeysOf} from '@/app/shortcuts'
+import {keyboards} from '../keyboards'
 import {bullets, codeBlock, link, mark, numbers, quote, type Selected} from './formatting'
 import {Jump} from './Jump'
 import './keyboard.css'
@@ -15,7 +16,6 @@ const format = (id: string, label: string, keys: string, change: (selected: Sele
   about: 'writing', id, label, keys, run: ({writing, rewrite}) => rewrite(change(writing)),
 })
 
-const keyboards = matchMedia('(any-hover: hover)')
 /** Not on a phone, which would hardly ever have a keyboard. */
 const Setting = () => {
   const [open, setOpen] = useState(false)

@@ -71,6 +71,8 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
 | On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
 
+With `atOnce` in `composerSuggestersFacet`, a conversation's extension can change what somebody types without a tap: it's visible, and undo takes it back.
+
 What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.

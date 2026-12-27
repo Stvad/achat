@@ -353,6 +353,8 @@ export interface ComposerSuggestion {
   text: string
   /** Whom it stands for. `mention.text` must be part of `text`. */
   mention?: Mention
+  /** Taken by itself once someone has typed what it's for, instead of being offered. Undo gives back what they typed. */
+  atOnce?: boolean
 }
 export interface ComposerSuggester {
   id: string
@@ -361,7 +363,7 @@ export interface ComposerSuggester {
   suggest(match: RegExpExecArray, roomId: string, chat: ChatApi): Promise<readonly ComposerSuggestion[]>
 }
 const suggestion = shape<ComposerSuggestion>({
-  id: text, label: text, detail: maybe(text), text, mention: maybe(mention),
+  id: text, label: text, detail: maybe(text), text, mention: maybe(mention), atOnce: maybe(flag),
 })
 export const composerSuggestersFacet = listFacet<ComposerSuggester>('composer-suggesters', 'room', {trigger: pattern, suggest: finds(list(suggestion))})
 
