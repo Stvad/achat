@@ -1049,6 +1049,8 @@ describe('a thread that was read before achat was closed, and on another device 
   const [inbox, hour] = [[notified('$one', 3), notified('$two', 4)], 3_600_000]
   /** What the server hears after the next start, in a room that isn't open. */
   const toldAfter = async (receipts: Given['receipts']) => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    onTestFinished(() => void vi.useRealTimers())
     const closed = await setUp({inbox}, false)
     await vi.waitFor(() => expect(closed.chat.threads.unread(ROOM)).toBe(2))
     closed.markRead.mockReturnValue(new Promise(() => {}))
@@ -1058,7 +1060,7 @@ describe('a thread that was read before achat was closed, and on another device 
     const {chat, markRead} = await setUp({inbox, receipts, counted: {unread: 1, notifying: 1, highlight: 0}}, false)
     await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
     document.dispatchEvent(new Event('visibilitychange'))
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await vi.advanceTimersByTimeAsync(1000)
     return (markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)
   }
 

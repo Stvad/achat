@@ -29,6 +29,7 @@ export default tseslint.config(
     files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
     plugins: {tests: noWaiting},
     rules: {'tests/no-waiting': 'error'},
+    linterOptions: {reportUnusedDisableDirectives: 'error'},
   },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},

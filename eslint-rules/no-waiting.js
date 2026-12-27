@@ -3,14 +3,15 @@
  * at random; where nothing is to happen, it passes too early instead and notices nothing.
  *
  * Reported is a promise of `setTimeout` with a time, or of `node:timers/promises`, and Playwright's `waitForTimeout`. Not reported:
- * - `setTimeout(act)` or `setTimeout(act, 0)`: that lets everything run that's ready by now, and takes no time.
+ * - No time, or 0: that lets everything run that's ready by now, and takes no time.
  * - A pause in a `while` that looks for something: that waits for an outcome.
  * - One of several in a `Promise.race`: that's a limit.
- * - Where Vitest's timers, or the test's own, take the place of the real ones. Only those that are put there for the
- *   test in question count, or anywhere in the file for a function that several tests share.
+ * - Where Vitest's timers, or the test's own, take the place of the real ones for certain: in the same test, in a
+ *   `beforeEach` around it, or in a function of the file. A pause in a function that tests share isn't let through because one of them has such timers.
  */
 const FUNCTIONS = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'])
 const TESTS = new Set(['it', 'test', 'fuzz'])
+const GLOBAL = new Set(['window', 'globalThis'])
 const BEFORE = new Set(['beforeEach', 'beforeAll'])
 
 const above = (node, is) => {
@@ -71,11 +72,15 @@ const noWaiting = {
     }
     const isPause = call => {
       const {callee, arguments: args} = call
-      if (callee.type === 'MemberExpression') return callee.property.name === 'waitForTimeout'
+      const takesTime = at => !!args[at] && args[at].value !== 0
+      if (callee.type === 'MemberExpression') {
+        if (callee.property.name === 'waitForTimeout') return true
+        return callee.property.name === 'setTimeout' && GLOBAL.has(callee.object.name) && takesTime(1) && isInPromise(call)
+      }
       if (callee.type !== 'Identifier') return false
       const meaning = ownMeaning(callee)
-      if (meaning) return meaning.type === 'ImportBinding' && /^(node:)?timers\/promises$/.test(meaning.parent.source.value)
-      return callee.name === 'setTimeout' && !!args[1] && args[1].value !== 0 && isInPromise(call)
+      if (meaning) return meaning.node.imported?.name === 'setTimeout' && /^(node:)?timers\/promises$/.test(meaning.parent.source.value) && takesTime(0)
+      return callee.name === 'setTimeout' && takesTime(1) && isInPromise(call)
     }
     return {
       CallExpression(node) {
@@ -84,11 +89,7 @@ const noWaiting = {
       },
       'Program:exit'(file) {
         const reaches = fakes.map(fake => reachOf(fake, file))
-        for (const node of waits) {
-          const isShared = !testAround(node)
-          if (isShared ? fakes.length : reaches.some(reach => isWithin(node, reach))) continue
-          context.report({node, messageId: 'waits'})
-        }
+        for (const node of waits) if (!reaches.some(reach => isWithin(node, reach))) context.report({node, messageId: 'waits'})
       },
     }
   },
