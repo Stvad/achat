@@ -132,7 +132,7 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
   )
 }
 
-const ROLE = {admin: 'Admin', moderator: 'Moderator'}
+export const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
 const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
@@ -162,20 +162,34 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
   )
 }
 
+interface Known {
+  people: readonly RoomPerson[]
+  banned: readonly RoomPerson[]
+  allowed: Allowed
+}
+/** Who is in a room and what you may do there, kept up to date. Null until it's known. */
+export const useRoomPeople = (roomId: string): {known: Known | null; error: string} => {
+  const chat = useChat()
+  const [known, setKnown] = useState<Known | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
+      .then(([people, banned, allowed]) => setKnown({people, banned, allowed}), (e: Error) => setError(e.message))
+    load()
+    return chat.people.watch(roomId, load)
+  }, [chat, roomId])
+  return {known, error}
+}
+
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
   const leaving = useActions('room').find(({id}) => id === LEAVE)
-  const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
-  const [error, setError] = useState('')
+  const {known: loaded, error: failed} = useRoomPeople(roomId)
+  const [problem, setProblem] = useState('')
+  const error = problem || failed
   const {editing, edit} = useEditing(roomId)
-  useEffect(() => {
-    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
-      .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
-    load()
-    return chat.people.watch(roomId, load)
-  }, [chat, roomId])
   if (!room) return null
   return (
     <div className="room-details">
@@ -194,7 +208,7 @@ const About = ({roomId}: {roomId: string}) => {
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
       {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
-      {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>}
+      {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setProblem(e.message))}>Leave this room</button>}
     </div>
   )
 }

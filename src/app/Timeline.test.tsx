@@ -28,7 +28,7 @@ const chat = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version,
+  version: () => version, identities: {isAloneWith: () => false},
   messages: () => messages,
   room: () => null,
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: () => place.promise},

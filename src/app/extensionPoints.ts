@@ -83,7 +83,7 @@ export const textLinksFacet = listFacet<TextLinks>('text-links', 'room', {find: 
 /** Something shown with every message it applies to, such as what it replies to. Return null when
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it.
  *
- *  `beside` is left of what others wrote, where the conversation says who did: once for each group of messages, at its
+ *  `beside` is left of what others wrote, only where there's more than one of them: once for each group of messages, at its
  *  first. It's 30 px wide, and as long as anything is there, all messages of others keep that free. */
 export interface MessageExtra {
   id: string

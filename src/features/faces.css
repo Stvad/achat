@@ -1,0 +1,4 @@
+.face { display: block; text-decoration: none; }
+.face .picture { width: 30px; height: 30px; font-size: .7rem; }
+/* A finger needs more than what's seen. */
+.face::after { content: ''; position: absolute; inset: -4px -4px -10px; }

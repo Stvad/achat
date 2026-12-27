@@ -45,7 +45,7 @@ From Knowledge Medium come the single description, the one function that runs al
 
 | | Today, for our own features | To add |
 |---|---|---|
-| How a message looks, and what's with it | Yes | |
+| How a message looks, what's with it and beside it, and how messages are grouped | Yes | |
 | Actions on messages and rooms, menus | Yes | |
 | Shortcuts | Yes ([decision 20](0020-keyboard.md)) | |
 | Panels, screens, banners, notices, settings | Yes | |
