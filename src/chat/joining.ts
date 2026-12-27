@@ -1,3 +1,4 @@
+import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink} from './address'
 import type {ChatApi} from './api'
@@ -137,7 +138,9 @@ export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi
       access: room.state === 'joined' ? 'joined' : room.join_rule === 'public' || room.state === 'invited' ? 'open' : 'maybe',
     }
   },
-  join: ({address, via}) => rpc.rooms.join({address, via}),
+  join: ({address, via}) => rpc.rooms.join({address, via}).catch((error: unknown) => {
+    throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
+  }),
   leave: async roomId => {
     // Not `rooms.leave`: that also leaves every room this one claims to replace, and whoever made it
     // can claim any. Removing yourself takes no rights, and works for an invitation too.

@@ -92,7 +92,7 @@ export const shellShortcuts = [
   actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
   actionsFacet.of({
     about: 'message', notIn: ['menu', 'jump'], id: 'message-options', label: 'Everything else you can do with it', keys: 'Enter',
-    run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble > .more')?.click(),
+    run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble .more')?.click(),
   }),
   actionsFacet.of({
     fixed: true, about: 'message', notIn: ['menu', 'jump'], id: 'back-to-writing', label: 'Back to the text box', keys: 'Escape',

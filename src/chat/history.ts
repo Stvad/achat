@@ -16,14 +16,14 @@ const LOOK_AGAIN_MS = 1000
  * A jump to a message shows only those around it (`around.ts`). This is for what needs all in between, such as
  * where the unread ones begin.
  */
-export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
+export const loadBackTo = async (timeline: Timeline, found: () => boolean, mostPages = MOST_PAGES): Promise<boolean> => {
   await timeline.opened
   let hasWaited = false
   let pages = 0
   /** Stays there after a failure, which then counts. */
   let page: Promise<void> | null = null
   while (!found()) {
-    if (pages === MOST_PAGES) return false
+    if (pages === mostPages) return false
     if (!timeline.reachedStart) {
       page ??= timeline.loadOlder(PAGE).then(() => {
         page = null

@@ -44,14 +44,14 @@ const chatAt = (here: string | null): ChatApi => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    version: () => version, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
+    version: () => version, live: () => true, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
     history: {hasOlder: () => true, hasNewer: () => here !== null && hasNewer, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadOlder, loadNewer,
       loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
     reading: {firstUnread: async () => firstUnread, missed: () => null, markRead},
     threads: {here: null, of: async () => threadId(), in: () => thread},
     identities: {mayWrite: () => true, others: () => null},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
-    drafts: createDevice().reopen(),
+    drafts: createDevice().reopen(), happenings: () => [], replaced: {before: () => null},
   } as unknown as ChatApi
   known.set(here, chat)
   return chat
@@ -311,4 +311,91 @@ it('at the end leads on to the same message among the newest, if it’s there', 
   await act(async () => chip().click())
   expect(location.hash).toBe(roomHref(ROOM))
   expect(vi.mocked(Element.prototype.animate).mock.contexts.map(row => (row as Element).getAttribute('data-event'))).toEqual(['$2', '$8'])
+})
+
+/** Nothing is laid out here, so every message gets the same height. */
+const layOut = () => {
+  const [HEIGHT, VIEW] = [50, 500]
+  const rows = () => [...page.querySelectorAll('.timeline .message')]
+  const topOf = (row: Element) => rows().indexOf(row) * HEIGHT - page.querySelector('.timeline')!.scrollTop
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * HEIGHT)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.matches('.message') ? new DOMRect(0, topOf(this), 300, HEIGHT) : new DOMRect(0, 0, 300, VIEW)
+  })
+  return {topOf: (eventId: string) => topOf(page.querySelector(`[data-event="${eventId}"]`)!)}
+}
+const lines = (from: number, to: number) => Array.from({length: to - from}, (_, i) => line(`${from + i}`))
+const wayBack = () => page.querySelector<HTMLElement>('.way-back')
+const scrollTo = (top: number) => act(async () => {
+  const timeline = page.querySelector('.timeline')!
+  timeline.scrollTop = top
+  timeline.dispatchEvent(new Event('scroll', {bubbles: true}))
+})
+const at = (eventId: string) => vi.waitFor(async () => {
+  await act(async () => {})
+  expect([location.hash, isOld(), page.querySelector('.toast')?.textContent]).toEqual([old(eventId), true, undefined])
+})
+const goesBack = () => vi.spyOn(history, 'back').mockImplementation(() => void go(roomHref(ROOM)))
+
+it('after a quote, the button leads from there back to the same place, and doesn’t make a message there stand out', async () => {
+  const {topOf} = layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await scrollTo(1030)
+  const before = topOf('$125')
+  await act(() => jump(ROOM, '$2'))
+  await at('$2')
+  expect([wayBack()?.getAttribute('aria-label'), toNewest()?.hidden]).toEqual(['Back to where you were', true])
+  await change(() => {
+    newest = lines(100, 170)
+    unread = 10
+  })
+  expect(wayBack()?.getAttribute('aria-label')).toBe('Back to where you were, 10 new')
+  goesBack()
+  vi.mocked(Element.prototype.animate).mockClear()
+  await act(async () => wayBack()!.click())
+  expect([location.hash, isOld(), topOf('$125')]).toEqual([roomHref(ROOM), false, before])
+  expect(Element.prototype.animate).not.toHaveBeenCalled()
+  await act(async () => toNewest()!.click())
+  expect(topOf('$125'), 'that was the second half of a double tap').toBe(before)
+})
+
+it('and still does after another old message from there', async () => {
+  const {topOf} = layOut()
+  newest = lines(100, 160)
+  places.$far = [line('far')]
+  await open(roomHref(ROOM))
+  await scrollTo(1030)
+  const before = topOf('$125')
+  await act(() => jump(ROOM, '$2'))
+  await at('$2')
+  await act(() => jump(ROOM, '$far'))
+  await at('$far')
+  goesBack()
+  await act(async () => wayBack()!.click())
+  expect([isOld(), topOf('$125')]).toEqual([false, before])
+})
+
+it('without a word when that place is gone by then', async () => {
+  layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await scrollTo(1030)
+  await act(() => jump(ROOM, '$2'))
+  await at('$2')
+  await change(() => { newest = lines(150, 160) })
+  goesBack()
+  await act(async () => wayBack()!.click())
+  expect(isOld()).toBe(false)
+  expect(page.querySelector('.toast')).toBeNull()
+})
+
+it('there’s no way back but to the newest from a link or a search result', async () => {
+  layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await act(() => jump(ROOM, '$2', {replace: true}))
+  await at('$2')
+  expect([wayBack(), toNewest()?.hidden]).toEqual([null, false])
 })

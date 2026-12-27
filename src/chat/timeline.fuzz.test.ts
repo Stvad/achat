@@ -452,7 +452,7 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
     await world.pass(70_000, check)
     if (timeline.isCutOff && !isClosed) {
       timeline.catchUp() // now that the server says more
-      await world.pass(70_000, check)
+      for (let i = 0; i < 40 && timeline.isBehind; i++) await world.pass(10_000, check)
       expect(timeline.isCutOff).toBe(false)
     }
     expect(waiting, 'nobody waits any more').toBe(0)

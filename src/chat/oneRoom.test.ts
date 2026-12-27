@@ -1,14 +1,14 @@
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
 import {handOut} from './handedOut'
-import {onlyByTap, onlyRoom, ACCESS, takeOff, type Pass} from './oneRoom'
+import {onlyByTap, onlyRoom, onlyRooms, ACCESS, SCOPE, takeOff, type Pass} from './oneRoom'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
 const message = (roomId: string) => ({id: '1', roomId}) as Message
 const whole = () => {
   const everything = {
     subscribe: vi.fn(), version: () => 3, ready: () => true,
-    rooms: () => [{id: HERE}, {id: OTHER}], room: (id: string) => ({id}), messages: (id: string) => [message(id)],
+    rooms: () => [{id: HERE}, {id: OTHER}], room: (id: string) => ({id}), messages: (id: string) => [message(id)], happenings: (id: string) => [{id}],
     sendText: vi.fn(async () => {}), media: vi.fn(async () => new Blob()),
     reactions: {canReact: () => true, toggle: vi.fn(async () => {}), recent: () => ['👍']},
     people: {me: '@ann:x', inRoom: vi.fn(async () => []), watch: vi.fn(), find: vi.fn()},
@@ -23,6 +23,7 @@ describe('a chat that has only one room', () => {
     expect(chat.rooms()).toEqual([{id: HERE}])
     expect(chat.room(HERE)).toEqual({id: HERE})
     expect(chat.messages(HERE)).toHaveLength(1)
+    expect(chat.happenings(HERE)).toHaveLength(1)
     await chat.sendText(HERE, {body: 'hi'})
     expect(everything.sendText).toHaveBeenCalledWith(HERE, {body: 'hi'})
     await chat.reactions.toggle(message(HERE), '👍')
@@ -33,6 +34,7 @@ describe('a chat that has only one room', () => {
     const {chat, everything} = whole()
     expect(chat.room(OTHER)).toBeNull()
     expect(chat.messages(OTHER)).toEqual([])
+    expect(chat.happenings(OTHER)).toEqual([])
     expect(chat.reactions.canReact(message(OTHER))).toBe(false)
     await expect(chat.sendText(OTHER, {body: 'hi'})).rejects.toThrow('another conversation')
     await expect(chat.media(message(OTHER))).rejects.toThrow('another conversation')
@@ -45,7 +47,7 @@ describe('a chat that has only one room', () => {
 
   it('has nothing that isn’t about a room', () => {
     const {chat} = whole()
-    expect(Object.keys(chat).sort()).toEqual(['media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'version'])
+    expect(Object.keys(chat).sort()).toEqual(['happenings', 'media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'version'])
     expect(Object.keys(chat.people).sort()).toEqual(['inRoom', 'me', 'watch'])
   })
 
@@ -64,6 +66,116 @@ describe('a chat that has only one room', () => {
     const twice = onlyByTap(onlyByTap(all, other), mine)
     expect(takeOff(twice, other)).toBe(twice)
     expect(takeOff(takeOff(twice, mine), other)).toBe(all)
+  })
+})
+
+describe('a chat that has only some rooms, for one of a person’s own', () => {
+  type Parts = Record<string, Record<string, (...given: unknown[]) => unknown>>
+  const [ALSO, HAS] = ['!c:x', [HERE, '!c:x']]
+  /** Every function there is, by its path, with how it was limited. */
+  const functionsOf = (scopes: object, path: string[] = []): {path: string[]; scope: unknown}[] => Object.entries(scopes).flatMap(([name, scope]) =>
+    (typeof scope === 'object' && !('not' in scope) ? functionsOf(scope as object, [...path, name]) : [{path: [...path, name], scope: scope as unknown}]))
+  const at = (chat: unknown, path: readonly string[]) => path.reduce((part, name) => (part as Record<string, unknown>)[name], chat) as (...given: unknown[]) => unknown
+  const all = () => {
+    const act = vi.fn((..._: unknown[]) => 'whole' as unknown) // eslint-disable-line @typescript-eslint/no-unused-vars
+    const fill = (scopes: object): object => Object.fromEntries(Object.entries(scopes).map(([name, scope]) => [name, typeof scope === 'object' && !('not' in scope) ? fill(scope as object) : act]))
+    const closed = Object.fromEntries(Object.entries(SCOPE).flatMap(([part, scope]) => (scope === 'never' ? [[part, {act}]] : [])))
+    const chat = {...fill(SCOPE), ...closed, rooms: () => [HERE, OTHER, ALSO].map(id => ({id}))} as unknown as ChatApi
+    return {act, chat, only: onlyRooms(chat, HAS)}
+  }
+
+  it('asks about its rooms, and about no other, whatever it’s asked', async () => {
+    const {act, only} = all()
+    const limited = functionsOf(SCOPE).filter(({scope}) => scope === 'later' || typeof scope === 'object')
+    expect(limited.length).toBeGreaterThan(60)
+    for (const {path, scope} of limited) {
+      for (const [mine, theirs] of [[HERE, OTHER], [message(ALSO), message(OTHER)]]) {
+        expect(await at(only, path)(mine, 'x'), path.join('.')).toBe('whole')
+        expect(act).toHaveBeenLastCalledWith(mine, 'x')
+        act.mockClear()
+        for (const other of [theirs, undefined, {}]) {
+          const answer = new Promise(resolve => { resolve(at(only, path)(other, 'x')) })
+          if (scope === 'later') await expect(answer, path.join('.')).rejects.toThrow('another conversation')
+          else expect(await answer, path.join('.')).not.toBe('whole')
+        }
+        expect(act, path.join('.')).not.toHaveBeenCalled()
+      }
+    }
+  })
+
+  it('says yes to anything only where no conversation can be named', () => {
+    // A type can't see that a room's id is asked for, so each of these was looked at.
+    expect(functionsOf(SCOPE).filter(({scope}) => scope === 'any').map(({path}) => path.join('.'))).toEqual([
+      'subscribe', 'version', 'live', 'ready', 'attachments.location.look', 'attachments.refusal', 'around.here', 'reading.sharing', 'threads.here', 'threads.settled',
+      'reactions.recent', 'reactions.frequent', 'pictures.url', 'people.me', 'people.profile', 'people.find', 'identities.of', 'identities.look', 'joining.addressIn',
+      'ownProfile.current', 'ownProfile.load', 'ownProfile.saving', 'roomSettings.mentionsEveryone',
+    ])
+  })
+
+  it('says of another room what it says of one that isn’t there', () => {
+    const {only} = all()
+    expect([only.room(OTHER), only.messages(OTHER), only.threads.unread(OTHER), only.reactions.canReact(message(OTHER)), only.identities.watch(OTHER)()]).toEqual([null, [], 0, false, undefined])
+  })
+
+  it('has nothing that’s about all conversations, or leads to others', async () => {
+    const {act, only} = all()
+    const parts = only as unknown as Parts
+    for (const {path, scope} of functionsOf(SCOPE)) {
+      if (scope === 'never') expect(() => at(parts, path)(HERE), path.join('.')).toThrow('only for some conversations')
+      if (scope === 'neverLater') await expect(at(parts, path)(HERE), path.join('.')).rejects.toThrow('only for some conversations')
+    }
+    expect(at(parts, ['drafts'])).toThrow('only for some conversations')
+    expect(act).not.toHaveBeenCalled()
+  })
+
+  it('has its rooms, their threads, older places, reminders and links, and what’s found in them', async () => {
+    const {chat} = all()
+    const reminders = [{id: 'mine', roomId: ALSO}, {id: 'theirs', roomId: OTHER}]
+    const [move, remove, search, link] = [vi.fn(), vi.fn(), vi.fn(), vi.fn(() => 'link')]
+    Object.assign(chat, {
+      threads: {in: (roomId: string, threadId: string) => ({...chat, threads: {...chat.threads, here: threadId}, messages: () => [`in ${threadId}`]}), here: null},
+      around: {in: (roomId: string, eventId: string) => ({...chat, around: {...chat.around, here: eventId}, messages: () => [`around ${eventId}`]}), here: null},
+      reminders: {...chat.reminders, list: () => reminders, move, remove}, search: {messages: search}, joining: {linkTo: link},
+    })
+    const only = onlyRooms(chat, HAS)
+    expect(only.rooms().map(({id}) => id)).toEqual([HERE, ALSO])
+    const thread = only.threads.in(HERE, '$t')
+    expect([thread.threads.here, thread.messages(HERE), thread.messages(OTHER), thread.rooms().length]).toEqual(['$t', ['in $t'], [], 2])
+    expect(() => only.threads.in(OTHER, '$t')).toThrow('another conversation')
+    const older = only.around.in(HERE, '$o')
+    expect([older.around.here, older.messages(HERE), older.messages(OTHER), older.rooms().length]).toEqual(['$o', ['around $o'], [], 2])
+    expect(() => only.around.in(OTHER, '$o')).toThrow('another conversation')
+    expect(only.reminders.list()?.map(({id}) => id)).toEqual(['mine'])
+    await only.reminders.move('mine', 5)
+    await only.reminders.remove('mine')
+    for (const act of [only.reminders.move('theirs', 5), only.reminders.remove('theirs'), only.search.messages('x', {roomId: OTHER})]) await expect(act).rejects.toThrow('another conversation')
+    expect([move.mock.calls, remove.mock.calls]).toEqual([[['mine', 5]], [['mine']]])
+    await expect(only.search.messages('x')).rejects.toThrow('in which one')
+    await onlyRooms(chat, [ALSO]).search.messages('x')
+    await only.search.messages('y', {roomId: HERE})
+    expect(search.mock.calls).toEqual([['x', {roomId: ALSO}], ['y', {roomId: HERE}]])
+    expect(only.joining.linkTo(message(HERE))).toBe('link')
+    expect(() => only.joining.linkTo(message(OTHER))).toThrow('another conversation')
+  })
+
+  it('can be made of one that another extension’s limit has gone through', async () => {
+    const {act, chat} = all()
+    const pass: Pass = send => send()
+    for (const theirs of [onlyByTap(chat, pass), onlyByTap(onlyRooms(chat, HAS), pass), onlyByTap(onlyRoom(chat, HERE), pass) as ChatApi]) {
+      for (const only of [onlyRooms(theirs, [HERE]), onlyRoom(theirs, HERE)]) {
+        await only.sendText(HERE, {body: 'x'})
+        expect(act).toHaveBeenLastCalledWith(HERE, {body: 'x'})
+        await expect(only.sendText(OTHER, {body: 'x'})).rejects.toThrow('another conversation')
+      }
+    }
+  })
+
+  it('is the same object each time, and leads back to the whole one', () => {
+    const {chat, only} = all()
+    expect(onlyRooms(chat, HAS.toReversed())).toBe(only)
+    expect(onlyRooms(chat, [HERE])).not.toBe(only)
+    const pass: Pass = act => act()
+    expect(takeOff(onlyByTap(only, pass), pass)).toBe(chat)
   })
 })
 

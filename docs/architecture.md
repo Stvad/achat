@@ -56,9 +56,12 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
-| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too |
+| `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
+| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, and with `inBar` it's in the bar at a message under a mouse |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
+| `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
 | `composerActionsFacet` | A control beside the text box |
+| `carriersFacet` | How something beside the text that isn't sent yet, such as files, gets to another room when a chat goes on there. Only for achat itself |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
@@ -87,6 +90,16 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 **Changing what another feature brings.** `change(point, id, how)` in `src/app/extensionPoints.ts` is for our own features what `change` is for extensions: it puts something around a contribution, gives it other words, or takes it away. Those of features are made before those of extensions, and may change what's `fixed`.
 
+### What happens in a conversation
+
+Who joined, left, was removed or banned, a new name, and encryption being turned on are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never unread, and never the last message. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
+
+- **What it says** comes from `happeningWordsFacet`, as data: achat's words, and apart from them what others chose (`theirs`). Without words for a kind, it isn't shown. Those for joining and for encryption are `fixed`, because they're about who can read along. Of many in a row, the older ones wait behind a button, but never these.
+- **Names** could be made to read like one of achat's warnings. So all that others chose is in quotes, which the shell puts there, on a single line, cut short, and in a stronger colour than achat's words. The colour is for signs that look like a quote and that nobody thought of. Where two people could be mixed up, the name has the Matrix id. So has that of everybody who's gone, because the event is all that still says it (`src/chat/happenings.ts`).
+- **Left out:** how a conversation was set up, until somebody else is there or something is written. People's new names and pictures, invitations and the topic, which would mostly be noise.
+- **Deleted:** everybody can delete the event that says they joined. What's left is that something changed about them, and the line says so.
+- They come from the server, which can keep one back or make one up, as with the list of people.
+
 ### Actions
 
 What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). `about` also says what its functions get and who may use it:
@@ -100,7 +113,7 @@ What people can do is described once: an id, words, what it's `about`, whether i
 | `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
 | `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone to another conversation since, words wait in the draft of the first one, and `open` and `show` do nothing. Nor do they if the person has opened something else or begun to write by then: the next key would be for what they don't expect. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone to another conversation since, words wait in the draft of the first one, and `open` and `show` do nothing by themselves: a line at the top says that there's something to see, with a button for it. The button goes back to where a sheet belongs first. `compose` only says that it didn't start. The same goes if the person has opened something else or begun to write by then, because the next key would be for what they don't expect. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
 
 Menus, swiping, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
 
@@ -152,7 +165,7 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and the one with more counts. Apart from those, each device marks its offs. Turning it on takes back the marks that are known there, and it's on when none is left. So an off holds until someone who knew of it turns it on, however late it arrives. A removed one stays in the list as removed, so that nobody brings it back.
 4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
 5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
-6. **It can use more points** than one of a room, and reads all conversations. What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. Nor are `onSubmit`, `onChange` and `onInput`, because the browser says that of them also when code caused them (measured in Chromium and WebKit). What's new in `ChatApi` is closed until somebody decides, and a type error says so. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
+6. **It can use more points** than one of a room, and reads all conversations. If it's only for some, it gets only those, and nothing that leads to others or is about all (`SCOPE`, beside `ACCESS`). What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. Nor are `onSubmit`, `onChange` and `onInput`, because the browser says that of them also when code caused them (measured in Chromium and WebKit). What's new in `ChatApi` is a type error until somebody decides in both lists. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.
 
@@ -164,9 +177,9 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 `src/app/shortcuts` has one listener for all keys. It puts all actions in order (`bind.ts`): first what's `fixed`, then those of the room's extensions, then the rest. It finds the first that has the keys and applies where the person is (`place.ts`). If none does, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
 
-`extensions/shortcuts.js` shows what an extension can do. Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
+`extensions/shortcuts.js` shows what an extension can do. Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. One of a room can't take Escape, Enter or the arrows. If it changes something else about one of achat's actions that has such keys, they stay, and do something only where they did before. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
 
-⌘K (`src/features/keyboard/Jump.tsx`) finds actions by their words, beside conversations, people and messages. It offers what applied where the person was when it opened, and asks each action only once then. Whoever picks one runs it with the same function as keys do (`useReached`), and only what a person did counts, not a click that code made. If it's gone by then, or means something else, nothing happens: a room can have been muted meanwhile. Enter in the text box never takes what's `destructive` or what the room's extensions add. Those come before people and messages, which are still being looked for, so that nothing moves under someone's finger. After an Enter in a dialog, the text box ignores a second one for a moment.
+⌘K (`src/features/keyboard/Jump.tsx`) finds actions by their words, beside conversations, people and messages. It offers what applied where the person was when it opened, and asks each action only once then. Whoever picks one runs it with the same function as keys do (`useReached`), and only what a person did counts, not a click that code made. If it's gone by then, or means something else, nothing happens: a room can have been muted meanwhile. Enter in the text box never takes what's `destructive` or what the room's extensions add. Those come before people and messages, which are still being looked for, so that nothing moves under someone's finger. Each of the two kinds takes at most three rows, with a button for the rest, so that what Enter takes stays in sight, except in a very low window. After an Enter in a dialog, the text box ignores a second one for a moment.
 
 `focus.ts` says where the focus goes after something was opened or closed, but only if it was done with keys: on a phone, a focus in the text box would open the keyboard. Messages can have the focus only since they were reached by keys, one at a time.
 
@@ -177,6 +190,15 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 `chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
+
+## Rooms that were replaced
+
+Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.
+
+- **Nothing new is sent into a closed room**, not even a reaction, also not by an admin, whom the server would let: nobody reads there any more. `guardSending` refuses it at the root, and the text box makes place for a notice (`src/app/Replaced.tsx`). That's part of the shell, so no extension can take it away. What already waited for a connection is up to the server: an admin's gets there, and what it refuses can be kept as a draft.
+- **Whoever may close a room can name any other one.** So before anyone joins or opens it, the notice says who closed it, and the new room's name, id, and whether it's not encrypted. Only an id counts, not an address like `#lake:example.org`, which could lead elsewhere tomorrow.
+- **The old room leaves the list only if both rooms name each other**, and you're in the new one. Any room can say that it replaces any other. It stays while something is new there, or waits unsent. A search finds it, and so do the start of the new room's messages and its page "About".
+- **What's half written goes along** when someone opens the new room: words, files and a recording. In a thread, only that thread's. It goes only once the new room is in the list, because a space or a room that let nobody in has no text box, and files and a recording stay in the old one until they're kept in the new one.
 
 ## Reading a conversation
 
@@ -319,7 +341,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 
 ## When syncing fails again and again
 
-While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
+While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds. When the device has a connection again, it asks at once. Chromium says so only to the page, which passes it on to the worker.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
 - **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. It goes by one number (`src/engine/arrival.ts`): how long there was no answer about rooms that the engine could use, while the device was awake. It's said after 30 seconds when the server refuses, and after 65 when it's silent, because with no news a server holds the request for 30 itself, and a slow connection adds to that. How and how often something failed doesn't count, nor whether the server can be reached at all. Going from room to room ends the held request each time, so the server is asked not to hold the next one.

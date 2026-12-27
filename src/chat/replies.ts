@@ -1,7 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
-import {eventIdOf, remembered, type ChatCore} from './core'
+import {eventIdOf, isClosed, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
@@ -214,7 +214,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }))
 
   const api: ChatApi['replies'] = {
-    canReply: message => message.status === 'sent' && message.kind !== 'deleted',
+    canReply: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo, linked}) => {
       const quotes = replyTo ? [replyTo, ...linked] : linked
       await Promise.all(quotes.filter(({id}) => !isLoaded(roomId, id)).map(({id}) => look(roomId, id)))

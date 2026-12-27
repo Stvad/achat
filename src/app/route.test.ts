@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
@@ -117,4 +117,10 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
   expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
   vi.unstubAllGlobals()
+})
+
+it('knows which addresses lead on by themselves', () => {
+  const does = (href: string) => leadsOn(readRoute(href))
+  expect([messageHref('!a:x', '$m'), arrivedHref('!a:x', '$m')].map(does)).toEqual([true, true])
+  expect([roomHref('!a:x'), panelHref('!a:x', 'about')].map(does)).toEqual([false, false])
 })

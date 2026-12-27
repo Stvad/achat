@@ -57,6 +57,7 @@ export interface Timeline {
 
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
+export const roomOf = (place: string) => place.split(' ', 1)[0]
 
 interface Options {
   startedOver?: () => void
