@@ -33,10 +33,13 @@ export const createCalls = ({engine, changed, onDispose}: ChatCore) => {
   const {timeline, widgets} = engine.rpc
   const rooms = new Map<string, Room>()
 
-  const take = ({calls}: Room, event: Raw) => {
+  /** Whether that changes something: one more, or one fewer. */
+  const take = ({calls}: Room, event: Raw): boolean => {
     const call = toCall(event)
-    if (call) calls.set(call.id, call)
-    else calls.delete(event.event_id as string)
+    if (!call) return calls.delete(event.event_id as string)
+    if (calls.has(call.id)) return false
+    calls.set(call.id, call)
+    return true
   }
   /** The engine may ask the server for this, so nothing waits for it. */
   const findNames = (roomId: string, {calls, names, items}: Room) => {
@@ -57,8 +60,8 @@ export const createCalls = ({engine, changed, onDispose}: ChatCore) => {
     const {loads} = room
     try {
       const events = (await Promise.all(NOTICES.map(event_type => timeline.events({room_id: roomId, event_type, limit: MOST})))).flat()
-      events.forEach(event => take(room, fieldsOf(event)))
-      if (room.calls.size) void changed(roomId)
+      const news = events.filter(event => take(room, fieldsOf(event)))
+      if (news.length) void changed(roomId)
       findNames(roomId, room)
     } catch (error) {
       console.warn('Calls couldn’t be looked up', error)

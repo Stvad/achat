@@ -101,6 +101,19 @@ it('looks again when older messages come or one gets readable, and not for each 
   chat.dispose()
 })
 
+it('drops the last one when a look finds it deleted, which wasn’t heard', async () => {
+  const {called, events, chat, diff} = await open({[RING]: [notice('$a')]})
+  await vi.waitFor(() => expect(called()).toHaveLength(1))
+  let answer = () => {}
+  events.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve([deleted('$a')]) }))
+  diff({op: 'push_front', value: item('0')})
+  await vi.waitFor(() => expect(chat.messages(ROOM)).toHaveLength(2))
+  expect(called(), 'until then').toHaveLength(1)
+  answer()
+  await vi.waitFor(() => expect(called()).toEqual([]))
+  chat.dispose()
+})
+
 it('looks once more if there’s more by the time it’s done', async () => {
   const known: Record<string, unknown[]> = {}
   const {called, events, chat, diff} = await open(known)
