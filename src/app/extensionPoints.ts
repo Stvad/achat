@@ -383,6 +383,21 @@ export interface Screen {
 }
 export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, Component: component})
 
+/** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
+export interface RoomWords {
+  label?: string
+  text: string
+}
+/** Something it can say there, or null. Of those that say something, the last one counts. An invitation, and what somebody hasn't
+ *  sent, such as a draft, come before all of these: whoever forgot about them has to see them. */
+export interface RoomWordsSource {
+  id: string
+  /** `isLate`: the newest message is one's own, and it's still not sent after a while. */
+  words(at: {room: RoomSummary; isOpen: boolean; isLate: boolean}): RoomWords | null
+}
+const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
+export const roomWordsFacet = listFacet<RoomWordsSource>('room-words', 'person', {words: withOnly(['room', 'isOpen', 'isLate'], asks(roomWords, null))})
+
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {
   id: string

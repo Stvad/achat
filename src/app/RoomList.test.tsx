@@ -1,10 +1,16 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {AppProvider} from './context'
+import {roomWordsFeature} from '@/features/roomWords'
+import {AppProvider, composersOf} from './context'
+import type {RoomWordsSource} from './extensionPoints'
+import {createGuard} from './extensions/guard'
+import {createLayers} from './extensions/layers'
+import {bring, type Extension} from './extensions/offer'
+import type {Extensions} from './extensions/running'
 import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
 
@@ -41,22 +47,70 @@ it.each([
   vi.unstubAllGlobals()
 })
 
-it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  const rooms = [{...room('Attic', 3), preview: 'You: see you', unsent: true}, {...room('Books', 2), preview: 'Bea: hi', unsent: false}, {...room('Cellar', 1), preview: 'Bea: hi', unsent: false}]
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === '!Books:x' ? [{body: 'hike.mp4'}, {body: 'and more'}] : [])},
-    drafts: createDevice().reopen(),
-  } as unknown as ChatApi
-  const page = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
-  const previews = () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent)
-  expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
-  await act(async () => void vi.advanceTimersByTime(6000))
-  expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
-  await act(async () => root.unmount())
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
+describe('under a room’s name', () => {
+  const attic = {...room('Attic', 3), preview: 'You: see you', unsent: true}
+  const books = {...room('Books', 2), preview: 'Bea: hi', unsent: false}
+  const cellar = {...room('Cellar', 1), preview: 'Bea: hi', unsent: false}
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  const show = async (rooms: readonly RoomSummary[], bringing: Extension = () => []) => {
+    const runtime = resolveFacetRuntimeSync(roomWordsFeature)
+    const drafts = createDevice().reopen()
+    const chat = {
+      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : [])}, drafts,
+    } as unknown as ChatApi
+    const layers = createLayers(runtime)
+    const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+    layers.set('theirs', {kind: 'person', rooms: [attic.id, books.id]}, bring(bringing, 'person', guard, () => {}, null))
+    const extensions = {layers, subscribe: () => () => {}, version: () => 0} as unknown as Extensions
+    const page = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(page)
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={null} /></AppProvider>))
+    return {composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
+  }
+
+  it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
+    const {previews, end} = await show([attic, books, cellar], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+    await act(async () => void vi.advanceTimersByTime(6000))
+    expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+    await end()
+  })
+
+  it('says what an extension has to say, where it counts, but first of all what somebody forgot to send or answer', async () => {
+    const given = vi.fn()
+    const {previews, composers, end} = await show([attic, books, cellar, {...room('Den', 0), id: attic.id, invited: true}], ({roomWordsFacet: words}) => words.of({id: 'topic', words: at => {
+      given(at)
+      return {label: 'About', text: at.room.name}
+    }}))
+    expect(previews()).toEqual(['You’re invited', 'About: Attic', 'Not sent: hike.mp4', 'Bea: hi'])
+    await act(async () => composers.setText(attic.id, 'a secret'))
+    expect(previews()[1]).toBe('Draft: a secret')
+    expect(Object.keys(given.mock.calls[0][0] as object).sort(), 'it never gets a draft').toEqual(['isLate', 'isOpen', 'room'])
+    await end()
+  })
+
+  it('goes on as before where an extension fails or says something that’s no words', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (const words of [() => { throw new Error('no') }, () => 'words', () => ({text: 5}), () => ({text: 'x', html: '<b>'})]) {
+      const {previews, end} = await show([attic], ({roomWordsFacet: point}) => point.of({id: 'odd', words: words as never}))
+      expect(previews()).toEqual(['You: see you'])
+      await end()
+    }
+  })
+
+  it('lets an extension change or take away what achat says there', async () => {
+    const {previews, end} = await show([attic], ({roomWordsFacet: point, change}) => change(point, 'newest-message', original => ({...original, words: at => ({text: (original.words(at)?.text ?? '').toUpperCase()})} satisfies RoomWordsSource)))
+    expect(previews()).toEqual(['YOU: SEE YOU'])
+    await end()
+    const without = await show([attic], ({roomWordsFacet: point, change}) => change(point, 'newest-message', () => null))
+    expect(without.previews()).toEqual([''])
+    await without.end()
+  })
 })

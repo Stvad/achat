@@ -50,7 +50,7 @@ From Knowledge Medium come the single description, the one function that runs al
 | Shortcuts | Yes ([decision 20](0020-keyboard.md)) | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |
-| Row in the room list, order of the list, header of a room | | A few named *parts* of the shell, which `change` can wrap or replace |
+| Row in the room list, order of the list, header of a room | What a row says under the name | A few named *parts* of the shell, which `change` can wrap or replace |
 | Colours and sizes | | A theme: values for the variables in `styles.css`, for one room or for all |
 | Something new was said | | A function that hears of each new message |
 | Notifications | | Data the service worker reads, such as a room's icon or words. It can't run extensions |

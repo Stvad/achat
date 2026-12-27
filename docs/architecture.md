@@ -69,6 +69,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
+| `roomWordsFacet` | What a room says under its name in the list, such as its newest message. An invitation, and what somebody hasn't sent, always come first |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |

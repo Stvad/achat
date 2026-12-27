@@ -4,8 +4,8 @@ import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
-import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './extensionPoints'
+import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
+import {roomFiltersFacet, roomListButtonsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
@@ -35,7 +35,11 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
   const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
-  const waits = useLasting(room.unsent, PATIENCE_MS)
+  const at = {room, isOpen: selected, isLate: useLasting(room.unsent, PATIENCE_MS)}
+  const sources = useRoomFacet(roomWordsFacet, room.id)
+  const says: RoomWords | null = room.invited ? {text: 'You’re invited'} : failed !== undefined ? {label: 'Not sent', text: failed}
+    : (draft || filesWait) && !selected ? {label: 'Draft', text: draft} : draftInThread !== undefined && !selected ? {label: 'Draft in a thread', text: draftInThread}
+    : sources.reduceRight<RoomWords | null>((said, {words}) => said ?? words(at), null)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -46,7 +50,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
+        <span className="preview">{says?.label && <><b>{says.label}{says.text && ':'}</b> </>}{says?.text}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
