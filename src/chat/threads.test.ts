@@ -318,14 +318,14 @@ describe('what the room list says of threads instead of its newest message', () 
   it('goes by the message that the list really shows, where the newest is something said in passing', async () => {
     const step = item('9', {event_id: '$step', timestamp: 9, ...inThread, content: {kind: 'message', msgtype: 'notice', body: 'testing', html: null, edited: false}})
     const said = (id: string, over: object = {}) => item(id, {event_id: `$${id}`, timestamp: 4, ...over})
-    const shows = async (before: TimelineItemView, preview: string) => {
-      const {chat} = await setUp({inbox: [notified('$two', 4)], stored: [step, before], listed: {latest_event: newest('$step', {body: 'testing'})}}, false)
+    const shows = async (before: TimelineItemView, preview: string, notify = 'all') => {
+      const {chat} = await setUp({inbox: [notified('$two', 4)], stored: [step, before], listed: {notification: {room: notify, default: 'all'}, latest_event: newest('$step', {body: 'testing'})}}, false)
       await vi.waitFor(() => expect([chat.room(ROOM)!.preview, chat.threads.settled()]).toEqual([preview, true]))
       return chat.room(ROOM)!.newOnlyInThreads
     }
     expect(await shows(said('two', inThread), 'two')).toBe(0)
     expect(await shows(said('aside'), 'aside')).toBe(1)
-    expect(await shows(said('mine', {is_own: true, ...inThread}), 'You: mine')).toBe(1)
+    expect(await shows(said('mine', {is_own: true, ...inThread}), 'You: mine', 'mentions')).toBe(1)
   })
 })
 
