@@ -11,3 +11,4 @@
 .pull-request-links { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pull-request-links a { display: grid; place-items: center; min-height: 44px; padding: .3rem 1rem; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; text-decoration: none; }
 .pull-request-links a:first-child:not(:only-child) { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.pull-request-links small { font-weight: 400; overflow-wrap: anywhere; }

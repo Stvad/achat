@@ -4,7 +4,7 @@ import {createTestDatabase} from '../worker/database.testing'
 import {HEADERS, serve} from './serve'
 
 const main = {show: vi.fn(async () => null), merge: vi.fn(async () => null), tell: vi.fn(async () => {})}
-const door = {page: 'https://achat.example/merge/', db: createTestDatabase().db, main, now: 0}
+const door = {page: 'https://merge.example/', db: createTestDatabase().db, main, now: 0}
 const files: Record<string, [string, string]> = {'page.txt': ['the page', 'text/plain'], 'page.js': ['the code', 'text/javascript'], 'page.css': ['the looks', 'text/css']}
 const ask = async (path: string, {built = files, method = 'GET'} = {}) => {
   const fetched = vi.fn(async (url: string) => {
@@ -12,7 +12,7 @@ const ask = async (path: string, {built = files, method = 'GET'} = {}) => {
     const [text, type] = built[url.slice('https://achat/merge/'.length)] ?? ['the app', 'text/html']
     return new Response(text, {headers: {'content-type': type, 'content-security-policy': 'of the app'}})
   })
-  const response = await serve(door, path, new Request(`https://achat.example/merge/${path}`, {method, ...(method === 'POST' && {body: '{"pull":1}', headers: {origin: 'https://achat.example'}})}), {fetch: fetched})
+  const response = await serve(door, path, new Request(`https://merge.example/${path}`, {method, ...(method === 'POST' && {body: '{"pull":1}', headers: {origin: 'https://merge.example'}})}), {fetch: fetched})
   return {status: response.status, text: await response.text(), headers: Object.fromEntries(response.headers), fetched}
 }
 

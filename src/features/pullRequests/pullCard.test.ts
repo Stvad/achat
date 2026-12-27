@@ -5,7 +5,7 @@ import {around, brief, describe, type Outcome} from '../../../worker/claude/repo
 import {inWords} from '../../../worker/claude/words'
 import {cardOf, readCard} from './pullCard'
 
-const BUTTON = 'https://achat.example/merge/12'
+const BUTTON = 'https://merge.example/12'
 const pull = (more: Partial<Pull> = {}) => ({number: 12, title: 'Show `dates` in bold', body: '## What changed\nDates are bold.\n\n- everywhere\n- also in threads\n\n## Not tested\nAn iPhone.', ...more}) as Pull
 const changes = {files: [{path: 'src/a.ts', added: 5, removed: 2}], count: 1, complete: true, isOnPage: true} as Changes
 const htmlOf = (body: string) => String(inWords(body).formatted_body)
@@ -61,7 +61,7 @@ group('a card', () => {
   })
 
   it.each([
-    ['another pull request', BUTTON.replace('12', '13')], ['another place in achat', `${location.origin}/12`], ['no page', 'mailto:a@b.example/12'],
+    ['another pull request', BUTTON.replace('12', '13')], ['another place in achat', `${location.origin}/merge/12`], ['no page', 'mailto:a@b.example/12'],
   ])('has no button that leads to %s, and keeps the address', (_, button) => {
     const card = readCard(htmlOf(said('passed')).replaceAll(BUTTON, button))!
     expect(card.approve).toBeNull()
@@ -70,6 +70,7 @@ group('a card', () => {
 
   it('has no button for a link that says something else', () => {
     expect(readCard(htmlOf(said('passed')).replace(`>${BUTTON}<`, '>here<'))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace(`href="${BUTTON}"`, 'href="https://evil.example/12"'))!.approve).toBeNull()
     expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'See '))!.approve).toBeNull()
   })
 

@@ -63,8 +63,8 @@ const approveLinkIn = (paragraph: Element, number: string): {link: Element; url:
   const [words, link] = [...paragraph.childNodes].slice(-2)
   if (!(link instanceof Element) || !isSpelledOut(link) || !APPROVE.test(words.textContent!)) return null
   const url = safeLink(link.textContent!)
-  const isItsPage = url?.origin === location.origin ? url.pathname === `/merge/${number}` : url?.pathname.endsWith(`/${number}`)
-  return url && url.protocol !== 'mailto:' && isItsPage ? {link, url} : null
+  // The page has an address of its own. In old messages it was at achat's, where there's nothing any more.
+  return url && url.protocol !== 'mailto:' && url.origin !== location.origin && url.pathname.endsWith(`/${number}`) ? {link, url} : null
 }
 
 /** Null for a message that isn't about the state of a pull request, or says it in a way that this doesn't know. Then

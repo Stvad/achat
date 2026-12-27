@@ -14,7 +14,7 @@ export const PullRequest = ({message}: {message: Message}) => {
       {remarks.map((html, i) => <p key={i} className="pull-request-remark"><Formatted html={html} find={find} /></p>)}
       {about && <p className="pull-request-remark quiet">{about}</p>}
       <p className="pull-request-links">
-        {approve && <Link url={approve} words="">Approve and merge{approve.host !== location.host && ` on ${approve.host}`}</Link>}
+        {approve && <Link url={approve} words="">Approve and merge <small>on {approve.host}</small></Link>}
         <Link url={page} words="">See it on GitHub</Link>
       </p>
     </article>

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import {openRoom, plainText} from './fixture.mjs'
 
+const MERGE = 'https://merge.example/7'
 const GITHUB = 'https://github.com/Stvad/achat/pull/7'
 
-export const run = async ({page, app, answers, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Claude')
   const {room_id: roomId} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)
@@ -13,7 +14,7 @@ export const run = async ({page, app, answers, alice, bob, signIn, unlock, step,
     formatted_body: '<p>The pull request is ready for review. It says:</p><blockquote><p>Show the weekday beside each date</p><p>Every date now has its weekday, such as <strong>Sat 3 May</strong>.</p><ul><li>in conversations</li><li>in threads</li></ul><p>Not tested: A real iPhone.</p></blockquote>'
       + `<p>1 file, +31 −4 lines.<br>Its description says more than this:<br><a href="${GITHUB}">${GITHUB}</a></p><p>${end}</p>`,
   })
-  const {event_id: id} = await bob.sendMessage(roomId, said(`The checks passed. It needs the owner’s approval, because it didn’t start with a request here. The owner merges it with their fingerprint: <a href="${app}/merge/7">${app}/merge/7</a>`))
+  const {event_id: id} = await bob.sendMessage(roomId, said(`The checks passed. It needs the owner’s approval, because it didn’t start with a request here. The owner merges it with their fingerprint: <a href="${MERGE}">${MERGE}</a>`))
   await page.goto(app)
   await signIn()
   await unlock()
@@ -26,12 +27,10 @@ export const run = async ({page, app, answers, alice, bob, signIn, unlock, step,
   await shot('ready')
   step('a pull request that’s ready is a card with its title, description and state')
 
-  answers.set('/merge/7', '<!doctype html><title>Merge into achat</title>')
-  await card.getByRole('link', {name: 'Approve and merge', exact: true}).click()
-  await page.waitForURL(`${app}/merge/7`)
-  await page.goBack()
-  await card.waitFor()
-  step('its button opens the page for merging')
+  const button = card.getByRole('link', {name: 'Approve and merge on merge.example', exact: true})
+  assert.deepEqual([await button.getAttribute('href'), await button.getAttribute('target')], [MERGE, '_blank'])
+  await button.click({trial: true}) // fails if something is over it
+  step('its button leads to the page for merging')
 
   const merged = said('It’s merged.')
   await bob.sendMessage(roomId, {...merged, 'm.new_content': merged, 'm.relates_to': {rel_type: 'm.replace', event_id: id}})
