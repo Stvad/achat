@@ -88,3 +88,20 @@ it('asks about a backup that another app turned off, though it opens for a momen
   await press('Turn it on')
   await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
 })
+
+it('goes away only after a tap that has begun, or the list below would move under the finger', async () => {
+  const last = Promise.withResolvers<void>()
+  const {say} = await unlocked({says: 'Unlocking…', change: () => {}, turn: async call => {
+    if (call === 'see backup answered') await last.promise
+  }})
+  await say(true)
+  await act(async () => void window.dispatchEvent(new Event('pointerdown')))
+  last.resolve()
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(mayInterrupt(), 'it has unlocked').toBe(true)
+  })
+  expect(page.querySelector('form')).not.toBeNull()
+  await act(async () => void window.dispatchEvent(new Event('pointercancel')))
+  expect(page.textContent).toBe('')
+})
