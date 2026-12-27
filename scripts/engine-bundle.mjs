@@ -1,8 +1,8 @@
 // What the engine scripts share: how a bundle is named, stored and put in place.
-import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {gunzipSync} from 'node:zlib'
 
 export const LOCK = 'engine/lock.json'
 export const PATCHES = 'engine/patches'
@@ -62,9 +62,40 @@ export const putInPlace = (id, fill) => {
   }
 }
 
-/** With current times (-m): the archive's are all the same, and a dev server compares times to spot changes. */
-export const putArchiveInPlace = ({hash, sha256}) =>
-  putInPlace(sha256, staging => execFileSync('tar', ['-xzmf', cachedArchive(hash), '-C', staging], {stdio: 'inherit'}))
+/** What a bundle has (`FILES` in engine-build.mjs). Tests and tools run some of it outside of the browser, and whoever builds
+ *  one runs others' code. So nothing else may get in: a test, for one, would run by being there. */
+const FILES = ['LICENSE', 'protocol.ts', ...['sable_wasm', 'sable_search_worker'].flatMap(name => [`${name}.d.ts`, `${name}.js`, `${name}_bg.wasm`])]
+const BLOCK = 512
+
+/** The files of a bundle by name. Not with `tar`, which also makes links and folders, and of which each kind reads odd archives
+ *  in its own way. */
+export const readArchive = path => {
+  const refuse = why => { throw new Error(`${path} isn’t a bundle of the engine: ${why}. Not using it.`) }
+  const tar = gunzipSync(readFileSync(path), {maxOutputLength: 200_000_000})
+  const files = new Map()
+  let at = 0
+  while (at < tar.length && tar[at] !== 0) {
+    const header = tar.subarray(at, at + BLOCK)
+    const textAt = (from, length) => header.toString('latin1', from, from + length).replace(/\0.*$/s, '')
+    const [name, size, type, prefix] = [textAt(0, 100), textAt(124, 12).trim(), textAt(156, 1), textAt(345, 155)]
+    if (prefix || !FILES.includes(name) || files.has(name)) refuse(`it has ${JSON.stringify(prefix ? `${prefix}/${name}` : name)}${files.has(name) ? ' twice' : ''}`)
+    if (type !== '0' || !/^[0-7]+$/.test(size)) refuse(`${name} isn’t a plain file`)
+    const from = at + BLOCK
+    const end = from + parseInt(size, 8)
+    if (end > tar.length) refuse(`${name} isn’t all there`)
+    files.set(name, tar.subarray(from, end))
+    at = from + Math.ceil((end - from) / BLOCK) * BLOCK
+  }
+  if (tar.subarray(at).some(byte => byte !== 0)) refuse('something comes after its end')
+  const missing = FILES.filter(name => !files.has(name))
+  if (missing.length) refuse(`it has no ${missing.join(', ')}`)
+  return files
+}
+
+export const putArchiveInPlace = ({hash, sha256}) => {
+  const files = readArchive(cachedArchive(hash))
+  putInPlace(sha256, staging => files.forEach((content, name) => writeFileSync(join(staging, name), content)))
+}
 
 /** Runs a script's main function, reporting a failure as one line. */
 export const main = async run => {

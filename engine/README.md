@@ -7,6 +7,7 @@ pnpm engine:fetch        # put the locked bundle in src/engine/generated/; silen
 pnpm engine:build        # build it from source and update lock.json
 pnpm engine:build --dev  # quick and unoptimised, from .local/engine/source as it is now
 pnpm engine:publish      # upload the locked bundle, so CI and other machines can fetch it
+pnpm engine:update       # move to Sable's newest commit, with our patches
 ```
 
 Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`. In a worktree, make that a link to the main checkout's, so that all of it is there only once, and run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
@@ -42,7 +43,16 @@ RUSTUP_HOME=$PWD/../rustup CARGO_HOME=$PWD/../cargo RUSTUP_TOOLCHAIN=<rust in up
 
 ## Moving to a newer upstream
 
-Put the new commit in `upstream.json`, and the Rust and wasm-bindgen versions it uses (`rust-toolchain.toml`, `Cargo.lock`; its `.mise/mise.lock` has checksums to compare). `library` has the commit of matrix-rust-sdk that its `Cargo.toml` names. Then `pnpm engine:build`. If a patch no longer applies:
+We take everything that Sable has, every day, instead of picking out fixes: we have changed little, and it stays little only if we don't fall behind. `.github/workflows/engine-update.yml` does it on one of GitHub's Macs, and offers it as one pull request, a draft on the branch `engine-update`. That took 18 minutes and 5 GB on 27 December 2026. It has no schedule of its own: a scheduled task of Claude in the cloud is to start it once a day, and anyone who may can start it by hand, on `main`. Without anything new there is none, and it never merges.
+
+- **Whether the owner has to agree** is the first thing in the pull request, with the reasons. When they don't, every check has to have passed, and a Claude session has to have read what changed. The rule, and what it risks, is [decision 23](../docs/decisions/0023-the-engine-every-day.md), which holds once the owner has approved it. Engine changes of our own always wait for them.
+- **Read and test it in a cloud session, not on the owner's Mac**, and compare with the `git diff` that the pull request gives, not with the page on Sable's server. From the Mac it's merged with `pnpm merge <number> --yes <commit>`, which runs nothing of it. `pnpm deploy` would.
+- **To have it checked and merged**, mark it as ready. That has to be done by a person or a session: what a workflow does with its own token doesn't start the checks that a merge needs. Until then it's made anew whenever Sable has something new. After that it's left as it is.
+- **To repair it**, push a commit to `engine-update` that changes only `engine/`, and start the workflow by hand. It builds what's there, so this needs no Mac, and it never throws away a commit that isn't its own. The log of its first job says which patch no longer fits, and where. What it leaves out is in [#634](https://github.com/Stvad/achat/issues/634).
+
+**A security fix doesn't always come that way.** The same workflow compares the published advisories of matrix-rust-sdk with our version. If one is for ours, and Sable's newest version hasn't got the fix either, it opens an issue with the label "security update". The issue is public, so it says only what they have published, and how it compares with ours goes to the owner directly. That's the only case for a patch of our own before Sable has it. Begin it with the id of the advisory. The owner agrees before it goes live.
+
+By hand it's `pnpm engine:update`, then `pnpm engine:build`. The first puts Sable's newest commit in `upstream.json`, with the commit of matrix-rust-sdk that its `Cargo.toml` names, and the versions of Rust and the tools that it uses, with the checksums that it has for them. Patches that no longer fit as they are get merged with what changed around them. If the build then says that `protocol.ts` doesn't match, `pnpm engine:update --types` has it written anew, into a last patch of its own. The workflow does that too, but only keeps that patch with its run, as `types`: the build made it, and our tests run that file, so read it before you push it to `engine-update`. If a patch has a conflict:
 
 ```bash
 cd .local/engine/source
