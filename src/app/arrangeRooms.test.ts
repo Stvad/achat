@@ -28,6 +28,6 @@ it('finds a room by any part of its name wherever it’s kept, names that start 
 
 it('leaves out what was replaced, but not where something is new, or waits unsent', () => {
   const old = (name: string, over: Partial<RoomSummary> = {}) => room(name, 1, {leftBehind: true, ...over})
-  const all = [room('New', 9), old('Old'), old('Unread', {unread: 1}), old('Mentioned', {mentions: 1}), old('Quiet', {quietNews: true}), old('Marked', {markedUnread: true}), old('Failed', {unsent: true}), old('Draft')]
+  const all = [room('New', 9), old('Old'), old('Unread', {unread: 1}), old('Mentioned', {mentions: 1}), old('Quiet', {quietNews: true}), old('Marked', {markedUnread: true}), old('Failed', {unsent: 'failed'}), old('Too late', {sentTooLate: true}), old('Draft')]
   expect(names(withoutLeftBehind(all, ({id}) => id === 'Draft'))).toEqual(names(all.filter(({id}) => id !== 'Old')))
 })

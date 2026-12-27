@@ -10,7 +10,7 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<NewestEdits, 'begin'> & {mayDeleteOthers(roomId: string): boolean}): ChatApi['changes'] => {
+export const createChanges = (core: ChatCore, {begin, mayWrite, mayDeleteOthers}: Pick<NewestEdits, 'begin'> & Pick<ChatApi['identities'], 'mayWrite'> & {mayDeleteOthers(roomId: string): boolean}): ChatApi['changes'] => {
   const {engine, item} = core
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
@@ -94,9 +94,10 @@ export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<New
     },
     canDelete: message => (message.mine || mayDeleteOthers(message.roomId)) && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {
-      const eventId = eventIdOf(message)
-      const done = messages.redact({room_id: message.roomId, event_id: eventId})
-      deletions.set(eventId, {message, isKept: done.then(() => true, () => false)})
+      const which = {room_id: message.roomId, event_id: eventIdOf(message)}
+      // In the queue it would wait behind what's held back until somebody has decided, and look as if it was done.
+      const done = mayWrite(message.roomId) ? messages.redact(which) : messages.sendRedaction(which)
+      deletions.set(which.event_id, {message, isKept: done.then(() => true, () => false)})
       await done
     },
     onDeleteRefused: listener => engine.onDeletionRefused(eventId => void (async () => {

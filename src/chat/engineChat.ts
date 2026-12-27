@@ -21,7 +21,7 @@ import {createJoining} from './joining'
 import {createLateReactions} from './lateReactions'
 import {toOutgoing} from '../../shared/markdown'
 import {mixedUpAmong} from './lookalike'
-import {isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createOwnExtensions} from './ownExtensions'
@@ -199,8 +199,15 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return null
     },
   }
-  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
-  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, roomsChanged)
+  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
+    ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
+      // With a `send_state`, it hasn't come back from the server, and its time is this device's.
+      const own = item.is_own && !item.send_state && readerOf(roomId).own(item)
+      return own ? [alone(own)] : []
+    }),
+    changed: roomsChanged,
+  })
   const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
     checkIsOpen(roomId)
     await checkBeforeSending(roomId)
@@ -241,9 +248,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     void changed(undefined, true) // a step may be showing until then
   })
   const drafts = createDrafts(session.userId)
-  const edits = createNewestEdits(core, drafts)
+  const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
-  const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
   const withOwn = (item: TimelineItemView) => ownReactions.shown(edits.shown(item))
@@ -309,7 +316,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
-  const joining = createJoining(core)
+  const {asEngine, ...joining} = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -353,7 +360,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining,
     identities,
-    verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
+    verifyPerson: createVerifyPerson(unguarded, {identities, chatWith: asEngine}),
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),

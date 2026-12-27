@@ -17,7 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Each rule takes FUZZ_TIME_MS, two at a time. The largest part has 25, and takes 4.5 minutes.
+          # Each rule takes FUZZ_TIME_MS, two files at a time. The largest part has 44, which is 7.5 minutes.
+          # A new rule adds 10 seconds to one of them, and the time limit below leaves room for as many again.
           - {part: 1 of 4, what: --shard=1/4, ms: 20000}
           - {part: 2 of 4, what: --shard=2/4, ms: 20000}
           - {part: 3 of 4, what: --shard=3/4, ms: 20000}
@@ -25,7 +26,7 @@ jobs:
           # What several tabs do to each other: slow to explore, and where a mistake costs keys.
           - {part: tabs, what: src/app/tabs.fuzz.test.tsx, ms: 120000}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,7 +43,7 @@ jobs:
       # With a limit of its own, because a job that runs too long can't say what it found.
       - id: fuzz
         run: pnpm fuzz ${{ matrix.what }}
-        timeout-minutes: 9
+        timeout-minutes: 20
         env:
           FUZZ_TIME_MS: ${{ matrix.ms }}
           FUZZ_REPORT: report.md

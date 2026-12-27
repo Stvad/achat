@@ -50,6 +50,8 @@ export const messageId = ({id}: TimelineItemView, threadId: string | null) => (t
 /** What a message has only next to others: what it answers or links to, the thread it began, and who has seen it. */
 export type FromOthers = Pick<Message, 'replyTo' | 'linked' | 'thread' | 'seenBy' | 'isChanging'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
+/** For a list of messages apart from their conversation. */
+export const alone = (own: OwnMessage): Message => ({...own, replyTo: null, linked: [], thread: null, seenBy: [], isChanging: false})
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
 

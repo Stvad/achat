@@ -1,5 +1,4 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createVerifyPerson} from './verifyPerson'
@@ -32,8 +31,8 @@ const device = async (status: object = HOLDS, {me = ME, state = 'joined'} = {}) 
   const direct = vi.fn(async (id: string) => `!${id}`)
   const rooms = [ANN, BEA, ME].map(id => ({room_id: `!${id}`, state, is_direct: true, direct_targets: [id]}))
   const verify = createVerifyPerson({engine, userId: me, rooms: () => rooms, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {
-    identities: {look: async () => ({trust: trust.now, unconfirmed: []})}, joining: {direct},
-  } as unknown as Pick<ChatApi, 'identities' | 'joining'>)
+    identities: {look: async () => ({trust: trust.now, unconfirmed: []})}, chatWith: direct,
+  } as unknown as Parameters<typeof createVerifyPerson>[1])
   await settle()
   const hear = async (id: string, now: object, user = BEA) => {
     emit({type: 'verification', user_id: user, flow_id: id, state: now})

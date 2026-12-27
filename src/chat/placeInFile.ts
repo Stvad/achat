@@ -17,11 +17,14 @@ const LEFT_OVER = /gpsl(?:at|ongt?)itude|[:<"'](?:lat|longt?)itude\b/gi
  *  searched for among the pictures of videos, where something shorter would be there by chance. */
 const COORDINATES = (() => {
   const rest = String.raw`(?:[+-]\d+(?:\.\d+)?)?(?:CRS[\w-]{1,20})?/`
-  return new RegExp([
+  const withEnd = [
     String.raw`[+-]\d{2,6}(?:\.\d+[+-]\d{1,7}(?:\.\d+)?|[+-]\d{1,7}\.\d+)${rest}`,
     String.raw`[+-](?:\d\d){1,3}[+-]\d(?:\d\d){1,3}${rest}`,
-    String.raw`[+-]\d{2}\.\d+[+-]\d{3}\.\d+(?:[+-]\d+(?:\.\d+)?)?`,
-  ].join('|'), 'g')
+  ]
+  const withoutEnd = String.raw`[+-]\d{2}\.\d+[+-]\d{3}\.\d+`
+  const all = [...withEnd, withoutEnd].join('|')
+  // What follows can be the height or the next place. Taken for a height, half of that place would stay.
+  return new RegExp(String.raw`${all}(?:(?!${all})[+-]\d+(?:\.\d+)?)?`, 'g')
 })()
 
 /** Everything in some bytes that a pattern finds. */

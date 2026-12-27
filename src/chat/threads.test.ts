@@ -1617,7 +1617,7 @@ describe('a message that can’t be decrypted', () => {
     await only.reading.markRead(ROOM)
     source.resolve(inIt)
     await marking
-    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$further'])
+    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$further'])
   })
 
   it.each([
@@ -1702,6 +1702,9 @@ it('keeps what isn’t sent in a thread apart from what isn’t sent in its room
   only.drafts.save('caption', ROOM, 'thread')
   expect(only.drafts.saved('caption')).toEqual(new Map([[ROOM, 'thread']]))
   expect(chat.threads.in(ROOM, '$other').drafts.saved('caption')).toEqual(new Map())
+  const held = vi.spyOn(chat.drafts.files, 'hold').mockImplementation(() => {})
+  only.drafts.files.hold('files', ROOM, 1)
+  expect(held).toHaveBeenCalledExactlyOnceWith('files', `${ROOM} ${ROOT}`, 1)
   only.drafts.save('caption', ROOM, null)
   expect(chat.drafts.saved('caption')).toEqual(new Map([[ROOM, 'room']]))
 })

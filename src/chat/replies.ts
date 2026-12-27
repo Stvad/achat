@@ -167,7 +167,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   /** `foundEdit` hears of its latest edit before that has been fetched. */
   const lookUp = async (roomId: string, eventId: string, foundEdit: (editId: string) => void): Promise<{original: Original; editId: string | null; isLocked: boolean}> => {
-    const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
+    const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: false})
     const found = await fetch(eventId).catch(error => {
       if (isRefused(error)) return null // also when it's from before this person joined
       throw error

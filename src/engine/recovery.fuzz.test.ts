@@ -7,6 +7,9 @@ import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
 // Three devices of one account, each doing something, while the server answers in any order or not at all.
 
+// The server here never looks at it. Real ones all end 30 seconds later, hundreds of thousands at once, and happy-dom searches
+// its whole list for each. On GitHub that takes up to a minute, in which nothing else goes on.
+AbortSignal.timeout = () => new AbortController().signal
 beforeEach(() => localStorage.clear())
 const settle = () => new Promise(resolve => setImmediate(resolve))
 /** The next request to answer, and whether it works out. */
