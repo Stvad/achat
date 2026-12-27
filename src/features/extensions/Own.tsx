@@ -11,6 +11,7 @@ import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import {Send} from './Send'
+import {isMuchLeft} from './code'
 import {useOrder} from './useOrder'
 
 export const SCREEN = 'extensions'
@@ -177,7 +178,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue, body, mine}: Message, source: string) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body)}
+  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source}
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
   drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
@@ -196,8 +197,8 @@ interface Unsent {
   source: string
   replacing: string | null
   rooms: readonly string[] | null
-  /** Who sent the message that this code is from. Stays until all of it is gone. */
-  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean}
+  /** Who sent the message that this code is from, and the code as it was there. */
+  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
@@ -214,7 +215,9 @@ const useIsUnverified = (from: Unsent['from']): boolean => {
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
-  const {source, replacing, rooms, from} = unsent
+  const {source, replacing, rooms} = unsent
+  /** Not once there's other code in its place. */
+  const from = unsent.from && (unsent.from.original === undefined || isMuchLeft(unsent.from.original, source)) ? unsent.from : undefined
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   /** The same if it's tried again, or there would be two. */
@@ -255,7 +258,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return (
     <section>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: from && changed.trim() ? {...from, isEdited: true} : undefined})} />
+      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: unsent.from && changed.trim() ? {...unsent.from, isEdited: true} : undefined})} />
       {sameName.length > 0 && <fieldset>
         <legend>You have one with this name.</legend>
         {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (

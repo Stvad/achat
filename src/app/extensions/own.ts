@@ -38,8 +38,8 @@ const read = (key: string): Copy => {
   const none = {...NOTHING, device: crypto.randomUUID().slice(0, 8)}
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
-    // Older ones don't say whose an extension was.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, from: each.from ?? null}))} : none
+    // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: each.name.toWellFormed(), from: each.from ?? null}))} : none
   } catch {
     return none
   }
