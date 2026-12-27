@@ -139,7 +139,8 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
   if (state === 'leaving' && await runs.end(run, now)) {
     await desk.proposals.lookAfterReview(run.id, now)
     // It may say more than once that it's leaving.
-    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, 'This session has ended. To go on, write “@Claude …” here, which starts a new one.')
+    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, `This session has ended. ${await runs.openQuestion(run.thread_id, now)
+      ? 'If you answer its question here, a new one goes on with that. For anything else, write “@Claude …”.' : 'To go on, write “@Claude …” here, which starts a new one.'}`)
     return nothing
   }
   const waiting = await runs.waiting(run)

@@ -5,6 +5,7 @@ import {hasFile, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, WORDLESS, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
+import {quote} from './words'
 
 const MINUTE = 60 * 1000
 /** Of what was said before, in characters. The latest matters most. */
@@ -164,9 +165,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const earlier = history.filter(run => Math.min(run.asked_at ?? run.created_at, run.created_at) <= event.sentAt)
   if (!owner && history.some(run => run.asker !== event.sender))
     return addressed ? refuse('Please start your own request with @Claude in the room. Only the requester and the owner can steer this thread.') : undefined
+  // Only what was written after it can answer it, also if somebody has us look at an old message again. A picture alone answers nothing.
+  const question = addressed || text === '' || !earlier.length ? null : await runs.openQuestion(thread, event.sentAt)
   if (!addressed) {
-    // Then it's for a session that's there, or about its change, from somebody who could have asked for it, and not said to somebody else.
-    if (!earlier.some(run => run.ended_at === null || isPending(run))) return
+    // Then it's for a session that's there, or about its change or its question, from somebody who could have asked for it, and not said to somebody else.
+    if (!question && !earlier.some(run => run.ended_at === null || isPending(run))) return
     const answered = answers === null ? null : await matrix.event(answers)
     if (answered && ![event.sender, settings.claude].includes(answered.sender)) return
   }
@@ -187,9 +190,10 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return addressed ? refuse('Nothing is running in this thread.') : undefined
   }
   // With @Claude it's about the latest task here, not about an older one that is being repaired.
-  const running = earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
+  // And an answer is for the session that asked, not for an older one that may still be there.
+  const running = question ? earlier.find(run => run.id === question.run_id && mayCallAgain(run, now)) : earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request, others)) return
-  if (!addressed) {
+  if (!addressed && !question) {
     // As they are now: one may have left a moment ago, or an older one may have been the last at work.
     const lastHeard = (run: Run) => run.heard_at ?? run.created_at
     const last = (await runs.inThread(thread)).reduce((a, b) => (lastHeard(b) >= lastHeard(a) ? b : a))
@@ -201,12 +205,20 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, request.refersTo, others)
   if (text === null || !isClear) return refuse(UNCLEAR)
+  const itsWords = question && quote(question.text)
+  if (itsWords && !texts.some(other => other.includes(itsWords))) texts.push(itsWords)
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS, asked_since: question?.said_at ?? null,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
+    // Or another answer, whose session gets this one too if it may.
+    const faster = question && (await runs.inThread(thread)).find(run => run.created_at > question.said_at && run.state !== 'failed')
+    if (faster) {
+      if ((owner || faster.asker === event.sender) && await passOn(desk, faster, event, request, others)) return
+      return refuse('Somebody else’s answer came a moment before yours, and a new session works with that one. It hasn’t read yours. If you want something else, ask for it with “@Claude …” in the room.')
+    }
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
   await answer(desk, await start(desk, claimed, texts), note && `\n${note}`)

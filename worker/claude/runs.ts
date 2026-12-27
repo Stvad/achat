@@ -1,5 +1,6 @@
 // The requests and what became of them. The tables are in worker/migrations/000*_claude*.sql.
 import type {Database} from '../database'
+import {endsInQuestion} from './words'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -85,13 +86,15 @@ export const connectRuns = (db: Database) => {
     wereReviewed: async (ids: string[]) => await first(`SELECT 1 AS found FROM claude_requests c WHERE id IN (SELECT value FROM json_each(?)) AND ${REVIEWED}`, JSON.stringify(ids)) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
-     *  so two pushes for one message can't both get a run, nor two messages the last place. */
-    claim: ({event_id: event, thread_id: thread, asker, request, asked_at: askedAt, look_because: because}: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request' | 'asked_at' | 'look_because'>, dailyLimit: number, now: number) => first(`
+     *  so two pushes for one message can't both get a run, nor two messages the last place. With `asked_since`, it's
+     *  also null if the thread got a run since then: of several answers to a question, one starts a session. */
+    claim: ({event_id: event, thread_id: thread, asker, request, asked_at: askedAt, look_because: because, asked_since: askedSince}: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request' | 'asked_at' | 'look_because'> & {asked_since: number | null}, dailyLimit: number, now: number) => first(`
       INSERT INTO claude_runs (id, event_id, thread_id, asker, request, state, created_at, look_because, asked_at)
       SELECT ?1, ?2, ?3, ?4, ?5, 'starting', ?6, ?9, ?10
       WHERE (SELECT COUNT(*) FROM claude_runs WHERE asker = ?4 AND created_at > ?7 AND state != 'failed') < ?8
+      AND (?11 IS NULL OR NOT EXISTS (SELECT 1 FROM claude_runs WHERE thread_id = ?3 AND created_at > ?11 AND state != 'failed'))
       ON CONFLICT (event_id) DO NOTHING RETURNING *
-    `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt),
+    `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt, askedSince),
 
     update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number' | 'is_draft'>>): Promise<Run> => {
       const change = {...given, active_at: Date.now()}
@@ -147,6 +150,17 @@ export const connectRuns = (db: Database) => {
         UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
     `, id, asker)).map(({who, text, refers_to: others, pictures}) =>
       ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
+    /** The last that a session said in this thread before `at`, if that ends in a question and is still open: nobody has
+     *  told it to stop since, no later session has begun, and nothing that a person wrote after it has reached one. */
+    openQuestion: async (thread: string, at: number): Promise<{run_id: string; text: string; said_at: number} | null> => {
+      const last = await first<{run_id: string; text: string; said_at: number}>(`
+        SELECT run_id, text, said_at FROM (SELECT s.run_id, s.text, s.said_at, r.stop_at FROM claude_said s JOIN claude_runs r ON r.id = s.run_id WHERE r.thread_id = ?1 ORDER BY s.said_at DESC, s.rowid DESC LIMIT 1) last
+        WHERE stop_at IS NULL AND said_at < ?2
+        AND NOT EXISTS (SELECT 1 FROM claude_runs WHERE thread_id = ?1 AND created_at > last.said_at AND state != 'failed')
+        AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id WHERE r.thread_id = ?1 AND NOT f.from_achat AND NOT f.was_lost AND f.written_at > last.said_at)
+      `, thread, at)
+      return last && endsInQuestion(last.text) ? last : null
+    },
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
