@@ -11,7 +11,7 @@ const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
 }
 
-const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => {
+export const toPreview = ({kind, body, own, sender_label}: Pick<LatestEventView, 'kind' | 'body' | 'own' | 'sender_label'>): string => {
   const words = kind === 'location' ? placeWords(body) : body
   const what = kind === 'text' ? body : [KIND_NAME[kind], words].filter(Boolean).join(': ')
   const who = own ? 'You' : sender_label

@@ -1,7 +1,7 @@
 import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
-import {isLocked, isMessage, repliesTo} from './message'
+import {isInPassing, isLocked, isMessage, repliesTo} from './message'
 import type {ReadUpTo} from './reading'
 
 /** What others wrote in a thread that hasn't been read. */
@@ -20,7 +20,7 @@ interface Reply {
   at: number
   notifying: boolean
   mention: boolean
-  /** Said in passing by a program (`m.notice`), such as each step of what @Claude does. Nobody has to have read it, so it isn't new. */
+  /** So it isn't new. */
   inPassing: boolean
 }
 
@@ -84,7 +84,7 @@ const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply
   thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
 const fromItem = (item: TimelineItemView): Reply[] => {
   const threadId = repliesTo(item)
-  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
+  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: isInPassing(item)}]
 }
 
 /** Whether a room has loaded all of a thread that came after something, and all of it can be read. */
