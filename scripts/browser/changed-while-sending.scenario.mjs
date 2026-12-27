@@ -1,30 +1,22 @@
 // The identity of somebody verified changes at the very moment that something is sent. achat can't know yet, so only the engine can stop it.
 import assert from 'node:assert/strict'
-import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {openRoom, PASSWORD, until} from './fixture.mjs'
 
-/** On Alice's other device. The browser hears of it from the server. */
-const verify = async (alice, bob, roomId) => {
-  const asked = new Promise(resolve => bob.on(CryptoEvent.VerificationRequestReceived, resolve))
-  const mine = await alice.getCrypto().requestVerificationDM(bob.getUserId(), roomId)
-  const theirs = await asked
-  await theirs.accept()
-  await until('both to be ready', () => mine.phase === 3 && theirs.phase === 3)
-  await mine.startVerification('m.sas.v1')
-  await Promise.all([[mine, alice, bob], [theirs, bob, alice]].map(async ([request, me, other]) => {
-    const verifier = await until('the comparison', () => request.verifier)
-    const shown = new Promise(resolve => verifier.on('show_sas', resolve))
-    void verifier.verify().catch(() => {}) // now and then it never says that it's over
-    await (verifier.getShowSasCallbacks() ?? await shown).confirm() // they can have been there first
-    await until('the other to count as verified', async () => (await me.getCrypto().getUserVerificationStatus(other.getUserId())).isCrossSigningVerified())
-  }))
+/** On Alice's other device. The browser hears of it from the server. Comparing emojis isn't what this is about, and two clients that
+ *  do it now and then wait for each other for ever. So it signs Bob's identity, as it does at the end of that. */
+const verify = async (alice, bob) => {
+  const [mine, his] = [alice.getCrypto(), bob.getCrypto()]
+  await until('Alice’s other device to know him', () => mine.userHasCrossSigningKeys(bob.getUserId(), true))
+  const identity = await mine.olmMachine.getIdentity(his.olmMachine.userId)
+  await mine.outgoingRequestProcessor.makeOutgoingRequest(await identity.verify())
+  await until('him to count as verified there', async () => (await mine.getUserVerificationStatus(bob.getUserId())).isCrossSigningVerified())
 }
 
 export const run = async ({page, app, gate, alice, bob, friend, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
-  await verify(alice, bob, roomId)
+  await verify(alice, bob)
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
   await page.getByRole('region', {name: 'About'}).getByRole('button', {name: new RegExp(bob.getUserId())}).getByRole('img', {name: 'Verified', exact: true}).waitFor({timeout: 40_000})
   await page.goto(`${app}/#/`)
