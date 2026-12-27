@@ -81,6 +81,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('ArrowUp')
   await keyboard.press('Enter')
   await isIn('Anchor')
+  await page.locator('.rooms li:not(.unread)', {hasText: 'Anchor'}).waitFor() // or it would be the next one with something new, further down
   await keyboard.press(`${mod}+k`)
   await keyboard.type('welcome to boat')
   await jump.getByRole('region', {name: 'Messages'}).getByRole('link', {name: /Boat/}).waitFor()
