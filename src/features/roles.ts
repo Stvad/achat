@@ -3,7 +3,7 @@ import type {Power, Role, RoomPerson} from '@/chat/api'
 import {placeWord} from './placeWord'
 
 const DOES: Record<Power, string> = {
-  remove: 'remove people', ban: 'ban them', delete: 'delete what others wrote', change: 'change the room’s name and picture', roles: 'change who has which role',
+  remove: 'remove people', ban: 'ban them', delete: 'delete what others wrote', change: 'change the name and picture', roles: 'change who has which role',
 }
 const listOf = (powers: readonly Power[]): string => {
   const words = powers.map(power => (power === 'ban' && !powers.includes('remove') ? 'ban people' : DOES[power]))
@@ -29,7 +29,7 @@ export const whatChanges = ({person, role, room, now, then, undo}: {
     person.me ? `Become ${TITLE[role]} of “${room}”?` : `Make ${person.name} (${person.id}) ${TITLE[role]} of “${room}”?`,
     gained.length > 0 && `${who} can then ${listOf(gained)}.`,
     lost.length > 0 && `${who} can then no longer ${listOf(lost)}.`,
-    !gained.length && !lost.length && 'In this room both come with the same rights to remove and ban people, delete messages, and change the room and its roles.',
+    !gained.length && !lost.length && 'Here both come with the same rights to remove and ban people, delete messages, and change the name, picture and roles.',
     undo === 'someone' && 'You can’t take this back yourself.',
     undo === 'nobody' && (person.me ? 'Nobody else here could give it back to you, so this is for good.' : 'You can’t take this back: only they can give it up.'),
   ].filter(Boolean).join(' ')
@@ -65,7 +65,7 @@ export const rolesFeature = [
   actionsFacet.of({
     about: 'person', id: 'unban', label: 'Lift the ban', applies: ({person, allowed}) => allowed.unban(person),
     run: async ({person, chat, room}) => {
-      if (confirm(`Let ${person.name} (${person.id}) come back to “${room.name}”? To join, they still need an invitation, unless the room is open to all.${person.role ? ` They’re still ${TITLE[person.role]} then.` : ''}`)) await chat.people.unban(room.id, person.id)
+      if (confirm(`Let ${person.name} (${person.id}) come back to “${room.name}”? To join, they still need an invitation, unless it’s open to all.${person.role ? ` They’re still ${TITLE[person.role]} then.` : ''}`)) await chat.people.unban(room.id, person.id)
     },
   }),
 ]

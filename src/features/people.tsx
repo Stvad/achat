@@ -31,7 +31,7 @@ const LEAVE = 'leave'
 export const leave = async ({room, chat}: Subjects['room']) => {
   const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
     ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
-  const question = room.direct ? `Remove the chat “${room.name}” for good? You won’t get what’s written there any more, and may not be able to read it again. The other person keeps it, and sees that you left.`
+  const question = room.direct ? `Remove the chat “${room.name}”? You leave it, so you won’t get what’s written there any more, and may not be able to read it again. Whoever else is in it keeps it, and sees that you left.`
     : `Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`
   if (!confirm(`${warning}${question}`)) return
   await chat.joining.leave(room.id)
@@ -55,7 +55,7 @@ const Notifications = ({room}: {room: RoomSummary}) => {
         ))}
       </div>
       {room.notify === 'mentions' && room.encrypted && (
-        <p className="quiet">The room list shows mentions. Your phone isn’t told about them yet, because the server can’t see them in an encrypted room.</p>
+        <p className="quiet">The list of chats shows mentions. Your phone isn’t told about them yet, because the server can’t see them in encrypted messages.</p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </fieldset>
@@ -126,7 +126,7 @@ export const Edit = ({room, isSpace = false, isDirect = false, details, onChange
         setRemoves(e.target.checked)
         onChoose(null)
       }} />Remove the picture</label>}
-      <p className="quiet">{isDirect && 'The other person sees these, too. '}The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
+      <p className="quiet">{isDirect && 'Others in this chat see these, too. '}The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="secondary" onClick={onDone}>Cancel</button>

@@ -10,7 +10,7 @@ import {leave, peopleFeature} from './people'
 import {rolesFeature} from './roles'
 
 const person = (id: string, me = false): RoomPerson => ({id, name: id.slice(1, -2), me, picture: null, role: 'admin', level: 100, invited: false, banned: false})
-const room = (direct: boolean) => ({id: '!r', name: direct ? 'Bea' : 'Lake', direct, personId: direct ? '@bea:x' : null, encrypted: true, topic: '', picture: null, notify: 'all', invited: false}) as RoomSummary
+const room = (direct: boolean) => ({id: '!r', name: direct ? 'Bea' : 'Lake', direct, personId: direct ? '@bea:x' : null, encrypted: true, topic: '', picture: null, notify: 'mentions', invited: false}) as RoomSummary
 const runtime = resolveFacetRuntimeSync([peopleFeature, rolesFeature])
 let page: HTMLElement
 beforeEach(() => {
@@ -43,7 +43,7 @@ const wordsAbout = async (direct: boolean) => {
 it('speaks of a chat with a friend, and of a room only where there’s a group', async () => {
   const [friend, group] = [await wordsAbout(true), await wordsAbout(false)]
   expect(friend).not.toMatch(/\broom\b/i)
-  for (const words of ['Name of this chat', 'Remove from this chat', 'Ban from this chat', 'Remove this chat']) expect(friend).toContain(words)
+  for (const words of ['Name of this chat', 'Others in this chat see these', 'Remove from this chat', 'Ban from this chat', 'Remove this chat']) expect(friend).toContain(words)
   for (const words of ['2 in this room', 'Remove from this room', 'Ban from this room', 'Leave this room']) expect(group).toContain(words)
 })
 
@@ -51,7 +51,7 @@ it('asks about a chat with a friend, not about leaving the friend', async () => 
   const confirm = vi.fn<(question: string) => boolean>(() => false)
   vi.stubGlobal('confirm', confirm)
   await leave({room: room(true), chat: {} as ChatApi})
-  expect(confirm.mock.calls[0][0]).toContain('Remove the chat “Bea”')
+  expect(confirm.mock.calls[0][0]).toMatch(/^Remove the chat “Bea”\? You leave it/)
   const action = runtime.read(actionsFacet).find((each): each is RoomAction => each.id === 'leave')!
   const label = action.label as (at: Subjects['room']) => string
   expect([true, false].map(direct => label({room: room(direct)} as Subjects['room']))).toEqual(['Remove chat', 'Leave'])

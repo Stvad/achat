@@ -109,7 +109,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await until('the new picture', () => about.locator('.about img').evaluate(image => image.naturalWidth === 192).catch(() => false))
   await about.getByText('Thursdays').waitFor()
   await about.getByText('Mentions', {exact: true}).click()
-  await about.getByText('The room list shows mentions').waitFor()
+  await about.getByText('The list of chats shows mentions').waitFor()
   await about.getByRole('button', {name: new RegExp(bobId)}).click()
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Remove from this room'}).click()
