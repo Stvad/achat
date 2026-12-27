@@ -6,6 +6,7 @@ import {text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+import {notePageErrors} from './problems.mjs'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -245,15 +246,6 @@ const setUpPeople = async (homeserver, name) => {
 }
 
 /**
- * WebKit reports a request cut off by going offline, which scenarios do on purpose, as a page error, even
- * when the page catches it. If the service worker made the request, that's two errors, and Playwright takes
- * all up to a colon for the name. The list of emoji is the one file that's loaded without anyone asking.
- */
-const cutOff = ({name, message}) => /access control checks/.test(message)
-  || (name === 'FetchEvent.respondWith received an error' && message === 'TypeError: Load failed')
-  || (name === 'Cannot load http' && /\/assets\/EmojiPicker-[^/]+\.js\.$/.test(message))
-
-/**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
@@ -280,9 +272,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const page = await context.newPage()
   const problems = []
   const logged = []
-  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
-  const isLogged = ({name}) => name === 'Cache API operation failed'
-  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
+  notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
