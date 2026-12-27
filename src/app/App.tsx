@@ -42,6 +42,7 @@ import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpe
 import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
+import {Themed} from './Themed'
 import {UnkeptNotice} from './UnkeptNotice'
 import {Waiting} from './Waiting'
 import {noteStarted, useUpdate} from './updates'
@@ -154,6 +155,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
+      <Themed />
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <UnkeptNotice chat={chat} />

@@ -14,7 +14,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 ]
 ```
 
-`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links.
+`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours.
 
 1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
 2. **To change or hide something that's there, find its id:** search `src/features` for the class or the words, up to the `….of({id: …})` that it comes from. `change(point, id, original => …)` gives you the original. Return what should be there instead, or `null` for nothing. What says `fixed` can't be changed.
