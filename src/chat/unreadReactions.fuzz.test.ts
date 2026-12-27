@@ -45,8 +45,11 @@ fuzz('no message or call is ever hidden, and the number is right where all clock
   }))
 
 const step = fc.oneof(
-  fc.record({kind: fc.constantFrom('message', 'call', 'reaction', 'quiet reaction'), skew: fc.constantFrom(0, 0, 50)}),
-  fc.record({kind: fc.constantFrom('read', 'taken back', 'answered', 'answered')}),
+  // The list of rooms can tell of it later than the engine knows it.
+  fc.record({kind: fc.constantFrom('message', 'call', 'reaction', 'quiet reaction'), skew: fc.constantFrom(0, 0, 50), isListed: fc.constantFrom(true, true, false)}),
+  fc.record({kind: fc.constantFrom('read', 'answered', 'answered'), isListed: fc.constantFrom(true, true, false)}),
+  // Listed at once. Otherwise, with a clock that's ahead too, a number can be too low until it is.
+  fc.record({kind: fc.constant('taken back'), isListed: fc.constant(true)}),
 )
 fuzz('while things happen and answers come late, a number is too low only as long as it says that it isn’t sure', 500, fc.asyncProperty(
   fc.array(step, {maxLength: 25}), fc.constantFrom('all', 'mentions'), fc.scheduler(), async (steps, notify, scheduler) => {
@@ -70,13 +73,18 @@ fuzz('while things happen and answers come late, a number is too low only as lon
     const reactions = createUnreadReactions({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, () => {})
     let view = {} as RoomListItemView
     let summary = {} as RoomSummary
+    const toRead = () => unread().filter(({kind}) => kind !== 'reaction').length
+    /** At the time of the list, or less if some was read since. */
+    let listed = 0
     const list = () => {
+      listed = toRead()
       view = {room_id: '!r:x', counts: counts(), notification: {room: null, default: notify}} as unknown as RoomListItemView
       summary = {id: '!r:x', unread: unread().length, unreadInRoom: unread().length, unreadReactions: []} as unknown as RoomSummary
     }
     const check = () => {
       const shown = reactions.addTo(view, summary)
-      if (shown.unreadReactions !== null) expect(shown.unread).toBeGreaterThanOrEqual(unread().filter(({kind}) => kind !== 'reaction').length)
+      expect(shown.unread).toBeGreaterThanOrEqual(0)
+      if (shown.unreadReactions !== null) expect(shown.unread).toBeGreaterThanOrEqual(Math.min(listed, toRead()))
     }
     list()
     for (const one of steps) {
@@ -86,7 +94,8 @@ fuzz('while things happen and answers come late, a number is too low only as lon
         if (one.kind === 'read') read = all.length
         else if (one.kind === 'taken back') all.filter(({kind}) => kind === 'reaction').forEach(event => { event.isGone = true })
         else all.push({id: `$${all.length}`, kind: one.kind, at: 10 * all.length + ('skew' in one && one.kind.includes('reaction') ? one.skew : 0), isGone: false})
-        list()
+        listed = Math.min(listed, toRead())
+        if (one.isListed) list()
       }
       check()
     }

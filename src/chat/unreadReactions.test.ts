@@ -80,6 +80,12 @@ it('never takes off more than can be there beside messages, calls and mentions, 
   expect(await start([reaction(11), reaction(12)], {notify: 'mentions'}).shows(5, 2, 1)).toEqual([2, 1])
 })
 
+it('doesn’t go below what’s left when the engine already knows of more than the list of rooms', async () => {
+  const {shows, state} = start([reaction(11), reaction(12)])
+  state.local = [1, 3]
+  expect(await shows(1, 1)).toEqual([1, 1])
+})
+
 it('goes only by those to this person that are still there', async () => {
   const others = [
     reaction(11, {sender: '@me:x'}), reaction(12, {content: {'dev.achat.reacts_to': '@bob:x'}}), reaction(13, {content: {}}), reaction(14, {unsigned: {redacted_because: {}}}), reaction(15, {content: null}),
