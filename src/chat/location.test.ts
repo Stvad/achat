@@ -528,8 +528,8 @@ it('says so about every kind of video that it can’t read', async () => {
 
 it('asks about a WebM only if it says something about a place, as one does that was made from a phone’s video', async () => {
   const webm = (said: string) => new File([matroska('webm'), 'x'.repeat(5e6), said, 'x'.repeat(5e6)], 'a.webm', {type: 'video/webm'})
-  for (const said of ['ENCODER', 'gPs', 'gPsx']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
-  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude']) expect(await mayStillTell(webm(said)), said).toBe(true)
+  for (const said of ['ENCODER', 'gPs', 'gPsx', 'GPs1', 'gPs3']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
+  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude', '<geo:lat>48.8582</geo:lat>', 'geo:long="2.2945"']) expect(await mayStillTell(webm(said)), said).toBe(true)
   // Wherever that is, although it's read piece by piece.
   const [length, from] = [matroska('webm').length, 2 ** 22 - 9]
   for (let at = from; at < from + 12; at++) expect(await mayStillTell(new File([matroska('webm'), 'x'.repeat(at - length), 'LOCATION', 'x'.repeat(99)], 'a'))).toBe(true)
