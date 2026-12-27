@@ -44,6 +44,14 @@ Someone who writes, or whose text box lost the focus without their noticing, mus
 
 A screen reader hears a message's row as one thing that can have the focus, with who wrote it and what.
 
+## What's typed anywhere goes to the text box
+
+Since 2026-12-27, on a computer, as in Slack: after a click on a conversation or on a message, a letter would go nowhere. So the text box takes the focus with it, and the browser writes the letter there. ⌘V does the same. With a thread open, it's the thread's box, unless the room was used last.
+
+Only for what nothing else has a use for: not in a field, not with a menu or anything else open over the page, and not when the page beside the conversation was clicked last. Nor when the focus was brought to where it is by keys, because then somebody is on their way through the list. A click on a conversation leaves the focus on it, too, and there it's meant to happen, so achat notes which of the two it was (`src/app/shortcuts/typeAnywhere.ts`). The space bar scrolls and presses buttons, and stays that way.
+
+Opening a conversation doesn't move the focus by itself. A screen reader would lose its place in the list, and on a phone the keyboard would come up. A tablet with a keyboard counts as a phone here, because a page can't tell.
+
 ## What an extension may do with keys
 
 A shortcut is an action with keys, a contribution like any other, and its keys can be changed apart from what it does. An extension of a room can

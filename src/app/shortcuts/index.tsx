@@ -11,6 +11,7 @@ import {isComposing, isMac} from './keys'
 import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
+import {noteFocus, noteKeys, noteMouse, typeAnywhere} from './typeAnywhere'
 import {noteInput, noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
@@ -88,19 +89,20 @@ export const Shortcuts = () => {
     const onKeyDown = (event: KeyboardEvent) => {
       const held = event.repeat ? began : null
       began = null
+      if (!event.isTrusted || event.defaultPrevented || isComposing(event)) return
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
-      if (!event.isTrusted || event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      if (!isMac() && event.getModifierState('AltGraph')) return typeAnywhere(event)
       // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
       // first press opened. The space bar presses only when it's let go.
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const having = pressed(now.current, event)
-      if (!having.length) return
+      if (!having.length) return typeAnywhere(event)
       const route = routeNow()
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
       const here = hereAt({target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current})
       const action = pick(having, here)?.action
-      if (!action) return
+      if (!action) return typeAnywhere(event)
       // The one it was pressed in may have closed over it, and that press was for it.
       const dialog = (event.target instanceof Element && event.target.closest('dialog')) || document.querySelector<HTMLDialogElement>('dialog[open]')
       if (dialog) {
@@ -115,10 +117,19 @@ export const Shortcuts = () => {
       began = {action, roomId: here.roomId, threadId: here.threadId}
       run(action, here)
     }
-    const note = (event: KeyboardEvent) => { if (event.isTrusted) noteKey(event, event.timeStamp) }
+    const note = (event: KeyboardEvent) => {
+      if (!event.isTrusted) return
+      noteKey(event, event.timeStamp)
+      noteKeys()
+    }
+    const onFocus = (event: Event) => {
+      noteUse(event)
+      noteFocus()
+    }
     const onInput = (event: Event) => { if (event.isTrusted) noteInput(event) }
     const onPointerDown = (event: Event) => {
       noteUse(event)
+      noteMouse(event)
       takeFocus()
       letGoOfRows()
     }
@@ -126,13 +137,13 @@ export const Shortcuts = () => {
     addEventListener('input', onInput, true)
     addEventListener('keydown', onKeyDown)
     addEventListener('pointerdown', onPointerDown, true)
-    addEventListener('focusin', noteUse)
+    addEventListener('focusin', onFocus)
     return () => {
       removeEventListener('keydown', note, true)
       removeEventListener('input', onInput, true)
       removeEventListener('keydown', onKeyDown)
       removeEventListener('pointerdown', onPointerDown, true)
-      removeEventListener('focusin', noteUse)
+      removeEventListener('focusin', onFocus)
     }
   }, [viewIn, wholeChat, shownRooms, sheets, run])
 
