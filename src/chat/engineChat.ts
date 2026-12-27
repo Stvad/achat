@@ -29,6 +29,7 @@ import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
+import {createModerating} from './moderating'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
@@ -127,6 +128,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }, threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
+    if (threadId === null) moderating.look(roomId)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
     const [oldest] = open.keys()
@@ -194,7 +196,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
-  const changes = createChanges(core, edits)
+  const moderating = createModerating(core)
+  const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
   const calls = createCalls(core)
   const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
   /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */

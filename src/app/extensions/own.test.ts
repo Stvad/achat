@@ -47,6 +47,16 @@ it('runs what the person turned on, everywhere or only in the rooms they named',
   expect(own.isUntold()).toBe(false)
 })
 
+it('keeps them in their order, whichever is changed', async () => {
+  const {own} = await account.createDevice().open()
+  await own.put(put('first'), 'one')
+  await own.put(put('second'), 'two')
+  own.turnOff('one')
+  own.setRooms('one', [ROOM])
+  await own.put(put('newer'), 'one')
+  expect(own.list().map(({name}) => name)).toEqual(['newer', 'second'])
+})
+
 it('starts from its own copy, without a connection', async () => {
   const device = account.createDevice()
   await (await device.open()).own.put(put('code'), 'one')
@@ -260,6 +270,22 @@ it('puts its copy into the account when that lost the list', async () => {
   expect((await device.open()).runs()).toEqual(['code'])
   expect(account.server.lists.at(-1)!.items.map(one => [one.name, isOn(one)])).toEqual([['code', true], ['off', false]])
   expect([...account.server.code.values()].sort()).toEqual(['code', 'off'])
+})
+
+it.each(['the answer is lost', 'achat is closed'])('knows the list it made for its own, though %s right after it was saved', async why => {
+  const device = account.createDevice()
+  const {own} = await device.open()
+  if (why === 'achat is closed') { // it hears nothing more, as when the page is opened anew
+    const {update} = account.chat.ownExtensions
+    vi.spyOn(account.chat.ownExtensions, 'update').mockImplementationOnce(async make => { await update(make); await new Promise(() => {}) })
+  } else account.server.losesAnswer = true
+  await own.put(put('code'), 'one')
+  await vi.waitFor(() => expect(account.server.lists).toHaveLength(2))
+  const next = await device.open()
+  expect(next.own.asking()).toBeNull()
+  next.own.turnOff('one')
+  await settle()
+  expect(account.server.lists.at(-1)!.items.map(isOn), 'the others hear of it').toEqual([false])
 })
 
 it('switches off without a connection, and tells the others as soon as there is one', async () => {

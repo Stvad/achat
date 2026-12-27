@@ -83,7 +83,7 @@ label input { color: var(--ink); font-size: 1rem; }
 /* Over the conversation, so that nothing being read moves. */
 .room-banners { position: relative; z-index: 1; height: 0; }
 /* Or they'd lie over the first thing in a panel, too. */
-.room:has(> .panel:not(.thread)) .room-banners { display: none; }
+.room:has(> .panel:not(.thread, .beside)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
 /* No `container-type` here or anywhere around the messages: Safari then loses the end of a conversation that starts over (`opening`). */
 .timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
@@ -107,11 +107,15 @@ label input { color: var(--ink); font-size: 1rem; }
 .unread-line { display: flex; align-items: center; gap: .6rem; padding: .6rem 0 .2rem; color: var(--accent); font-size: .8rem; font-weight: 600; }
 .unread-line::before, .unread-line::after { content: ''; flex: 1; border-top: 1px solid var(--accent); }
 /* Both are far enough up for who is typing to stand below them. */
-:is(.to-newest, .way-back) { position: absolute; right: .9rem; bottom: 1.6rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
-.way-back { width: auto; padding: 0 1rem; font-size: 1rem; font-weight: 600; }
+.timeline-buttons { position: absolute; right: .9rem; bottom: 1.6rem; display: flex; justify-content: flex-end; gap: .5rem; max-width: calc(100% - 1.8rem); }
+/* Or it would lie over the newest message. */
+.timeline-frame:has(> .timeline-buttons[data-stays]) > .timeline > ol { padding-bottom: 4.6rem; }
+.timeline-buttons > button { position: relative; flex: none; min-width: 44px; max-width: 9rem; height: 44px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1rem; font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.timeline-buttons > button > span:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-buttons .badge { position: absolute; top: -.5rem; right: -.2rem; min-width: 1.2rem; padding: 0 .3rem; font-size: .7rem; line-height: 1.2rem; }
 .toast { position: absolute; bottom: 1.6rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
 /* On a phone there isn't room for both side by side. */
-.way-back ~ .toast { bottom: 5rem; }
+.timeline-buttons ~ .toast { bottom: 5rem; }
 /* Up and down scroll the conversation. Sideways is ours, for swiping. */
 .message { position: relative; touch-action: pan-y; }
 .message > .bubble { transition: transform .18s; }
@@ -202,11 +206,11 @@ label input { color: var(--ink); font-size: 1rem; }
 /* As wide as is good to read, in the middle. */
 .shell > main > .screen > :not(.bar) { flex: 1; padding-inline: max(1rem, 50% - 20rem); padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
-/* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both. */
+/* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both, or in the place of the thread. */
 .room { background: var(--bg); color: var(--ink); flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .room[data-beside] { grid-template-columns: minmax(0, 1fr) clamp(20rem, 40%, 30rem); }
-.room[data-beside] > .thread { position: relative; border-left: 1px solid var(--line); }
+.room[data-beside] > :is(.thread, .beside) { position: relative; grid-area: 1 / 2; border-left: 1px solid var(--line); }
 
 /* Used by several screens. */
 input.search { display: block; flex: none; width: calc(100% - 2rem); margin: .75rem 1rem .5rem; }

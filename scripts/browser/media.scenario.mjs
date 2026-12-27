@@ -1,6 +1,6 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
-import {mkdtempSync, rmSync, truncateSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
@@ -294,4 +294,36 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await video.click()
   await until('it to play', () => page.locator('video.frame').evaluate(element => element.currentTime > 0.1).catch(() => false))
   step('a video shows its first frame, and plays')
+
+  // As on a computer whose browser can show PDFs. Most of those in the tests can't, and download what they're given. WebKit on a Mac shows it.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})
+    const real = window.matchMedia
+    window.matchMedia = query => (query === '(pointer: coarse)' ? {matches: false} : real.call(window, query))
+    const toUrl = URL.createObjectURL
+    URL.createObjectURL = blob => {
+      window.lastType = blob.type
+      return toUrl.call(URL, blob)
+    }
+  })
+  const sendFile = async (name, text, mimetype) => {
+    const {content_uri: url} = await bob.uploadContent(Buffer.from(text), {type: 'application/octet-stream', name})
+    await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: name, filename: name, url, info: {mimetype}})
+    return page.getByRole('button', {name: `Open ${name}`})
+  }
+  const plan = '%PDF-1.4 <script>alert(1)</script>'
+  const open = await sendFile('plan.pdf', plan, 'text/html')
+  await open.waitFor()
+  await shot('file-to-open')
+  const [tab] = await Promise.all([page.waitForEvent('popup'), open.click()])
+  const given = await tab.waitForEvent('download', {timeout: 5000}).catch(() => null)
+  assert.equal(await page.evaluate(() => window.lastType), 'application/pdf', 'it’s a PDF to the browser, whatever its sender said')
+  if (given) assert.equal(readFileSync(await given.path(), 'utf8'), plan)
+  else assert.match(tab.url(), /^blob:/)
+  const fake = await sendFile('page.pdf', '<script>alert(1)</script>', 'application/pdf')
+  const [closing] = await Promise.all([page.waitForEvent('popup'), fake.click()])
+  await page.getByRole('alert').getByText('This isn’t a PDF').waitFor()
+  await until('its tab to close', () => closing.isClosed())
+  await shot('not-a-pdf')
+  step('a PDF opens in a tab of its own, and what only says that it’s one doesn’t')
 }
