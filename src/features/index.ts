@@ -6,6 +6,7 @@ import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
 import {messageNotificationsFeature} from './messageNotifications'
+import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {placesFeature} from './places'
 import {pushTestFeature} from './pushTest'
@@ -22,6 +23,7 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {voiceFeature} from './voice'
 
@@ -37,6 +39,7 @@ export const features: AppExtension[] = [
   repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,
+  ownProfileFeature,
   peopleFeature,
   placesFeature,
   pushTestFeature,
@@ -51,6 +54,7 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadInTitleFeature,
   unsentFeature,
   voiceFeature,
 ]
