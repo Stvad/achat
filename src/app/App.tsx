@@ -12,8 +12,9 @@ import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
+import {forgetSkinTone} from '@/features/reactions/skinTone'
 import {forgetReminderPushes} from '@/features/reminderPush'
-import {forgetShared} from '@/features/shareTarget/shared'
+import {forgetShared, hasShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
@@ -33,8 +34,9 @@ import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
-import {mayInterrupt, stayOpen} from './stayOpen'
+import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
+import {UnkeptNotice} from './UnkeptNotice'
 import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -113,11 +115,12 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     return () => {
       endBackground()
       chat.dispose()
+      forgetUnsentHere()
     }
   }, [runtime, chat])
   const ask = useQuestion()
   const askToSignOut = () => ask(async () => {
-    const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasDrafts()])
+    const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasUnsentHere() || hasDrafts().then(has => has || hasShared())])
     return [
       `Sign out and delete this device’s messages and keys?${others}`,
       BECOMES_OF_MESSAGES[messages],
@@ -130,6 +133,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
+        <UnkeptNotice chat={chat} />
         <nav>
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
@@ -175,7 +179,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

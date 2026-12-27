@@ -3,6 +3,7 @@ import type {ChatCore} from './core'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
 import {until, within} from './until'
+import {toOutgoing} from '../../shared/markdown'
 
 const KNOWN_WITHIN_MS = 10_000
 /** The next change in the same room waits for the answer, so there has to be an end to that. */
@@ -18,7 +19,7 @@ interface Levels extends Record<string, unknown> {
   users_default?: unknown
 }
 
-export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
+export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
   /** The last change of a role in each room. */
   const lastRole = new Map<string, Promise<void>>()
@@ -66,6 +67,11 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
       })
       lastRole.set(roomId, change)
       await change
+    },
+    mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
+    mayMentionEveryone: async (roomId, personId = userId) => {
+      const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
+      return (member?.power_level ?? usual) >= needed
     },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {

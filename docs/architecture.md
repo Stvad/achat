@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign` and `When` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `stayOpen`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign` and `When` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -64,11 +64,12 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
-| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
+| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
 | `personActionsFacet` | An entry in the menu that someone opens in the list of a room's people |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
+| `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |

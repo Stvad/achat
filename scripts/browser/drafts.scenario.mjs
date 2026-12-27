@@ -17,6 +17,12 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const events = () => bob.getRoom(roomId).getLiveTimeline().getEvents()
   const written = text => until(`“${text}” to be in the box`, async () => await box().inputValue().catch(() => '') === text)
   const send = () => page.getByRole('button', {name: 'Send', exact: true}).click()
+  /** It takes a moment to be on the device, which nothing on the screen shows. */
+  const kept = count => until(`${count} to be kept`, () => page.evaluate(count => new Promise(resolve => {
+    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
+      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === count) }
+    }
+  }), count))
   await bob.sendTextMessage(roomId, 'are you coming?')
   await box().fill('my old words')
   await send()
@@ -68,12 +74,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   await chooseFiles(page, files)
   await staging().getByLabel('Caption').fill('the list')
-  // It takes a moment to be on the device, which nothing on the screen shows.
-  await until('the files to be kept', () => page.evaluate(() => new Promise(resolve => {
-    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
-      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 2) }
-    }
-  })))
+  await kept(2)
   await page.goto(`${app}/#/`)
   await page.reload()
   await row.getByText('Draft', {exact: true}).waitFor()
@@ -108,8 +109,53 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     await box().waitFor()
     assert.equal(await bar.count(), 0, 'what was sent must not come back')
     step('a recording that was cut off is there up to about the last second')
+
+    await box().fill('')
+    await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError') } })
+    await page.getByRole('button', {name: 'Record a voice message'}).click()
+    await page.getByText('This recording isn’t kept on this device').waitFor()
+    await shot('recording-not-kept', page)
+    await page.getByRole('button', {name: 'Stop and listen'}).click()
+    await bar.getByRole('button', {name: 'Play'}).waitFor()
+    await page.getByText('This recording isn’t kept on this device').waitFor()
+    await page.getByRole('button', {name: 'Delete recording'}).click()
+    await page.getByText('This recording isn’t kept on this device').waitFor({state: 'detached'})
+    await page.reload()
+    await box().fill('my draft')
+    step('on a device that is full, a recording says that it isn’t kept')
   } else step('this build can’t record, so recordings aren’t tested here')
   await box().fill('my draft')
+
+  const unkept = () => page.getByText('What you’re writing isn’t kept on this device')
+  await page.evaluate(() => {
+    for (let more = 'x'.repeat(2 ** 24); more; ) {
+      try {
+        localStorage.setItem('filler', (localStorage.getItem('filler') ?? '') + more)
+      } catch {
+        more = more.slice(0, Math.floor(more.length / 2))
+      }
+    }
+  })
+  await page.reload()
+  await written('my draft')
+  assert.equal(await unkept().count(), 0, 'what was there is still kept')
+  await box().fill('my longer draft')
+  await unkept().waitFor()
+  await shot('text-not-kept', page)
+  await box().fill('my words')
+  await unkept().waitFor({state: 'detached'})
+  await page.reload()
+  await written('my words')
+  await chooseFiles(page, files[0])
+  await staging().getByLabel('Caption').fill('a caption that has no room, '.repeat(20))
+  await staging().getByText('What you’re writing isn’t kept on this device').waitFor()
+  await shot('caption-not-kept', page)
+  await page.evaluate(() => localStorage.removeItem('filler'))
+  await staging().getByLabel('Caption').fill('a caption that has room')
+  await unkept().first().waitFor({state: 'detached'})
+  await staging().press('Escape')
+  await box().fill('my draft')
+  step('on a device that is full, text says that it isn’t kept, until it is')
 
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
@@ -126,11 +172,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
   await chooseFiles(page, files[0])
-  await until('the file to be kept', () => page.evaluate(() => new Promise(resolve => {
-    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
-      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 1) }
-    }
-  })))
+  await kept(1)
   await page.reload()
   await staging().getByRole('button', {name: 'Send'}).click()
   await staging().waitFor({state: 'hidden'})
@@ -139,6 +181,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
   await chooseFiles(page, files[0])
   await staging().waitFor()
+  await kept(1)
   await page.goto(`${app}/#/`)
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
@@ -176,6 +219,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   await page.getByRole('button', {name: /Leave out$/}).waitFor()
   assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Film night')
+  await page.goto(`${app}/#/screen/new-space`)
+  await page.getByLabel('Name', {exact: true}).fill('Village')
+  await page.reload()
+  assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Village')
   await page.goto(`${app}/#/`)
   await (await openSettings(page)).getByLabel('Your name').fill('Alice the Great')
   await page.reload()
@@ -187,7 +234,18 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   assert.equal(await about.getByLabel('Topic').inputValue(), 'Thursdays at')
   await about.getByRole('button', {name: 'Cancel'}).click()
+  await about.getByRole('button', {name: 'Edit'}).click()
+  await about.getByLabel('Picture', {exact: true}).setInputFiles({name: 'lake.png', mimeType: 'image/png', buffer: Buffer.from('not really')})
+  await kept(1)
+  await page.reload()
+  await about.getByText('Chosen: lake.png').waitFor()
+  await shot('picture-again', page)
+  await about.getByLabel('Picture', {exact: true}).setInputFiles([])
+  await about.getByText('Chosen').waitFor({state: 'detached'})
+  await about.getByRole('button', {name: 'Save'}).waitFor()
+  await about.getByRole('button', {name: 'Cancel'}).click()
   await about.getByRole('button', {name: 'Edit'}).waitFor()
+  await kept(0)
   await about.getByRole('link', {name: 'Extensions'}).click()
   const extensions = page.getByRole('region', {name: 'Extensions'})
   await extensions.getByRole('button', {name: 'Add an extension'}).click()
