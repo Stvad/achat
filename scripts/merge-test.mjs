@@ -211,7 +211,8 @@ const run = async () => {
   await phone.tab.getByRole('link').click()
   const sheet = await opening
   await sheet.getByText('Show the weekday').waitFor()
-  await Promise.all([sheet.waitForEvent('close'), sheet.getByRole('button', {name: 'Back to achat'}).click()])
+  // It can be gone before the click is reported.
+  await Promise.all([sheet.waitForEvent('close'), sheet.getByRole('button', {name: 'Back to achat'}).click().catch(() => {})])
   assert.equal(phone.tab.url(), `${achat}/`)
   await phone.tab.goto(`${page}7`)
   await phone.tab.getByRole('link', {name: 'Devices that may merge'}).click()

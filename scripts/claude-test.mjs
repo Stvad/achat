@@ -366,13 +366,13 @@ const run = async () => {
   await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
   // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
   await tab.goto(`http://localhost:${port}/`)
-  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).delete('/'))
-  await tab.goto(`http://localhost:${port}/`)
-  await until('the service worker to keep achat, so that it doesn’t do so later', () => tab.evaluate(async () => !!await (await caches.open('achat-shell-v1')).match('/')))
-  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
   await context.setOffline(true)
-  await tab.goto(`http://localhost:${port}/`)
-  assert.equal(await tab.title(), 'false')
+  // Again if the service worker was still keeping achat's own.
+  await until('the extension’s page to open', async () => {
+    await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
+    await tab.goto(`http://localhost:${port}/`)
+    return await tab.title() === 'false'
+  })
   const refused = await tab.evaluate(() => navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost'}}).then(() => 'signed', error => error.message))
   assert.match(refused, /not enabled in this document/)
   const [device, ...others] = list(run)
