@@ -235,6 +235,7 @@ export interface ReadRoom {
   id: string
   unread: number
   unreadInRoom: number
+  /** Null while it isn't known. */
   unreadReactions: readonly string[] | null
   /** Those with something to be told about. */
   threads: readonly string[]

@@ -13,7 +13,7 @@ const chat = vi.hoisted(() => ({
 }))
 /** Whether those about reactions are on for the account, and what was asked of them. */
 const reactions = vi.hoisted(() => ({
-  isOn: null as boolean | null, isBlocked: false, asked: [] as string[], isFailing: false,
+  isOn: null as boolean | null, isBlocked: false, isSettled: true, asked: [] as string[], isFailing: false,
   become: (what: string, isOn: boolean | null) => {
     reactions.asked.push(what)
     if (reactions.isFailing) throw new Error('no connection')
@@ -34,7 +34,7 @@ vi.mock('@/chat/engineChat', () => ({
       register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
     },
     reactionNotifications: {
-      isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
+      isSettled: () => reactions.isSettled, isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
       keep: async () => reactions.become('keep', reactions.isOn ?? true), leave: async () => reactions.become('leave', null), set: async (on: boolean) => reactions.become(`${on}`, on),
     },
   }),
@@ -135,7 +135,7 @@ beforeEach(() => {
   localStorage.clear()
   registered.clear()
   chat.listeners.clear()
-  Object.assign(reactions, {isOn: null, isBlocked: false, asked: [], isFailing: false})
+  Object.assign(reactions, {isOn: null, isBlocked: false, isSettled: true, asked: [], isFailing: false})
   chat.settled = true
   chat.live = true
   chat.threads = {}
@@ -229,6 +229,19 @@ describe('notifications about reactions', () => {
     reactions.isOn = true
     await open(SETTINGS)
     expect([reactions.asked, box()?.checked]).toEqual([[], true])
+  })
+
+  it('keep a message’s notification while nobody knows whether what’s new is one', async () => {
+    reactions.isSettled = false
+    wantNotifications()
+    shown = [{tag: '!a:x room', close: () => { shown = [] }}]
+    chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 0}]
+    await open()
+    expect(shown).toHaveLength(1)
+    reactions.isSettled = true
+    await changeRooms([...chat.rooms])
+    await settle()
+    expect(shown).toEqual([])
   })
 
   it('end with the last device that has notifications on', async () => {
