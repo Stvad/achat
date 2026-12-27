@@ -22,6 +22,8 @@ const HEADERS = {
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
 const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+/** Without taking it: Chromium doesn't give back the room of a deleted file while somebody holds an answer with it that they haven't read. */
+const isHere = path => caches.open(CACHE).then(cache => cache.keys(path)).then(({length}) => length > 0).catch(() => false)
 /** A page that's kept. The browser can lose anything of what's kept, also only what's in it, and then reading it fails or
  *  brings nothing. achat has to open all the same, so that counts as not kept: null. */
 const keptPage = async (path = '/') => {
@@ -121,7 +123,7 @@ const settle = async (entry, engine) => {
   if (!own && !kept.includes(entry)) {
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
     const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
-    if ((await page?.clone().text())?.includes(entry)) own = page
+    if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
@@ -130,7 +132,14 @@ const settle = async (entry, engine) => {
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
-  if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
+  // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
+  const makesWay = async () => {
+    const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
+    const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
+    return lacking.some(Boolean) && !beingKept
+  }
+  // Looks no further for an older one: the browser can stop this at any time, and then that would open.
+  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
     const text = await next.clone().text()
@@ -239,7 +248,7 @@ const isSound = path => {
 const keepPart = async path => {
   if (await isSound(path)) return
   // One that's there but broken did fit.
-  if (!hasMadeRoom && !await keptPart(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
   await load(path).kept
 }
 
