@@ -101,17 +101,28 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
     }
   })
 
+  it('says yes to anything only where no conversation can be named', () => {
+    // A type can't see that a room's id is asked for, so each of these was looked at.
+    expect(functionsOf(SCOPE).filter(({scope}) => scope === 'any').map(({path}) => path.join('.'))).toEqual([
+      'subscribe', 'version', 'live', 'ready', 'attachments.location.look', 'attachments.refusal', 'reading.sharing', 'reading.share', 'threads.here', 'threads.settled',
+      'reactions.recent', 'reactions.frequent', 'pictures.url', 'people.me', 'people.profile', 'people.find', 'identities.of', 'identities.look', 'joining.addressIn',
+      'ownProfile.current', 'ownProfile.load', 'ownProfile.saving', 'ownProfile.rename', 'ownProfile.setPicture', 'roomSettings.mentionsEveryone', 'search.index',
+    ])
+  })
+
   it('says of another room what it says of one that isn’t there', () => {
     const {only} = all()
     expect([only.room(OTHER), only.messages(OTHER), only.threads.unread(OTHER), only.reactions.canReact(message(OTHER)), only.identities.watch(OTHER)()]).toEqual([null, [], 0, false, undefined])
   })
 
-  it('has nothing that’s about all conversations, or leads to others', () => {
+  it('has nothing that’s about all conversations, or leads to others', async () => {
     const {act, only} = all()
     const parts = only as unknown as Parts
-    for (const {path} of functionsOf(SCOPE).filter(({path: [, name], scope}) => name && scope === 'never'))
-      expect(() => at(parts, path)(HERE), path.join('.')).toThrow('only for some conversations')
-    expect(['drafts', 'devices', 'notifications', 'ownExtensions', 'roomExtensions', 'verification', 'verifyPerson'].filter(part => part in only)).toEqual([])
+    for (const {path, scope} of functionsOf(SCOPE)) {
+      if (scope === 'never') expect(() => at(parts, path)(HERE), path.join('.')).toThrow('only for some conversations')
+      if (scope === 'neverLater') await expect(at(parts, path)(HERE), path.join('.')).rejects.toThrow('only for some conversations')
+    }
+    expect(at(parts, ['drafts'])).toThrow('only for some conversations')
     expect(act).not.toHaveBeenCalled()
   })
 
@@ -139,6 +150,18 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
     expect(search.mock.calls).toEqual([['x', {roomId: ALSO}], ['y', {roomId: HERE}]])
     expect(only.joining.linkTo(message(HERE))).toBe('link')
     expect(() => only.joining.linkTo(message(OTHER))).toThrow('another conversation')
+  })
+
+  it('can be made of one that another extension’s limit has gone through', async () => {
+    const {act, chat} = all()
+    const pass: Pass = send => send()
+    for (const theirs of [onlyByTap(chat, pass), onlyByTap(onlyRooms(chat, HAS), pass), onlyByTap(onlyRoom(chat, HERE), pass) as ChatApi]) {
+      for (const only of [onlyRooms(theirs, [HERE]), onlyRoom(theirs, HERE)]) {
+        await only.sendText(HERE, {body: 'x'})
+        expect(act).toHaveBeenLastCalledWith(HERE, {body: 'x'})
+        await expect(only.sendText(OTHER, {body: 'x'})).rejects.toThrow('another conversation')
+      }
+    }
   })
 
   it('is the same object each time, and leads back to the whole one', () => {

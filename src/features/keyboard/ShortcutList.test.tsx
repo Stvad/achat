@@ -63,7 +63,7 @@ it('all of achat’s actions keep their keys where a room’s extension changes 
   let keys: Record<string, string> = {}
   const Keys = () => {
     const all = useShortcuts()
-    keys = Object.fromEntries(all.map(({action, combinations}) => [keyOf(action), JSON.stringify(combinations)]))
+    keys = Object.fromEntries([...Map.groupBy(all, ({action}) => keyOf(action))].map(([key, each]) => [key, each.flatMap(({combinations}) => combinations.map(one => JSON.stringify(one))).sort().join()]))
     return null
   }
   const root = createRoot(document.createElement('div'))

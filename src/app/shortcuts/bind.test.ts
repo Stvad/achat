@@ -151,27 +151,43 @@ it('says which keys can’t be any, and goes on with the rest', () => {
 
 describe('an action of achat’s that a room changed', () => {
   let applies = true
-  const original = shortcut('read', ['Escape', 'ArrowUp'], {applies: () => applies})
-  const changed = (keys: Own['keys'], more: {about?: About} = {}) => shortcut('read', keys, more)
+  const original = shortcut('read', ['Escape', 'ArrowUp', 'Mod+j'], {applies: () => applies})
+  const changed = (keys: Own['keys'], more: {about?: About; applies?: () => boolean} = {}) => shortcut('read', keys, more)
+  beforeEach(() => { applies = true })
 
-  it('keeps the keys that the room left as they were, though it couldn’t take them itself', () => {
-    const {pressed, all} = setUp([], {before: [original], room: [changed(['Escape', 'ArrowUp', 'ArrowDown', 'Mod+u'])]})
-    expect(['Escape', 'ArrowUp', 'ArrowDown', 'Mod+u'].map(keys => pressed(keys))).toEqual(['read of the room', 'read of the room', null, 'read of the room'])
-    expect(all[0].combinations).toHaveLength(3)
+  it('leaves those keys to achat’s that a room can’t take, if it still asks for them', () => {
+    const {pressed, all} = setUp([], {before: [original], room: [changed(['Escape', 'ArrowDown', 'Mod+j', 'Mod+u'])]})
+    expect(all.map(({ofRoom, combinations}) => [ofRoom, combinations.length]), 'each once').toEqual([[true, 2], [false, 1]])
+    expect(['Escape', 'ArrowUp', 'ArrowDown', 'Mod+j', 'Mod+u'].map(keys => pressed(keys))).toEqual(['read', null, null, 'read of the room', 'read of the room'])
+    expect(setUp([], {before: [original]}).pressed('Escape'), 'none for one that it took away').toBeNull()
   })
 
-  it('has them only where they were for it before', () => {
-    const {pressed} = setUp([], {before: [original], room: [changed('ArrowUp')]})
+  it('has those only where they were for it before, and still are, and the room’s own keys anywhere', () => {
+    const {pressed} = setUp([], {before: [original], room: [changed(['ArrowUp', 'Mod+u'])]})
     applies = false
-    expect(pressed('ArrowUp'), 'or it could take them from who is writing').toBeNull()
-    expect(setUp([], {before: [original], room: [changed('Mod+u')]}).pressed('Mod+u'), 'others are the room’s').toBe('read of the room')
+    expect([pressed('ArrowUp'), pressed('Mod+u')], 'or it could take the arrows from who is writing').toEqual([null, 'read of the room'])
     applies = true
-    expect(pressed('ArrowUp')).toBe('read of the room')
+    expect(setUp([], {before: [original], room: [changed('ArrowUp', {applies: () => false})]}).pressed('ArrowUp')).toBeNull()
   })
 
-  it('has those that the person chose for it, and another action with that id has none of them', () => {
+  it('doesn’t get in front of what had the key before', () => {
+    const [mine, chosen] = [shortcut('mine', 'Escape'), shortcut('chosen', 'Mod+m')]
+    const room = [changed('Escape')]
+    expect(setUp([mine], {before: [original, mine], room}).pressed('Escape')).toBe('mine')
+    expect(setUp([mine], {before: [mine, original], room}).pressed('Escape')).toBe('read')
+    expect(setUp([chosen], {before: [chosen, original], keys: [{id: 'chosen', keys: 'Escape'}], room}).pressed('Escape')).toBe('chosen')
+    expect(setUp([mine], {before: [original], room}).pressed('Escape'), 'one that’s only for this room').toBe('mine')
+  })
+
+  it('has the keys that the person chose for it, and another action with that id has none of them', () => {
     const keys = [{id: 'read', keys: 'Shift+Escape'}]
-    expect(setUp([], {before: [original], keys, room: [changed('Escape')]}).all[0].combinations).toEqual([expect.objectContaining({key: 'Escape', shift: true})])
+    const {all} = setUp([], {before: [original], keys, room: [changed('Escape')]})
+    expect(all.map(({ofRoom, combinations}) => [ofRoom, combinations.map(({key, shift}) => `${shift ? 'Shift+' : ''}${key}`)])).toEqual([[true, []], [false, ['Shift+Escape']]])
     expect(setUp([], {before: [original], room: [changed('Escape', about('writing'))]}).pressed('Escape', WRITING)).toBeNull()
+  })
+
+  it('is there only once for whoever looks for it by its words', () => {
+    const {all} = setUp([], {before: [original], room: [changed('Escape')]})
+    expect(all.filter(({action}) => !action.notIn?.includes('jump')).map(({ofRoom}) => ofRoom)).toEqual([true])
   })
 })
