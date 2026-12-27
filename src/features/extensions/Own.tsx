@@ -300,7 +300,8 @@ export const OwnExtensions = () => {
         : <button className="secondary" onClick={() => setUnsent({source: '', replacing: null, rooms: null})}>Add an extension</button>}
       {inOrder.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       <OnInRooms />
-      <p className="quiet"><SafeStart safe={safe} />{safe && list.some(own.isOn) && ' Notifications still look as your extensions wanted.'}</p>
+      <p className="quiet"><SafeStart safe={safe} /></p>
+      {safe && list.some(own.isOn) && <p className="quiet">Notifications still look as your extensions wanted.</p>}
       <Untold />
     </div>
   )
