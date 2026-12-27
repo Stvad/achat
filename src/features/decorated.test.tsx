@@ -30,7 +30,7 @@ const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, p
 const done = vi.fn<(what: string) => void>()
 const nobody = () => false
 const chat = {
-  threads: {here: null}, subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], identities: {others: () => null}, outbox: {failed: () => []},
+  threads: {here: null}, subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], happenings: () => [], identities: {others: () => null}, outbox: {failed: () => []},
   drafts: createDevice().reopen(), joining: {addressIn: () => null, leave: async () => done('left')},
   people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
 } as unknown as ChatApi

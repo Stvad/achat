@@ -56,6 +56,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
+| `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
 | `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, and with `inBar` it's in the bar at a message under a mouse |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
@@ -87,6 +88,16 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`). Two with the same id are only the same if they're about the same: otherwise both are there, and a change by that id, or other keys for it, are for both, as far as the extension may change them. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
 
 **Changing what another feature brings.** `change(point, id, how)` in `src/app/extensionPoints.ts` is for our own features what `change` is for extensions: it puts something around a contribution, gives it other words, or takes it away. Those of features are made before those of extensions, and may change what's `fixed`.
+
+### What happens in a conversation
+
+Who joined, left, was removed or banned, a new name, and encryption being turned on are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never unread, and never the last message. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
+
+- **What it says** comes from `happeningWordsFacet`, as data: achat's words, and apart from them what others chose (`theirs`). Without words for a kind, it isn't shown. Those for joining and for encryption are `fixed`, because they're about who can read along. Of many in a row, the older ones wait behind a button, but never these.
+- **Names** could be made to read like one of achat's warnings. So all that others chose is in quotes, which the shell puts there, on a single line, cut short, and in a stronger colour than achat's words. The colour is for signs that look like a quote and that nobody thought of. Where two people could be mixed up, the name has the Matrix id. So has that of everybody who's gone, because the event is all that still says it (`src/chat/happenings.ts`).
+- **Left out:** how a conversation was set up, until somebody else is there or something is written. People's new names and pictures, invitations and the topic, which would mostly be noise.
+- **Deleted:** everybody can delete the event that says they joined. What's left is that something changed about them, and the line says so.
+- They come from the server, which can keep one back or make one up, as with the list of people.
 
 ### Actions
 

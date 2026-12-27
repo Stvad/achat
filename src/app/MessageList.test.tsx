@@ -1,10 +1,11 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import type {ChatApi, Happening, Message, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {groupingFeature} from '@/features/grouping'
+import {happeningsFeature} from '@/features/happenings'
 import {AppProvider} from './context'
 import {messageExtrasFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
@@ -30,7 +31,7 @@ const show = async (room: Partial<RoomSummary>, ...senders: string[]) => showFro
 /** Without drawing those before `first`. */
 const showFrom = async (first: number, room: Partial<RoomSummary>, ...senders: string[]) => {
   const all = senders.map(from)
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, happenings: () => [], drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
   const page = document.createElement('div')
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={all.slice(first)} rest={all.slice(0, first)} /></AppProvider>))
@@ -57,8 +58,8 @@ it('also if that person’s messages are too far back to be drawn', async () => 
 
 describe('groups', () => {
   /** `rest` isn't drawn, and `before` was drawn first, in the same list. */
-  const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), {unreadFrom = null, rest = [], before}: {unreadFrom?: string | null; rest?: readonly Message[]; before?: readonly Message[]} = {}) => {
-    const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+  const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), {unreadFrom = null, rest = [], before, happenings = []}: {unreadFrom?: string | null; rest?: readonly Message[]; before?: readonly Message[]; happenings?: readonly Happening[]} = {}) => {
+    const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, happenings: () => happenings, drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
     const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
     const page = document.createElement('div')
     const root = createRoot(page)
@@ -102,6 +103,14 @@ describe('groups', () => {
     const [first, between, last] = [at('mika', 1), at('mika', 5), at('mika', 9)]
     expect(await rows({personId: null}, [first, last], resolveFacetRuntimeSync([groupingFeature]))).toEqual(['starts', 'starts'])
     expect(await rows({personId: null}, [first, between, last], resolveFacetRuntimeSync([groupingFeature]), undefined, {before: [first, last]})).toEqual(['starts', '-', '-'])
+  })
+
+  it('begin anew after a line for what happened, with the face and the name', async () => {
+    const jonas = {id: '@jonas:x', name: 'jonas', me: false}
+    const happenings: Happening[] = [{id: 'j', kind: 'joined', at: 2, person: jonas, by: jonas, name: null, after: '2'}]
+    const runtime = resolveFacetRuntimeSync([groupingFeature, happeningsFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})])
+    expect(await rows({personId: null}, [at('mika', 1), at('mika', 2), at('mika', 3)], runtime, undefined, {happenings})).toEqual(['starts, moved, beside: 1', '-, moved', 'starts, moved, beside: 3'])
+    expect(await rows({personId: null}, [at('mika', 3)], runtime, undefined, {happenings, rest: [at('mika', 2)]}), 'also the first that’s drawn').toEqual(['starts, moved, beside: 3'])
   })
 
   it('begin anew after a pause, and an extension can say when, but nobody’s words get under somebody else’s name', async () => {
