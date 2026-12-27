@@ -79,7 +79,7 @@ it.each(['```hidden-words', '  ````x', '- a', '# a', '> a', '```\nx'])('shows al
 })
 
 it.each<[boolean, string]>([
-  [true, 'Short or long names?'], [true, 'Both work.\n\n1. Blue?\n2. **Or green?** 🙂\n'], [true, 'Really?!'], [true, 'これでいい？'], [true, '> Make it blue.\n\nWhich blue?'], [true, 'Did you mean `dates.ts`, or https://x.org/a?'],
+  [true, 'Short or long names?'], [true, 'Both work.\n\n1. Blue?\n2. **Or green?** 🙂\n'], [true, 'Really?!'], [true, 'Blue? 👍🏽 ✔️ 👩‍💻'], [true, 'これでいい？'], [true, '> Make it blue.\n\nWhich blue?'], [true, 'Did you mean `dates.ts`, or https://x.org/a?'],
   [false, 'Done.'], [false, 'Which one? I took blue.'], [false, ''], [false, '?\n\nDone'],
   [false, 'You wrote:\n\n> Which blue?'], [false, 'You wrote:\n> Is it blue\nor green?'], [false, 'The button says “Sure?”'], [false, 'It says "Sure?"'], [false, 'Look for `why?`'], [false, 'Here:\n```\nwhy?\n\nwhy?\n```'],
 ])('tells whether words end by asking something themselves: %s for %j', (isQuestion, words) => {

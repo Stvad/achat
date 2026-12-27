@@ -266,7 +266,7 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 - **It takes somebody who could ask for more there**: whoever made the request, or the owner. A picture without words, a reaction, an edit, or something that answers another person isn't an answer.
 - **Of several answers at once, one starts a session.** It gets the others, too, if their senders may steer it. If not, Claude tells them.
 - **Once an answer has reached a session, or somebody said `stop`, the question is closed.** So is it if a session says something else after it, such as after a repair.
-- **If a session only went silent**, an answer waits for it for up to three hours, as before. If it doesn't come back, Claude says that nobody got it.
+- **A session that asked and then went silent** counts as ended after 20 minutes, because it calls all the time while it waits.
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
 

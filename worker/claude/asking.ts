@@ -190,8 +190,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return addressed ? refuse('Nothing is running in this thread.') : undefined
   }
   // With @Claude it's about the latest task here, not about an older one that is being repaired.
-  // And an answer is for the session that asked, not for an older one that may still be there.
-  const running = question ? earlier.find(run => run.id === question.run_id && mayCallAgain(run, now)) : earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
+  // And an answer is for the session that asked, not for an older one that may still be there. While it waits for one
+  // it calls all the time, so if it's silent, it's gone.
+  const running = question ? earlier.find(run => run.id === question.run_id && isListening(run, now)) : earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request, others)) return
   if (!addressed && !question) {
     // As they are now: one may have left a moment ago, or an older one may have been the last at work.

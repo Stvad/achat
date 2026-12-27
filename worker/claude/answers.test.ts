@@ -88,6 +88,40 @@ describe('an answer to the last question', () => {
     expect(world.briefs).toHaveLength(3)
   })
 
+  it('starts one also when the session that asked went away without a word', async () => {
+    await world.session({said: {id: 'x', text: QUESTION}})
+    pass(21)
+    await add(OWNER, 'short')
+    expect(world.briefs).toHaveLength(2)
+  })
+
+  it('can be given again when the first one didn’t reach the session any more', async () => {
+    await world.session({said: {id: 'x', text: QUESTION}})
+    pass(19)
+    await add(OWNER, 'short')
+    expect(world.briefs).toHaveLength(1)
+    pass(30)
+    await world.checkUp()
+    expect(world.last().body).toContain('“short” didn’t reach the session')
+    await add(OWNER, 'short, I said')
+    expect(world.briefs).toHaveLength(2)
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'session'}, {who: 'they', text: 'short'}]}]})
+  })
+
+  it('counts also after the session had something to put right, and said nothing about it', async () => {
+    await world.openPull()
+    await world.session({said: {id: 'x', text: QUESTION}})
+    pass(1)
+    world.pull!.mergeable = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(await world.session()).toMatchObject({follow_ups: [{from: 'achat'}]})
+    await world.session({seen: 1})
+    pass(20)
+    await leave()
+    await add(OWNER, 'short')
+    expect(world.briefs).toHaveLength(2)
+  })
+
   it('may have a picture with it', async () => {
     await endWith(QUESTION)
     world.media = {'x/one': PNG}
@@ -160,6 +194,14 @@ describe('nothing starts', () => {
     await world.session()
     pass(20)
     await world.session({seen: 1})
+    await leave()
+    await nothing(() => add(OWNER, 'thanks'))
+  })
+
+  it('when a session has begun since, even if that one ended without a word', async () => {
+    await endWith(QUESTION)
+    await add(OWNER, '@Claude never mind, show the year')
+    pass(1)
     await leave()
     await nothing(() => add(OWNER, 'thanks'))
   })
