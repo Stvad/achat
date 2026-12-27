@@ -24,6 +24,7 @@ fuzz('there’s a way back to each place that was left, until somebody is there 
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   let ids = Array.from({length: 40}, (_, i) => i)
+  let next = ids.length
   let top = 0
   const most = () => Math.max(0, ids.length * HEIGHT - VIEW)
   const scrollTop = () => (top = Math.max(0, Math.min(top, most())))
@@ -52,7 +53,7 @@ fuzz('there’s a way back to each place that was left, until somebody is there 
     return <div ref={place}><ol>{ids.map(id => <li key={id} className="message" data-id={id} />)}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  const draw = (next: number[]) => act(async () => root.render(<Rows ids={ids = next} />))
+  const draw = (now: number[]) => act(async () => root.render(<Rows ids={ids = now} />))
   /** The browser does, whenever the view has moved. */
   const tell = () => act(async () => {
     steady.onScroll()
@@ -72,7 +73,7 @@ fuzz('there’s a way back to each place that was left, until somebody is there 
         left.push(onScreen())
         await act(async () => ways.leaveFor(row))
       } else if (step.act === 'scroll') scroller.scrollTop += step.to * HEIGHT
-      else if (step.act === 'arrive') await draw([...ids, ids.at(-1)! + 1])
+      else if (step.act === 'arrive') await draw([...ids, next++])
       else if (step.act === 'newest') await act(async () => steady.goToBottom())
       else if (step.act === 'remove') {
         const rest = ids.toSpliced(step.from, step.count)

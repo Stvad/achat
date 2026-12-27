@@ -46,7 +46,7 @@ const chat = {
   reading: {firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},
-  drafts: createDevice().reopen(),
+  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
 } as unknown as ChatApi
 const inThread = {...chat, threads: {...chat.threads, here: '$1'}} as ChatApi
 
