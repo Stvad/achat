@@ -1,6 +1,6 @@
 // The quiet lines for what happens in a chat besides messages: who came and went, a new name, encryption.
 import assert from 'node:assert/strict'
-import {device, encryption, openRoom, plainText, until} from './fixture.mjs'
+import {device, encryption, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
 export const run = async ({page, app, homeserver, browserName, alice, bob, signIn, unlock, step, shot}) => {
   const people = await Promise.all(['cem', 'dora', 'eve'].map(name => device(homeserver, `${name}-${browserName}`, {register: true})))
@@ -36,8 +36,10 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
 
   await alice.sendStateEvent(roomId, encryption.type, encryption.content, '')
   await page.getByText('You turned on encryption').waitFor()
-  await plainText(bob, roomId, 'see you there')
+  const {event_id: last} = await (await plainText(bob, roomId, 'see you there')).json()
   await page.locator('.message', {hasText: 'see you there'}).waitFor()
+  // Whoever leaves sooner hasn't read it, and the count for it can come a moment later.
+  await until('it to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[last]?.['m.read'] ?? {}))
 
   // Nobody looks, so whatever is new counts.
   const row = page.getByRole('link', {name: /Allotment/})
