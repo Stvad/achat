@@ -1,4 +1,6 @@
+import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
+import {keepFile, toFile} from '../keptFile'
 
 export interface Staged {
   id: number
@@ -9,7 +11,11 @@ export interface Staged {
   place: PlaceIn
   /** Someone decided to send it although its place is `unclear`. */
   evenWithPlace: boolean
+  unkept: Unkept | null
 }
+
+/** Why a file isn't on the device, so that it's gone if achat closes: it's too large, or there's no space. */
+export type Unkept = 'size' | 'device'
 
 export interface Stage {
   items: readonly Staged[]
@@ -26,8 +32,8 @@ export interface Staging {
   subscribe(listener: () => void): () => void
   /** A caption without files is one whose files were taken out or couldn't be kept. It belongs in the text box. */
   of(roomId: string): Stage
-  /** `caption` goes under what's written there already. Resolves once each file is on this device, or was
-   *  sent or taken out. One that can't be kept is nowhere else until then. */
+  /** `caption` goes under what's written there already. Resolves once nothing would be lost if achat closed:
+   *  each file is on the device, sent or taken out. */
   add(roomId: string, files: readonly File[], caption?: Caption): Promise<void>
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
@@ -46,13 +52,6 @@ const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 
-/** Its bytes, because browsers don't keep a file itself in a private window. */
-type KeptAs = Pick<File, 'name' | 'type' | 'lastModified'> & {bytes: ArrayBuffer}
-const toFile = (kept: unknown): File | null => {
-  const {bytes, name, type, lastModified} = (kept ?? {}) as Partial<KeptAs>
-  return bytes instanceof ArrayBuffer && typeof name === 'string' ? new File([bytes], name, {type, lastModified}) : null
-}
-
 const toMentions = (kept: unknown): Mention[] =>
   (Array.isArray(kept) ? kept : []).filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')
 
@@ -67,11 +66,13 @@ export const stagingOf = (chat: ChatApi): Staging => {
  *  loses nothing. They're on the device too, for when achat closes. */
 export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>): Staging => {
   const listeners = new Set<() => void>()
+  /** What to do when a file goes that couldn't be kept on the device. */
+  const onlyHere = new Map<number, () => void>()
   /** Done when it's known whether the file with this id says where it was taken. */
   const looks = new Map<number, Promise<void>>()
   const look = (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
     const done = attachments.location.look(file).then(place => {
-      if (place !== 'none') show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, place} : item))})
+      if (place !== 'none') update(roomId, id, {place})
     }, () => { looks.delete(id) }) // it's looked at again before it's sent
     looks.set(id, done)
     return done
@@ -94,6 +95,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
     listeners.forEach(listener => listener())
   }
+  const update = (roomId: string, id: number, by: Partial<Staged>) =>
+    show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, ...by} : item))})
   const change = (roomId: string, by: Partial<Stage>) => {
     show(roomId, by)
     const {caption, mentions} = withKept(roomId)
@@ -106,32 +109,28 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     ids.forEach(id => {
       looks.delete(id)
       void drafts.files.drop(FILES, roomId, id)
+      onlyHere.get(id)?.()
+      onlyHere.delete(id)
     })
     change(roomId, {items: items.filter(({id}) => !ids.includes(id))})
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, evenWithPlace: false}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, evenWithPlace: false, unkept: null}))
     const {items} = of(roomId)
     show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
     added.forEach(one => void look(roomId, one))
   }
 
-  const isThere = (roomId: string, id: number) => of(roomId).items.some(item => item.id === id)
-  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<boolean> => {
-    if (file.size > MOST_KEPT) return false
-    const {name, type, lastModified} = file
-    const bytes = await file.arrayBuffer()
-    return isThere(roomId, id) && drafts.files.keep(FILES, roomId, id, {name, type, lastModified, bytes} satisfies KeptAs)
-  }
-  const left = (roomId: string, id: number) => new Promise<void>(resolve => {
-    const look = () => {
-      if (isThere(roomId, id)) return
-      listeners.delete(look)
-      resolve()
+  /** Resolves once it wouldn't be lost if achat closed. */
+  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<void> => {
+    const letClose = stayOpen({unsent: true})
+    const unkept: Unkept | null = file.size > MOST_KEPT ? 'size' : await keepFile(drafts.files, FILES, roomId, id, file) ? null : 'device'
+    if (unkept && of(roomId).items.some(item => item.id === id)) {
+      update(roomId, id, {unkept})
+      await new Promise<void>(resolve => onlyHere.set(id, resolve))
     }
-    listeners.add(look)
-    look()
-  })
+    letClose()
+  }
 
   /** Those among `items` that someone has to decide about first. */
   const undecided = async (roomId: string, items: readonly Staged[]): Promise<readonly Staged[]> => {
@@ -166,10 +165,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         const {caption: before, mentions} = of(roomId)
         change(roomId, {caption: [before, caption.body].filter(Boolean).join('\n'), mentions: [...caption.mentions ?? [], ...mentions]})
       }
-      await Promise.all(added.map(async one => {
-        const isKept = await keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))
-        if (!isKept) await left(roomId, one.id)
-      }))
+      await Promise.all(added.map(one => keep(roomId, one)))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),

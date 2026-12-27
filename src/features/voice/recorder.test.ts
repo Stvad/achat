@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {mayInterrupt} from '@/app/stayOpen'
 import type {OutgoingAttachment} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {captureMicrophone, createRecorder, type Capture, type Microphone} from './recorder'
@@ -236,6 +237,88 @@ it('keeps a recording on the device until it’s sent, also while that fails', a
   await vi.advanceTimersByTimeAsync(0)
   await recorder.send('!a')
   expect((await reopened(device)).recorder.of('!a').phase).toBe('review')
+})
+
+it.each(['sent', 'thrown away'])('says so when a recording isn’t on the device, until it’s %s', async how => {
+  const {recorder, hear, device} = setUp()
+  await recorder.start('!a')
+  hear(chrome.slice(0, 500))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: false})
+  device.fill()
+  hear(chrome.slice(500))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: true})
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
+  expect(mayInterrupt()).toBe(false)
+  if (how === 'sent') await recorder.send('!a')
+  else recorder.discard('!a')
+  expect(mayInterrupt()).toBe(true)
+  await recorder.start('!a')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: false})
+  recorder.discard('!a')
+})
+
+it('says so when a piece can’t be read, until the recording is thrown away or can’t be finished', async () => {
+  const {recorder, hear, microphone} = setUp()
+  await recorder.start('!a')
+  const read = vi.spyOn(Blob.prototype, 'arrayBuffer').mockRejectedValue(new Error('gone'))
+  hear(chrome)
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: true})
+  await recorder.finish('!a')
+  expect(microphone.stop).toHaveBeenCalled()
+  expect(recorder.of('!a')).toEqual({phase: 'none', error: 'gone'})
+  expect(mayInterrupt()).toBe(true)
+  await recorder.start('!a')
+  hear(chrome)
+  recorder.discard('!a')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(mayInterrupt()).toBe(true)
+  read.mockRestore()
+})
+
+it('still says so when it couldn’t be sent either', async () => {
+  const {recorder, hear, device} = setUp({send: async () => {
+    hear(chrome)
+    await vi.advanceTimersByTimeAsync(0)
+    throw new Error('no room')
+  }})
+  await recorder.start('!a')
+  device.fill()
+  await recorder.send('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
+  recorder.discard('!a')
+})
+
+it('says that a part is missing which couldn’t be kept', async () => {
+  const {recorder, hear, device} = setUp()
+  await recorder.start('!a')
+  hear(chrome.slice(0, 500))
+  await vi.advanceTimersByTimeAsync(0)
+  device.fill()
+  hear(chrome.slice(500, 700))
+  await vi.advanceTimersByTimeAsync(0)
+  device.fill(false)
+  hear(chrome.slice(700))
+  await vi.advanceTimersByTimeAsync(0)
+  expect((await reopened(device)).recorder.of('!a')).toMatchObject({phase: 'review', error: 'Part of this recording is missing, because it couldn’t be kept.'})
+  recorder.discard('!a')
+})
+
+it('says so when only the last piece of a recording isn’t on the device', async () => {
+  const {recorder, hear, device} = setUp()
+  await recorder.start('!a')
+  await recorder.finish('!a')
+  device.fill()
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
+  recorder.discard('!a')
+  expect(mayInterrupt()).toBe(true)
 })
 
 it('doesn’t bring back what was thrown away, whenever that was', async () => {

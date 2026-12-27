@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useState, useSyncExternalStore} from 'react'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, type PersonPlace} from '@/app/extensionPoints'
@@ -8,6 +8,7 @@ import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
+import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
 import './people.css'
 
@@ -62,15 +63,15 @@ interface Details {
 }
 const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
-const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+const Edit = ({room, details, onChange, chosen, onChoose, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; chosen: Chosen | null; onChoose: (picture: File | null) => void; onDone: () => void}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
-  const [picture, setPicture] = useState<File | null | 'remove'>(null)
+  const [removes, setRemoves] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const save = () => attempt(async () => {
     if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
     if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
-    if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
+    if (chosen || removes) await chat.roomSettings.setPicture(room.id, chosen?.file ?? null)
     onDone()
   })
   return (
@@ -80,8 +81,16 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
     }}>
       <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
-      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
-      {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
+      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy} onChange={e => {
+        setRemoves(false)
+        onChoose(e.target.files?.[0] ?? null)
+      }} /></label>
+      {chosen && <p className="quiet">Chosen: {chosen.file.name}</p>}
+      {chosen?.unkept && <p className="error" role="alert">This picture isn’t kept on this device, which may be full. Save it before you close achat.</p>}
+      {room.picture && <label className="switch"><input type="checkbox" checked={removes} disabled={busy} onChange={e => {
+        setRemoves(e.target.checked)
+        onChoose(null)
+      }} />Remove the picture</label>}
       <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -130,6 +139,8 @@ const About = ({roomId}: {roomId: string}) => {
   const [error, setError] = useState('')
   /** Null while the form is closed. */
   const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
+  const pictures = roomPicturesOf(chat)
+  const chosen = useSyncExternalStore(pictures.subscribe, () => pictures.of(roomId))
   useEffect(() => {
     const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
       .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
@@ -139,7 +150,15 @@ const About = ({roomId}: {roomId: string}) => {
   if (!room) return null
   return (
     <div className="room-details">
-      {details ? <Edit room={room} details={details} onChange={setDetails} onDone={() => setDetails(null)} /> : (
+      {details || chosen ? (
+        <Edit room={room} details={details ?? {}} onChange={setDetails} chosen={chosen} onChoose={picture => {
+          setDetails(details ?? {}) // or the form closes with the picture that opened it
+          pictures.choose(roomId, picture)
+        }} onDone={() => {
+          setDetails(null)
+          pictures.choose(roomId, null)
+        }} />
+      ) : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
