@@ -33,6 +33,19 @@ export const finding = (id: number, {priority = 1, title = 'Something is wrong',
   body: `**<sub><sub>![P${priority} Badge](https://img.shields.io/badge/P${priority}-orange?style=flat)</sub></sub>  ${title}**\n\n${text}\n\nUseful? React with 👍 / 👎.\n\n<!-- codex-code-review-finding:v1 -->`,
 })
 
+/** GitHub's GraphQL, for `query` in github.ts. Each comment is in a review of its own, and only those of `author` are there. */
+export const reviewsOf = (comments: object[], {author}: {author?: unknown}) => {
+  const page = (all: object[]) => ({pageInfo: {hasNextPage: all.length > 100}, nodes: all.slice(0, 100)})
+  const by = (comments as {user: {login: string; id: number; type: string}; [name: string]: unknown}[]).filter(({user}) => user.login === author)
+  return {data: {repository: {pullRequest: {reviews: page(by.map(({user, ...comment}) => ({
+    author: {__typename: user.type, ...(user.type === 'Bot' && {databaseId: user.id})},
+    comments: page([{
+      databaseId: comment.id, body: comment.body, path: comment.path, line: comment.line, originalLine: comment.original_line,
+      originalCommit: {oid: comment.original_commit_id}, replyTo: comment.in_reply_to_id ? {databaseId: comment.in_reply_to_id} : null,
+    }]),
+  })))}}}}
+}
+
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   let queries = 0
@@ -66,6 +79,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
     /** On lines of the pull request, the oldest first. */
     comments: [] as object[],
+    graphqlFails: false,
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
@@ -246,7 +260,6 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
-    if (path === `pulls/${String(pull?.number)}/comments?sort=created&direction=asc&per_page=100`) return json(world.comments.slice(0, 100))
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
       const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
@@ -283,6 +296,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
+    if (url === 'https://api.github.com/graphql') {
+      const {variables} = JSON.parse(String(init.body)) as {variables: {number?: number; author?: string}}
+      if (world.githubError) return json({}, world.githubError)
+      // It answers so to what it can't find, and to its own failures.
+      if (world.graphqlFails || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
+      return json(reviewsOf(world.comments, variables))
+    }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
       const start = world.starts.shift()

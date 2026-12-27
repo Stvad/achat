@@ -235,12 +235,44 @@ describe('approving', () => {
     expect(asked().at(-1)!.body).not.toContain('another request')
   })
 
-  it('says so if there are more comments than I read, because somebody could hide findings that way', async () => {
+  it('says so if the reviewer wrote more than I read', async () => {
     await enter({ownerSkipsApproval: true})
-    world.comments = [finding(0), ...Array.from({length: 100}, (_, i) => ({...finding(i + 1), user: {id: 7, type: 'User', login: 'stranger'}}))]
+    world.comments = Array.from({length: 101}, (_, i) => finding(i, {priority: 2}))
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(asked()[0].body).toContain('more comments on GitHub than I read')
+    expect(asked()[0].body).toContain('wrote more on GitHub than I read')
+  })
+
+  it('goes on as before, without a word, whatever strangers write or delete there', async () => {
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    const before = world.said.length
+    const strangers = Array.from({length: 150}, (_, i) => ({...finding(i), user: {id: 7, type: 'User', login: 'stranger'}}))
+    for (const comments of [strangers, [], strangers]) {
+      world.comments = comments
+      await look()
+      pass(5)
+    }
+    expect(world.said).toHaveLength(before)
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('finds what’s important behind any number of strangers’ comments', async () => {
+    world.comments = [...Array.from({length: 150}, (_, i) => ({...finding(i), user: {id: 7, type: 'User', login: 'stranger'}})), finding(200)]
+    await world.finishChecks('success')
+    expect((await news())[0].refers_to).toHaveLength(1)
+  })
+
+  it('that was given merges nothing as long as GitHub doesn’t say what was found', async () => {
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    world.graphqlFails = true
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    world.graphqlFails = false
+    await minutes(3)
+    expect(world.merges).toHaveLength(1)
   })
 
   it('isn’t held up in a plain request without findings', async () => {
@@ -308,9 +340,10 @@ it('says so, too, when no session could be started for it, and tries only once',
   expect(asked()[0].body).not.toContain('Details')
 })
 
-it('never shows Codex’s own words in the chat', async () => {
+it('writes none of Codex’s own words into the chat, and tells the session not to', async () => {
   world.comments = [finding(1, {title: 'Secret title', text: 'Secret text'})]
   await world.finishChecks('success')
+  expect((await news())[0].text).toContain('Don’t repeat its words')
   await push('bbb')
   await world.finishChecks('success')
   expect(world.bodies().join()).not.toContain('Secret')
@@ -425,7 +458,7 @@ describe('a finding that no session takes', () => {
 
   it.each<[string, () => unknown]>([
     ['Anthropic refuses', () => { world.starts = [new Response('{}', {status: 429})] }],
-    ['there are too many comments', () => { world.comments = Array.from({length: 100}, (_, i) => ({...finding(i), user: {id: 7, type: 'User', login: 'x'}})) }],
+    ['there are more than I read', () => { world.comments = Array.from({length: 101}, (_, i) => finding(i, {priority: 2})) }],
   ])('ends an approval from before, which was given while the checks ran, when %s', async (_, happen) => {
     await world.session({state: 'leaving'})
     expect(await world.sign()).toBeNull()
@@ -564,7 +597,45 @@ it('takes no time over what a stranger wrote, however long it is', async () => {
   await world.finishChecks('success')
   expect(performance.now() - before).toBeLessThan(1000)
   expect(asked()).toHaveLength(1)
-  expect(asked()[0].body).toContain('more comments on GitHub than I read')
+  expect(asked()[0].body).not.toContain('automatic review')
+})
+
+describe('the log', () => {
+  const logged = () => vi.mocked(console.error).mock.calls.map(words => words.join(' '))
+  it.each<[string, object]>([
+    ['begins in no way that I know', {body: '**High** Secret text'}],
+    ['has no words', {body: null}],
+    ['is from another account with that name', {user: {id: 8, type: 'Bot', login: 'chatgpt-codex-connector[bot]'}}],
+  ])('says so when a comment of the reviewer %s, because its findings would stop unnoticed', async (_, over) => {
+    world.comments = [{...finding(1), ...over}]
+    await look()
+    expect(logged()).toEqual([expect.stringMatching(/reviewer.*#12.*5001/)])
+    expect(logged().join()).not.toContain('Secret')
+  })
+
+  it('says nothing about what’s less important, or an answer', async () => {
+    world.comments = [finding(1, {priority: 0}), finding(2, {priority: 2}), finding(3, {priority: 3}), {...finding(4), body: 'Right.', in_reply_to_id: 3}]
+    await look()
+    expect(logged()).toEqual([])
+  })
+})
+
+it('gives up when no session gets to hear of a finding, however often it’s tried', async () => {
+  await world.session({state: 'leaving'})
+  const {prepare} = world.env.DB
+  world.env.DB.prepare = sql => {
+    if (sql.includes('key_hash = ?') && sql.includes('UPDATE claude_runs')) throw new Error('D1 is away')
+    return prepare(sql)
+  }
+  world.comments = [finding(1)]
+  await world.finishChecks('success')
+  for (let hour = 0; hour < 8; hour++) {
+    pass(60)
+    await world.checkUp()
+  }
+  expect(world.rows('SELECT was_lost, problem FROM claude_repairs')).toEqual(Array.from({length: 4}, () => ({was_lost: 1, problem: null})))
+  expect(asked()).toHaveLength(1)
+  expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
 })
 
 it('counts a page that was opened before a finding as out of date, also if the session changed nothing', async () => {
