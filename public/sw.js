@@ -512,6 +512,13 @@ const sayingOf = ({heading, titled, lines, count, show}) => {
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
  *  src/features/messagePush.ts). */
 const knownIn = (counts, threadId) => (threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads[threadId]) ?? {left: counts && 0, heard: []}
+/** How many messages of a notification aren't read. The app's number can lack its newest one, or include others whose own push comes yet:
+ *  then it's only good for lowering, or for nothing, unless it `isSure` to have heard of all. */
+const unreadOf = ({count, had, arrived}, {left, heard}, isSure = false) => {
+  if (!(left > 0)) return count
+  if (heard.at(-1) === arrived) return Math.min(left, had)
+  return isSure || heard.includes(arrived) ? Math.min(left, count) : count
+}
 
 /** The data of a notification with one more message in it than `last`, that of the one it replaces. `text` is undefined if it can't be told. */
 const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
@@ -525,7 +532,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   const isRepeated = ids.includes(eventId)
   const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
   const added = isRepeated || !words.isCounted(text) ? 0 : 1
-  const {left, heard} = knownIn(room.counts, threadId)
+  const newest = {had: had + added, count: count + added, arrived: isRepeated ? arrived : eventId}
   // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
   // group anyone can take the group's, and then write "Ann: I quit".
   const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
@@ -533,12 +540,12 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   return {
     isRepeated,
     data: {
-      roomId, threadId, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show,
+      roomId, threadId, arrived: newest.arrived, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show,
       heading: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
       /** Whom the title names, so that the text needn't. */
       titled: titleSaysWho ? who : null,
       /** All messages that were ever in it, and how many of them aren't read. */
-      had: had + added, count: left > 0 && heard.includes(eventId) ? Math.min(left, had + added) : count + added,
+      had: newest.had, count: unreadOf(newest, knownIn(room.counts, threadId)),
     },
   }
 }
@@ -552,23 +559,19 @@ const give = (tag, data, options) => {
     .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
 }
 
-/** The first notification with another number than what the app left as unread, and what it should be. Only where the app has heard
- *  of its newest message, or `isSure` to have heard of all: otherwise that one may be missing from the app's number. Without those
- *  that were `done`. */
+/** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`. */
 const miscounted = async (isSure, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const {tag, data} = one
     if (!data?.had || done.has(tag) || coming.has(tag)) continue
     const {room: {counts}, show} = await knownOf(data.roomId)
-    const {left, heard} = knownIn(counts, data.threadId)
+    const known = knownIn(counts, data.threadId)
+    const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (left === 0 && data.isCorrected) one.close()
-    // Too low if the app was behind when it was sure. If the app has heard of a newer message, that one's notification comes yet.
-    const isLower = left < data.count && (isSure || heard.includes(data.arrived))
-    const isHigher = Math.min(left, data.had) > data.count && heard.at(-1) === data.arrived
+    if (known.left === 0 && data.isCorrected) one.close()
     // What says too much by now isn't shown again. The app takes it down.
-    if (left > 0 && (isLower || isHigher) && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count: Math.min(left, data.had), isCorrected: true}}
+    if (count !== data.count && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count, isCorrected: true}}
   }
 }
 /** Corrects the numbers, because some were read elsewhere. */
