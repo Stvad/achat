@@ -45,6 +45,8 @@ const isInFilledField = () => {
   const field = document.activeElement
   return !!field?.matches('textarea, input:is(:not([type]), [type=text], [type=url], [type=email], [type=tel], [type=password], [type=number], [type=datetime-local])') && (field as HTMLInputElement).value !== ''
 }
+/** It's there only where it would do something. */
+const newestButton = () => conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest') ?? null
 const isInTextBox = () => {
   const field = document.activeElement
   return !!field && field === textBoxIn(conversationAt(field))
@@ -96,10 +98,14 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
+    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => newestButton() !== null,
+    run: () => newestButton()?.click(),
+  }),
+  actionsFacet.of({
     about: 'openRoom', id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
     applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
     run: async ({chat, roomId}) => {
-      conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest')?.click()
+      newestButton()?.click()
       await chat.reading.markRead(roomId)
     },
   }),

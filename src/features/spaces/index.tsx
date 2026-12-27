@@ -1,4 +1,4 @@
-import {newChatRowsFacet, noticesFacet, roomFiltersFacet, screensFacet} from '@/app/extensionPoints'
+import {actionsFacet, newChatRowsFacet, noticesFacet, roomFiltersFacet, screensFacet} from '@/app/extensionPoints'
 import {screenHref} from '@/app/route'
 import {Invited} from './Invited'
 import {NewSpace} from './NewSpace'
@@ -14,7 +14,8 @@ export const spacesFeature = [
     })),
   }),
   noticesFacet.of({id: 'invited-to-space', Component: Invited}),
-  newChatRowsFacet.of({id: NEW_SPACE, label: 'New space', href: screenHref(NEW_SPACE), Icon: SpaceIcon}),
+  actionsFacet.of({about: 'app', id: NEW_SPACE, label: 'New space', run: ({open}) => open(screenHref(NEW_SPACE))}),
+  newChatRowsFacet.of({id: NEW_SPACE, href: screenHref(NEW_SPACE), Icon: SpaceIcon}),
   screensFacet.of({id: NEW_SPACE, title: 'New space', Component: NewSpace}),
   screensFacet.of({id: SPACE, title: 'Space', Component: SpaceScreen}),
   screensFacet.of({id: ADD_ROOM, title: 'Add a room', Component: AddRoom}),

@@ -381,14 +381,14 @@ export interface RoomListButton {
 }
 export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons', 'person', {Component: component})
 
-/** A row on the screen "New chat", over the people. It leads somewhere. */
+/** A row on the screen "New chat", over the people. Its id is that of an action about `app`, which has the words and does it.
+ *  `href` is where that leads, for another tab. */
 export interface NewChatRow {
   id: string
-  label: string
   href: string
   Icon: ComponentType
 }
-export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {label: text, href: text, Icon: component})
+export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {href: text, Icon: component})
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {

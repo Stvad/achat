@@ -1,5 +1,5 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
-import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
+import {menuOf, useAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
@@ -162,11 +162,15 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
   )
 }
 
+const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => void}) => {
+  const leaveRoom = useAction('room', LEAVE, {room, chat: useChat()})
+  return leaveRoom && <button className="leave" onClick={() => void leaveRoom().catch((e: Error) => onError(e.message))}>Leave this room</button>
+}
+
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
-  const leaving = useActions('room').find(({id}) => id === LEAVE)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
   const {editing, edit} = useEditing(roomId)
@@ -194,7 +198,7 @@ const About = ({roomId}: {roomId: string}) => {
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
       {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
-      {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>}
+      <Leave room={room} onError={setError} />
     </div>
   )
 }
@@ -228,6 +232,14 @@ export const peopleFeature = [
   actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
+  actionsFacet.of({
+    about: 'openRoom', id: 'invite', label: 'Add people', searchWords: 'invite',
+    run: async ({roomId, threadId, chat, open}) => {
+      const here = location.hash
+      if (!(await chat.roomSettings.allowed(roomId)).invite) throw new Error('You can’t add people to this room.')
+      if (location.hash === here) open(panelHref(roomId, 'invite', undefined, threadId))
+    },
+  }),
   actionsFacet.of({
     about: 'person', id: 'message', label: 'Send a message', applies: ({person}) => !person.me, run: ({person, chat}) => openDirect(chat, person.id),
   }),

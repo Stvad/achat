@@ -2,7 +2,7 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, RoomProvider} from '@/app/context'
-import {actionsFacet, change, panelsFacet, shortcutKeysFacet, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {actionsFacet, change, panelsFacet, roomStatusFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import type {Extensions} from '@/app/extensions/running'
@@ -14,7 +14,9 @@ import {focusRow} from '@/app/shortcuts/focus'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {Upload} from './media/Picture'
 import {peopleFeature} from './people'
+import {unsentFeature} from './unsent'
 
 // Whoever changes an action changes it wherever it's reached. So nothing may hold on to the one from before.
 
@@ -158,4 +160,18 @@ it('also if an extension changes it only in that conversation, in the list as we
     expect(await inBoth()).toEqual([0, 0])
     layers.drop(`${i}`)
   }
+})
+
+it('with the buttons beside a message that wasn’t sent, and under a file on its way', async () => {
+  const failing = {...message, mine: true, threadId: null, attachment: {upload: {sent: 1, total: 2}}, status: 'sending'} as unknown as Message
+  const outbox = {failed: () => [failing], isHeldUp: nobody, refusedText: () => null, canRetry: () => true, canDrop: () => true, retry: async () => done('retried'), drop: async () => done('dropped')}
+  const unsent = {...chat, outbox, threads: {here: null}, identities: {mayWrite: () => true}} as unknown as ChatApi
+  const around = (action: Action) => ({...action, run: (at: never) => { done('before'); return action.run(at) }}) as Action
+  const changed = resolveFacetRuntimeSync([unsentFeature, change(actionsFacet, '*', around)])
+  const NotSent = changed.read(roomStatusFacet)[0].Component
+  await act(async () => root.render(<AppProvider chat={unsent} runtime={changed}><NotSent roomId={ROOM} /><Upload message={failing} /></AppProvider>))
+  await press('Try again')
+  await press('Don’t send')
+  await press('Cancel')
+  expect(done.mock.calls.flat()).toEqual(['before', 'retried', 'before', 'dropped', 'before', 'dropped'])
 })

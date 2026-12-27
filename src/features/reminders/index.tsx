@@ -117,6 +117,7 @@ export const remindersFeature = [
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),
   noticesFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
   roomBannersFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
+  actionsFacet.of({about: 'app', id: 'reminders', label: 'Reminders', run: ({open}) => open(screenHref(SCREEN))}),
   screensFacet.of({fixed: true, id: SCREEN, title: 'Reminders', Component: AllReminders}),
   settingsFacet.of({id: 'reminders', Component: Status}),
   backgroundFacet.of({id: 'keep-reminders-ringing', start: keepServerInformed}),

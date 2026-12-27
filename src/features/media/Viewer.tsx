@@ -1,9 +1,9 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
+import {useAction, useMeans} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
 import type {Message} from '@/chat/api'
-import {canForward, openForward} from './Forward'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -99,6 +99,11 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
 export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
+const ForwardButton = ({message}: {message: Message}) => {
+  const forward = useAction('message', 'forward', {message, chat: useChat(), ...useMeans(message.roomId)})
+  return forward && <button className="chip" onClick={() => void forward()}>Forward</button>
+}
+
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
@@ -137,7 +142,8 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
-        {canForward(message) && <button className="chip" onClick={() => openForward(message)}>Forward</button>}
+        <ForwardButton message={message} />
+        {/* Not the action, which loads the file first: a phone opens its share sheet only right after a tap. */}
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>

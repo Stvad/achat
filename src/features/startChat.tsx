@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
+import {useAction, useActions, useMeans} from '@/app/actions'
 import {useChat, useFacet, useKept} from '@/app/context'
-import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
+import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type NewChatRow} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
@@ -23,6 +24,19 @@ const useOpening = () => {
 
 const Problem = ({text}: {text: string}) => text && <p className="error pad" role="alert">{text}</p>
 
+const Start = ({id, href, Icon, hue}: NewChatRow & {hue: number}) => {
+  const at = {chat: useChat(), roomId: null, threadId: null, rooms: [], ...useMeans()}
+  const label = useActions('app').find(action => action.id === id)?.label
+  const start = useAction('app', id, at)
+  return start && (
+    <li><a className="person-row" href={href} onClick={event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return
+      event.preventDefault()
+      void start()
+    }}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{label}</span></a></li>
+  )
+}
+
 const NewChat = () => {
   const chat = useChat()
   const rows = useFacet(newChatRowsFacet)
@@ -33,9 +47,7 @@ const NewChat = () => {
       {busy && <p className="quiet pad">Opening…</p>}
       <PersonSearch disabled={busy} onPick={person => void open(() => chat.joining.direct(person.id))}>
         <ul className="people">
-          {rows.map(({id, label, href, Icon}, i) => (
-            <li key={id}><a className="person-row" href={href}><span className="picture group" data-hue={3 + i % 3} aria-hidden="true"><Icon /></span><span className="name">{label}</span></a></li>
-          ))}
+          {rows.map((row, i) => <Start key={row.id} {...row} hue={3 + i % 3} />)}
         </ul>
       </PersonSearch>
     </div>
@@ -175,8 +187,10 @@ const StartButton = () => (
 export const startChatFeature = [
   roomListButtonsFacet.of({id: 'new', Component: StartButton}),
   actionsFacet.of({fixed: true, about: 'app', id: 'new-chat', label: 'New chat', keys: ['Mod+N', 'Mod+Shift+K'], run: ({open}) => open(screenHref('new'))}),
-  newChatRowsFacet.of({id: 'new-group', label: 'New group', href: screenHref('new-group'), Icon: GroupIcon}),
-  newChatRowsFacet.of({id: 'join', label: 'Join with a link or address', href: screenHref('join'), Icon: AddressIcon}),
+  actionsFacet.of({about: 'app', id: 'new-group', label: 'New group', run: ({open}) => open(screenHref('new-group'))}),
+  actionsFacet.of({about: 'app', id: 'join', label: 'Join with a link or address', run: ({open}) => open(screenHref('join'))}),
+  newChatRowsFacet.of({id: 'new-group', href: screenHref('new-group'), Icon: GroupIcon}),
+  newChatRowsFacet.of({id: 'join', href: screenHref('join'), Icon: AddressIcon}),
   screensFacet.of({id: 'new', title: 'New chat', Component: NewChat}),
   screensFacet.of({id: 'new-group', title: 'New group', Component: NewGroup}),
   screensFacet.of({id: 'join', title: 'Join', Component: Join}),

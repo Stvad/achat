@@ -17,6 +17,12 @@ export const useActionsIn = <Of extends About>(roomId: string, about: Of): reado
 export const doesApply = <Of extends About>(action: ActionOn<Of>, at: Subjects[Of]): boolean => judge(() => action.applies?.(at) ?? true)
 export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of]): string => (typeof label === 'function' ? label(at) : label)
 
+/** For a button of its own somewhere: does the action with this id. Null if it doesn't apply, or somebody switched it off. */
+export const useAction = <Of extends About>(about: Of, id: string, at: Place<Of>): (() => Promise<void>) | null => {
+  const action = useActions(about).find(each => each.id === id) as unknown as ActionOn<Of> | undefined
+  return action && doesApply(action, at) ? () => runAction(action, at) : null
+}
+
 export const isInMenu = <Of extends About>({notIn}: ActionOn<Of>): boolean => !notIn?.includes('menu')
 
 /** The one way to run an action, from a menu, a swipe, keys or a button. Rejects with the reason if it doesn't work. What it
@@ -28,11 +34,14 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
 
 /** For an action on a message that isn't reached with keys. After a tap, nothing takes the focus that nobody
  *  is about to write in, or a phone would show its keyboard. */
-export const useMeans = (roomId: string): Means['message'] => {
+export function useMeans(): Means['app']
+export function useMeans(roomId: string): Means['message']
+export function useMeans(roomId?: string): Means['app'] | Means['message'] {
   const [composers, sheets] = [useComposers(), useSheets()]
+  const anywhere: Means['app'] = {open: href => { location.hash = href }, show: sheet => sheets.openerFor(null)(sheet)}
+  if (roomId === undefined) return anywhere
   return {
-    open: href => { location.hash = href },
-    show: sheet => sheets.openerFor(null)(sheet),
+    ...anywhere,
     compose: mode => composers.start(roomId, mode),
     write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
   }
