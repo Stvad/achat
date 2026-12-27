@@ -577,6 +577,21 @@ it('runs nothing that nobody looked at here, whatever older lists the server sho
   expect(here.own.state('two').kind).toBe('new')
 })
 
+it('asks about other code of one it knows, when that comes in an older list', async () => {
+  const {phone, tablet} = await sharing()
+  const page = await phone.open()
+  await page.own.put(put('better'), 'one')
+  await settle()
+  const better = account.server.lists.at(-1)!
+  const here = await tablet.open()
+  expect(here.runs()).toEqual(['better'])
+  const hash = await hashOf('other')
+  account.server.code.set('elsewhere', 'other')
+  account.server.shows = {...better, revision: better.revision - 1, items: better.items.map(one => ({...one, hash, at: 'elsewhere', changes: one.changes + 1}))}
+  await account.tell()
+  expect([here.runs(), here.own.state('one').kind]).toEqual([[], 'new'])
+})
+
 it('leaves off what achat got stuck with right before that, and only that', async () => {
   account.server.inRoom.set('$1', 'first')
   const device = account.createDevice()

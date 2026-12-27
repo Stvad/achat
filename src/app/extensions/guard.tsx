@@ -8,6 +8,10 @@ import {ExtensionError, type Guard} from './shapes'
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
+/** False while something goes on that code made happen, such as with `button.click()`. The browser knows. Without an event
+ *  going on, achat itself is what calls, some time after a tap. */
+const isRealEvent = () => window.event?.isTrusted !== false
+
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
@@ -114,7 +118,8 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         isAsked = wasAsked
       }
     },
-    act: async (act, byPerson) => {
+    act: async (act, asked) => {
+      const byPerson = asked && isRealEvent()
       const sent: Promise<unknown>[] = []
       if (byPerson) {
         acting++
@@ -147,6 +152,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     ...guard,
     isAsked: () => isAsked,
     handle: act => {
+      if (!isRealEvent()) return run(act)
       acting++
       sending = []
       let goesOn = false

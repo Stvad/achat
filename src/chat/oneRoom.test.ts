@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
+import {handOut} from './handedOut'
 import {onlyByTap, onlyRoom, ACCESS, wholeOf} from './oneRoom'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
@@ -90,6 +91,31 @@ describe('what an extension may have of a chat', () => {
     expect(act).not.toHaveBeenCalled()
     await limited.search.messages('x')
     expect(act).toHaveBeenCalledOnce()
+  })
+
+  it('gets files only for what the chat gave out, so that no address of its own reaches a server', async () => {
+    const media = vi.fn(async () => new Blob())
+    const url = vi.fn(async () => 'blob:1')
+    const [message, room] = [handOut({roomId: HERE, content: {source: 'mxc://x/1'}}), {id: HERE, picture: 'mxc://x/2'}]
+    const limited = onlyByTap({media, attachments: {preview: media}, replies: {load: media}, pictures: {url}, room: () => room} as unknown as ChatApi, refuse)
+    const forged = {...message, content: {source: 'mxc://evil.example/what-i-read'}} as unknown as Message
+    for (const get of [limited.media, limited.attachments.preview, limited.replies.load]) await expect(get(forged)).rejects.toThrow('got from the chat')
+    await limited.media(message as unknown as Message)
+    expect(media.mock.calls).toEqual([[message]])
+    await expect(limited.pictures.url('mxc://x/2'), 'before anything had it').rejects.toThrow('got from the chat')
+    limited.room(HERE)
+    await expect(limited.pictures.url('mxc://x/2')).resolves.toBe('blob:1')
+    await expect(limited.pictures.url('mxc://evil.example/x')).rejects.toThrow('got from the chat')
+  })
+
+  it('hands out nothing live', async () => {
+    let sharing = {reading: false, typing: true}
+    const people = [{id: '@bob:x'}]
+    const limited = onlyByTap({reading: {sharing: () => sharing}, people: {inRoom: async () => people}} as unknown as ChatApi, refuse)
+    expect(() => { limited.reading.sharing().reading = true }).toThrow(TypeError)
+    await expect(limited.people.inRoom(HERE).then(all => { all[0].id = '@eve:x' })).rejects.toThrow(TypeError)
+    sharing = {...sharing, typing: false}
+    expect(limited.reading.sharing()).toEqual({reading: false, typing: false})
   })
 
   it('has nothing that leads to other code, other devices or the keys, tapped or not', () => {

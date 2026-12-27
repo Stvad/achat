@@ -6,6 +6,7 @@ import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import {createNewestEdits} from './newestEdits'
 import {remembered, type ChatCore} from './core'
+import {handOut} from './handedOut'
 import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
@@ -188,11 +189,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
     const begun = threadId === null ? summarizeThreads(items, own, id => news.of(roomId, id).unread) : new Map<string, ThreadSummary>()
-    const messages = assemble(items.filter(isHere).flatMap(item => {
+    const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
       return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? []}} : []
-    }))
+    })))
     shown.set(place, {encrypted, messages})
     return messages
   }
@@ -210,10 +211,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(room => news.addTo(summary(room)))),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? news.addTo(summary(room)) : null
+      return room && isShown(room) ? handOut(news.addTo(summary(room))) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {

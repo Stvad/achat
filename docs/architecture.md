@@ -115,7 +115,7 @@ When one doesn't work, messages show as if it weren't there:
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
 | takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
-| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, adding `?safe` to achat's address starts without any. An installed achat has no address, so there's a link for that while it starts |
+| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 
 ### A person's own
 
@@ -126,7 +126,7 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and the one with more counts. Apart from those, each device marks its offs. Turning it on takes back the marks that are known there, and it's on when none is left. So an off holds until someone who knew of it turns it on, however late it arrives. A removed one stays in the list as removed, so that nobody brings it back.
 4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
 5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
-6. **It can use more points** than one of a room, and reads all conversations. What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. What's new in `ChatApi` is closed until somebody decides, and a type error says so. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
+6. **It can use more points** than one of a room, and reads all conversations. What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. What's new in `ChatApi` is closed until somebody decides, and a type error says so. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.
 

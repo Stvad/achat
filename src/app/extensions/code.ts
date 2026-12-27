@@ -1,5 +1,5 @@
 import {hashOf} from '@/chat/hash'
-import {forgetNote} from './watch'
+import {forgetNote, takeBadEnding} from './watch'
 
 /** The service worker answers from here (public/sw.js). */
 const CACHE = 'achat-extensions-v1'
@@ -21,7 +21,7 @@ export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))
 }
 
-/** Whether some extension may start here with achat. For a way to start without, before that. */
+/** Whether some extension may start here with achat, and it wasn't started without. */
 export const mayAnyStart = (): boolean => {
   if (new URLSearchParams(location.search).has('safe')) return false
   try {
@@ -35,6 +35,7 @@ export const mayAnyStart = (): boolean => {
 export const forgetExtensions = async (): Promise<void> => {
   Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).forEach(key => localStorage.removeItem(key))
   forgetNote()
+  takeBadEnding()
   // Extensions could have written into achat's own files too, and the next person would get that as achat.
   await Promise.all([CACHE, SHELL].map(name => caches.delete(name)))
 }
