@@ -30,9 +30,9 @@ Until then, what people can do was in a list for each place it's reached from: t
 
 The owner about the design: "If you look at knowledge medium, we can decorate actions. That seems a good property to have." So `change` is there for our own features as well, not only for extensions, and it can take many at once.
 
-Who may use an action, and what it gets, depends on what it's about. Before, that was a matter of which list it was in. So an extension can neither change nor replace an action it couldn't have reached then.
+Who may use an action, and what it gets, depends on what it's about. An extension can neither change nor replace one about something that isn't open to it.
 
-A shortcut is an action with keys. The ones for getting around are `fixed`: no extension may change or replace them, and only a person's own can give them other keys. ⌘K finds actions by their words.
+A shortcut is an action with keys ([decision 20](0020-keyboard.md)), and ⌘K finds actions by their words.
 
 From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
 
@@ -46,8 +46,7 @@ From Knowledge Medium come the single description, the one function that runs al
 | | Today, for our own features | To add |
 |---|---|---|
 | How a message looks, and what's with it | Yes | |
-| Actions on messages and rooms, menus | Yes | |
-| Shortcuts | Yes ([decision 20](0020-keyboard.md)) | |
+| What people can do: menus, swiping, shortcuts, ⌘K | Yes | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |
 | Row in the room list, order of the list, header of a room | | A few named *parts* of the shell, which `change` can wrap or replace |

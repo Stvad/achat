@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useAction, useActions, useMeans} from '@/app/actions'
+import {doesApply, runAction, useActions, useMeans} from '@/app/actions'
 import {useChat, useFacet, useKept} from '@/app/context'
 import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type NewChatRow} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
@@ -26,14 +26,13 @@ const Problem = ({text}: {text: string}) => text && <p className="error pad" rol
 
 const Start = ({id, href, Icon, hue}: NewChatRow & {hue: number}) => {
   const at = {chat: useChat(), roomId: null, threadId: null, rooms: [], ...useMeans()}
-  const label = useActions('app').find(action => action.id === id)?.label
-  const start = useAction('app', id, at)
-  return start && (
+  const action = useActions('app').find(each => each.id === id)
+  return action && doesApply(action, at) && (
     <li><a className="person-row" href={href} onClick={event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey) return
       event.preventDefault()
-      void start()
-    }}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{label}</span></a></li>
+      void runAction(action, at)
+    }}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{action.label}</span></a></li>
   )
 }
 

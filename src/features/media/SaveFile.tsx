@@ -1,10 +1,9 @@
 import {useState} from 'react'
-import {useAction, useMeans} from '@/app/actions'
-import {useChat} from '@/app/context'
+import {useAction, usePlaceOf} from '@/app/actions'
 import type {Message} from '@/chat/api'
 
 export const SaveFile = ({message}: {message: Message}) => {
-  const save = useAction('message', 'save-file', {message, chat: useChat(), ...useMeans(message.roomId)})
+  const save = useAction('message', 'save-file', usePlaceOf(message))
   const [state, setState] = useState<{busy?: boolean; error?: string}>({})
   const run = async () => {
     setState({busy: true})

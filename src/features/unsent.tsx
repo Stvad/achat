@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {useAction, useMeans} from '@/app/actions'
+import {useAction, usePlaceOf} from '@/app/actions'
 import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
@@ -15,9 +15,8 @@ const shortened = (body: string) => {
 }
 
 const NotSent = ({message, more, roomId}: {message: Message; more: number; roomId: string}) => {
-  const chat = useChat()
-  const {outbox, threads: {here}} = chat
-  const at = {message, chat, ...useMeans(roomId)}
+  const {outbox, threads: {here}} = useChat()
+  const at = usePlaceOf(message)
   const [retry, drop] = [useAction('message', 'retry', at), useAction('message', 'drop', at)]
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
   const [error, setError] = useState('')

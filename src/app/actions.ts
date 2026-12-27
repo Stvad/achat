@@ -1,5 +1,6 @@
 import type {SheetAction} from './ActionSheet'
-import {useComposers, useFacet, useRoomFacet, useSheets} from './context'
+import {useChat, useComposers, useFacet, useRoomFacet, useSheets} from './context'
+import type {Message} from '@/chat/api'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
 import {conversationAt, textBoxIn} from './shortcuts/focus'
@@ -33,16 +34,18 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
   await action.run(at)
 }
 
-/** For an action on a message that isn't reached with keys. After a tap, nothing takes the focus that nobody
+/** What an action can use that isn't reached with keys. After a tap, nothing takes the focus that nobody
  *  is about to write in, or a phone would show its keyboard. */
-export function useMeans(): Means['app']
-export function useMeans(roomId: string): Means['message']
-export function useMeans(roomId?: string): Means['app'] | Means['message'] {
-  const [composers, sheets] = [useComposers(), useSheets()]
-  const anywhere: Means['app'] = {open: href => { location.hash = href }, show: sheet => sheets.openerFor(null)(sheet)}
-  if (roomId === undefined) return anywhere
+export const useMeans = (): Means['app'] => {
+  const sheets = useSheets()
+  return {open: href => { location.hash = href }, show: sheet => sheets.openerFor(null)(sheet)}
+}
+/** The same for one on this message, with what it's about. */
+export const usePlaceOf = (message: Message): Place<'message'> => {
+  const {roomId} = message
+  const composers = useComposers()
   return {
-    ...anywhere,
+    message, chat: useChat(), ...useMeans(),
     compose: mode => composers.start(roomId, mode),
     write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
   }

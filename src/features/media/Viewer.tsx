@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
-import {useAction, useMeans} from '@/app/actions'
+import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
@@ -100,7 +100,7 @@ export const pictureId = ({eventId, transactionId}: Message) => eventId ?? trans
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 const ForwardButton = ({message}: {message: Message}) => {
-  const forward = useAction('message', 'forward', {message, chat: useChat(), ...useMeans(message.roomId)})
+  const forward = useAction('message', 'forward', usePlaceOf(message))
   return forward && <button className="chip" onClick={() => void forward()}>Forward</button>
 }
 
