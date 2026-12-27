@@ -19,7 +19,7 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   const banner = page.getByText('A new version is ready.')
   const asked = []
   /** The new engine's answer, whose second half comes when `rest` is called. Until then it's slow but alive: after three
-   *  seconds without a byte, public/sw.js would rightly ask anew. */
+   *  seconds without a byte, public/sw.js would rightly ask anew at the next visit. */
   const inHalves = () => {
     const bytes = readFileSync(`dist/assets/${engine}`)
     let rest
