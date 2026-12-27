@@ -92,7 +92,7 @@ const both = {room: [root, one, aside, two], thread: [root, one, two]}
 const [mine, waiting, refused] = [{is_own: true, sender: '@me:x'}, {status: 'failed', recoverable: true}, {status: 'failed', recoverable: false}]
 
 const inRoom = (chat: ChatApi) => chat.messages(ROOM).map(({eventId, thread}) => [eventId, thread])
-const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({body: '2'}), ...over})
+const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({words: '2'}), ...over})
 
 it('shows a thread by itself, and in the room only the message it’s about', async () => {
   const {chat, only, subscribe} = await setUp(both)
@@ -208,12 +208,14 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
   const summaryOf = async (...replies: TimelineItemView[]) => (await setUp({room: [root, ...replies], thread: []})).chat.messages(ROOM)[0].thread!
   const said = await summaryOf(reply('1', '@b:x'), reply('2', '@c:x'), reply('3', '@b:x'), reply('4', '@me:x', {is_own: true, send_state: refused, event_id: null}))
   expect(said.people).toEqual([{id: '@b:x', name: 'b', picture: 'mxc://x/3'}, {id: '@c:x', name: 'c', picture: 'mxc://x/2'}])
-  expect(said.last, 'what didn’t send isn’t the last of it').toMatchObject({senderName: 'b', mine: false, kind: 'm.text', body: '3'})
+  expect(said.last, 'what didn’t send isn’t the last of it').toMatchObject({senderName: 'b', mine: false, words: '3'})
   const locked = await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'unable_to_decrypt'}}))
-  expect(locked.last).toMatchObject({senderName: 'c', kind: 'undecryptable', body: ''})
-  expect((await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'redacted'}}))).last).toMatchObject({body: '1'})
+  expect(locked.last).toMatchObject({senderName: 'c', words: 'A message that can’t be decrypted yet'})
+  expect((await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'redacted'}}))).last).toMatchObject({words: '1'})
+  const hides = await summaryOf(reply('1', '@b:x', {content: {kind: 'message', msgtype: 'text', body: 'it was the butler', html: 'it was <span data-mx-spoiler>the butler</span>', edited: false}}))
+  expect(hides.last, 'not what’s behind a spoiler').toMatchObject({words: 'it was'})
   const inClear = await summaryOf(reply('1', '@b:x', {shield: {code: 'sent_in_clear', critical: true}, content: {kind: 'audio', filename: 'x.ogg', voice: true, source: 's'}}))
-  expect(inClear.last).toMatchObject({voice: true, trustIssue: {level: 'warning'}})
+  expect(inClear.last).toMatchObject({words: 'Voice message', trustIssue: {level: 'warning'}})
 })
 
 it('leaves out who has seen a message in the room only for what they wrote there', async () => {

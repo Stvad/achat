@@ -31,6 +31,6 @@ fuzz('names everyone who wrote in a thread once, the latest first, and what came
     expect(summary).toMatchObject({replies: arrived.length, failed: arrived.length < messages.length, lastAt: arrived.length ? arrived.at(-1)!.i + 1 : 0})
     expect(summary!.people).toEqual([...lastOf].sort(([, one], [, other]) => other - one).map(([id, i]) => ({id, name: id.slice(1, 4), picture: `picture ${i}`})))
     const last = arrived.at(-1)
-    expect(summary!.last && [summary!.last.senderName, summary!.last.kind]).toEqual(last ? [last.sender.slice(1, 4), last.content === 'words' ? 'm.text' : 'undecryptable'] : null)
+    expect(summary!.last && [summary!.last.senderName, summary!.last.words]).toEqual(last ? [last.sender.slice(1, 4), last.content === 'words' ? 'words' : 'A message that can’t be decrypted yet'] : null)
   }
 }))

@@ -5,7 +5,7 @@ import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {loadEarly} from '../loadEarly'
-import {useNames} from '../names'
+import {useKnownNames, useNames} from '../names'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
@@ -27,11 +27,30 @@ const WhoReacted = ({message}: {message: Message}) => {
   )
 }
 
-const Chip = ({message, reaction: {key, count, mine}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
+const GAP_PX = 4
+/** Over everything, because the conversation cuts off what goes beyond its edge. */
+const WhoTip = ({roomId, by, chip}: {roomId: string; by: readonly string[]; chip: DOMRect}) => {
+  const names = useKnownNames(roomId)
+  if (!names) return null
+  // Towards the middle of the window, where there's room for many names.
+  const [isLow, isRight] = [chip.top > innerHeight / 2, chip.left > innerWidth / 2]
+  return (
+    <span className="who-tip" role="tooltip" popover="manual" ref={tip => tip?.showPopover()}
+      style={{...(isLow ? {bottom: innerHeight - chip.top + GAP_PX} : {top: chip.bottom + GAP_PX}), ...(isRight ? {right: innerWidth - chip.right} : {left: chip.left})}}>{names(by)}</span>
+  )
+}
+
+const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
   const chat = useChat()
   const hold = useHold(onHold)
+  const [under, setUnder] = useState<DOMRect | null>(null)
   return (
-    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+    <>
+      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}
+        onPointerEnter={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
+        onPointerLeave={() => setUnder(null)}>{key} {count}</button>
+      {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}
+    </>
   )
 }
 

@@ -6,6 +6,7 @@ import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
+import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
 import {useSuggestions, type Cursor} from './useSuggestions'
@@ -79,7 +80,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     event.preventDefault()
     const {time, typed} = sent.current
     // The same with a key that is held down or pressed twice.
-    if (event.repeat || (!typed && event.timeStamp - time < SECOND_TAP_MS)) return
+    if (event.repeat || isSecondEnter(event) || (!typed && event.timeStamp - time < SECOND_TAP_MS)) return
     sent.current = {time: event.timeStamp}
     send()
   }
