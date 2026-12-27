@@ -1,6 +1,6 @@
 // The identity of somebody verified changes at the very moment that something is sent. achat can't know yet, so only the engine can stop it.
 import assert from 'node:assert/strict'
-import {openRoom, PASSWORD, until} from './fixture.mjs'
+import {openRoom, PASSWORD, post, until} from './fixture.mjs'
 
 /** On Alice's other device. The browser hears of it from the server. Comparing emojis isn't what this is about, and two clients that
  *  do it now and then wait for each other for ever. So it signs Bob's identity, as it does at the end of that. */
@@ -18,7 +18,11 @@ export const run = async ({page, app, gate, alice, bob, friend, roomId, signIn, 
   await unlock()
   await verify(alice, bob)
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
-  await page.getByRole('region', {name: 'About'}).getByRole('button', {name: new RegExp(bob.getUserId())}).getByRole('img', {name: 'Verified', exact: true}).waitFor({timeout: 40_000})
+  await page.getByRole('region', {name: 'About'}).getByRole('button', {name: new RegExp(bob.getUserId())}).getByRole('img', {name: 'Verified', exact: true}).waitFor({timeout: 40_000}).catch(async error => {
+    // Once, achat took his device for one that he hasn't confirmed, and it isn't known who was wrong (#201).
+    const {device_keys: {[bob.getUserId()]: devices}} = await (await post(`${bob.baseUrl}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[bob.getUserId()]: []}})).json()
+    throw new Error(`${error.message}\nOn the server, his devices are signed by ${JSON.stringify(Object.values(devices).map(({signatures}) => Object.keys(signatures[bob.getUserId()])))}`)
+  })
   await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)
   const box = page.getByLabel('Message', {exact: true})
