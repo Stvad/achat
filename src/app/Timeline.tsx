@@ -207,8 +207,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const ready = settled && sure && !jump && !failed && !covered
-  const {tracker: seen, update: lookAgain, isKnown, heldAt} = useSeen(roomId, scroller, messages, ready)
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: ready && isKnown, unreadFrom, seen, heldAt})
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, ready)
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt})
 
   const onScroll = () => {
     steady.onScroll()

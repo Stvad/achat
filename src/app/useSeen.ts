@@ -42,8 +42,7 @@ const createTracker = () => {
 export type SeenTracker = ReturnType<typeof createTracker>
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
- *  that nobody looks at. Call `update` when they scroll. `isKnown` is false until the server has said how far they've read, and
- *  `heldAt` changes with the message that nothing counts as read from. */
+ *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read. */
 export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], ready: boolean) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
@@ -68,7 +67,6 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
 
-  const [isKnown, setIsKnown] = useState(false)
   const {here} = chat.threads
   // Reading on another device changes the count, unless as much has come meanwhile.
   const unread = useChatData(c => (here === null ? c.room(roomId)?.unreadInRoom : c.threads.unread(roomId, here)) ?? 0, [roomId, here])
@@ -78,7 +76,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     let stale = false
     const learn = (read: ReadTo | null) => {
       if (read) tracker.set({...tracker.get(), read})
-      setIsKnown(true)
+      latest.current() // what this lets go is told at once, because they may leave
     }
     chat.reading.firstUnread(roomId).then(from => { if (!stale) learn(readBefore(chat.messages(roomId), from)) }, () => {
       if (stale) return
@@ -89,5 +87,5 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     })
     return () => { stale = true }
   }, [chat, roomId, tracker, ready, unread, newest, isLost])
-  return {tracker, update, isKnown, heldAt}
+  return {tracker, update, heldAt}
 }

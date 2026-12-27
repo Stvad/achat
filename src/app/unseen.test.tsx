@@ -282,6 +282,41 @@ it('has what’s here count as read when nobody can say what was missed', async 
   expect(told.at(-1), 'only a mention that’s here holds it').toBe('$204')
 })
 
+it('hears of reading on another device also when just as much has come since', async () => {
+  await open(lines(100))
+  await scrollBy(-2000)
+  unread = 2
+  await load(lines(102, [100]))
+  expect(shown()).toEqual(['@', '↓2'])
+  readAll()
+  await load(lines(104, [100]))
+  expect(shown()).toEqual(['↓2'])
+})
+
+it('asks for what’s missing also when the list starts over with the same newest message', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('↓')
+  const search = vi.spyOn(chat.reading, 'firstUnread')
+  await load(lines(100, [60]).slice(80))
+  expect(search).toHaveBeenCalledOnce()
+})
+
+it('goes on when nobody can say at first how far it was read', async () => {
+  ;[isOffline, jumpsTo] = [true, 5]
+  await open(lines(20))
+  await scrollBy(1000)
+  expect(told).toContain(true)
+})
+
+it('says at once what was read when it’s known, because somebody may leave', async () => {
+  const late = Promise.withResolvers<string>()
+  ;[unreadFrom, jumpsTo] = [late.promise, 95]
+  await open(lines(100))
+  await act(async () => late.resolve('$20'))
+  expect(told).toEqual([true])
+})
+
 it('doesn’t bring back what was read elsewhere where it opened at a certain message', async () => {
   ;[unreadFrom, unread, jumpsTo] = ['$20', 80, 90]
   await open(lines(100, [30]))
