@@ -129,11 +129,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const [there, {events, state_default}] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
       const find = (id: string) => there.find(person => person.id === id)
       const nameOf = (id: string) => find(id)?.name ?? id
+      const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
       return {
         source, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
         mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= (events[POINTER] ?? state_default)),
+        encrypted: isEncrypted === true,
         // Where nothing is encrypted, saying so about one message would mean nothing.
-        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
+        trustIssue: isEncrypted === false ? null : trustIssueOfSource(found, {strict: true}),
       }
     },
     put: async (roomId, {name, source}, replacing) => {
