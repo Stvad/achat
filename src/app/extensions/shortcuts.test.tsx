@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
 import {actionsFacet, type OpenRoomAction, type Place, type Subjects} from '../extensionPoints'
@@ -16,11 +16,9 @@ import {createExtensions} from './running'
 
 const ROOM = '!a:x'
 const sent = vi.fn(async () => {})
-const chat = {
-  subscribe: () => () => {}, version: () => 0, sendText: sent, messages: () => [], rooms: () => [{id: ROOM}, {id: '!b:x'}], room: () => null, ready: () => true,
-  media: async () => new Blob(), reactions: {canReact: () => true, toggle: async () => {}}, people: {me: '@me:x', inRoom: async () => [], watch: () => () => {}},
-  drafts: createDevice().reopen(),
-} as unknown as ChatApi
+const chat = standIn({
+  sendText: sent, messages: () => [], rooms: () => [{id: ROOM}, {id: '!b:x'}], room: () => null, media: async () => new Blob(), reactions: {canReact: () => true, toggle: async () => {}}, people: {me: '@me:x', inRoom: async () => [], watch: () => () => {}},
+})
 const place = (over: object = {}) => ({
   chat, wholeChat: chat, rooms: [ROOM, '!b:x'], roomId: ROOM, threadId: null, message: null, writing: null, open: () => {}, show: () => {}, compose: () => {}, write: () => {}, rewrite: () => {}, ...over,
 }) as unknown as Place<'openRoom'>
