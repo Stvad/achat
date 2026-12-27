@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useLayoutEffect, useState, type RefObject} from 'react'
 import {useChat, useChatData} from './context'
+import {STILL_MS} from './still'
 import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
 export const PATIENCE_MS = 4000
 /** For a message to be drawn, once it's loaded. */
-export const LANDING_MS = 1000
+export const LANDING_MS = STILL_MS + 200
 /** When a thread couldn’t be opened. */
 export const ASK_AGAIN_MS = 5000
 

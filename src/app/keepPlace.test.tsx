@@ -2,7 +2,7 @@ import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {LATE_MS, useKeepPlace} from './keepPlace'
-import {PATIENCE_MS} from './opening'
+import {LANDING_MS, PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
 
 let search: PromiseWithResolvers<string>
@@ -71,6 +71,25 @@ it('shows something else when that takes long, says nothing is read, and still g
   await draw() // as when something new arrives
   isBack()
   expect(loadBackTo, 'the search went on').toHaveBeenCalledOnce()
+})
+
+it('waits for a place to be drawn that was found just in time, and not for ever', async () => {
+  await draw({drawn: false})
+  await pass(PATIENCE_MS - 1)
+  await find()
+  await pass(LANDING_MS - 1)
+  expect(lost).not.toBeNull()
+  await pass(1)
+  expect(lost).toBeNull()
+})
+
+it('waits no shorter for one that was found soon', async () => {
+  await draw({drawn: false})
+  await find()
+  await pass(PATIENCE_MS - 1)
+  expect(lost).not.toBeNull()
+  await pass(1)
+  expect(lost).toBeNull()
 })
 
 it('doesn’t wait when the server refuses', async () => {

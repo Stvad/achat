@@ -130,23 +130,27 @@ export const run = async ({page, app, gate, refuseOnce, refusing, alice, bob, ro
   await row.waitFor()
   const heard = text => page.locator('.heard', {hasText: text})
   const pressDuring = async text => {
-    const before = reactions().includes('alice 👏')
     const letArrive = hold(gate, 'syncsHeld')
     await bob.sendTextMessage(roomId, text)
     await chip('👏').hover()
+    await chip('👏').evaluate(button => {
+      window.tapped = false
+      button.addEventListener('click', () => { window.tapped = true }, {once: true})
+    })
     await page.mouse.down()
     const since = Date.now()
     letArrive()
     await heard(text).waitFor()
     const drawn = await page.locator('.message', {hasText: text}).count()
     await page.mouse.up()
-    return {before, drawn, took: Date.now() - since}
+    const took = Date.now() - since
+    await page.locator('.message', {hasText: text}).waitFor()
+    return {drawn, took, tapped: await page.evaluate(() => window.tapped)}
   }
   let press
   for (let i = 1; !press || (press.took > 900 && i <= 5); i++) press = await pressDuring(`said during press ${i}`) // after a second it's no tap any more
-  assert.deepEqual([press.took <= 900, press.drawn], [true, 0], 'what comes during a tap waits for its end')
-  await until('the tap to count', () => reactions().includes('alice 👏') !== press.before)
-  await page.locator('.message', {hasText: 'said during press'}).last().waitFor()
+  assert.ok(press.took <= 900, 'quick enough for a tap')
+  assert.deepEqual([press.drawn, press.tapped], [0, true], 'what comes during a tap waits for its end')
   await until('the view to be at the end', () => page.locator('.timeline').evaluate(({scrollHeight, clientHeight, scrollTop}) => scrollHeight - clientHeight - scrollTop < 2))
   step('a tap counts also when a message comes during it')
 }

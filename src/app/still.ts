@@ -4,6 +4,8 @@ import {useLayoutEffect, useRef, useSyncExternalStore} from 'react'
 const PRESS_MS = 1000
 /** How long a click may take to follow the finger that lifted. */
 const CLICK_MS = 300
+/** What waits for something to be drawn has to wait longer than this. */
+export const STILL_MS = PRESS_MS + CLICK_MS
 
 let tapping = false
 let timer: ReturnType<typeof setTimeout> | undefined
