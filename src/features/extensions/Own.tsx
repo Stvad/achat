@@ -6,11 +6,12 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import {Send} from './Send'
+import {isMuchLeft} from './code'
 import {useOrder} from './useOrder'
 
 export const SCREEN = 'extensions'
@@ -73,7 +74,15 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
+/** Its id is on a line of its own, where no name can pass for it. */
+const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
+  <>
+    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
+    {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
+  </>
+)
+
+const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
   const chat = useWholeChat()
   const [offering, setOffering] = useState(false)
@@ -100,6 +109,7 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
       {!isOn && hasRun && <StillRuns />}
+      <Whose from={from} isAdded />
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -145,10 +155,11 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, rooms, isOn}) => (
+      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
+          <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
@@ -167,7 +178,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue, body, mine}: Message, source: string) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body)}
+  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source}
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
   drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
@@ -186,28 +197,34 @@ interface Unsent {
   source: string
   replacing: string | null
   rooms: readonly string[] | null
-  /** Who sent the message that this code is from. Stays until all of it is gone. */
-  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean}
+  /** Who sent the message that this code is from, and the code as it was there. */
+  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-/** Unlike below a message, it's said here for everybody who isn't verified: what's at stake is more than one message. */
-const Unverified = ({id, name}: {id: string; name: string}) => {
+/** Unlike below a message, it counts here for everybody who isn't verified, also while that isn't known: what's at stake is more
+ *  than one message. */
+const useIsUnverified = (from: Unsent['from']): boolean => {
   const chat = useWholeChat()
-  const trust = useStill(useChatData(c => c.identities.of(id)?.trust, [id]))
-  useEffect(() => { chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
-  return trust !== 'verified' && <p><b>You haven’t verified <Theirs text={name} />.</b> Someone else could have sent this in their name.</p>
+  const id = from && !from.mine ? from.id : null
+  const trust = useStill(useChatData(c => (id === null ? 'verified' : c.identities.of(id)?.trust), [id]))
+  useEffect(() => { if (id !== null) chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
+  return trust !== 'verified'
 }
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
-  const {source, replacing, rooms, from} = unsent
+  const {source, replacing, rooms} = unsent
+  /** Not once there's other code in its place. */
+  const from = unsent.from && (unsent.from.original === undefined || isMuchLeft(unsent.from.original, source)) ? unsent.from : undefined
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
+  const isUnverified = useIsUnverified(from)
+  const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
   const before = own.list().find(({id}) => id === replacing)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
@@ -215,7 +232,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     setLooking(true)
   })
   const turnOn = () => attempt(async () => {
-    await own.put({name: name!, source, rooms}, replacing ?? newId)
+    await own.put({name: name!, source, rooms, from: whose}, replacing ?? newId)
     onDone()
   })
   if (looking) return (
@@ -224,10 +241,10 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
-      {from && <Claim title={from.isEdited ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name.slice(0, MOST_OF_NAME)} /><small><Theirs text={from.id} /></small></Claim>}
+      <Whose from={whose} />
       {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {from?.encrypted && !from.mine && !from.trustIssue && <Unverified id={from.id} name={from.name.slice(0, MOST_OF_NAME)} />}
+      {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
       <Code source={source} />
       {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
       <Danger />
@@ -241,7 +258,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return (
     <section>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: from && changed.trim() ? {...from, isEdited: true} : undefined})} />
+      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: unsent.from && changed.trim() ? {...unsent.from, isEdited: true} : undefined})} />
       {sameName.length > 0 && <fieldset>
         <legend>You have one with this name.</legend>
         {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (

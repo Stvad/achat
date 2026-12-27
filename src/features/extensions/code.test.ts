@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, seen} from './code'
+import {countLines, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
@@ -32,7 +32,14 @@ it('reads the name and description from the first comment only', () => {
 it('keeps claims short and plain', () => {
   expect(readClaims(`/** @name ${'a'.repeat(61)}\n@description \u202e\u2066evil\u200b */`)).toEqual({name: `${'a'.repeat(60)}…`, description: 'evil'})
   expect(readClaims('/** @name \u202e */').name).toBeNull()
+  expect(readClaims(`/** @name ${'a'.repeat(59)}👍👍 */`).name, 'the engine takes no half of a character').toBe(`${'a'.repeat(59)}👍…`)
 })
+
+it.each([
+  ['nothing changed', 'a\nb\nc', 'a\nb\nc', true], ['all of it gone', 'aaaa\nbbbb', 'cccc', false], ['an empty text', 'aaaa', '', false],
+  ['the order changed', 'aaaa\nbbbb', 'bbbb\naaaa', true], ['a third left', 'aaaa\nbbbb\ncccc', 'aaaa\nx', true], ['less than that', 'aaaa\nbbbb\ncccc\ndddd', 'aaaa', false],
+  ['a change in the middle of one line', 'aaaaXbbbb', 'aaaaYbbbb', true], ['the same letter doubled', 'aa', 'a', true],
+])('can tell whether much of some code is left: %s', (_, before, now, is) => expect(isMuchLeft(before, now)).toBe(is))
 
 /** The only one, if there's just one. */
 const findExtension = (text: string) => { const all = extensionsIn(text); return all.length === 1 ? all[0] : null }

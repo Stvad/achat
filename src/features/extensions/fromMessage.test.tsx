@@ -41,6 +41,15 @@ afterEach(async () => {
   location.hash = ''
   vi.unstubAllGlobals()
 })
+const keepCopies = () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+}
+const type = (code: string) => act(async () => {
+  const field = page.querySelector('textarea')!
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, code)
+  field.dispatchEvent(new Event('input', {bubbles: true}))
+})
 /** Draws the message, and after its button the page about the code, up to where it can be turned on. */
 const show = async (body: string, over: Partial<Message> = {}) => {
   const chat = {
@@ -78,6 +87,73 @@ it('has the sender’s id on a line of its own, where no name can pass for it', 
   const shown = (await show(block(CODE), {senderName: 'Claude (@claude:x)', senderId: '@evil:x'}))!
   const from = [...shown.querySelectorAll('figure.claim')].find(({textContent}) => textContent?.startsWith('From a message of'))!
   expect([from.querySelector('blockquote')!.firstChild!.textContent, from.querySelector('small')!.textContent]).toEqual(['Claude (@claude:x)', '@evil:x'])
+})
+
+it('goes on saying whose it was once it’s added', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  const ofOne = () => [...button('Send it to somebody')!.closest('section')!.querySelectorAll('figure.claim')].map(({textContent}) => textContent).filter(words => words!.includes('message of'))
+  expect(ofOne()).toEqual(['From a message ofAnn@ann:x'])
+  expect(page.textContent).not.toContain('couldn’t tell whether they really sent it')
+  encrypted = false
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  expect(page.textContent).toContain('couldn’t tell whether they really sent it')
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
+  await settle()
+  expect(ofOne(), 'typed by oneself').toEqual([])
+})
+
+it.each<[string, Identity['trust'] | null, Partial<Message>, boolean]>([
+  ['verified', 'verified', {}, false], ['oneself', null, {mine: true}, false],
+  ['not verified', 'unverified', {}, true], ['without keys', 'none', {}, true], ['not known yet', null, {}, true],
+  ['verified, but the message has a warning', 'verified', {trustIssue: {text: 'Not encrypted', level: 'warning'}}, true],
+])('goes on saying whether it’s sure who sent it, for somebody %s', async (_, now, over, isInDoubt) => {
+  keepCopies()
+  trust = now
+  await show(block(CODE), over)
+  await press('Turn on')
+  expect(button('Send it to somebody')).toBeDefined()
+  expect(page.textContent!.includes('couldn’t tell whether they really sent it')).toBe(isInDoubt)
+})
+
+it('remembers whether the code was changed, and no half of a character in a long name, which the engine wouldn’t save', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: `${'a'.repeat(59)}👍👍`})
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toEqual({id: '@claude:x', name: `${'a'.repeat(59)}👍`, isChanged: false, isSure: true})
+  await show(block(CODE))
+  await press('Back')
+  await type(`${CODE}\n// mine`)
+  await press('Next')
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
+})
+
+const LONG = `/** @name Quiet */\nexport default ({messageExtrasFacet}) => [\n${Array.from({length: 9}, (_, i) => `  messageExtrasFacet.of({id: 'part-${i}'}),`).join('\n')}\n]\n// End`
+it.each([
+  ['other code in its place', `/** @name Quiet */\nexport default ({actionsFacet}) => [\n  actionsFacet.of({id: 'loud'}),\n]\n// End`, false],
+  ['other lines around', LONG.replaceAll('  ', '\t').replace('// End', `${'// a note of mine\n'.repeat(40)}// End`), true],
+  ['one line of it gone', LONG.replace(/.*part-3.*\n/, ''), true],
+])('says whose it was after changes only while much of it is left: %s', async (_, changed, isTheirs) => {
+  keepCopies()
+  await show(block(LONG), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Back')
+  await type(changed)
+  await press('Next')
+  expect(page.textContent!.includes('You changed what was in a message of')).toBe(isTheirs)
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toEqual(isTheirs ? {id: '@ann:x', name: 'Ann', isChanged: true, isSure: true} : null)
+})
+
+it('takes a small change to code on one line for a small one', async () => {
+  const line = `/** @name Quiet */ export default () => [${'"x",'.repeat(50)}]`
+  await show(block(`${line}\n// End`), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Back')
+  await type(`${line.replace('"x"', '"y"')}\n// End`)
+  await press('Next')
+  expect(page.textContent).toContain('You changed what was in a message of')
 })
 
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
