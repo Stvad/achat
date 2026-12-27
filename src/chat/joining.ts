@@ -89,13 +89,21 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
   /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
   const inviteToDirect = (roomId: string, personId: string) =>
     rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
+  /** The engine's list says that an invitation is to a direct chat, and only with whom if this person was in it before. Then it
+   *  may not say that it's direct, because the engine's own `invite` didn't. */
+  const invitationFrom = async (personId: string) => {
+    const toDirect = rooms().filter(room => room.state === 'invited' && room.room_kind !== 'space' && (room.is_direct || room.direct_targets.includes(personId)))
+    if (!toDirect.length) return null
+    const theirs = (await rpc.account.inviteTriage()).filter(({inviter}) => inviter === personId)
+    return toDirect.find(({room_id}) => theirs.some(invitation => invitation.room_id === room_id))?.room_id ?? null
+  }
   return once(async personId => {
-    const chatIn = (state: RoomListItemView['state']) => rooms().find(room => room.state === state && personIn(room) === personId)
-    const invitation = chatIn('invited')
-    if (invitation) return invitation.room_id
+    const there = rooms().find(room => room.state === 'joined' && personIn(room) === personId)
+    const invitation = await invitationFrom(personId)
+    if (invitation !== null && (!there || await isGone(rpc, {room_id: there.room_id, user_id: personId}))) return invitation
     if (!retries.has(personId)) retries.set(personId, createRetries(rpc, userId, rooms))
     const {findHalfMade, make} = retries.get(personId)!
-    const halfMade = chatIn('joined') ? null : await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
+    const halfMade = there ? null : await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.createDm({user_id: personId, encrypt_new: true}))
     // It finds the old chat even when the other person has left it, where nobody would read what's written.
     if (await isGone(rpc, {room_id: roomId, user_id: personId})) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
