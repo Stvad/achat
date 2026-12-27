@@ -65,7 +65,8 @@ GitHub gives this account twenty machines at a time, and a check takes seven. On
 - **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). With one for runs with an odd number and one for even ones, pull requests get fourteen machines at most. At first it went by the number of the pull request. Then nine odd ones waited, some for more than twenty minutes, while the machines for even ones had nothing to do. Runs that are skipped, for drafts, use up numbers too, so many drafts could still make it uneven. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
 - **An urgent fix goes first** with `gh workflow run check.yml --ref <its branch>`: what's started by hand never waits for a turn, and `pnpm merge` goes by it.
 - **Pull requests that only change documents** get no rule of their own. They took 5%.
-- **More machines** would need a paid plan, or a request to GitHub's support. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.
+- **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
+- **More machines** would need a paid plan, or a request to GitHub's support. The owner decided against the plan on 2026-12-26, so it stays at twenty. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.
 
 ## Seeing when it gets slow again
 

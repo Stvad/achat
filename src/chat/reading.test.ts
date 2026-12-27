@@ -82,7 +82,7 @@ describe('what others are told', () => {
     const asked: PromiseWithResolvers<null>[] = []
     const markRead = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
-    const room = {items: [at('1', 1)]} as unknown as Timeline
+    const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
     const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => 0, onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
     const read = api.markRead('!r:x')
     void api.share({reading: false}).catch(() => {})

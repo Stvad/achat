@@ -2,6 +2,7 @@ import {EngineError, type Engine} from '@/engine/engine'
 import type {SubscriptionId, TimelineItemView} from '@/engine/generated/protocol'
 import {applyDiffs, startsOver} from './diffs'
 import {follow} from './follow'
+import {createLockedReplies} from './lockedReplies'
 
 const PAGE = 40
 const PAGE_ARRIVES_MS = 2000
@@ -16,6 +17,8 @@ export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
   readonly opened: Promise<unknown>
+  /** See `createLockedReplies`. */
+  threadOf(item: TimelineItemView): Promise<string | null>
   /** Nothing older exists. Can turn false again: after a gap in syncing, the list starts over with the newest messages. */
   readonly reachedStart: boolean
   /** Loads one page of older messages, which may contain nothing visible, and resolves once they are
@@ -41,8 +44,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
 
+  const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
+
   const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
     items.push(...answer.items)
+    fillIn()
     void changed()
   }, event => {
     /** Something sent from here appears. */
@@ -53,6 +59,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isNew = startsOver(event.diffs)
       if (isNew) reachedStart = false
       applyDiffs(items, event.diffs)
+      fillIn()
       if (isNew) startedOver()
       diffs++
       waiting.forEach(resolve => resolve())
@@ -103,7 +110,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
 
   return {
-    items, changesWithin, opened: followed.started,
+    items, changesWithin, threadOf, opened: followed.started,
     close: () => {
       isOpen = false
       followed.stop()
