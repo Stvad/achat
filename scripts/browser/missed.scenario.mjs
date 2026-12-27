@@ -69,12 +69,13 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   step('a few that fit on the screen are read at once')
 
   await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())
-  await until('the end', async () => await below() < 2)
+  await until('the first of them', () => isOnScreen(line))
+  assert.ok(await below() > 200)
   await new Promise(resolve => setTimeout(resolve, 1500)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
-  assert.ok(!await isRead(read), 'they came in above and below what she was doing')
+  assert.ok(!await isRead(read), 'only the first of them were on the screen')
   await timeline.click({position: {x: 5, y: 100}})
   await readAll()
-  step('stays for somebody who is writing, and takes nothing for read until they look')
+  step('the same for somebody who is writing')
 
   await context.setOffline(true)
   read = await say('on the train', 40) // the first still gets through, on a request that was already waiting

@@ -223,6 +223,13 @@ The engine reads each room's whole history in the background, for its search ind
 
 So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
+**Coming back to an open room.** What came while nobody could see it arrive was missed (`src/app/away.ts`): while the page was hidden, or while nothing arrived, as when the device slept or the connection was gone. For whoever was at the end, the room then does what it does when it's opened from the list (`src/app/opening.ts`): it looks for the first unread message, draws the line there and goes to it, or to the end if it was all read elsewhere. If something further up is still unread, such as a mention that was jumped past, it goes to the first message that was missed and not up there. Same in a thread. What to know about it:
+- There's no shortest time. If all that came fits on the screen, the end stays in view, and only the line is new.
+- Finding out what was missed takes a second or more. Until then the end is followed only as far as the last message from before stays in sight (`mayBeMissed` in `src/app/steadyScroll.ts`), so nobody is shown the end first and then taken back up.
+- Whoever had scrolled up, or was reading at the line, stays there, and so does an older place. Typing or touching something after coming back keeps the view where it is. Sending goes to the end. A text that's half written stays as it is.
+- Nothing is told as read until it's known what was missed, and then only what was on the screen. What somebody sees without a connection still counts as seen (`counts`).
+- What comes while somebody looks scrolls in. So does what a sleep of less than 45 seconds held up, if the page wasn't hidden and no request failed, because nothing tells that from silence (`FRESH_MS` in `src/chat/live.ts`). After the page was hidden, what comes in the first second and a half counts as missed (`WAKE_MS`).
+
 **Unread from a message on** (`src/chat/unreadFrom.ts`). Matrix has a mark for a whole room (`m.marked_unread`), which other apps show and take away too. achat puts the message's id into it, so all of a person's devices with achat open the room there. Like any mark, it goes as soon as something is read there: how far somebody got after that isn't kept. The server's own marker (`m.fully_read`) can't do that: Synapse answers that it was moved back, and leaves it where it was (tried with 1.167.1). A room that's open somewhere when the mark comes goes to the message there too, unless it isn't at its end, and doesn't count as read until somebody does something in it.
 
 ### Threads

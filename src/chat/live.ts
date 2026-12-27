@@ -30,7 +30,8 @@ export const createLive = (core: ChatCore) => {
     if (!answered) return lose()
     if (inTouch() === null) {
       since = Date.now()
-      setTimeout(() => void core.changed(), ARRIVES_MS)
+      void core.changed() // nobody may have noticed the silence, as when the device slept
+      setTimeout(() => void core.changed(), ARRIVES_MS + 10) // by the clock, a timer can be a moment early
     }
     last = Date.now()
     waiting.forEach(resolve => resolve())

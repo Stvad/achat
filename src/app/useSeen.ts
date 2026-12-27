@@ -1,10 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
-import type {Scroller} from './keepPlace'
 import {allUnread, isKnownIn, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
 import {ASK_AGAIN_MS} from './opening'
-import {rowsAt, TOP_GAP_PX} from './steadyScroll'
+import {rowsAt, TOP_GAP_PX, type Scroller} from './steadyScroll'
 
 /** The first and the last message on the screen. Half of one has to be there, or of a long one, half of
  *  what's there after a jump to it. */

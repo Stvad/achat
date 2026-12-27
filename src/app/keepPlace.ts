@@ -1,16 +1,12 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import {LANDING_MS, PATIENCE_MS, useTouched} from './opening'
-import type {Place, useSteadyScroll} from './steadyScroll'
+import {rowOf, type Place, type Scroller, type useSteadyScroll} from './steadyScroll'
 import {afterTaps} from './still'
 
 /** For how long the newest messages may be shown before going back would take somebody away from them. */
 export const LATE_MS = 10_000
-
-export type Scroller = RefObject<HTMLElement | null>
-
-export const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
 
 /**
  * Goes back to where someone was reading after the list started over with the newest messages, as it

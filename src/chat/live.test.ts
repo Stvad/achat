@@ -126,11 +126,34 @@ it('says so once it’s all there', async () => {
   const {isLive, changed, hear} = await setUp()
   hear(true)
   await pass(900)
-  expect([isLive(), changed.mock.calls.length]).toEqual([false, 0])
-  await pass(100)
-  expect([isLive(), changed.mock.calls.length]).toEqual([true, 1])
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 1])
+  await pass(110)
+  expect([isLive(), changed.mock.calls.length]).toEqual([true, 2])
   hear(false)
-  expect([isLive(), changed.mock.calls.length]).toEqual([false, 2])
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 3])
+})
+
+it('says so too when the timer is a moment early by the clock', async () => {
+  const {isLive, changed, hear} = await setUp()
+  hear(true)
+  await pass(500)
+  vi.setSystemTime(Date.now() - 1)
+  changed.mockImplementation(() => { heard.push(isLive()) })
+  const heard: boolean[] = []
+  await pass(600)
+  expect(heard).toEqual([true])
+})
+
+it('says so at once when an answer is the first sign that the device was asleep', async () => {
+  const {isLive, changed, hear} = await setUp()
+  hear(true)
+  await pass(1000)
+  changed.mockClear()
+  hear(true)
+  expect(changed).not.toHaveBeenCalled()
+  vi.setSystemTime(Date.now() + 3_600_000)
+  hear(true)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 1])
 })
 
 it('starts over after the device was asleep', async () => {

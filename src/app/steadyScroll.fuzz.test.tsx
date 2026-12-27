@@ -12,7 +12,7 @@ interface Row {
   id: number
   height: number
 }
-type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'resize'; id: number; height: number} | {act: 'tell' | 'newest' | 'startOver' | 'found'}
+type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'comeBackTo'; many: number} | {act: 'resize'; id: number; height: number} | {act: 'tell' | 'newest' | 'startOver' | 'found' | 'leave' | 'comeBack' | 'goOn'}
 
 const VIEW = 400
 let view = VIEW
@@ -53,9 +53,10 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
   let rows: Row[] = Array.from({length: 40}, (_, id) => ({id, height: 100})) // too many to get to the first
   let steady!: ReturnType<typeof useSteadyScroll>
   let element: HTMLDivElement | undefined
-  const Rows = ({rows}: {rows: readonly Row[]}) => {
+  let isAway = false
+  const Rows = ({rows, isAway}: {rows: readonly Row[]; isAway: boolean}) => {
     const scroller = useRef<HTMLDivElement | null>(null)
-    steady = useSteadyScroll(scroller, rows, follows)
+    steady = useSteadyScroll(scroller, rows, follows, isAway)
     const place = (found: HTMLDivElement | null) => {
       scroller.current = found
       if (found && !element) layOut(element = found)
@@ -63,7 +64,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
     return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} />))
+  const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} isAway={isAway} />))
   const tell = () => act(async () => steady.onScroll())
   try {
     await draw(rows)
@@ -77,6 +78,14 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       else if (step.act === 'remove') await draw(rows.filter(({id}) => !step.ids.includes(id)))
       else if (step.act === 'resize') await draw(rows.map(row => (row.id === step.id ? {...row, height: step.height} : row)))
       else if (step.act === 'startOver') await draw(Array.from({length: 60}, (_, i) => ({id: 1000 + i, height: 100})))
+      else if (step.act === 'leave' || step.act === 'comeBack') {
+        isAway = step.act === 'leave'
+        await draw(rows)
+      } else if (step.act === 'comeBackTo') {
+        isAway = false
+        const {id} = rows.at(-1)!
+        await draw([...rows, ...Array.from({length: step.many}, (_, i) => ({id: id + 1 + i, height: 100}))])
+      } else if (step.act === 'goOn') await act(async () => steady.goOn())
       else if (step.act === 'found') await act(async () => steady.goTo(element!.querySelector<HTMLElement>('[data-event="$1020"]')!, steady.lost!.top))
       else if (step.act === 'goTo') await act(async () => steady.goTo(element!.querySelector<HTMLElement>(`[data-event="$${step.id}"]`)!, 'top'))
       else if (step.act === 'taller') {
@@ -100,7 +109,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
     const {scrollHeight, clientHeight, scrollTop} = element!
     const topOf = (id: number) => element!.querySelector(`[data-event="$${id}"]`)?.getBoundingClientRect().top
     places = [...element!.querySelectorAll<HTMLElement>('li')].map(row => ({id: row.dataset.event, ...row.getBoundingClientRect().toJSON() as {top: number; bottom: number}}))
-    return {isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, topOf20: topOf(20), topOfFound: topOf(1020)}
+    return {isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, isStopped: steady.isStopped(), topOf20: topOf(20), topOfFound: topOf(1020)}
   } finally {
     await act(async () => root.unmount())
     document.body.replaceChildren()
@@ -203,6 +212,78 @@ it('stays where somebody reads at the end when that’s not the newest message, 
   expect(await after([...toEnd, {act: 'arrive', height: 60}, {act: 'arrive', height: 70}], {atOnce: true, follows: false})).toMatchObject({below: 130, away: true})
   expect(await after([...toEnd.slice(0, -1), {act: 'arrive', height: 60}], {atOnce: false, follows: false})).toMatchObject({below: 60, away: true})
   expect(await after([...toEnd, {act: 'taller', by: -150}, {act: 'arrive', height: 60}], {atOnce: true, follows: false})).toMatchObject({below: 210, away: true})
+})
+
+describe('while something may be missed', () => {
+  const arrive = (many: number): Step[] => Array.from({length: many}, () => ({act: 'arrive', height: 100}))
+  /** 39 was the last one before, and 40 is the first one missed. */
+  const top = (id: number) => places.find(row => row.id === `$${id}`)!.top - 100
+  it('follows the end only as far as the first message that comes stays in sight', async () => {
+    expect(await after([{act: 'leave'}, ...arrive(2)], {atOnce: true})).toMatchObject({below: 0, away: false})
+    expect(await after([{act: 'leave'}, ...arrive(20)], {atOnce: true})).toMatchObject({away: true, isStopped: true})
+    expect(top(40)).toBe(60)
+  })
+  it('stays there once it’s over, until something says where to go on', async () => {
+    const steps: Step[] = [{act: 'leave'}, ...arrive(2), {act: 'comeBack'}, ...arrive(20)]
+    expect(await after(steps, {atOnce: true})).toMatchObject({isStopped: true})
+    expect(top(40)).toBe(60)
+    expect(await after([...steps, {act: 'goOn'}, ...arrive(1)], {atOnce: true})).toMatchObject({isStopped: false, away: true})
+    expect(top(40)).toBe(60)
+    expect(await after([...steps, {act: 'newest'}, ...arrive(1)], {atOnce: true})).toMatchObject({isStopped: false, below: 0})
+  })
+  it('follows again if it all fitted', async () => {
+    expect(await after([{act: 'leave'}, ...arrive(1), {act: 'comeBack'}, {act: 'goOn'}, ...arrive(20)], {atOnce: true})).toMatchObject({below: 0, away: false})
+  })
+  it('leaves somebody alone who had scrolled up, or does it then', async () => {
+    const up: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
+    expect(await after([...up, {act: 'leave'}, ...arrive(5)], {atOnce: true})).toMatchObject({below: 800, isStopped: false})
+    expect(await after([{act: 'leave'}, ...up, ...arrive(5)], {atOnce: true})).toMatchObject({below: 800, isStopped: false})
+    expect(await after([{act: 'leave'}, up[0], ...arrive(5)], {atOnce: false})).toMatchObject({below: 800, isStopped: false})
+  })
+  it('goes by the one before when the last one is deleted', async () => {
+    await after([{act: 'leave'}, {act: 'remove', ids: [38, 39]}, ...arrive(20)], {atOnce: true})
+    expect(top(38)).toBe(60) // here the next ones get the free ids
+  })
+  it('looks for the place when the list starts over, and still knows that it was at the end', async () => {
+    const startsOver: Step[] = [{act: 'leave'}, ...arrive(1), {act: 'startOver'}]
+    expect(await after(startsOver, {atOnce: true})).toMatchObject({lost: {eventId: '$37'}})
+    expect(await after([...startsOver, {act: 'found'}], {atOnce: true})).toMatchObject({lost: null, isStopped: true, away: true})
+  })
+  it('stays at that place too if it’s at the end of the new list', async () => {
+    const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'found'}, {act: 'comeBack'}]
+    expect(await after([...steps.slice(0, 2), {act: 'remove', ids: Array.from({length: 38}, (_, i) => 1022 + i)}, ...steps.slice(2), ...arrive(20)], {atOnce: true})).toMatchObject({away: true, isStopped: true})
+    expect(top(1022), '20 and 21 are above it').toBe(200)
+    await after([...steps.slice(0, 2), {act: 'remove', ids: Array.from({length: 38}, (_, i) => 1022 + i)}, ...steps.slice(2), {act: 'taller', by: -100}, ...arrive(20)], {atOnce: true})
+    expect(top(1022), 'with the keyboard open').toBe(60)
+  })
+  it('stays where it was sent while more comes, and what’s there grows', async () => {
+    // From 36 on, all of it fits.
+    const steps: Step[] = [{act: 'leave'}, {act: 'goTo', id: 36}]
+    await after([...steps, {act: 'resize', id: 38, height: 300}], {atOnce: true})
+    expect(top(36)).toBe(60)
+    await after([...steps, ...arrive(20)], {atOnce: true})
+    expect(top(36)).toBe(60)
+    await after([...steps, {act: 'taller', by: -100}, ...arrive(20)], {atOnce: true})
+    expect(top(40), 'with the keyboard open it’s at the end again').toBe(60)
+  })
+  it('goes where it’s sent when the list has started over', async () => {
+    expect(await after([{act: 'leave'}, {act: 'startOver'}, {act: 'goTo', id: 1020}], {atOnce: true})).toMatchObject({lost: null, isStopped: false, away: true})
+    expect(top(1020)).toBe(60)
+    expect(await after([{act: 'leave'}, {act: 'startOver'}, {act: 'newest'}], {atOnce: true})).toMatchObject({lost: null, below: 0})
+  })
+  it('stops at the first one missed also if the end had been gone to meanwhile', async () => {
+    const {below} = await after([{act: 'leave'}, ...arrive(20), {act: 'newest'}, ...arrive(20)], {atOnce: true})
+    expect(below).toBeGreaterThan(1000)
+    expect(top(60)).toBe(60)
+  })
+  it.each<[string, Step[]]>([['the end', [{act: 'newest'}]], ['the end by scrolling', [{act: 'scroll', by: -300}, {act: 'tell'}, {act: 'scroll', by: 300}, {act: 'tell'}]]])('stops there too when it all comes at once with the news that it’s over, after going to %s', async (_, steps) => {
+    expect(await after([{act: 'leave'}, ...steps, {act: 'comeBackTo', many: 20}], {atOnce: true})).toMatchObject({isStopped: true})
+    expect(top(40)).toBe(60)
+  })
+  it('has nothing to do with an older place', async () => {
+    const steps: Step[] = [{act: 'goTo', id: 20}, ...arrive(3)]
+    expect(await after([{act: 'leave'}, ...steps], {atOnce: true, follows: false})).toEqual(await after(steps, {atOnce: true, follows: false}))
+  })
 })
 
 const height = fc.integer({min: 1, max: 300})
