@@ -178,7 +178,7 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 `useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). If the push doesn't say which thread it is, as with "Only that something came", the app finds out.
 
-“Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message.
+“Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 

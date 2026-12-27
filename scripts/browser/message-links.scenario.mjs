@@ -41,6 +41,7 @@ export const run = async ({page, gate, app, alice, bob, roomId, signIn, unlock, 
   await preview('as we said').getByText('the plan: meet at the lake').waitFor()
   await preview('as we said').getByText('bob').waitFor()
   assert.equal(await preview('as we said').locator('.trust').count(), 0, 'it was encrypted')
+  await until('it to be sent', async () => (await row('as we said').getAttribute('data-status')) === 'sent')
   await shot('preview')
   await bob.sendTextMessage(roomId, 'the time may still change')
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: '* the plan: stay home', 'm.new_content': {msgtype: 'm.text', body: 'the plan: stay home'}, 'm.relates_to': {rel_type: 'm.replace', event_id: planId}})

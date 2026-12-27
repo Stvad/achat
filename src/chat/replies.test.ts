@@ -309,4 +309,18 @@ describe('messages that one links to', () => {
   it('are each there once, and only a few', () => {
     expect(setUp({answer: linking(['1', '1', '2', '3', '4'].map(id => `!r:x/$${id}`))}).linked().map(({id}) => id)).toEqual(['$1', '$2', '$3'])
   })
+
+  it('are never an edit, which can have the words of a deleted message', async () => {
+    const {linked, loadLinked} = setUp({answer: linking(['!r:x/$q']), source: {sender: '@b:x', content: {body: '* secret', 'm.relates_to': {rel_type: 'm.replace', event_id: '$z'}}}})
+    await loadLinked()
+    expect(linked()).toEqual([])
+  })
+})
+
+it('doesn’t quote words that the sender hid, loaded or not', async () => {
+  const html = 'who: <span data-mx-spoiler><b>the butler</b></span>!'
+  const {quote, load} = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html}}})
+  await load()
+  expect(quote()?.text).toBe('who: …!')
+  expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
 })

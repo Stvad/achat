@@ -21,15 +21,20 @@ export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quot
   )
 }
 
-const QuotedMessage = ({message}: {message: Message}) => {
+/** Loads these of a message's quotes while it's shown. */
+export const useQuotes = (message: Message, quotes: readonly Quote[]) => {
   const chat = useChat()
-  const quote = message.replyTo
-  const id = quote?.id
+  const ids = quotes.map(({id}) => id).join(' ')
   useEffect(() => {
-    if (id) chat.replies.load(message).catch(() => {}) // It stays “…”, and can still be tapped.
-    // Once for each time it's shown, not again whenever something else about the message changes.
+    if (ids) chat.replies.load(message).catch(() => {}) // It stays as it is, and can still be tapped.
+    // Once for each time they're shown, not again whenever something else about the message changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat, id])
+  }, [chat, ids])
+}
+
+const QuotedMessage = ({message}: {message: Message}) => {
+  const quote = message.replyTo
+  useQuotes(message, quote ? [quote] : [])
   if (!quote) return null
   if (quote.state === 'gone') return <p className="quote quiet">The original message isn’t available</p>
   return <QuoteButton roomId={message.roomId} quote={quote} label="Show the original message" />

@@ -15,6 +15,8 @@ const read = (id: string, messageId: string | null, via: string[]): Address | nu
 export const messageLink = (roomId: string, eventId: string, via: string): string =>
   `https://matrix.to/#/${encodeURIComponent(roomId)}/${encodeURIComponent(eventId)}?via=${encodeURIComponent(via)}`
 
+/** What a server can have given one. Anything else would only make everyone who sees the link ask for it. */
+const MESSAGE_ID = /^\$[^\s]{1,254}$/
 /** The messages, of any room, that a message's HTML links to. Not from hidden words, which showing them would give away,
  *  nor from what older apps repeat of the message that one answers. */
 export const messagesLinkedIn = (html: unknown): readonly {roomId: string; eventId: string}[] => {
@@ -22,7 +24,7 @@ export const messagesLinkedIn = (html: unknown): readonly {roomId: string; event
   const links = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]')].filter(link => !link.closest('[data-mx-spoiler], mx-reply'))
   return links.flatMap(link => {
     const address = addressIn(link.getAttribute('href')!)
-    return address?.kind === 'room' && address.messageId !== null ? [{roomId: address.address, eventId: address.messageId}] : []
+    return address?.kind === 'room' && address.messageId !== null && MESSAGE_ID.test(address.messageId) ? [{roomId: address.address, eventId: address.messageId}] : []
   })
 }
 

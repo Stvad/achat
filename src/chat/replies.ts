@@ -30,7 +30,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'formatted_body' | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -42,10 +42,20 @@ interface Source {
 }
 const parse = (source: string) => JSON.parse(source) as Source
 
+/** The plain text of a message says what its sender hid, and a quote has nothing to tap to see that. */
+const withoutHidden = (text: string, html: unknown): string => {
+  if (typeof html !== 'string' || !html.includes('data-mx-spoiler')) return text
+  const {body} = new DOMParser().parseFromString(html, 'text/html')
+  body.querySelectorAll('mx-reply').forEach(each => each.remove())
+  const hidden = body.querySelectorAll('[data-mx-spoiler]')
+  hidden.forEach(each => each.replaceWith('…'))
+  return hidden.length ? body.textContent : text
+}
+
 const wordsOf = ({type, content}: Source): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
-  return content.msgtype === 'm.location' ? placeName(content.body) : content.body
+  return content.msgtype === 'm.location' ? placeName(content.body) : withoutHidden(content.body, content.formatted_body)
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
 const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
@@ -119,12 +129,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const {timeline, members} = core.engine.rpc
   /** Originals that aren't among the loaded messages. By room as well, so a reply can't be made to quote another room. */
   const lookedUp = new Map<string, Original>()
+  /** Those that are an edit themselves. Its words can be of a message that was deleted since, or edited again. */
+  const areEdits = new Set<string>()
   const keyOf = (roomId: string, eventId: string) => `${roomId} ${eventId}`
 
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
     const message = read(roomId, item)
     if (!message || message.kind === 'undecryptable' || message.kind === 'unsupported') return GONE
-    return {state: 'known', senderName: message.senderName, text: message.caption ?? message.body, trustIssue: toTrustIssue(item.shield)}
+    return {state: 'known', senderName: message.senderName, text: withoutHidden(message.caption ?? message.body, message.content.html), trustIssue: toTrustIssue(item.shield)}
   }
 
   const nameIn = async (roomId: string, id: string): Promise<string> => {
@@ -137,6 +149,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const found = await fetch(eventId)
     const said = readSource(found.source)
     if (!said) return {original: GONE, editId: null}
+    if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
     const editId = editOf(parse(found.source))
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
@@ -207,6 +220,6 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     },
     /** Those it links to. */
     linkedIn: (roomId: string, item: TimelineItemView, loaded: Loaded): readonly Quote[] =>
-      linkedOf(roomId, item).map(id => quoteOf(roomId, id, loaded)),
+      linkedOf(roomId, item).filter(id => !areEdits.has(keyOf(roomId, id))).map(id => quoteOf(roomId, id, loaded)),
   }
 }
