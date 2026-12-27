@@ -12,7 +12,7 @@ Now the room shows the messages around that one, and loads more in both directio
 - New messages don't show there, and nothing counts as read. Escape leads out, instead of marking the conversation as read.
 - Sending something leads to the newest messages, where it shows. Reactions, edits and deletions stay.
 - ↓ opens the room as from the room list: at the first unread message, or else at the end.
-- After a quote or a link in the conversation, the button says “↓ Back” instead, with the same number, and leads to where they were, as it does when the original is loaded. After that it's ↓ again.
+- After a quote, or the linked message shown under a link, the button says “↓ Back” instead, with the same number, and leads to where they were, as it does when the original is loaded. After that it's ↓ again.
 - Whoever scrolls down to the newest message gets a button that goes on in the usual list, at the same message.
 - The place has an address, so reloading stays, and going back leads to the conversation (at the first unread message, or else at the end), or to the search or the room it began in. A quote or a link in there that leads to another old message takes the first one's place in the browser's history.
 
@@ -29,6 +29,7 @@ Now the room shows the messages around that one, and loads more in both directio
 ## Limits
 
 - Only one older place at a time. After following a quote or a link from one to another, there's no way back to the first except by jumping again. A search or the list of reminders does lead back.
+- “↓ Back” goes by the one message that was at the top. If that was deleted meanwhile, it leads to the first unread message or the end, like ↓. If the usual list has started over after a long time without a connection, it shows the same messages as an older place.
 - Reactions that came long after a message can be missing on messages that scrolling adds.
 - A message only a little farther back than what's loaded opens this way too. Telling the two apart would need a request.
 - Older places count among the five rooms and threads that stay up to date, so after several jumps, opening another room asks the server again.

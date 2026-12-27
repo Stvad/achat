@@ -34,7 +34,8 @@ export interface Held {
 /** One of them may have been deleted, so the first that's still there. */
 export const rowIn = (rows: readonly Held[]) => rows.find(({element}) => element.isConnected)
 
-export const placeOf = (rows: readonly Held[]): Place | undefined => {
+/** The first with a server's id, which can be found again in another list. */
+export const placeIn = (rows: readonly Held[]): Place | undefined => {
   const known = rows.find(({element}) => element.dataset.event)
   return known && {eventId: known.element.dataset.event!, top: known.top}
 }
@@ -64,7 +65,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   const isLost = useCallback(() => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected), [])
   const [lost, setLost] = useState<Place | null>(null)
   /** Whether there's more below. */
-  const [away, setAway] = useState(false)
+  const [away, setAway] = useState(!follows)
   const goal = useRef<Goal | null>(null)
   /** Where the view was when it last matched what's remembered, what was below it, and its height. */
   const rested = useRef<{top: number; below: number; height: number} | null>(null)
@@ -123,7 +124,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (!el) return // the observer below can still report once while the conversation closes
     const scrolled = catchUp()
     if (isLost()) {
-      const known = placeOf(held.current)
+      const known = placeIn(held.current)
       if (known) setLost(now => now ?? known)
       else held.current = []
       return

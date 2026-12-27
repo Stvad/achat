@@ -8,7 +8,7 @@ export interface Jump {
   top?: number
   /** Its view was already on screen, so there's a way back. */
   fromHere?: boolean
-  /** Where that was, if the message is in another list. */
+  /** In an older place: where somebody was in the usual list, to go back to. */
   cameFrom?: Place
   /** The address changed for it already, so what it leads on to takes that one's place. */
   hasMoved?: boolean

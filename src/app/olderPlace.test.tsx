@@ -377,6 +377,14 @@ it('and still does after another old message from there', async () => {
   expect([isOld(), topOf('$125')]).toEqual([false, before])
 })
 
+it('has the way out also while it looks for the message', async () => {
+  layOut()
+  places.$2 = lines(1, 60)
+  find = () => new Promise(() => {})
+  await open(old('$2'))
+  expect(toNewest()?.hidden).toBe(false)
+})
+
 it('without a word when that place is gone by then', async () => {
   layOut()
   newest = lines(100, 160)
@@ -385,13 +393,53 @@ it('without a word when that place is gone by then', async () => {
   await act(() => jump(ROOM, '$2'))
   await at('$2')
   await change(() => { newest = lines(150, 160) })
+  threadId = () => '$t'
   goesBack()
   await act(async () => wayBack()!.click())
-  expect(isOld()).toBe(false)
+  await act(async () => {})
+  expect(location.hash, 'nor in a thread').toBe(roomHref(ROOM))
   expect(page.querySelector('.toast')).toBeNull()
 })
 
-it('there’s no way back but to the newest from a link or a search result', async () => {
+it('nor when it goes between being found and being drawn', async () => {
+  layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await scrollTo(1030)
+  await act(() => jump(ROOM, '$2'))
+  await at('$2')
+  find = async () => ({id: 'gone', around: null})
+  goesBack()
+  await act(async () => wayBack()!.click())
+  const words = new Set<string>()
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    const toast = page.querySelector('.toast')?.textContent
+    if (toast) words.add(toast)
+    expect(toast).toBeUndefined()
+  }, 3000)
+  expect([...words]).toEqual(['Loading messages…'])
+})
+
+it('leaves no button behind that leads nowhere, when the old message is gone by the time it’s to be shown', async () => {
+  layOut()
+  newest = lines(100, 160)
+  await open(roomHref(ROOM))
+  await scrollTo(1030)
+  const findIt = find
+  let asked = 0
+  find = (here, eventId) => (asked++ === 0 ? findIt(here, eventId) : Promise.reject(new Error('That message isn’t there any more.')))
+  goesBack()
+  await act(() => jump(ROOM, '$2'))
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect([location.hash, isOld()]).toEqual([roomHref(ROOM), false])
+  })
+  await scrollTo(1030)
+  expect([wayBack(), toNewest()?.hidden]).toEqual([null, false])
+})
+
+it('there’s no way back but to the newest from an address, as a link or a search result has', async () => {
   layOut()
   newest = lines(100, 160)
   await open(roomHref(ROOM))
