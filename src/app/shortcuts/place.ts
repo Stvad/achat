@@ -58,21 +58,29 @@ const whereabouts = () => {
  *  `open` and `show` only offer it, and `compose` only says that it didn't start (`Missed`): the next key would be for what they
  *  don't expect. */
 export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
-  let at = whereabouts()
-  const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
+  let [at, address] = [whereabouts(), location.hash]
+  const [me, showNow, isWriting] = [Symbol(), sheets.openerFor(by), sinceNow()]
+  /** It can have led there itself. */
+  const isHere = () => { [at, address] = [whereabouts(), location.hash] }
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
-  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Missed | null) => (given: Given) => {
+  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Omit<Missed, 'by'> | null) => (given: Given) => {
     if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) {
       const missed = offer(given)
-      return missed && sheets.miss(missed)
+      return missed && sheets.miss({by: me, ...missed})
     }
     act(given)
-    at = whereabouts() // it can have led there itself
+    isHere()
   }
   return {
     ...means,
-    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => means.open(href)}})),
-    show: whileThere(showNow, sheet => ({words: `“${sheet.label}” is ready.`, offer: {button: 'Show', see: () => showNow(sheet)}})),
+    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => {
+      means.open(href)
+      isHere()
+    }}})),
+    show: whileThere(showNow, sheet => ({words: `“${sheet.label.trim() || 'Something'}” is ready.`, offer: {button: 'Show', see: () => {
+      if (whereabouts() !== at) means.open(address) // it's about the conversation there
+      showNow(sheet)
+    }}})),
     ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({words: `“${label}” didn’t start, because you were doing something else.`}))}),
   }
 }

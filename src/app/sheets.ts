@@ -10,8 +10,9 @@ export interface Shown extends SheetToShow {
   address: string
 }
 
-/** What an action wanted to show or to do, when the person was at something else by then. */
+/** What an action wanted to show or to do, when the person was at something else by then. `by` is the same for all that one action wanted. */
 export interface Missed {
+  by: symbol
   words: string
   offer?: {button: string; see: () => void}
 }
@@ -47,7 +48,9 @@ export const createSheets = () => {
     },
     /** The browser tells of a new address a moment later, when an action that went there can have shown something already. */
     movedTo: (address: string) => {
-      if (shown && shown.address !== address) set(leadsOn(readRoute(shown.address)) ? {...shown, address} : null)
+      if (!shown || shown.address === address) return
+      const [before, now] = [shown.address, address].map(readRoute)
+      set(leadsOn(before) && now.roomId === before.roomId ? {...shown, address} : null)
     },
     /** Not one that has taken its place since. */
     closed: (nth: number) => { if (shown?.nth === nth) set(null) },

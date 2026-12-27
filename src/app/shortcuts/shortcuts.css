@@ -7,7 +7,8 @@ kbd { padding: .1rem .4rem; border: 1px solid var(--line); border-radius: 6px; b
 /* A phone has none. */
 @media (hover: none) { .sheet button > kbd { display: none; } }
 .toast.shortcut-said, .toast.missed { position: fixed; z-index: 2; max-width: calc(100vw - 2rem); white-space: normal; }
-/* Above the text box, where somebody may be writing. */
-.toast.missed { bottom: 6rem; width: max-content; display: flex; align-items: center; gap: .6rem; }
+/* At the top, because somebody may be writing at the bottom, and a long message takes much of a phone. */
+.toast.missed { top: calc(env(safe-area-inset-top) + 4.5rem); bottom: auto; width: max-content; display: flex; align-items: center; gap: .6rem; }
+.toast.missed > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .toast.missed > .chip { flex: none; color: var(--ink); }
 @media (min-width: 701px) { .sheet[data-wide] { width: min(38rem, calc(100vw - 3rem)); margin-top: 12vh; } }

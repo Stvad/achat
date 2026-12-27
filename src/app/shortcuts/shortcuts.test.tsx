@@ -5,11 +5,11 @@ import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
-import {AppProvider, useShownRooms} from '../context'
+import {AppProvider, useSheets, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
-import {createSheets} from '../sheets'
+import {createSheets, type Sheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
 import {hereAt, whileHere} from './place'
@@ -74,7 +74,9 @@ const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'openRoom', id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
 ])
 
+let sheets: Sheets
 const Page = ({sheet}: {sheet: boolean}) => {
+  sheets = useSheets()
   useShownRooms().current = [ROOM, NEXT]
   return (
     <>
@@ -425,9 +427,19 @@ it('keeps a sheet that’s shown right after going somewhere, until the next add
   expect(label(), 'the address of a message leads on by itself').toBe('At a message')
   await goTo(roomHref(NEXT))
   expect(label()).toBeUndefined()
+  isThere = told()
+  await press('g', {ctrlKey: true})
+  await isThere()
+  await goTo(roomHref(ROOM))
+  expect(label(), 'that isn’t where it leads').toBeUndefined()
 })
 
 const line = () => document.querySelector('.missed')
+/** It comes a moment later, once nothing is open. */
+const isOffered = () => vi.waitFor(async () => {
+  await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+  expect(line()).not.toBeNull()
+})
 /** A tap right after it came was meant for what was there before. */
 const pressLine = (afterMs = 1000) => act(async () => {
   const click = new MouseEvent('click', {bubbles: true, cancelable: true})
@@ -438,6 +450,7 @@ it('says that there’s something to see when it comes while somebody writes, an
   await write()
   await act(async () => ready.resolve())
   expect(label()).toBeUndefined()
+  await isOffered()
   expect(line()!.textContent).toContain('“Later” is ready')
   await pressLine(0)
   expect(label()).toBeUndefined()
@@ -450,6 +463,7 @@ it('offers to go where a late action leads, unless they’re there', async () =>
   await press('u', {ctrlKey: true}) // to this room
   await goTo(roomHref(NEXT))
   await act(async () => ready.resolve())
+  await isOffered()
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   await pressLine()
   expect(readRoute(location.hash).roomId).toBe(ROOM)
@@ -469,12 +483,64 @@ it('goes after a while, which begins once nothing is open over it', async () => 
   await render(true)
   await act(async () => ready.resolve())
   await act(async () => vi.advanceTimersByTime(60_000))
-  expect(line()).not.toBeNull()
+  expect(line(), 'a screen reader wouldn’t say it, and nobody could press it').toBeNull()
   await render()
   await act(async () => vi.advanceTimersByTime(9000))
   expect(line()).not.toBeNull()
   await act(async () => vi.advanceTimersByTime(2000))
   expect(line()).toBeNull()
+})
+
+it('doesn’t stay longer for an action that goes on and on, and a second tap doesn’t answer the next offer', async () => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
+  onTestFinished(() => void vi.useRealTimers())
+  const means = whileHere(placeHere().means, sheets)
+  await write()
+  const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
+  await offer('First')
+  await act(async () => vi.advanceTimersByTime(8000))
+  const now = performance.now()
+  vi.spyOn(performance, 'now').mockImplementation(() => now + 8000)
+  await offer('Second')
+  expect(line()!.textContent).toContain('Second')
+  await pressLine(0)
+  expect(label()).toBeUndefined()
+  await act(async () => vi.advanceTimersByTime(3000))
+  expect(line()).toBeNull()
+})
+
+it('goes back to the conversation that a sheet is about before it shows that', async () => {
+  await press('l', {ctrlKey: true})
+  await goTo(roomHref(NEXT))
+  await act(async () => ready.resolve())
+  await isOffered()
+  const isThere = told()
+  await pressLine()
+  await isThere()
+  expect([readRoute(location.hash).roomId, label()]).toEqual([ROOM, 'Later'])
+})
+
+it('counts as there once somebody went where it led', async () => {
+  const means = whileHere(placeHere().means, sheets)
+  await goTo(roomHref(NEXT))
+  await act(async () => means.open(settingsHref))
+  await isOffered()
+  const isThere = told()
+  await pressLine()
+  await isThere()
+  await act(async () => means.show({label: 'There', Component: () => <p>…</p>}))
+  expect(label()).toBe('There')
+})
+
+it('doesn’t take what’s typed in a sheet for writing in the conversation', async () => {
+  await press('t', {ctrlKey: true})
+  document.querySelector('input')!.focus()
+  const means = whileHere(placeHere().means, sheets)
+  await write()
+  await act(async () => document.querySelector('dialog')!.close())
+  box().focus()
+  await act(async () => means.show({label: 'There', Component: () => <p>…</p>}))
+  expect(label()).toBe('There')
 })
 
 it('leaves the focus to whoever writes somewhere else by the time it writes', () => {
@@ -551,14 +617,14 @@ it('puts the text box in no other mode late, while someone writes', async () => 
     viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
   })
   const mode = {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}
-  const sheets = createSheets()
-  const means = whileHere(here.means, sheets)
+  const own = createSheets()
+  const means = whileHere(here.means, own)
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
   await write()
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
-  expect(sheets.missed()?.words).toContain('Replying')
+  expect(own.missed()?.words).toContain('Replying')
 })
 
 it('takes no Enter for the text box that comes right after one for a sheet', async () => {
