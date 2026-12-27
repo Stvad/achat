@@ -1,18 +1,19 @@
 import {expect, it, vi} from 'vitest'
-import type {OutgoingAttachment} from '@/chat/api'
+import type {OutgoingAttachment, PlaceIn} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {createStaging} from './staging'
 
 const file = (name: string) => new File([name], name)
 const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}, device = createDevice()) => {
   const sent: [string, string | undefined][] = []
-  const has = async ({size}: Blob) => size === 'from Paris'.length
-  const staging = createStaging({attachments: {location: {has}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
+  const look = async ({name}: File): Promise<PlaceIn> => (name === 'from Paris' ? 'known' : name.startsWith('unclear') ? 'unclear' : 'none')
+  const room = {keeps: false}
+  const staging = createStaging({attachments: {location: {look, isKept: async () => room.keeps}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
     await send(attachment)
     sent.push([attachment.file.name, attachment.caption])
   })} as never, drafts: device.reopen()})
   const names = (roomId = '!a') => staging.of(roomId).items.map(({file: {name}}) => name)
-  return {staging, sent, names, device}
+  return {staging, sent, names, device, room}
 }
 
 it('sends files in order, with the caption under the last', async () => {
@@ -37,7 +38,8 @@ it('keeps what couldn’t be sent, whatever room is open by then', async () => {
 
 it('keeps a file added while others go out, and doesn’t send it unasked', async () => {
   let letGo = () => {}
-  const {staging, sent, names} = setUp(() => new Promise(resolve => (letGo = resolve)))
+  const held = new Promise<void>(resolve => (letGo = resolve))
+  const {staging, sent, names} = setUp(() => held)
   staging.add('!a', [file('one')])
   staging.setCaption('!a', 'look')
   const sending = staging.send('!a')
@@ -61,7 +63,46 @@ it('doesn’t pass a caption on to files it wasn’t written for', () => {
 it('notices which files say where they were taken', async () => {
   const {staging} = setUp()
   staging.add('!a', [file('from Paris'), file('one')])
-  await vi.waitFor(() => expect(staging.of('!a').items.map(({hasPlace}) => hasPlace)).toEqual([true, false]))
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({place}) => place)).toEqual(['known', 'none']))
+})
+
+it('sends nothing until someone decided about a file that may say where it was taken', async () => {
+  const allowed: unknown[] = []
+  const {staging, sent, names} = setUp(async ({evenWithPlace}) => { allowed.push(evenWithPlace) })
+  staging.add('!a', [file('one'), file('unclear')])
+  await staging.send('!a') // before it's even known
+  expect(sent).toEqual([])
+  expect(names()).toEqual(['one', 'unclear'])
+  expect(staging.of('!a')).toMatchObject({sending: false, error: expect.stringContaining('decide about unclear below') as string})
+  staging.setEvenWithPlace('!a', true)
+  expect(staging.of('!a').error).toBe('')
+  // The answer was about that one, not about any other.
+  staging.add('!a', [file('unclear too')])
+  await staging.send('!a')
+  expect(sent).toEqual([])
+  expect(staging.of('!a').error).toContain('decide about unclear too below')
+  staging.setEvenWithPlace('!a', true)
+  await staging.send('!a')
+  expect(sent.map(([name]) => name)).toEqual(['one', 'unclear', 'unclear too'])
+  expect(allowed).toEqual([false, true, true])
+})
+
+it('looks at a file again if it couldn’t the first time', async () => {
+  const send = vi.fn(async () => {})
+  const look = vi.fn(async (): Promise<PlaceIn> => 'unclear').mockRejectedValueOnce(new Error('busy'))
+  const staging = createStaging({attachments: {location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
+  await staging.add('!a', [file('one')])
+  await staging.send('!a')
+  expect(send).not.toHaveBeenCalled()
+  expect(staging.of('!a').items.map(({place}) => place)).toEqual(['unclear'])
+})
+
+it('doesn’t ask in a room that keeps places', async () => {
+  const {staging, sent, room} = setUp()
+  room.keeps = true
+  staging.add('!a', [file('unclear')])
+  await staging.send('!a')
+  expect(sent.length).toBe(1)
 })
 
 it('sends once, however often it’s asked', async () => {
@@ -89,7 +130,8 @@ it('answers a message with the first file only, and says so once that one is in 
 
 it('keeps a caption that came with files added while others go out', async () => {
   let letGo = () => {}
-  const {staging, sent, names} = setUp(() => new Promise(resolve => (letGo = resolve)))
+  const held = new Promise<void>(resolve => (letGo = resolve))
+  const {staging, sent, names} = setUp(() => held)
   staging.add('!a', [file('one')], 'first')
   const sending = staging.send('!a')
   staging.add('!a', [file('two')], 'second')
@@ -120,7 +162,7 @@ it('brings back files and their caption after achat closed, before those added s
   await vi.waitFor(() => expect(again.names()).toEqual(['one', 'from Paris', 'new']))
   expect(again.names('!b')).toEqual(['elsewhere'])
   expect(again.staging.of('!a').caption).toBe('and this\nlook')
-  await vi.waitFor(() => expect(again.staging.of('!a').items.map(({hasPlace}) => hasPlace)).toEqual([false, true, false]))
+  await vi.waitFor(() => expect(again.staging.of('!a').items.map(({place}) => place)).toEqual(['none', 'known', 'none']))
 })
 
 it('keeps a file on the device until it’s sent, and not after', async () => {

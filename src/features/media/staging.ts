@@ -1,12 +1,14 @@
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Message, PlaceIn} from '@/chat/api'
 
 export interface Staged {
   id: number
   file: File
   /** For a picture or video, to show it. */
   url: string | null
-  /** It says where it was taken. Found out a moment after it's added. */
-  hasPlace: boolean
+  /** Whether it says where it was taken. Found out a moment after it's added. */
+  place: PlaceIn
+  /** Someone decided to send it although its place is `unclear`. */
+  evenWithPlace: boolean
 }
 
 export interface Stage {
@@ -25,10 +27,12 @@ export interface Staging {
   add(roomId: string, files: readonly File[], caption?: string): Promise<void>
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
+  /** The answer about the files that are there now and whose place is `unclear`. */
+  setEvenWithPlace(roomId: string, send: boolean): void
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. The first answers `replyTo`,
    *  and `answered` is called once it's in line. What can't be sent stays, and so does what was added
-   *  meanwhile. */
+   *  meanwhile. Sends nothing while there's a file to decide about (`setEvenWithPlace`). */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
@@ -55,6 +59,15 @@ export const stagingOf = (chat: ChatApi): Staging => {
  *  loses nothing. They're on the device too, for when achat closes. */
 export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>): Staging => {
   const listeners = new Set<() => void>()
+  /** Done when it's known whether the file with this id says where it was taken. */
+  const looks = new Map<number, Promise<void>>()
+  const look = (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
+    const done = attachments.location.look(file).then(place => {
+      if (place !== 'none') show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, place} : item))})
+    }, () => { looks.delete(id) }) // it's looked at again before it's sent
+    looks.set(id, done)
+    return done
+  }
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
   /** Captions from before achat closed, until the files that were with them are here. */
@@ -72,7 +85,10 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const remove = (roomId: string, ids: readonly number[]) => {
     const {items} = of(roomId)
     items.forEach(({id, url}) => ids.includes(id) && url && URL.revokeObjectURL(url))
-    ids.forEach(id => void drafts.files.drop(FILES, roomId, id))
+    ids.forEach(id => {
+      looks.delete(id)
+      void drafts.files.drop(FILES, roomId, id)
+    })
     change(roomId, {items: items.filter(({id}) => !ids.includes(id))})
   }
   const takeOut = (roomId: string, ids: readonly number[]) => {
@@ -81,13 +97,10 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     if (!of(roomId).items.length) change(roomId, EMPTY)
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, hasPlace: false}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, evenWithPlace: false}))
     const {items} = of(roomId)
     show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
-    added.forEach(async ({id, file}) => {
-      if (!await attachments.location.has(file).catch(() => false)) return
-      show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
-    })
+    added.forEach(one => void look(roomId, one))
   }
 
   const isThere = (roomId: string, id: number) => of(roomId).items.some(item => item.id === id)
@@ -106,6 +119,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     listeners.add(look)
     look()
   })
+
+  /** Those among `items` that someone has to decide about first. */
+  const undecided = async (roomId: string, items: readonly Staged[]): Promise<readonly Staged[]> => {
+    await Promise.all(items.map(item => looks.get(item.id) ?? look(roomId, item)))
+    const asked = of(roomId).items.filter(({id, place, evenWithPlace}) => place === 'unclear' && !evenWithPlace && items.some(item => item.id === id))
+    return asked.length && !await attachments.location.isKept(roomId) ? asked : []
+  }
 
   drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
@@ -137,15 +157,18 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     },
     remove: (roomId, id) => takeOut(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
+    setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
     clear: roomId => takeOut(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {
       const {items, caption, sending} = of(roomId)
       if (sending) return
       change(roomId, {sending: true, error: ''})
       try {
-        for (const [i, {id, file}] of items.entries()) {
+        const asked = await undecided(roomId, items)
+        if (asked.length) throw new Error(`Nothing was sent. First decide about ${asked.map(({file}) => file.name).join(', ')} below.`)
+        for (const [i, {id, file, evenWithPlace}] of items.entries()) {
           const last = i === items.length - 1
-          await attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, evenWithPlace, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
           if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])

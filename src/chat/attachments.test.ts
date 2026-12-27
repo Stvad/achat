@@ -6,7 +6,7 @@ import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
 import {hasLocation} from './location'
 import {fitInside} from './measure'
-import {jpeg} from './photos.testing'
+import {heic, jpeg, unclearHeic} from './photos.testing'
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
 
@@ -60,6 +60,39 @@ it('sends a photo without its place, unless the room keeps places', async () => 
   }
   expect(await sent()).toBe(false)
   expect(await sent({keep: true})).toBe(true)
+})
+
+it('never sends a file that may say where it was taken without a word, unless the room keeps places', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const drawing = new File(['8BPS'], 'poster.psd')
+  const {attachments, engine} = setUp()
+  await expect(attachments.send('!r:x', {file: drawing})).rejects.toThrow('poster.psd may say where it was taken')
+  expect(engine.sendAttachment).not.toHaveBeenCalled()
+  await attachments.send('!r:x', {file: drawing, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(1)
+  const keeping = setUp({setting: {keep: true}})
+  await keeping.attachments.send('!r:x', {file: drawing})
+  expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
+})
+
+it('sends a HEIC photo as a JPEG where that works, whatever it says about its place', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const sent = async (bytes: Uint8Array<ArrayBuffer>, setting?: unknown) => {
+    const {attachments, engine} = setUp({setting})
+    await attachments.send('!r:x', {file: new File([bytes], 'a.heic', {type: 'image/heic'})})
+    return (engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1]
+  }
+  // Nothing here can read HEIC, so it goes as it is.
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  expect(await hasLocation(await sent(heic, {keep: true}))).toBe(true)
+  await expect(sent(unclearHeic)).rejects.toThrow('a.heic may say where it was taken')
+  expect((await sent(unclearHeic, {keep: true})).name).toBe('a.heic')
+  vi.stubGlobal('createImageBitmap', async () => ({width: 4, height: 3, close: () => {}}))
+  vi.stubGlobal('document', {createElement: () => ({
+    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob(['redrawn'])),
+  })})
+  expect((await sent(unclearHeic)).name).toBe('a.jpg')
+  vi.unstubAllGlobals()
 })
 
 it('marks a recording as a voice message', async () => {
