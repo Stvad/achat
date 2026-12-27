@@ -27,6 +27,8 @@ interface Asked {
   answered: number
   /** Whether there was one that `hear` hasn't been told of. */
   unheard: boolean
+  /** Whether the server could be reached the last time, whatever it said. */
+  isAnswered: boolean
 }
 
 /** A message or a file on its way out. */
@@ -59,7 +61,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   /** Proof that syncing works, which an answer alone isn't. Then the other connection needn't wait either. */
   const getsOn = (connection: string) => {
     waiting.forEach(end => end())
-    if (failing.delete(connection) && !failing.size) report('fine')
+    if (!failing.size) return
+    failing.delete(connection)
+    // The others only lacked a network, and there is one again. They'd prove it later: the server keeps them open.
+    failing.forEach(other => { if (!last.get(other)?.isAnswered) failing.delete(other) })
+    if (!failing.size) report('fine')
   }
   const waiting = new Set<() => void>()
   const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -91,6 +97,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const now: Asked = {
       position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0,
       answers: isRepeated && reach <= before.answered ? before.answers : 0, answered: isRepeated ? before.answered : 0, unheard: false,
+      isAnswered: isRepeated && before.isAnswered,
     }
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
@@ -114,9 +121,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       now.answers = response.ok ? now.answers + 1 : 0
       now.answered = response.ok ? Math.max(now.answered, reach) : 0
       now.unheard = response.ok
+      now.isAnswered = true
       if (connection === ROOMS && !response.ok) hear(false)
       return response
     } catch (error) {
+      now.isAnswered = false
       if (connection === ROOMS && !request.signal.aborted) hear(false)
       throw error
     } finally {

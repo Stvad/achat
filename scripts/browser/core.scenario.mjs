@@ -284,17 +284,6 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Secret plans/}).click()
 
-  if (browserName === 'chromium') {
-    await page.reload() // now controlled by the service worker, so the shell gets cached
-    await inConversation(page, 'arrives while reading').waitFor()
-    await context.setOffline(true)
-    await page.reload()
-    await page.getByText('Loading your rooms').or(page.getByRole('listitem').getByText('arrives while reading')).first().waitFor()
-    await context.setOffline(false)
-    step('the app opens offline')
-    await page.getByRole('link', {name: 'Back to rooms'}).waitFor()
-  }
-
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))

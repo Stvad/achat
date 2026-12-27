@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
+import {WAIT_MS} from './connection'
 
 // The signed-in app with its real features, but without an engine: what goes on while nobody opens
 // Settings, and what Settings shows.
@@ -132,6 +133,12 @@ describe('when syncing gets into trouble', () => {
     expect(page.querySelector('.shell')).not.toBeNull()
   })
   const notice = () => page.querySelector('.sync-notice')?.textContent ?? null
+  const failForAWhile = async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    await say('failing')
+    await act(async () => void vi.advanceTimersByTime(WAIT_MS))
+    vi.useRealTimers()
+  }
 
   it('starts an engine that is stuck again, once, and then only says so', async () => {
     await open()
@@ -141,7 +148,7 @@ describe('when syncing gets into trouble', () => {
     expect([engines.length, engines[before - 1].ended]).toEqual([before + 1, true])
     expect(notice()).toBeNull()
     await say('stuck')
-    await say('failing')
+    await failForAWhile()
     expect(engines.length).toBe(before + 1)
     expect(notice()).toContain('New messages aren’t arriving')
   })
@@ -223,7 +230,7 @@ describe('when syncing gets into trouble', () => {
   it('says that messages aren’t arriving until they do', async () => {
     await open()
     const before = engines.length
-    await say('failing')
+    await failForAWhile()
     expect(notice()).toContain('New messages aren’t arriving')
     await say('fine')
     expect([notice(), engines.length]).toEqual([null, before])

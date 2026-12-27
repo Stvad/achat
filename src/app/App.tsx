@@ -34,7 +34,7 @@ import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
-import {useUpdateReady} from './updates'
+import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
@@ -294,6 +294,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     run().catch(e => show({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
+
+  const hasStarted = 'engine' in phase
+  useEffect(() => { if (hasStarted) noteStarted() }, [hasStarted])
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
