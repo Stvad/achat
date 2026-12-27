@@ -334,6 +334,19 @@ describe('a thread', () => {
     expect(paginate).not.toHaveBeenCalled()
   })
 
+  it('doesn’t repeat a request either while the server wants to be left alone', async () => {
+    vi.useFakeTimers()
+    const refuse = (ms: number) => async () => { throw new EngineError('timeline', JSON.stringify(refusal(ms))) }
+    const {timeline, refreshThread, paginate} = open(refuse(500))
+    await vi.advanceTimersByTimeAsync(0)
+    paginate.mockImplementationOnce(refuse(60_000))
+    await expect(timeline.loadOlder()).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(refreshThread).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(refreshThread).toHaveBeenCalledTimes(2)
+  })
+
   it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
     const {timeline, emit, changed} = open()
     await timeline.caughtUp()

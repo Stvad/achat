@@ -108,9 +108,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   /** Asks again after the server refused because it was asked too much, which in a browser the engine doesn't do.
    *  If that takes longer than anybody waits, nothing here asks until it's over. */
   const request = async <Answer>(ask: () => Promise<Answer>, onRefused = () => {}): Promise<Answer> => {
-    if (refusal && Date.now() < refusal.until) throw refusal.error
     for (let repeats = 0; ; repeats++) {
       if (!isOpen) throw new Error('The conversation was closed.')
+      if (refusal && Date.now() < refusal.until) throw refusal.error
       try {
         return await ask()
       } catch (error) {
