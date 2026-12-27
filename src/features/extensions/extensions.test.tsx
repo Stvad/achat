@@ -78,6 +78,7 @@ beforeEach(async () => {
   await settle()
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await act(async () => root.unmount())
   extensions.dispose()
   vi.unstubAllGlobals()
@@ -93,6 +94,21 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
   await press('Turn on')
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
+})
+
+it('takes no room for what other devices don’t know yet unless that lasts, because everything below would move', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  await act(async () => {
+    button('Turn on')!.click()
+    do await new Promise(resolve => setImmediate(resolve))
+    while (hashing > 0)
+  })
+  expect(button('Turn off')).toBeDefined()
+  const untold = () => page.querySelector('.untold')
+  await act(async () => vi.advanceTimersByTime(2900))
+  expect(untold()).toBeNull()
+  await act(async () => vi.advanceTimersByTime(100))
+  expect(untold()).not.toBeNull()
 })
 
 it('puts another one below, whatever its id', async () => {
