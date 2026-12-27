@@ -224,10 +224,12 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     setLooking(true)
   })
   /** As it is by now, which can be a newer version. */
-  const isTwice = own.ofRooms.on().find(({roomId, id}) => roomId === insteadOf?.roomId && id === insteadOf.id && (rooms === null || rooms.includes(roomId)))
+  const findTwice = () => own.ofRooms.on().find(({roomId, id}) => roomId === insteadOf?.roomId && id === insteadOf.id && (rooms === null || rooms.includes(roomId)))
+  const isTwice = findTwice()
   const turnOn = () => attempt(async () => {
     await own.put({name: name!, source, rooms, from: whose}, replacing ?? newId)
-    if (isTwice) own.ofRooms.turnOff(isTwice.roomId, {...isTwice, addedBy: ''})
+    const now = findTwice() // another device can have decided about it meanwhile
+    if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
     onDone()
   })
   if (looking) return (

@@ -146,7 +146,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
-    chat.roomSettings.allowed(roomId).then(({change}) => setMayChange(change), () => setMayChange(true))
+    chat.roomExtensions.mayChange(roomId).then(setMayChange, () => setMayChange(true))
   }, [chat, roomId])
   if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (

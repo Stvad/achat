@@ -247,6 +247,27 @@ it('adds one extension, not two, when someone tries again after an error', async
   expect(another, 'the same code again, on purpose').not.toBe(first)
 })
 
+it.each([
+  ['a level of its own', 50, {[TYPE]: 60}, false], ['that level reached', 60, {[TYPE]: 60}, true], ['none, so as for most settings', 0, {}, false],
+  ['one for the name only', 0, {'m.room.name': 0, 'm.room.topic': 0, 'm.room.avatar': 0}, false], ['one that everybody has', 0, {[TYPE]: 0, 'm.room.name': 50}, true],
+])('knows who may change them by what the server asks: %s', async (_, level, needed, may) => {
+  expect(await start({level, needed}).extensions.mayChange(ROOM)).toBe(may)
+})
+
+it('leaves somebody else’s version that came while the code was being sent', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  const seen = await extensions.current(ROOM)
+  sendRawEvent.mockImplementationOnce(async () => {
+    fullState.mockResolvedValue([pointer('a', '$theirs', '@bob:x')])
+    return '$sent'
+  })
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
+  expect(sendEvent).not.toHaveBeenCalled()
+  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))
+  expect(sendEvent).toHaveBeenCalledOnce()
+})
+
 it('refuses code that’s too long before sending anything', async () => {
   const {extensions, sendRawEvent} = start()
   await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')

@@ -28,13 +28,14 @@ const Ready = ({roomId, name, load, onOther, onSent}: {roomId: string; name: str
     onSent()
     location.hash = panelHref(roomId, PANEL)
   })
-  const {before, unread} = found?.there ?? {before: null, unread: 0}
+  const {before, isAnother, unread} = found?.there ?? {before: null, isAnother: false, unread: 0}
   return (
     <>
       {!found && !error && <p className="quiet" role="status">Looking at what this conversation has…</p>}
       {found && room && <>
         <p>{before ? <><b>It takes the place of the one with this name that’s there</b>{before.by !== null && <>, by <Theirs text={before.by} /></>}. Whoever turned that on is asked again.</>
           : 'Everyone there can look at it and turn it on for themselves.'}</p>
+        {isAnother && <p>This conversation has several with this name already. Yours is added as another one.</p>}
         {unread > 0 && <p>{unread === 1 ? 'One extension' : `${unread} extensions`} of this conversation couldn’t be read. If one of those has this name, there will be two.</p>}
         <p>Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>
         <p><WhoReads room={room} /></p>
