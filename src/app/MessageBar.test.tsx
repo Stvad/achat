@@ -4,16 +4,21 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {AppProvider} from './context'
+import {AppProvider, RoomProvider} from './context'
 import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
 import {MessageList} from './MessageList'
+import {roomHref} from './route'
+import {Shortcuts} from './shortcuts'
+import {focusRow} from './shortcuts/focus'
+import {shellShortcuts} from './shortcuts/shell'
 
 const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
-const chat = {subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const all = ['one', 'two'].map(message)
+const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
 const run = vi.fn()
 const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.of({about: 'message', id, label: id, inBar: id[0], run: () => run(id), ...more})
 const runtime = resolveFacetRuntimeSync([
-  action('reply'), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
+  shellShortcuts, action('reply'), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
   action('fails', {run: async () => { throw new Error('Not now.') }}), action('emoji', {before: 'reply', notIn: ['menu']}),
   messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
@@ -23,9 +28,10 @@ let page: HTMLElement
 let root: Root
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  location.hash = roomHref('!r')
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><ol><MessageList roomId="!r" messages={['one', 'two'].map(message)} /></ol></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r"><section className="conversation"><div className="timeline"><ol><MessageList roomId="!r" messages={all} /></ol></div></section><Shortcuts /></RoomProvider></AppProvider>))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -78,4 +84,12 @@ it('isn’t for a finger, nor while text is being selected, nor over the name an
   expect(inBar()[0], 'beside it is fine').toBe('one')
   await point('[data-id=one] .reaction')
   expect(inBar()).toEqual([])
+})
+
+it.each([['with', true], ['without', false]])('leaves Enter for the menu of a message, %s the bar', async (_, isPointedAt) => {
+  if (isPointedAt) await point('[data-id=one] .bubble')
+  focusRow(page.querySelector<HTMLElement>('[data-id=one]')!)
+  const enter = Object.defineProperty(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}), 'isTrusted', {value: true})
+  await act(async () => void document.activeElement!.dispatchEvent(enter))
+  expect(page.querySelector('dialog')?.getAttribute('aria-label')).toBe('Message options')
 })
