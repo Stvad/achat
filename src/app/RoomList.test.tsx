@@ -59,24 +59,25 @@ describe('under a room’s name', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
-  const show = async (rooms: readonly RoomSummary[], bringing: Extension = () => []) => {
+  const tell = vi.fn()
+  const show = async (rooms: readonly RoomSummary[], bringing: Extension, selected: string | null = null) => {
     const runtime = resolveFacetRuntimeSync(roomWordsFeature)
     const drafts = createDevice().reopen()
     const chat = {
-      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : [])}, drafts,
+      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
     } as unknown as ChatApi
     const layers = createLayers(runtime)
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
-    layers.set('theirs', {kind: 'person', rooms: [attic.id, books.id]}, bring(bringing, 'person', guard, () => {}, null))
+    layers.set('theirs', {kind: 'person', rooms: [attic.id, books.id]}, bring(bringing, 'person', guard, tell, [attic.id, books.id]))
     const extensions = {layers, subscribe: () => () => {}, version: () => 0} as unknown as Extensions
     const page = document.body.appendChild(document.createElement('div'))
     const root = createRoot(page)
-    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={null} /></AppProvider>))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={selected} /></AppProvider>))
     return {composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
   }
 
   it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
-    const {previews, end} = await show([attic, books, cellar], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    const {previews, end} = await show([attic, books, cellar], ({roomWordsFacet: words}) => words.of({id: 'loud', words: () => ({text: 'nothing to see'})}))
     expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
     await act(async () => void vi.advanceTimersByTime(6000))
     expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
@@ -85,31 +86,41 @@ describe('under a room’s name', () => {
 
   it('says what an extension has to say, where it counts, but first of all what somebody forgot to send or answer', async () => {
     const given = vi.fn()
-    const {previews, composers, end} = await show([attic, books, cellar, {...room('Den', 0), id: attic.id, invited: true}], ({roomWordsFacet: words}) => words.of({id: 'topic', words: at => {
+    const quiet = {...attic, unsent: false}
+    const {previews, composers, end} = await show([quiet, books, cellar, {...room('Den', 0), id: attic.id, invited: true}], ({roomWordsFacet: words}) => words.of({id: 'topic', words: at => {
       given(at)
       return {label: 'About', text: at.room.name}
     }}))
     expect(previews()).toEqual(['You’re invited', 'About: Attic', 'Not sent: hike.mp4', 'Bea: hi'])
     await act(async () => composers.setText(attic.id, 'a secret'))
     expect(previews()[1]).toBe('Draft: a secret')
-    expect(Object.keys(given.mock.calls[0][0] as object).sort(), 'it never gets a draft').toEqual(['isLate', 'isOpen', 'room'])
+    expect(new Set(given.mock.calls.map(([at]) => Object.keys(at as object).sort().join())), 'it never gets a draft').toEqual(new Set(['isOpen,room']))
+    expect(JSON.stringify(given.mock.calls)).not.toContain('secret')
+    expect(tell, 'it’s for these rooms only, and works there').not.toHaveBeenCalled()
+    await end()
+  })
+
+  it('says of the open room only what didn’t get out: a draft is on the screen there', async () => {
+    const {previews, composers, end} = await show([books, cellar, {...room('Empty', 0), preview: 'You: x'}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}), cellar.id)
+    await act(async () => [books.id, cellar.id].forEach(id => composers.setText(id, 'half a')))
+    expect(previews()).toEqual(['Not sent: hike.mp4', 'Bea: hi', 'Not sent '])
     await end()
   })
 
   it('goes on as before where an extension fails or says something that’s no words', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     for (const words of [() => { throw new Error('no') }, () => 'words', () => ({text: 5}), () => ({text: 'x', html: '<b>'})]) {
-      const {previews, end} = await show([attic], ({roomWordsFacet: point}) => point.of({id: 'odd', words: words as never}))
+      const {previews, end} = await show([{...attic, unsent: false}], ({roomWordsFacet: point}) => point.of({id: 'odd', words: words as never}))
       expect(previews()).toEqual(['You: see you'])
       await end()
     }
   })
 
   it('lets an extension change or take away what achat says there', async () => {
-    const {previews, end} = await show([attic], ({roomWordsFacet: point, change}) => change(point, 'newest-message', original => ({...original, words: at => ({text: (original.words(at)?.text ?? '').toUpperCase()})} satisfies RoomWordsSource)))
+    const {previews, end} = await show([{...attic, unsent: false}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', original => ({...original, words: at => ({text: (original.words(at)?.text ?? '').toUpperCase()})} satisfies RoomWordsSource)))
     expect(previews()).toEqual(['YOU: SEE YOU'])
     await end()
-    const without = await show([attic], ({roomWordsFacet: point, change}) => change(point, 'newest-message', () => null))
+    const without = await show([{...attic, unsent: false}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', () => null))
     expect(without.previews()).toEqual([''])
     await without.end()
   })

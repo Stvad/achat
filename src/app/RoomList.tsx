@@ -26,20 +26,27 @@ const Badge = ({room}: {room: RoomSummary}) => {
 
 /** Everything takes a moment to be sent. */
 const PATIENCE_MS = 5000
-const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
-  const chat = useChat()
-  const hasMenu = useActionsIn(room.id, 'room').some(action => isInMenu(action) && doesApply(action, {room, chat}))
-  const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
-  // Someone may think it was sent, for example if the phone closed achat right then.
+/** What waits for the person there, if anything. Someone may think it was sent, for example if the phone closed achat right then. */
+const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
   const draft = useDraft(room.id).text.trim()
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
   const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
-  const at = {room, isOpen: selected, isLate: useLasting(room.unsent, PATIENCE_MS)}
+  const isLate = useLasting(room.unsent, PATIENCE_MS)
+  if (room.invited) return {text: 'You’re invited'}
+  if (failed !== undefined) return {label: 'Not sent', text: failed}
+  if ((draft || filesWait) && !isOpen) return {label: 'Draft', text: draft}
+  if (draftInThread !== undefined && !isOpen) return {label: 'Draft in a thread', text: draftInThread}
+  // After a restart, that's all that says so of one that the server has refused.
+  return room.unsent ? {...(isLate && {label: 'Not sent yet'}), text: room.preview} : null
+}
+const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
+  const chat = useChat()
+  const hasMenu = useActionsIn(room.id, 'room').some(action => isInMenu(action) && doesApply(action, {room, chat}))
+  const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
+  const waiting = useWaiting(room, selected)
   const sources = useRoomFacet(roomWordsFacet, room.id)
-  const says: RoomWords | null = room.invited ? {text: 'You’re invited'} : failed !== undefined ? {label: 'Not sent', text: failed}
-    : (draft || filesWait) && !selected ? {label: 'Draft', text: draft} : draftInThread !== undefined && !selected ? {label: 'Draft in a thread', text: draftInThread}
-    : sources.reduceRight<RoomWords | null>((said, {words}) => said ?? words(at), null)
+  const says = waiting ?? sources.reduceRight<RoomWords | null>((said, {words}) => said ?? words({room, isOpen: selected}), null)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>

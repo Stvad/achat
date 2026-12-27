@@ -17,6 +17,8 @@ export type OpenTo = 'room' | 'person' | 'none'
  */
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
+  /** Also for a person's own extension that's only for some rooms, though it isn't drawn inside them. */
+  isReadPerRoom?: true
   check: Check<Item>
   /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
   byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
@@ -388,15 +390,15 @@ export interface RoomWords {
   label?: string
   text: string
 }
-/** Something it can say there, or null. Of those that say something, the last one counts. An invitation, and what somebody hasn't
- *  sent, such as a draft, come before all of these: whoever forgot about them has to see them. */
+/** Something it can say there, or null. Of those that say something, the last one counts. Not asked where somebody was invited, or
+ *  hasn't sent something, such as a draft: they have to see that. It's asked when the row is drawn, which is when something about the
+ *  room changes. */
 export interface RoomWordsSource {
   id: string
-  /** `isLate`: the newest message is one's own, and it's still not sent after a while. */
-  words(at: {room: RoomSummary; isOpen: boolean; isLate: boolean}): RoomWords | null
+  words(at: {room: RoomSummary; isOpen: boolean}): RoomWords | null
 }
 const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
-export const roomWordsFacet = listFacet<RoomWordsSource>('room-words', 'person', {words: withOnly(['room', 'isOpen', 'isLate'], asks(roomWords, null))})
+export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
 
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {
