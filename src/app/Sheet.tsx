@@ -31,7 +31,9 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
       onMouseDownCapture={e => { if (!pressed.current) e.preventDefault() }} // or that button would get the focus
       onClickCapture={e => {
         const byKeyboard = e.detail === 0
-        if (!pressed.current && !byKeyboard) e.stopPropagation()
+        if (pressed.current || byKeyboard) return
+        e.stopPropagation()
+        e.preventDefault() // or a form would be sent all the same
       }}
       onClick={e => pressed.current === e.currentTarget && e.target === e.currentTarget && close()}>
       {children(close)}

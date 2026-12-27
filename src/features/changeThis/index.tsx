@@ -1,9 +1,10 @@
-import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
+import {useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent} from 'react'
 import {useChatData, useFacet, useIsOfPerson, useKept, useWholeChat} from '@/app/context'
 import {actionsFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
+import {SECOND_TAP_MS, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
 import './changeThis.css'
@@ -13,7 +14,20 @@ import {claudesRoom} from './room'
 
 const EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
 
-/** The next tap picks something, and does nothing else. */
+/** After a tap on something that goes away, whatever lies under it would get the second half of a double tap. */
+const dropSecondTap = ({timeStamp}: MouseEvent) => {
+  const drop = (event: Event) => {
+    const since = event.timeStamp - timeStamp
+    if (since < 0 || since >= SECOND_TAP_MS) return
+    event.stopImmediatePropagation()
+    if (event.type === 'click') event.preventDefault() // or a link would still lead away
+  }
+  EVENTS.forEach(name => addEventListener(name, drop, true))
+  // Later than it has to be: a slow device gets to a tap late.
+  setTimeout(() => EVENTS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
+}
+
+/** The next tap or Enter picks something, and does nothing else. */
 const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: () => void) => {
   const [over, setOver] = useState<DOMRect | null>(null)
   useEffect(() => {
@@ -27,21 +41,23 @@ const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: ()
       if (event.type === 'click') onPick(target)
     }
     const look = (event: Event) => setOver(targetOf(event)?.getBoundingClientRect() ?? null)
-    /** Or it would close the sheet that somebody points into, and "Send files" throws the files away then. */
-    const leave = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+    /** Escape would close the sheet that somebody points into, and "Send files" throws the files away then. Enter would send them. */
+    const takeKey = (event: KeyboardEvent) => {
+      const target = targetOf(event)
+      if (event.isComposing || (event.key !== 'Escape' && (event.key !== 'Enter' || !target))) return
       event.preventDefault()
       event.stopPropagation()
-      onCancel()
+      if (event.key === 'Escape') onCancel()
+      else if (target !== document.body) onPick(target!)
     }
     // On the window, so before React and whatever else listens.
     EVENTS.forEach(name => addEventListener(name, take, true))
     addEventListener('pointermove', look, true)
-    addEventListener('keydown', leave, true)
+    addEventListener('keydown', takeKey, true)
     return () => {
       EVENTS.forEach(name => removeEventListener(name, take, true))
       removeEventListener('pointermove', look, true)
-      removeEventListener('keydown', leave, true)
+      removeEventListener('keydown', takeKey, true)
       setOver(null)
     }
   }, [isOn, onPick, onCancel])
@@ -127,8 +143,9 @@ const ChangeThis = () => {
     stop()
   }, [panels, screens, actions, plus, isOfPerson])
   useEffect(() => stop, []) // whoever signs in next didn't ask for it
+  const settled = useSettled<HTMLDivElement>()
   const over = usePick(now === 'pointing', pick, stop)
-  if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask"><Ask picked={picked} onClose={close} /></div>}</Sheet>
+  if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask" {...settled}><Ask picked={picked} onClose={close} /></div>}</Sheet>
   if (now === 'off') return null
   return (
     <OverSheets>
@@ -136,7 +153,10 @@ const ChangeThis = () => {
       <aside className="change-this" role="status">
         <span>{now === 'ready' ? 'Go to what you’d like to change.' : 'Now tap it.'}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
-        <button className="chip" onClick={stop}>Cancel</button>
+        <button className="chip" onClick={event => {
+          dropSecondTap(event)
+          stop()
+        }}>Cancel</button>
       </aside>
     </OverSheets>
   )

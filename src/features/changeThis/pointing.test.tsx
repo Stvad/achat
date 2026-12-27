@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {ActionSheet} from '@/app/ActionSheet'
 import {AppProvider} from '@/app/context'
-import {actionsFacet, overlaysFacet, plusMenuFacet} from '@/app/extensionPoints'
+import {actionsFacet, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi} from '@/chat/api'
 import type {Extensions} from '@/app/extensions/running'
@@ -21,6 +21,8 @@ let root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
+  sent.mockClear()
+  location.hash = ''
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
 })
@@ -39,11 +41,17 @@ const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRun
   const layers = createLayers(runtime)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   if (own) layers.set('own', {kind: 'person', rooms: null}, bring(own, 'person', guard, () => {}))
-  const chat = {subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [], room: (id: string) => (id === CLAUDES ? {id, name: 'Requests', encrypted: false} : null), people: {me: '@me:x'}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [], room: (id: string) => (id === CLAUDES ? {id, name: 'Requests', encrypted: false} : null), people: {me: '@me:x'}, drafts: createDevice().reopen(), sendText: sent} as unknown as ChatApi
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{layers} as Extensions}>{children}<Overlay /></AppProvider>))
 }
 const ALL = ['pointerdown', 'touchstart', 'pointerup', 'touchend', 'mousedown', 'mouseup', 'contextmenu', 'click']
-const tapOn = (element: Element) => act(async () => ALL.forEach(type => void element.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true}))))
+/** Each tap comes a second after the one before, unless it's the second half of a double tap. */
+let time = 0
+const tapOn = (element: Element, {isDouble = false} = {}) => {
+  time = isDouble ? time + 100 : Math.max(time, performance.now()) + 1000
+  return act(async () => ALL.forEach(type => void element.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: time}))))
+}
+const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const bar = () => page.querySelector('.change-this')
 const barButton = (name: string) => [...bar()!.querySelectorAll('button')].find(({textContent}) => textContent === name)!
 
@@ -141,4 +149,72 @@ it('takes Escape for the end of pointing, and not of the sheet, which could thro
   await act(async () => pointing.set('pointing'))
   expect([await press(), heard.mock.calls.length, bar()]).toEqual([true, 0, null])
   expect([await press(), heard.mock.calls.length], 'after that it’s as always').toEqual([false, 1])
+})
+
+const named = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!
+const write = (words: string) => act(async () => {
+  const box = page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, words)
+  box.dispatchEvent(new Event('input', {bubbles: true}))
+})
+it('sends nothing for the second half of a double tap, though the words from before are there, and then closes all sheets', async () => {
+  claudesRoom.save('@me:x', CLAUDES)
+  await draw(<Menu ids={['leave']} />)
+  const point = async () => {
+    await act(async () => pointing.set('pointing'))
+    await tapOn(page.querySelector('[data-action=leave]')!)
+  }
+  await point()
+  await write('words from before')
+  await act(async () => page.querySelector<HTMLDialogElement>('dialog[aria-label="Change this"]')!.close())
+  await point()
+  expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('words from before')
+  // First as a phone may do it: only the end of a tap that began before the sheet was there.
+  for (const types of [['click'], ALL]) {
+    const now = performance.now()
+    await act(async () => types.forEach(type => void named('Send').dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: now}))))
+  }
+  expect(sent).not.toHaveBeenCalled()
+  expect(page.querySelectorAll('dialog[open]')).toHaveLength(2)
+  await tapOn(named('Send'))
+  expect(sent).toHaveBeenCalledOnce()
+  expect(page.querySelectorAll('dialog[open]')).toHaveLength(0)
+})
+
+it('does nothing with what’s under “Cancel” for the second half of a double tap', async () => {
+  const pressed = vi.fn()
+  await draw(<button id="under" onClick={pressed} />)
+  await act(async () => pointing.set('ready'))
+  await tapOn(barButton('Cancel'))
+  expect(bar()).toBeNull()
+  await tapOn(page.querySelector('#under')!, {isDouble: true})
+  expect(pressed).not.toHaveBeenCalled()
+  await tapOn(page.querySelector('#under')!)
+  expect(pressed).toHaveBeenCalledOnce()
+})
+
+it('takes Enter for pointing at where somebody is, such as the caption, which would send the files', async () => {
+  const [heard, entered] = [vi.fn(), vi.fn()]
+  await draw(<textarea id="caption" onKeyDown={({key}) => (key === 'Enter' ? entered() : heard())} />)
+  const press = (key: string, more = {}) => act(async () => void page.querySelector('#caption')!.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more})))
+  await act(async () => pointing.set('pointing'))
+  await press('a')
+  expect(heard, 'typing goes on').toHaveBeenCalledOnce()
+  await press('Enter')
+  expect(entered).not.toHaveBeenCalled()
+  expect(page.textContent).toContain('Where is Claude?')
+})
+
+it('doesn’t say which page of an extension it was on', async () => {
+  claudesRoom.save('@me:x', CLAUDES)
+  await draw(<button id="here" />, screensFacet.of({id: 'reminders', title: 'Reminders', Component: () => null}), ({screensFacet: screens}) => screens.of({id: 'about-ann', title: 'Ann', Component: () => null}))
+  const pageOn = async (screen: string) => {
+    location.hash = `#/screen/${screen}`
+    await act(async () => pointing.set('pointing'))
+    await tapOn(page.querySelector('#here')!)
+    const text = page.querySelector('pre')!.textContent
+    await act(async () => page.querySelector<HTMLDialogElement>('dialog[aria-label="Change this"]')!.close())
+    return / in (.*), in version/.exec(text)![1]
+  }
+  expect([await pageOn('reminders'), await pageOn('about-ann')]).toEqual(['the list of conversations, the page “reminders”', 'the list of conversations'])
 })
