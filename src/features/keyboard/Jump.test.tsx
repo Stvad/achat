@@ -283,6 +283,12 @@ it('shows few of those that Enter leaves out, so that what it takes stays in sig
   await act(async () => (document.activeElement as HTMLElement).click())
   expect(names()).toEqual(['hello gone 1', 'hello gone 2', 'hello gone 3', 'hello gone 4', 'hello gone 5', ...few.slice(3)])
   expect(document.activeElement!.textContent, 'the arrows go on from there').toContain('hello gone 3')
+  const tapFocused = (afterMs: number) => act(async () => {
+    const click = Object.defineProperty(real(new MouseEvent('click', {bubbles: true, cancelable: true})), 'timeStamp', {value: performance.now() + afterMs})
+    document.activeElement!.dispatchEvent(click)
+  })
+  await tapFocused(0)
+  expect(done, 'the second half of a double tap was for the button').not.toHaveBeenCalled()
   const more = [...document.querySelectorAll<HTMLElement>('button.jump-to')].at(-1)!
   expect(more.textContent).toBe('4 more')
   await act(async () => more.click())
@@ -297,6 +303,11 @@ it('shows few of those that Enter leaves out, so that what it takes stays in sig
   await openOnMessage({layers} as unknown as Extensions)
   await type('hello theirs')
   expect(names(), 'one more takes as much room as the button for it').toEqual(['hello theirs 1', 'hello theirs 2', 'hello theirs 3'])
+  await type('hello gone')
+  await press('ArrowUp')
+  await act(async () => (document.activeElement as HTMLElement).click())
+  await tapFocused(1000)
+  expect(done.mock.calls.flat()).toEqual(['hello gone 3 one'])
 })
 
 it('does nothing of an extension that was switched off meanwhile', async () => {

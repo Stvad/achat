@@ -7,6 +7,7 @@ import {Picture, RoomPicture} from '@/app/Picture'
 import {readRoute, roomHref, screenHref} from '@/app/route'
 import {inOrder} from '@/app/actions'
 import {askTogether, goTo, isComposing, labelHere, showCombination, useReached, useShortcuts, type Bound, type KeyAction} from '@/app/shortcuts'
+import {isTooSoon, settle} from '@/app/settled'
 import type {ChatApi, Person, RoomSummary} from '@/chat/api'
 import {findActions} from './findActions'
 import {visitedIn} from './visited'
@@ -75,18 +76,22 @@ const FEW = 3
 const Few = ({offered, onPick, which = ''}: Entries & {which?: string}) => {
   /** The list, once all of it is wanted. */
   const [open, setOpen] = useState<Element | null>(null)
-  // On what took the place of the button.
-  useLayoutEffect(() => open?.children[FEW - 1].querySelector('button')!.focus(), [open])
+  useLayoutEffect(() => {
+    if (!open) return
+    // One of the rest takes the place of the button, and the second half of a double tap or of two Enters isn't for that.
+    settle(open)
+    open.children[FEW - 1].querySelector('button')!.focus()
+  }, [open])
   const shown = open || offered.length <= FEW ? offered.length : FEW - 1
   return (
-    <>
+    <ul onClickCapture={event => { if (isTooSoon(event.currentTarget, event)) event.stopPropagation() }}>
       <Actions offered={offered.slice(0, shown)} asks onPick={onPick} />
       {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => setOpen(currentTarget.closest('ul'))}>{offered.length - shown} more{which}</button></li>}
-    </>
+    </ul>
   )
 }
 /** What extensions add can call itself anything, so it doesn't stand among achat's own. */
-const FromExtensions = ({title, ...entries}: Entries & {title: string}) => entries.offered.length > 0 && <section aria-label={title}><h3>{title}</h3><ul>{entries.asks ? <Few {...entries} /> : <Actions {...entries} />}</ul></section>
+const FromExtensions = ({title, ...entries}: Entries & {title: string}) => entries.offered.length > 0 && <section aria-label={title}><h3>{title}</h3>{entries.asks ? <Few {...entries} /> : <ul><Actions {...entries} /></ul>}</section>
 
 /** Goes to a conversation, a person or a message by a few letters of it, or does something by a word of what it's called. */
 export const Jump = ({close}: {close: () => void}) => {
@@ -165,10 +170,8 @@ export const Jump = ({close}: {close: () => void}) => {
         </ul>
         <FromExtensions title="From your extensions" offered={mineUsual} onPick={pick} />
         {/* These come before what's still being looked for. Nothing that arrives later can move them under someone's finger. */}
-        <ul>
-          <Few key={query} offered={[...forGood, ...mineForGood]} which=" that can’t be undone" onPick={pick} />
-        </ul>
-        <FromExtensions key={query} title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
+        <Few key={`for good ${query}`} offered={[...forGood, ...mineForGood]} which=" that can’t be undone" onPick={pick} />
+        <FromExtensions key={`theirs ${query}`} title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
         <ul className="jump-later">
           {others.map(person => (
             <li key={person.id}><a className="jump-to" href={screenHref('join', person.id)}>
