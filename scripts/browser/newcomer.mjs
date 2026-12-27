@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
+import {fillSignIn, openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
 
 export const register = async (homeserver, user) => {
   const {user_id: id} = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
@@ -27,11 +27,7 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
   page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
   page.on('console', message => kept.logged.push(message.text()))
   await page.goto(app)
-  await page.getByLabel('Server').fill(gate.url)
-  await page.getByRole('button', {name: 'Continue'}).click()
-  await page.getByLabel('Username').fill(user)
-  await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', {name: 'Sign in'}).click()
+  await fillSignIn(page, gate.url, user)
   await page.locator('.shell').waitFor()
   return {page, kept, token: gate.token, close: () => own.close()}
 }

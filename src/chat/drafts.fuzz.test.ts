@@ -1,7 +1,7 @@
-import {IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
+import {emptyStorage, failNowAndThen, loadDrafts, turn} from './storage.testing'
 
 // Files that wait to be sent, on a device whose storage fails now and then, as Safari's does.
 
@@ -12,39 +12,16 @@ const step = fc.oneof(
   {weight: 3, arbitrary: fc.record({kind: fc.constant('wait' as const), turns: fc.nat(6)})},
 )
 
-const turn = () => new Promise(resolve => setImmediate(resolve))
-
-/** Undoes the writes that `fails` picks, each at most once: twice in a row is more than achat promises to survive. */
-const failNowAndThen = (fails: readonly boolean[]) => {
-  const failed = new Set<string>()
-  let writes = 0
-  for (const kind of ['put', 'delete'] as const) {
-    const write = IDBObjectStore.prototype[kind] as (...given: unknown[]) => IDBRequest
-    vi.spyOn(IDBObjectStore.prototype, kind).mockImplementation(function (this: IDBObjectStore, ...given: unknown[]) {
-      const request = write.apply(this, given)
-      const what = JSON.stringify([kind, given])
-      if (fails[writes++ % fails.length] && !failed.has(what)) {
-        failed.add(what)
-        this.transaction.abort()
-      }
-      return request
-    } as never)
-  }
-}
-
 fuzz('brings back exactly what was neither sent nor thrown away, whenever the storage fails', 100, fc.asyncProperty(
-  fc.array(step, {maxLength: 14}), fc.array(fc.boolean(), {minLength: 1, maxLength: 8}), async (steps, fails) => {
-    vi.resetModules() // the open database is kept there
-    vi.stubGlobal('indexedDB', new IDBFactory())
-    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-    localStorage.clear()
+  fc.array(step, {size: 'max', maxLength: 14}), fc.array(fc.boolean(), {minLength: 1, maxLength: 8}), async (steps, fails) => {
+    emptyStorage()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     failNowAndThen(fails)
     try {
-      const {createDrafts} = await import('./drafts')
+      const createDrafts = await loadDrafts()
       const {files} = createDrafts('@me:x')
       const kept: {id: number; place: string; pieces: string[]; dropped?: true}[] = []
-      const under: Promise<void>[] = []
+      const under: Promise<unknown>[] = []
       for (const each of steps) {
         if (each.kind === 'wait') for (let i = 0; i < each.turns; i++) await turn()
         else if (each.kind === 'keep') {
