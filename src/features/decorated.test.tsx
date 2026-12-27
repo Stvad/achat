@@ -25,7 +25,7 @@ import {unsentFeature} from './unsent'
 // Whoever changes an action changes it wherever it's reached. So nothing may hold on to the one from before.
 
 const ROOM = '!a:x'
-const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderName: 'B', sentAt: 1, body: 'hello', status: 'sent'} as Message
+const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderName: 'B', sentAt: 1, body: 'hello', status: 'sent', content: {}} as Message
 const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, preview: '', topic: ''} as unknown as RoomSummary
 const done = vi.fn<(what: string) => void>()
 const nobody = () => false
