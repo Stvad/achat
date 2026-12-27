@@ -181,6 +181,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
   await chooseFiles(page, files[0])
   await staging().waitFor()
+  await kept(1)
   await page.goto(`${app}/#/`)
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
