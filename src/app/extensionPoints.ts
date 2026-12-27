@@ -631,7 +631,8 @@ export interface NotificationLook {
  *  counts, it's silent if one says so, and otherwise the last one counts. */
 export interface NotificationLooks {
   id: string
-  /** Undefined if it couldn't say, which isn't the same as wanting nothing. */
+  /** Null, or no answer, if it wants nothing. If it can't say, let it fail: then what it said last goes on. That's what undefined means
+   *  to who asks, because the guard gives it for one that failed. */
   look(room: RoomSummary): NotificationLook | null | undefined
 }
 const [SEEN, LONGEST_SIGN, LONGEST_TITLE] = [/[^\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u, 40, 200]
