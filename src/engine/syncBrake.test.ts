@@ -278,6 +278,13 @@ it('still tells that the server answered when the engine gives up what it asks n
   expect(heard).toEqual([true])
 })
 
+it('says nothing about rooms when the server refuses to sync keys', async () => {
+  const heard: boolean[] = []
+  const fetch = brakeSyncs(async () => new Response('{}', {status: 504}), () => {}, answered => heard.push(answered))
+  await fetch('https://x/sync?pos=1&timeout=30000', {method: 'POST', body: JSON.stringify({conn_id: 'encryption'})})
+  expect(heard).toEqual([])
+})
+
 it('doesn’t call it stuck when the engine begins with the first rooms again because the sync for keys failed', async () => {
   const {told, server, sync, again} = setUp()
   for (let i = 0; i < 12; i++) {
