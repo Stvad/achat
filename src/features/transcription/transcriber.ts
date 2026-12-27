@@ -8,7 +8,8 @@ export interface SpeechModel {
 }
 
 export type Work =
-  | {phase: 'waiting' | 'working' | 'needs-download'}
+  /** `waiting` for another one, or `preparing` the model and the recording. */
+  | {phase: 'waiting' | 'preparing' | 'working' | 'needs-download'}
   | {phase: 'downloading'; fraction: number}
   | {phase: 'failed'; error: string}
 
@@ -26,25 +27,30 @@ export interface Transcriber {
   run(id: string, load: () => Promise<Blob>, options?: RunOptions): Promise<string | null>
   /** Gets the model onto this device without a recording. `of('model')` says how it's going. */
   download(): Promise<boolean>
+  /** Loads the model if it's on this device, because a recording will probably follow. */
+  getReady(): Promise<void>
   /** Frees the memory now, unless it's working. */
   rest(): void
   /** For good. What's still running ends as failed, and then this resolves. */
   stop(): Promise<void>
 }
 
-/** The model takes hundreds of megabytes of memory, which a phone may want back. */
-export const IDLE_MS = 60_000
+/** The model takes hundreds of megabytes of memory, which a phone may want back. But loading it
+ *  again takes much longer than transcribing, and people send several messages in a row. */
+export const IDLE_MS = 5 * 60_000
 /** 15 minutes, or 4 hours after a tap. A small file can hold hours of silence, so both count. */
 export const [AUTOMATIC_SECONDS, TAPPED_SECONDS] = [15 * 60, 4 * 60 * 60]
 export const AUTOMATIC_BYTES = 10_000_000
 export const TOO_LONG = 'This recording is too long.'
-const MODEL = 'model'
+const [MODEL, READY] = ['model', 'ready']
 
 /** One recording at a time, with a model that's loaded when needed. */
-export const createTranscriber = ({open, onLoaded}: {
+export const createTranscriber = ({open, onLoaded, inBackground = () => false}: {
   open: () => Promise<SpeechModel>
   /** Told when the model starts and stops taking up memory, to recognise a crash afterwards. */
   onLoaded: (loaded: boolean) => void
+  /** Then the model goes as soon as its work is done. */
+  inBackground?: () => boolean
 }): Transcriber => {
   const listeners = new Set<() => void>()
   const works = new Map<string, Work>()
@@ -66,37 +72,53 @@ export const createTranscriber = ({open, onLoaded}: {
     onLoaded(false)
   }
 
-  const useModel = async (id: string, mayDownload: boolean, act: (ready: SpeechModel) => Promise<string>): Promise<string | null> => {
-    const goOn = () => {
-      if (stopped) throw new Error('Signed out.')
+  const goOn = () => {
+    if (stopped) throw new Error('Signed out.')
+  }
+  /** After a failure the model's state can't be trusted. */
+  const orFree = async <Result>(work: () => Promise<Result>): Promise<Result> => {
+    try {
+      return await work()
+    } catch (error) {
+      free()
+      throw error
     }
+  }
+
+  const loadModel = (id: string, mayDownload: boolean) => orFree(async () => {
+    onLoaded(true)
+    model ??= await open()
+    goOn() // later, `free` ends whatever the model is doing
+    if (await model.prepare(mayDownload, fraction => set(id, {phase: 'downloading', fraction}))) return true
+    set(id, {phase: 'needs-download'})
+    return false
+  })
+
+  /** `sound` may fail without costing the model, or each message that can't be fetched would load it again. */
+  const useModel = async (id: string, mayDownload: boolean, sound?: Promise<Blob>, maxSeconds = 0): Promise<string | null> => {
     goOn()
     clearTimeout(idle)
+    set(id, {phase: 'preparing'})
     try {
-      onLoaded(true)
-      model ??= await open()
-      goOn() // later, `free` ends whatever the model is doing
-      if (!(await model.prepare(mayDownload, fraction => set(id, {phase: 'downloading', fraction})))) {
-        set(id, {phase: 'needs-download'})
-        return null
-      }
+      if (!(await loadModel(id, mayDownload))) return null
+      const recording = await sound
+      goOn()
       set(id, {phase: 'working'})
-      const result = await act(model)
+      const text = recording ? await orFree(() => model!.transcribe(recording, maxSeconds)) : ''
       set(id, null)
-      return result
-    } catch (error) {
-      free() // after a failure its state can't be trusted
-      throw error
+      return text.trim()
     } finally {
       clearTimeout(idle)
-      if (model) idle = setTimeout(free, IDLE_MS)
+      if (model) idle = setTimeout(free, inBackground() ? 0 : IDLE_MS)
     }
   }
 
   const start = (id: string, act: () => Promise<string | null>) => {
     const already = running.get(id)
     if (already) return already
-    set(id, {phase: 'waiting'})
+    // Behind the model alone, it's being prepared for this one.
+    const behindAnother = [...running.keys()].some(other => other !== READY)
+    set(id, {phase: behindAnother ? 'waiting' : 'preparing'})
     const result = line.then(act).catch((error: Error) => {
       console.warn('Transcribing failed', error)
       set(id, {phase: 'failed', error: error.message})
@@ -113,12 +135,17 @@ export const createTranscriber = ({open, onLoaded}: {
       return () => listeners.delete(listener)
     },
     of: id => works.get(id) ?? null,
-    run: (id, load, {mayDownload = false, automatic = false} = {}) => start(id, async () => {
-      const recording = await load()
-      if (automatic && recording.size > AUTOMATIC_BYTES) throw new Error(TOO_LONG)
-      return useModel(id, mayDownload, async ready => (await ready.transcribe(recording, automatic ? AUTOMATIC_SECONDS : TAPPED_SECONDS)).trim())
+    run: (id, load, {mayDownload = false, automatic = false} = {}) => start(id, () => {
+      goOn()
+      const sound = load().then(recording => {
+        if (automatic && recording.size > AUTOMATIC_BYTES) throw new Error(TOO_LONG)
+        return recording
+      })
+      sound.catch(() => {}) // it's told once the model is there
+      return useModel(id, mayDownload, sound, automatic ? AUTOMATIC_SECONDS : TAPPED_SECONDS)
     }),
-    download: async () => (await start(MODEL, () => useModel(MODEL, true, async () => ''))) !== null,
+    download: async () => (await start(MODEL, () => useModel(MODEL, true))) !== null,
+    getReady: async () => void (await start(READY, () => useModel(READY, false))),
     rest: () => {
       if (!running.size) free()
     },

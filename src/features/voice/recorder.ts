@@ -1,6 +1,7 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Message} from '@/chat/api'
 import {toBars} from './bars'
+import type {Microphone} from './microphone'
 import {webmToOgg} from './oggOpus'
 
 export interface Recorded {
@@ -124,12 +125,6 @@ const toFile = (webm: ArrayBuffer, roughlyMs: number): Pick<Recorded, 'file' | '
   }
 }
 
-/** Who has the microphone, for recorders that share it. */
-export interface Microphone {
-  /** Makes whoever asked for it last stop with it. */
-  free(): Promise<void> | null
-}
-
 interface Piece {
   sound: ArrayBuffer
   /** Measured since the piece before. */
@@ -164,6 +159,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     const taken = active
     active = null
     clearInterval(taken.timer)
+    microphone.onUse?.()
     return taken
   }
 
@@ -260,6 +256,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
         keepPieces(roomId, kept, started, levels)
         started.onEnded(() => active?.capture === started && void finish(roomId))
         set(roomId, {phase: 'recording', levels: []})
+        microphone.onUse?.()
       } catch (error) {
         if (of(roomId) === asking) set(roomId, {phase: 'none', error: explain(error)})
       }

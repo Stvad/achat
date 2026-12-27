@@ -8,6 +8,7 @@
 - It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone. achat offers this under the first voice message you send on a device, and doesn't ask again after an answer. Turning it on covers that message too.
 - Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
 - If you call Claude at the start of your own, and it's in the room, its name becomes a mention, which can start a session ([asking Claude](../asking-claude.md#voice-messages)). Only the mention changes: the rest stays as it was heard.
+- With this on, the model is loaded as soon as you start recording, because loading takes much longer than transcribing. That also holds the memory for recordings that are never sent.
 - The first time asks before downloading the model, 405 MB. It can be removed again.
 
 **Why the sender adds the text:** it's their own voice, so nobody else's consent is needed, it's done once, and everyone gets it, on Element too.
@@ -34,7 +35,7 @@ A company's service was the other option. The accurate ones cost $0.20 to $0.27 
 
 ## What must not go wrong
 
-- **Crashes.** The model needs hundreds of megabytes beside our own engine, and a phone may end the app for it. So achat leaves a note on the device while the model is in memory (`device.ts`). If the note is still there at the next start, it stops transcribing by itself. The model is unloaded after a minute without work, or when achat goes to the background.
+- **Crashes.** The model needs hundreds of megabytes beside our own engine, and a phone may end the app for it. So achat leaves a note on the device while the model is in memory (`device.ts`). If the note is still there at the next start, it stops transcribing by itself. The model is unloaded after five minutes without work, or when achat goes to the background.
 - **Keys.** A browser short of space clears a site's data as a whole, encryption keys included. If the browser hasn't promised to keep achat's data, the question before the download says so.
 - **Huge recordings.** The package decodes a whole file to disk before anyone knows its length, 115 MB for each hour, and a third of a megabyte can hold an hour of silence. So `parakeet.ts` watches the space used and stops at 15 minutes of sound for what happens by itself, and 4 hours after a tap, plus 100 MB to spare.
 - **What's left behind.** Transcripts are in a database named `achat-…`, so signing out erases it. They also go after 90 days, because achat doesn't hear when a message is deleted. If the app ends while it transcribes, decoded sound stays in the browser's private storage. achat removes that the next time it loads the model, and at sign-out. The model itself stays after signing out.

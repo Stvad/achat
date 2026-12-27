@@ -61,6 +61,43 @@ it('does one at a time, and the same one only once', async () => {
   expect(await second).toBe('two')
 })
 
+it('loads the model ahead of a recording, and says that it’s getting ready until it’s there', async () => {
+  const transcriber = create()
+  const ahead = transcriber.getReady()
+  const text = transcriber.run('a', load)
+  expect(transcriber.of('a')).toEqual({phase: 'preparing'})
+  await ahead
+  expect(models[0].prepare).toHaveBeenCalledWith(false, expect.anything())
+  expect(models[0].transcribe).not.toHaveBeenCalled()
+  expect(await text).toBe('Hello there.')
+  expect(models).toHaveLength(1)
+})
+
+it('fetches the recording while the model loads', async () => {
+  const fetched = vi.fn(load)
+  const transcriber = createTranscriber({open: () => new Promise(() => {}), onLoaded})
+  void transcriber.run('a', fetched)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(onLoaded).toHaveBeenLastCalledWith(true)
+  expect(fetched).toHaveBeenCalledOnce()
+})
+
+it('keeps the model when a recording can’t be fetched', async () => {
+  const transcriber = create()
+  expect(await transcriber.run('a', () => Promise.reject(new Error('No connection.')))).toBeNull()
+  expect(transcriber.of('a')).toEqual({phase: 'failed', error: 'No connection.'})
+  await transcriber.run('b', load)
+  expect(models).toHaveLength(1)
+})
+
+it('frees the memory right after its work in the background', async () => {
+  const transcriber = createTranscriber({open: async () => (models.push(fakeModel()), models.at(-1)!), onLoaded, inBackground: () => true})
+  await transcriber.getReady()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models[0].dispose).toHaveBeenCalledOnce()
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
+})
+
 it('says what went wrong, starts afresh the next time, and goes on with the others', async () => {
   const transcriber = create()
   await transcriber.run('a', load)

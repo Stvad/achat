@@ -2,7 +2,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {mayInterrupt} from '@/app/stayOpen'
 import type {OutgoingAttachment} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
-import {captureMicrophone, createRecorder, type Capture, type Microphone} from './recorder'
+import type {Microphone} from './microphone'
+import {captureMicrophone, createRecorder, type Capture} from './recorder'
 import {chrome} from './recordings.testing'
 
 const setUp = ({send = async () => {}, capture, device = createDevice(), shared}: {shared?: Microphone; send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
@@ -28,6 +29,20 @@ it('records, keeps it to listen to, then sends it as a voice message', async () 
   expect([roomId, file.type, voice?.waveform]).toEqual(['!a', 'audio/ogg', [1, 1, 1]])
   expect(voice!.durationMs).toBeGreaterThan(0)
   expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('tells when the microphone starts and stops being used, and not when it’s refused', async () => {
+  const onUse = vi.fn()
+  const {recorder} = setUp({shared: {free: () => null, onUse}})
+  await recorder.start('!a')
+  expect(onUse).toHaveBeenCalledTimes(1)
+  await recorder.finish('!a')
+  expect(onUse).toHaveBeenCalledTimes(2)
+  await recorder.send('!a')
+  expect(onUse).toHaveBeenCalledTimes(2)
+  const refused = setUp({shared: {free: () => null, onUse}, capture: () => Promise.reject(new Error('no'))})
+  await refused.recorder.start('!a')
+  expect(onUse).toHaveBeenCalledTimes(2)
 })
 
 it('sends straight from recording', async () => {
