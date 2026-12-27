@@ -92,13 +92,14 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 ### What happens in a conversation
 
-Who joined, left, was removed or banned, a new name, and encryption being turned on are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never unread, and never the last message. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
+Who joined, left, was removed or banned, a new name, encryption being turned on, and calls from other apps are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never the first unread message, and never the last one. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
 
 - **What it says** comes from `happeningWordsFacet`, as data: achat's words, and apart from them what others chose (`theirs`). Without words for a kind, it isn't shown. Those for joining and for encryption are `fixed`, because they're about who can read along. Of many in a row, the older ones wait behind a button, but never these.
 - **Names** could be made to read like one of achat's warnings. So all that others chose is in quotes, which the shell puts there, on a single line, cut short, and in a stronger colour than achat's words. The colour is for signs that look like a quote and that nobody thought of. Where two people could be mixed up, the name has the Matrix id. So has that of everybody who's gone, because the event is all that still says it (`src/chat/happenings.ts`).
 - **Left out:** how a conversation was set up, until somebody else is there or something is written. People's new names and pictures, invitations and the topic, which would mostly be noise.
 - **Deleted:** everybody can delete the event that says they joined. What's left is that something changed about them, and the line says so.
 - They come from the server, which can keep one back or make one up, as with the list of people.
+- **Calls:** achat can't take any, and says so. The engine lists those between two people (`m.call.invite`) but no notice of Element Call, whatever it's asked for, so `src/chat/calls.ts` looks these up in what's on the device and puts them in by their time. One that wasn't encrypted looks no different, so the server can make one up in an encrypted chat too. Only the engine's count for the list of rooms takes a call between two people for something unread, until somebody looks.
 
 ### Actions
 
@@ -235,7 +236,7 @@ Reading a room tells the server that you've read everything up to there, threads
 ## Notifications
 
 1. The app subscribes to Web Push and registers a pusher on the homeserver (`src/features/messagePush.ts`). The subscription travels in the pusher's own `data`.
-2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service.
+2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service. What doesn't fit in a push goes without its content, and then the notification says only that something new came. That can be an encrypted video call between two people, whose invitation is long.
 3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to five messages before it, as long as they fit in about ten lines. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
 
 A phone shows a notification's text as it is, without bold names, so where a line begins says who wrote it (`public/sw/words.js`): a name stands at the margin, once for several messages in a row, and everything else that people wrote is indented. Each line of a quotation begins with a quotation mark. Line breaks stay, and the marks of Markdown go.
