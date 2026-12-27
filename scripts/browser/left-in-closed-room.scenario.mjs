@@ -48,9 +48,9 @@ export const run = async ({page, context, app, gate, alice, bob, roomId, signIn,
   await alice.joinRoom(next) // on another device
   await context.setOffline(false)
   await until('Bob to have what nobody looks for any more', () => says(roomId, 'bring the cake'))
-  await row(/Secret plans.*Sent too late: You: bring the cake/s).waitFor()
+  await row(/Secret plans.*You wrote here after it was closed/s).waitFor()
   await shot('too-late-list')
-  await row(/Sent too late/).click()
+  await row(/You wrote here/).click()
   await told.getByText('“see you at eight” was sent after this chat was closed, so maybe nobody reads it. So was one more.').waitFor()
   await pictures('too-late')
   await told.getByRole('button', {name: 'Keep as a draft'}).click()
@@ -58,6 +58,11 @@ export const run = async ({page, context, app, gate, alice, bob, roomId, signIn,
   await told.getByText('“bring the cake” was sent').waitFor()
   await told.getByRole('button', {name: 'Leave it'}).click()
   await told.waitFor({state: 'detached'})
+  // To the engine, a change is the latest message, and it's from after the closing.
+  const cake = bob.getRoom(roomId).getLiveTimeline().getEvents().find(event => event.getContent().body === 'bring the cake')
+  const [msgtype, body] = ['m.text', 'bring the big cake']
+  await alice.sendEvent(roomId, 'm.room.message', {msgtype, body: `* ${body}`, 'm.new_content': {msgtype, body}, 'm.relates_to': {rel_type: 'm.replace', event_id: cake.getId()}})
+  await inConversation(page, body).waitFor()
   await notice.getByRole('button', {name: 'Open'}).click()
   await messageBox.waitFor()
   assert.equal(await messageBox.inputValue(), 'see you at eight')

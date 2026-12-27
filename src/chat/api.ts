@@ -53,7 +53,7 @@ export interface RoomSummary {
   replaced: boolean
   /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
   leftBehind: boolean
-  /** The last thing said there is yours, and it only got there once it was closed (`ChatApi.replaced.tooLate`). */
+  /** Something you wrote only got there once it was closed (`ChatApi.replaced.tooLate`). */
   sentTooLate: boolean
 }
 

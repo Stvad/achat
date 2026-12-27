@@ -26,11 +26,14 @@ export const takeBack = (chat: ChatApi, roomId: string, composers: Composers = c
  *  there's no text box to take them back. */
 export const takeAllBack = (chat: ChatApi): () => void => {
   let ended = false
-  for (const place of chat.drafts.saved(CAPTION).keys()) {
+  const places = [...chat.drafts.saved(CAPTION).keys()]
+  const staging = stagingOf(chat)
+  if (places.length) void staging.loaded.then(() => places.filter(place => !staging.of(place).items.length).forEach(async place => {
     const [roomId, threadId] = place.split(' ') // a thread's has a second part
     const [where, composers] = threadId ? [chat.threads.in(roomId, threadId), composersOf(chat).in(threadId)] : [chat, composersOf(chat)]
-    void stagingOf(where).loaded.then(() => ended || takeBack(where, roomId, composers))
-  }
+    await stagingOf(where).loaded
+    if (!ended) takeBack(where, roomId, composers)
+  }))
   return () => { ended = true }
 }
 

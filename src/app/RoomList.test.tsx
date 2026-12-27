@@ -94,7 +94,7 @@ describe('under a room’s name', () => {
   it('says that something was sent only once the chat was closed', async () => {
     const closed = {...cellar, replaced: true}
     const {previews, end} = await show([{...closed, preview: 'You: see you', sentTooLate: true}, {...closed, id: '!other:x'}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
-    expect(previews()).toEqual(['Sent too late: You: see you', 'This chat is closed'])
+    expect(previews()).toEqual(['You wrote here after it was closed', 'This chat is closed'])
     await end()
   })
 

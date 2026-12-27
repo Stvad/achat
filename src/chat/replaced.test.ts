@@ -13,14 +13,11 @@ interface Fake {
   kind?: string
   /** When this person said the last thing there. */
   said?: number
-  words?: string
-  /** It still waits. */
-  sending?: boolean
 }
-const view = (id: string, {state = 'joined', closed, kind = 'text', said, words = 'see you at eight', sending = false}: Fake) => ({
+const view = (id: string, {state = 'joined', closed, kind = 'text', said}: Fake) => ({
   room_id: id, display_name: id, display_avatar_url: null, state, room_kind: kind, is_direct: false, direct_targets: [], tags: [], encrypted: true, is_tombstoned: closed !== undefined,
   counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, unread: 0,
-  latest_event: said === undefined ? null : {own: true, sending, kind: 'text', body: words, timestamp: said, event_id: '$late', sender: '@me:x', sender_label: null, emotes: []},
+  latest_event: said === undefined ? null : {own: true, sending: false, kind: 'text', body: 'see you at eight', timestamp: said, event_id: '$late', sender: '@me:x', sender_label: null, emotes: []},
 })
 
 const start = async (first: Record<string, Fake>, more: Record<string, unknown> = {}) => {
@@ -28,7 +25,7 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
   const [send, react] = [vi.fn(async () => null), vi.fn(async () => null)]
   const {engine, emit} = fakeEngine({
     account: {data: async () => null, setReadReceipts: async () => null},
-    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null},
+    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null, events: async () => []},
     room_state: {
       accountData: async () => null,
       eventsRaw: async ({room_id}: {room_id: string}) => (rooms[room_id].closed === undefined ? [] : [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', content: rooms[room_id].closed}]),
@@ -190,10 +187,12 @@ describe('what this person wrote that got there only once the room was closed', 
   const HOUR = 3_600_000
   const closedAt = Date.now() - 2 * HOUR
   const mine = (id: string, timestamp: number, over: object = {}) => item(id, {is_own: true, sender: '@me:x', timestamp, ...over})
-  const open = async (items: object[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, words = undefined as string | undefined, sending = false} = {}) => {
+  /** The same, as the server sent it. */
+  const stored = ({event_id, sender, timestamp}: ReturnType<typeof item>): object => ({event_id, sender, origin_server_ts: timestamp, content: {msgtype: 'm.text'}})
+  const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored)} = {}) => {
     const setAccountData = vi.fn(async () => null)
-    const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said, words, sending}}, {
-      timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null},
+    const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said}}, {
+      timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: async () => events.toReversed()},
       room_state: {
         eventsRaw: async () => [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', origin_server_ts: closed, content: goesOnIn(NEW)}],
         event: async () => ({}), accountData: async () => dealtWith, setAccountData,
@@ -207,7 +206,7 @@ describe('what this person wrote that got there only once the room was closed', 
   it('is told of, but not what came before, what others wrote, or what hasn’t been sent', async () => {
     const {chat, late, isTold} = await open([
       mine('before', closedAt - 1), item('theirs', {timestamp: closedAt + 1}), mine('late', closedAt + 2), mine('later', closedAt + 3),
-      mine('waits', closedAt + 4, {event_id: null, send_state: {status: 'sending'}}),
+      mine('waits', closedAt + 4, {event_id: null, send_state: {status: 'sending'}}), mine('on its way back', closedAt + 5, {send_state: {status: 'sent'}}),
     ])
     expect([late(), isTold()]).toEqual([['late', 'later'], true])
     chat.dispose()
@@ -236,10 +235,16 @@ describe('what this person wrote that got there only once the room was closed', 
     chat.dispose()
   })
 
-  it.each([['joined', {words: ''}], ['wrote something that still waits', {sending: true}]])('isn’t when somebody only %s', async (_, last) => {
-    const {chat, isTold} = await open([], last)
-    expect(isTold()).toBe(false)
-    chat.dispose()
+  it('isn’t when somebody only joined, changed what they wrote before, or somebody else wrote', async () => {
+    const early = mine('early', closedAt - 1)
+    const change = {...stored(early), event_id: '$change', origin_server_ts: closedAt + 1, content: {msgtype: 'm.text', 'm.relates_to': {rel_type: 'm.replace', event_id: '$early'}}}
+    const joined = {event_id: '$joined', sender: '@me:x', origin_server_ts: closedAt + 1, content: {membership: 'join'}}
+    const theirs = stored(item('theirs', {timestamp: closedAt + 1}))
+    for (const last of [change, joined, theirs]) {
+      const {chat, late, isTold} = await open([early], {events: [stored(early), last]})
+      expect([late(), isTold()]).toEqual([[], false])
+      chat.dispose()
+    }
   })
 
   it('isn’t told of after a week, such as a goodbye in a room that was closed long ago', async () => {

@@ -201,7 +201,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const {checkBeforeSending, ...identities} = createIdentities(unguarded)
   const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
     ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
-      const own = item.is_own && readerOf(roomId).own(item)
+      // With a `send_state`, it hasn't come back from the server, and its time is this device's.
+      const own = item.is_own && !item.send_state && readerOf(roomId).own(item)
       return own ? [alone(own)] : []
     }),
     changed: roomsChanged,

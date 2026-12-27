@@ -2,6 +2,7 @@ import type {RoomListItemView} from '@/engine/generated/protocol'
 import {PERSON_ID, ROOM_ID} from './address'
 import type {ChatApi, Message, Person, Replacement, RoomSummary} from './api'
 import {isClosed, remembered, type ChatCore} from './core'
+import {readRaw} from './lastSaid'
 import {inTime, toPerson} from './people'
 
 const LOOK_UP_MS = 4000
@@ -17,6 +18,8 @@ interface Closing {
   by: Person
   /** Null if it doesn't say. */
   at: number | null
+  /** When this person last said something there. The engine's latest message doesn't tell: it can be an edit, or that they joined. */
+  lastSaidAt: number
   /** What this person wrote after that has been answered up to here, on any device. */
   settledTo: number
 }
@@ -24,6 +27,8 @@ const SETTLED = 'dev.achat.closed_room'
 /** What was sent too late is told of for this long, or everybody's goodbyes in rooms that were closed long ago would be. */
 const TELL_MS = 7 * 24 * 3_600_000
 const numberIn = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+/** Of the stored messages. */
+const NEARBY = 50
 const TRIES = 3
 const AGAIN_MS = 1000
 /** What's in the engine's memory about a room: null if there's nothing, undefined while that isn't known. It's read again once
@@ -57,7 +62,7 @@ const lookedUp = <Answer,>(look: (roomId: string, before: Answer | null | undefi
 
 /** `changed` is called when the summaries of rooms may be different, too. */
 export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn, changed}: {
-  /** What this person wrote, of what's loaded in a room. */
+  /** What this person wrote and the server has, of what's loaded in a room. */
   ownIn: (roomId: string) => readonly Message[]
   changed: () => void
 }): ChatApi['replaced'] & {
@@ -74,10 +79,12 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
     const servers = address ? await rpc.rooms.upgradeServers({room_id: roomId}).catch(() => []) : []
     const next = address && address !== roomId ? {address, via: [...new Set([server, ...servers])]} : null
     const member = await inTime(rpc.members.member({room_id: roomId, user_id: by}), null, LOOK_UP_MS)
+    const messages = (await rpc.timeline.events({room_id: roomId, event_type: 'm.room.message', limit: NEARBY}).catch(() => [])).map(event => readRaw(event, userId))
     const settled = fields(await rpc.room_state.accountData({room_id: roomId, event_type: SETTLED}).catch(() => null))
     return {
       next, by: !member && before?.by.id === by ? before.by : toPerson(member ?? {user_id: by}, userId),
-      at: numberIn(closing.origin_server_ts), settledTo: numberIn(settled.settled_to) ?? before?.settledTo ?? 0,
+      at: numberIn(closing.origin_server_ts), lastSaidAt: messages.find(({sender, isSaid}) => isSaid && sender === userId)?.at ?? 0,
+      settledTo: numberIn(settled.settled_to) ?? before?.settledTo ?? 0,
     }
   }, changed)
   const beforeOf = lookedUp<string>(async roomId => {
@@ -103,26 +110,20 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
     while (last?.is_tombstoned && last !== room) last = confirmedNext(last)
     return !!last && last !== room
   }
-  const summaryWith = remembered((summary: RoomSummary) => {
-    const known = new Map<string, RoomSummary>()
-    return (leftBehind: boolean, sentTooLate: boolean) => {
-      const key = `${leftBehind} ${sentTooLate}`
-      if (!known.has(key)) known.set(key, {...summary, leftBehind, sentTooLate})
-      return known.get(key)!
-    }
-  })
+  const leftBehind = remembered((summary: RoomSummary): RoomSummary => ({...summary, leftBehind: true}))
+  const withTooLate = remembered((summary: RoomSummary): RoomSummary => ({...summary, sentTooLate: true}))
   /** What was settled here, because the server's word of that takes a moment. */
   const settledHere = new Map<string, number>()
+  const closingNow = (room: RoomListItemView) => (room.is_tombstoned ? closingOf(room) : null)
   const isTooLate = (room: RoomListItemView, sentAt: number): boolean => {
-    const closing = room.is_tombstoned ? closingOf(room) : null
-    if (!closing || closing.at === null) return false
-    return sentAt > Math.max(closing.at, closing.settledTo, settledHere.get(room.room_id) ?? 0, Date.now() - TELL_MS)
+    const {at, settledTo} = closingNow(room) ?? {at: null, settledTo: 0}
+    return at !== null && sentAt > Math.max(at, settledTo, settledHere.get(room.room_id) ?? 0, Date.now() - TELL_MS)
   }
 
   return {
     by: roomId => {
       const room = joined(roomId)
-      const closing = room?.is_tombstoned ? closingOf(room) : null
+      const closing = room && closingNow(room)
       if (!room || !closing) return null
       const next = nextOf(room)
       return {next: closing.next, by: closing.by, joined: !!next, confirmed: next ? confirms(next, room) : false}
@@ -132,16 +133,13 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
       if (isClosed({rooms}, roomId)) throw new Error('This chat is closed, so nothing was sent.')
     },
     addTo: (room, summary) => {
-      const last = room.latest_event
-      // To the engine, joining is a message of yours without words.
-      const isSaid = !!last?.own && !last.sending && (last.kind !== 'text' || last.body !== '')
-      const sentTooLate = isSaid && isTooLate(room, last.timestamp ?? 0)
-      const leftBehind = isLeftBehind(room)
-      return leftBehind || sentTooLate ? summaryWith(summary)(leftBehind, sentTooLate) : summary
+      const isLate = isTooLate(room, closingNow(room)?.lastSaidAt ?? 0)
+      const known = isLate ? withTooLate(summary) : summary
+      return isLeftBehind(room) ? leftBehind(known) : known
     },
     tooLate: roomId => {
       const room = joined(roomId)
-      return room?.is_tombstoned ? ownIn(roomId).filter(({status, sentAt}) => status === 'sent' && isTooLate(room, sentAt)) : []
+      return room?.is_tombstoned ? ownIn(roomId).filter(({sentAt}) => isTooLate(room, sentAt)) : []
     },
     settle: ({roomId, sentAt}) => {
       settledHere.set(roomId, Math.max(sentAt, settledHere.get(roomId) ?? 0))

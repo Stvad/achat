@@ -193,6 +193,7 @@ it('keeps a file that a closed room refused with those that wait, and lets go of
   expect(page.querySelector('button:disabled')?.textContent, 'also for who left the room and comes back').toBe('Keep as a draft')
   await act(async () => onDevice())
   expect(chat.outbox.drop).toHaveBeenCalledExactlyOnceWith(failed)
+  expect(page.querySelector('button:disabled'), 'if it’s still there').toBeNull()
 })
 
 it('says so when a refused file can’t be read any more, and doesn’t let go of it', async () => {
@@ -210,12 +211,14 @@ describe('what was sent after a room was closed', () => {
   }
 
   it('is told of, one after the other, and can be left there', async () => {
-    const [first, second] = [message('see you at eight', 'sent'), message('bring cake', 'sent')]
-    const {replaced, open} = late([first, second, photo('sent')])
+    const [first, second, last] = [message('see you at eight', 'sent'), message('bring cake', 'sent'), photo('sent')]
+    const {replaced, open} = late([first, second, last])
     await open()
     expect(words()).toBe('“see you at eight” was sent after this chat was closed, so maybe nobody reads it. So were 2 more.')
     await press('Leave it')
     expect(replaced.settle).toHaveBeenCalledExactlyOnceWith(first)
+    await press('Leave all')
+    expect(replaced.settle).toHaveBeenLastCalledWith(last)
   })
 
   it('can go along as a draft, a file too, and isn’t told of again', async () => {
@@ -230,6 +233,20 @@ describe('what was sent after a room was closed', () => {
     await press('Keep as a draft')
     expect(stagedIn(second)).toEqual(LAKE)
     expect(other.replaced.settle).toHaveBeenCalledOnce()
+  })
+
+  it.each(['fits', 'doesn’t fit'])('isn’t settled before a file is on the device, however often somebody taps (it %s)', async then => {
+    const one = late([photo('sent', {id: then, transactionId: null})])
+    let onDevice = () => {}
+    const chat = await show([], {}, null, {isClosed: true, replaced: one.replaced, files: {keep: () => new Promise<boolean>(resolve => { onDevice = () => resolve(then === 'fits') })}})
+    await press('Keep as a draft')
+    await press('Keep as a draft')
+    expect(stagedIn(chat)).toEqual(LAKE)
+    expect(one.replaced.settle).not.toHaveBeenCalled()
+    await act(async () => onDevice())
+    expect(one.replaced.settle).toHaveBeenCalledTimes(then === 'fits' ? 1 : 0)
+    stagingOf(chat).clear('!r') // sent or taken out
+    await act(async () => void await vi.waitFor(() => expect(one.replaced.settle).toHaveBeenCalledOnce()))
   })
 
   it('has nothing to say where nothing was', async () => {

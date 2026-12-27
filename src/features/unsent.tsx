@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useState, useSyncExternalStore} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
 import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
@@ -15,38 +15,58 @@ const shortened = (body: string) => {
   return letters.length > MOST_LETTERS ? `${letters.slice(0, MOST_LETTERS).join('').trimEnd()}…` : letters.join('')
 }
 
-/** Those whose file is on its way back to the drafts, by what they were called before they were sent. */
-const beingKept = new Set<string | null>()
+/** Those on their way to the drafts. They stay so for whoever leaves the room and comes back meanwhile. */
+const beingKept = new Set<string>()
+const keptListeners = new Set<() => void>()
+const listenToKept = (listener: () => void) => {
+  keptListeners.add(listener)
+  return () => void keptListeners.delete(listener)
+}
+const setBeingKept = (id: string, is: boolean) => {
+  if (is) beingKept.add(id)
+  else beingKept.delete(id)
+  keptListeners.forEach(tell => tell())
+}
+/** Puts a message with the drafts, and only then lets go of it here, or it could be on neither side. For a file that can't be kept
+ *  on the device, that's when it's sent or taken out. */
+const useKeeping = (message: Message, letGo: () => void | Promise<void>) => {
+  const [chat, composers] = [useChat(), useComposers()]
+  const id = message.transactionId ?? message.id
+  const isBeingKept = useSyncExternalStore(listenToKept, () => beingKept.has(id))
+  const keep = async () => {
+    setBeingKept(id, true)
+    try {
+      await (await keepAsDraft(chat, composers, message)).kept
+      await letGo()
+    } finally {
+      setBeingKept(id, false)
+    }
+  }
+  return {isBeingKept, keep}
+}
+const useRun = () => {
+  const [error, setError] = useState('')
+  const run = (act: () => Promise<void>) => {
+    setError('')
+    act().catch((e: Error) => setError(e.message))
+  }
+  return {error, run}
+}
 
 const NotSent = ({message, more, roomId}: {message: Message; more: number; roomId: string}) => {
-  const chat = useChat()
-  const {outbox, threads: {here}} = chat
+  const {outbox, threads: {here}} = useChat()
   const at = usePlaceOf(message)
   const [retry, drop] = [useAction('message', 'retry', at), useAction('message', 'drop', at)]
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
-  const [error, setError] = useState('')
-  const {body, threadId, eventId, transactionId, notSentBecause: why} = message
+  const {error, run} = useRun()
+  const {body, threadId, eventId, notSentBecause: why} = message
   const whole = useWholeChat()
   const jump = useJump()
   /** A change to a message that has been sent. */
   const refused = outbox.refusedText(message)
   /** In a room that was closed meanwhile it can't be sent again, but it can go along to the new one. */
   const canKeep = useChatData(chat => chat.room(roomId)?.replaced === true, [roomId]) && canKeepAsDraft(message) && !refused
-  const composers = useComposers()
-  const [isBeingKept, setIsBeingKept] = useState(beingKept.has(transactionId))
-  /** First kept there and then dropped here, or it could be on neither side. For a file that's too large to keep, that's when it's
-   *  sent or taken out. */
-  const keep = async () => {
-    beingKept.add(transactionId)
-    setIsBeingKept(true)
-    try {
-      await (await keepAsDraft(chat, composers, message)).kept
-      await outbox.drop(message)
-    } finally {
-      beingKept.delete(transactionId)
-      setIsBeingKept(false)
-    }
-  }
+  const {isBeingKept, keep} = useKeeping(message, () => outbox.drop(message))
   const goOn = () => {
     const itsOwn = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
     // Its own text is none, so the words count as typed, and starting something else keeps them.
@@ -55,10 +75,6 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
     refused!.mentions?.forEach(mention => itsOwn.mention(roomId, mention))
     run(() => outbox.drop(message))
     if (threadId !== here) void jump(roomId, eventId!)
-  }
-  const run = (act: () => Promise<void>) => {
-    setError('')
-    act().catch((e: Error) => setError(e.message))
   }
   return (
     <aside className="unsent">
@@ -78,31 +94,31 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
 }
 
 /** It isn't lost, but nobody would know that they have to look there. */
-const SentTooLate = ({roomId}: {roomId: string}) => {
-  const [chat, composers] = [useChat(), useComposers()]
-  const {replaced} = chat
-  const [first, ...others] = useChatData(({replaced}) => replaced.tooLate(roomId), [roomId])
-  const [error, setError] = useState('')
-  if (!first) return null
-  const keep = () => {
-    setError('')
-    keepAsDraft(chat, composers, first).then(() => replaced.settle(first), (e: Error) => setError(e.message))
-  }
+const SentTooLate = ({message, others}: {message: Message; others: readonly Message[]}) => {
+  const more = others.length
+  const {replaced} = useChat()
+  const {error, run} = useRun()
+  const {isBeingKept, keep} = useKeeping(message, () => replaced.settle(message))
   return (
     <aside className="unsent">
-      <p role="status">“{shortened(first.body)}” was sent after this chat was closed, so maybe nobody reads it.{others.length > 0 && ` So ${others.length > 1 ? `were ${others.length}` : 'was one'} more.`}</p>
-      {canKeepAsDraft(first) && <button className="chip" onClick={keep}>Keep as a draft</button>}
-      <button className="chip" onClick={() => replaced.settle(first)}>Leave it</button>
+      <p role="status">“{shortened(message.body)}” was sent after this chat was closed, so maybe nobody reads it.{more > 0 && ` So ${more > 1 ? `were ${more}` : 'was one'} more.`}</p>
+      {canKeepAsDraft(message) && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
+      <button className="chip" onClick={() => replaced.settle(message)}>Leave it</button>
+      {more > 0 && <button className="chip" onClick={() => replaced.settle(others.at(-1)!)}>Leave all</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
+}
+const FirstSentTooLate = ({roomId}: {roomId: string}) => {
+  const [first, ...others] = useChatData(({replaced}) => replaced.tooLate(roomId), [roomId])
+  return first && <SentTooLate key={first.id} message={first} others={others} />
 }
 
 const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(message) ? 'Give up on this change? The message stays as it was.' : 'Give up on this message? It’s gone then.'
 
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
-  roomStatusFacet.of({id: 'sent-too-late', Component: SentTooLate}),
+  roomStatusFacet.of({id: 'sent-too-late', Component: FirstSentTooLate}),
   actionsFacet.of({
     about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
     run: ({message, chat}) => chat.outbox.retry(message),
