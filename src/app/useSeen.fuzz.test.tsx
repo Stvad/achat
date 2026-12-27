@@ -79,7 +79,7 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
         return () => listeners.delete(listener)
       },
       version: () => version, live: () => true, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: false}),
-      history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`},
+      history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
       reading: {
         missed: () => null,
         position: () => {
@@ -111,7 +111,7 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
           read = Math.max(read, last)
         },
       },
-      threads: {here: null, of: async () => null},
+      around: {here: null}, threads: {here: null, of: async () => null},
       happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
     } as unknown as ChatApi
 
