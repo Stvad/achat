@@ -74,6 +74,12 @@ describe('what reaches the session', () => {
     expect(found[0], 'the oldest first').toContain('here 0')
   })
 
+  it('begins with the oldest, in whichever order GitHub gives them', async () => {
+    world.comments = [finding(2), finding(1)].map((one, i) => ({...one, path: ['later', 'earlier'][i]}))
+    await world.finishChecks('success')
+    expect((await news())[0].refers_to.map(words => /(later|earlier), line/.exec(words)?.[1])).toEqual(['earlier', 'later'])
+  })
+
   it('is also what was found in an earlier commit, because the session may have pushed something else since', async () => {
     world.comments = [finding(1)]
     await push('bbb')
@@ -235,9 +241,9 @@ describe('approving', () => {
     expect(asked().at(-1)!.body).not.toContain('another request')
   })
 
-  it('says so if the reviewer wrote more than I read', async () => {
+  it.each([['in many reviews', {}], ['in one', {pull_request_review_id: 1}]])('says so if the reviewer wrote more than I read, %s', async (_, more) => {
     await enter({ownerSkipsApproval: true})
-    world.comments = Array.from({length: 101}, (_, i) => finding(i, {priority: 2}))
+    world.comments = Array.from({length: 101}, (_unused, i) => ({...finding(i, {priority: 2}), ...more}))
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     expect(asked()[0].body).toContain('wrote more on GitHub than I read')

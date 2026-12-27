@@ -93,7 +93,7 @@ const REVIEWER = {id: 199175422, login: 'chatgpt-codex-connector[bot]'}
 const REVIEWS = `query ($owner: String!, $name: String!, $number: Int!, $author: String!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(first: 100, author: $author) {
     pageInfo { hasNextPage }
-    nodes { author { __typename ... on Bot { databaseId } } comments(first: 100) {
+    nodes { author { ... on Bot { databaseId } } comments(first: 100) {
       pageInfo { hasNextPage }
       nodes { databaseId body path line originalLine originalCommit { oid } replyTo { databaseId } }
     } }
@@ -265,7 +265,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         if (comment.replyTo || !Number.isSafeInteger(comment.databaseId)) return []
         const id = comment.databaseId as number
         const body = text(comment.body)
-        const isTheirs = by.__typename === 'Bot' && by.databaseId === REVIEWER.id
+        const isTheirs = by.databaseId === REVIEWER.id
         if (!isTheirs || !KNOWN.test(body)) console.error(`The reviewer may have changed, and then its findings go unnoticed: look at how #${number} was reviewed, comment ${id}`)
         const [start, title] = (isTheirs && IMPORTANT.exec(body)) || []
         if (!start) return []

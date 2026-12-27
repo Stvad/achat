@@ -338,7 +338,7 @@ const run = async () => {
   // That session opens a pull request, and the reviewer and a stranger comment on it.
   github.number = 11
   Object.assign(github.pull, {number: 11, state: 'open', merged_at: null, created_at: ago(2), title: 'Make it blue', head: {...github.pull.head, ref: `claude/ask-${fires[4].brief.request_id}`, sha: 'fff'}})
-  const reviewBy = (databaseId, title) => ({login: 'chatgpt-codex-connector[bot]', author: {__typename: 'Bot', databaseId}, comments: {pageInfo: {hasNextPage: false}, nodes: [{
+  const reviewBy = (databaseId, title) => ({login: 'chatgpt-codex-connector[bot]', author: {databaseId}, comments: {pageInfo: {hasNextPage: false}, nodes: [{
     databaseId, path: 'src/dates.ts', line: null, originalLine: 3, originalCommit: {oid: 'fff'}, replyTo: null,
     body: `**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  ${title}**\n\nIt would.`,
   }]}})

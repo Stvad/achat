@@ -33,17 +33,19 @@ export const finding = (id: number, {priority = 1, title = 'Something is wrong',
   body: `**<sub><sub>![P${priority} Badge](https://img.shields.io/badge/P${priority}-orange?style=flat)</sub></sub>  ${title}**\n\n${text}\n\nUseful? React with 👍 / 👎.\n\n<!-- codex-code-review-finding:v1 -->`,
 })
 
-/** GitHub's GraphQL, for `query` in github.ts. Each comment is in a review of its own, and only those of `author` are there. */
-export const reviewsOf = (comments: object[], {author}: {author?: unknown}) => {
+/** GitHub's GraphQL, for `REVIEWS` in github.ts. Each comment is in a review of its own unless it says in which. */
+const reviewsOf = (comments: object[], query: string, author: unknown) => {
   const page = (all: object[]) => ({pageInfo: {hasNextPage: all.length > 100}, nodes: all.slice(0, 100)})
-  const by = (comments as {user: {login: string; id: number; type: string}; [name: string]: unknown}[]).filter(({user}) => user.login === author)
-  return {data: {repository: {pullRequest: {reviews: page(by.map(({user, ...comment}) => ({
-    author: {__typename: user.type, ...(user.type === 'Bot' && {databaseId: user.id})},
-    comments: page([{
+  const reviews = new Map<unknown, {user: {login: string; id: number; type: string}; nodes: object[]}>()
+  for (const {user, pull_request_review_id: review, ...comment} of comments as {user: {login: string; id: number; type: string}; [name: string]: unknown}[]) {
+    if (query.includes('author: $author') && user.login !== author) continue
+    const key = review ?? comment
+    reviews.set(key, {user, nodes: [...reviews.get(key)?.nodes ?? [], {
       databaseId: comment.id, body: comment.body, path: comment.path, line: comment.line, originalLine: comment.original_line,
       originalCommit: {oid: comment.original_commit_id}, replyTo: comment.in_reply_to_id ? {databaseId: comment.in_reply_to_id} : null,
-    }]),
-  })))}}}}
+    }]})
+  }
+  return {data: {repository: {pullRequest: {reviews: page([...reviews.values()].map(({user, nodes}) => ({author: user.type === 'Bot' ? {databaseId: user.id} : {}, comments: page(nodes)})))}}}}
 }
 
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
@@ -297,11 +299,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
     if (url === 'https://api.github.com/graphql') {
-      const {variables} = JSON.parse(String(init.body)) as {variables: {number?: number; author?: string}}
+      const {query, variables} = JSON.parse(String(init.body)) as {query: string; variables: {number?: number; author?: string}}
       if (world.githubError) return json({}, world.githubError)
       // It answers so to what it can't find, and to its own failures.
       if (world.graphqlFails || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
-      return json(reviewsOf(world.comments, variables))
+      return json(reviewsOf(world.comments, query, variables.author))
     }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
