@@ -46,6 +46,8 @@ it('waits while the room knows of replies that the thread lacks, or they would c
 it('keeps the message when the room hears of the newest reply first', () => {
   const {thread} = setUp({own: [reply('4'), reply('mine', {event_id: null})], inRoom: [start(), reply('4'), reply('5')]})
   expect([eventsOf(thread), thread.reachedStart]).toEqual([['$root', '$4', null], true])
+  const {thread: begun} = setUp({own: [reply('mine', {event_id: null})], inRoom: [start(), reply('4'), reply('5')]})
+  expect(eventsOf(begun), 'not of two').toEqual([null])
 })
 
 it('waits for the replies that the room knows of when there are none yet, or they’d all be drawn', () => {

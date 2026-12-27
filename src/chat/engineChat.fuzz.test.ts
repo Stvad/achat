@@ -227,10 +227,10 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         /** A deleted message is only shown where a thread begins. The engine often tells only the room that it's gone. */
         const isStart = ({event_id}: TimelineItemView) => event_id !== null && (threadId === null ? inRoom.some(one => repliesTo(one) === event_id && isMessage(one)) : event_id === threadId)
         // A thread begins with what it's about, also while only the room has that. It stays the same row. But not if the room
-        // knows of a reply, or of something that can't be decrypted, that the thread lacks, before one that it has, or if the thread has nothing yet.
+        // knows of a reply, or of something that can't be decrypted, that the thread lacks, other than the newest, or if the thread has nothing yet.
         const known = inRoom.slice(inRoom.findIndex(isStart) + 1).filter(one => one.event_id !== null && (repliesTo(one) === threadId || isLocked(one)))
         const has = ({event_id}: TimelineItemView) => inPlace.some(one => one.event_id === event_id)
-        const hasGap = inPlace.length ? known.some((one, i) => !has(one) && known.slice(i).some(has)) : known.length > 0
+        const hasGap = known.slice(0, -1).some(one => !has(one)) || (known.length > 0 && inPlace.length === 0)
         const items = threadId === null ? inPlace.filter(one => repliesTo(one) === null)
           : [...(inPlace.some(isStart) || hasGap ? [] : inRoom.filter(isStart)), ...inPlace].map(one => (isStart(one) ? {...one, id: 'start'} : one))
         const isDeleted = (item: TimelineItemView) => [item, ...(isStart(item) ? inRoom : [])].some(one => one.event_id === item.event_id && one.content.kind === 'redacted')

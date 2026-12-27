@@ -15,13 +15,13 @@ export const withStart = (thread: Timeline, threadId: string, inRoom: () => read
   const inTheRoom = () => inRoom().find(isStart)
   /** One that can't be decrypted may be a reply: the engine doesn't say. */
   const mayBeReply = (item: TimelineItemView) => item.event_id !== null && (repliesTo(item) === threadId || isLocked(item))
-  /** Whether each reply is here that the room knows of, up to the newest that's here. One that's missing would come in below
-   *  the start later, push away what somebody reads, and could be unread. */
+  /** Whether each reply is here that the room knows of. One that's missing would come in below the start later, push away what
+   *  somebody reads, and could be unread. Not so the newest, which the room can hear of a moment before the thread does. */
   const isGapless = () => {
     const own = new Set(thread.items.map(({event_id}) => event_id))
     const known = inRoom()
     const isHere = known.slice(known.findIndex(isStart) + 1).filter(mayBeReply).map(({event_id}) => own.has(event_id))
-    return !isHere.slice(0, isHere.lastIndexOf(true)).includes(false) && (thread.items.length > 0 || isHere.length === 0)
+    return isHere.slice(0, -1).every(Boolean) && (thread.items.length > 0 || isHere.length === 0)
   }
   const beginsInRoom = () => inTheRoom() !== undefined && isGapless()
   const items = () => {
