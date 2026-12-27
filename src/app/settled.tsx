@@ -2,18 +2,24 @@ import {useCallback, type MouseEvent, type ReactNode} from 'react'
 
 /** The second half of a double tap comes within this time. */
 export const SECOND_TAP_MS = 400
+/** Something that comes and goes all the time, such as from an extension, must not keep the buttons beside it from working. */
+const LONGEST_MS = 1200
 /** `styles.css` lets nothing in there be tapped meanwhile. */
 const SETTLING = 'data-settling'
-const settledSince = new WeakMap<Element, {time: number; timer: ReturnType<typeof setTimeout>}>()
+/** `began` is the first of several changes in a row, and `until` when a tap counts again. */
+const settling = new WeakMap<Element, {began: number; last: number; until: number; timer: ReturnType<typeof setTimeout>}>()
 
 /** From now on, what's in there takes no taps for a moment. For what `useSettled` doesn't notice. */
 export const settle = (holder: Element) => {
-  clearTimeout(settledSince.get(holder)?.timer)
-  holder.setAttribute(SETTLING, '')
-  settledSince.set(holder, {time: performance.now(), timer: setTimeout(() => holder.removeAttribute(SETTLING), SECOND_TAP_MS)})
+  const [now, before] = [performance.now(), settling.get(holder)]
+  const began = before && now - before.last < SECOND_TAP_MS ? before.began : now
+  const until = Math.min(now + SECOND_TAP_MS, began + LONGEST_MS)
+  clearTimeout(before?.timer)
+  holder.toggleAttribute(SETTLING, until > now)
+  settling.set(holder, {began, last: now, until, timer: setTimeout(() => holder.removeAttribute(SETTLING), until - now)})
 }
 /** Goes by when the finger touched: on a slow device, the page gets to it later. */
-export const isTooSoon = (holder: Element, {timeStamp}: MouseEvent) => timeStamp - (settledSince.get(holder)?.time ?? -Infinity) < SECOND_TAP_MS
+export const isTooSoon = (holder: Element, {timeStamp}: MouseEvent) => timeStamp < (settling.get(holder)?.until ?? -Infinity)
 
 /**
  * For what holds buttons, if the next thing to answer can take the place of the one before: the second half of a double tap

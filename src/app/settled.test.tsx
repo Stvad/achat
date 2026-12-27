@@ -66,6 +66,29 @@ it('goes by when the finger touched, however late the page gets to it', async ()
   expect(pressed).toHaveBeenCalledTimes(1)
 })
 
+it('can’t be blocked for good by something that comes and goes all the time', async () => {
+  const [pressed, flicker] = [vi.fn(), vi.fn()]
+  const draw = (times: number) => show(<Settled><button onClick={pressed}>Yes</button><i key={times} ref={flicker} /></Settled>)
+  await draw(0)
+  let takesTaps = false // as the style has it, at once
+  const answered = async (times: number) => {
+    pressed.mockClear()
+    await draw(times)
+    takesTaps = !page.querySelector('[data-settling]')
+    await pass(100)
+    await tap()
+    await pass(200)
+    return pressed.mock.calls.length
+  }
+  const all = []
+  for (let times = 1; times <= 12; times++) all.push(await answered(times))
+  expect(all.slice(0, 3), 'a few changes in a row are still one').toEqual([0, 0, 0])
+  expect(all.slice(4), 'then a tap counts').toEqual(Array(8).fill(1))
+  expect(takesTaps).toBe(true)
+  await pass(500)
+  expect(await answered(13), 'once it was quiet, the next change counts anew').toBe(0)
+})
+
 it('leaves a sheet alone that was opened from in there', async () => {
   const pressed = vi.fn()
   await show(<Settled><p><dialog open><button onClick={pressed}>Yes</button></dialog></p></Settled>)
