@@ -45,7 +45,8 @@ const NEXT: Record<KeptState, Next> = {
   waiting: {'goes out': 'sending', passed: 'gone', 'newer answered': 'gone', 'room left': 'gone'},
   // It can go out while the engine is asked to let go, which then takes it back.
   sending: {accepted: 'through', refused: 'refused', 'let go': 'free', passed: 'doubtful', silent: 'doubtful', 'newer answered': 'dropped', 'room left': 'gone'},
-  // If it isn't there it was sent, unless achat ended just when the engine had let go.
+  // Two rare moments in which it counts as sent and wasn't: achat ended just when the engine had let go, so it isn't there. Or it
+  // was accepted just before the engine said that it let go, which then takes it back.
   doubtful: {'goes out': 'sending', accepted: 'through', refused: 'refused', 'let go': 'free', 'not there': 'gone', start: 'sending', 'newer answered': 'dropped', 'room left': 'gone'},
   refused: {accepted: 'gone', 'let go': 'free', 'not there': 'free', 'newer answered': 'dropped', decided: 'dropped', deleted: 'dropped', 'room left': 'gone'},
   dropped: {accepted: 'gone', 'let go': 'gone', 'not there': 'gone', 'room left': 'gone'},
