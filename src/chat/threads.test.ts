@@ -434,6 +434,19 @@ describe('after a while', () => {
     chat.dispose()
   })
 
+  it('marks the same reply again when the server didn’t hear of it, not one whose clock is ahead', async () => {
+    const given: Given = {inbox: [notified('$ahead', 9), notified('$two', 4)], receipts: {thread: '$ahead', threadAt: 9}, counted: {unread: 1, notifying: 1, highlight: 0}}
+    const {chat, markRead} = await setUp(given, false)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    markRead.mockRejectedValueOnce(new Error('no connection'))
+    await expect(chat.threads.markAllRead(ROOM)).rejects.toThrow('no connection')
+    later()
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    await chat.threads.markAllRead(ROOM)
+    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$two'])
+    chat.dispose()
+  })
+
   it('asks where reading began until the server can say, but less and less often', async () => {
     let broken = true
     const source = {get origin_server_ts() { if (broken) throw new Error('busy'); return 1 }}

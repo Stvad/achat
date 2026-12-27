@@ -144,10 +144,13 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   }
 
   /** Without what was read and what's known to come before that. If a clock is ahead, one of those can go on looking like the last. */
-  const mayBeLast = (replies: Reply[]): Reply[] => {
+  const mayBeLast = (replies: Reply[], here: ReadUpTo | undefined): Reply[] => {
     const readUpTo = Math.max(-1, ...replies.map(({eventId}) => (wereRead.has(eventId) ? places.get(eventId) ?? -1 : -1)))
     const left = replies.filter(({eventId}) => !wereRead.has(eventId) && (places.get(eventId) ?? Infinity) > readUpTo)
-    return left.length ? left : replies
+    if (left.length) return left
+    // The server may not have heard of what was read here, so that one again.
+    const known = replies.filter(({eventId}) => eventId === here?.eventId || places.has(eventId))
+    return known.length ? known : replies
   }
 
   /** How many are new after what was read last. The engine also counts what's said in passing, and after a gap in syncing
@@ -337,7 +340,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const threads = news.get(roomId)
       if (!threads?.size) return []
       return [...Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
-        .map(([threadId, replies]) => ({...mayBeLast(replies).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
+        .map(([threadId, replies]) => ({...mayBeLast(replies, readHere(roomId, threadId)).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
     },
     /** The same summary with what's new in its threads. The same object as long as nothing changes. */
     addTo: (room: RoomSummary): RoomSummary => {

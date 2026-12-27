@@ -467,16 +467,17 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     world.receiptsArrive(true)
     const threads = ROOMS.flatMap(room => THREADS[room].map(threadId => ({room, threadId})))
     const isUnread = ({room, threadId}: {room: Room; threadId: string}) => chat.threads.unread(room, threadId) > 0
-    // Nothing tells which thread one belongs to that can't be decrypted, so it can't be marked.
-    const canBeMarked = threads.filter(({threadId}) => !isReadBeyond(threadId) && !world.inThread(threadId).some(({id, locked}) => locked && !world.deleted.has(id)))
+    // Nothing tells which thread one belongs to that can't be decrypted, so it can't be marked. And after marking one that a
+    // sync has left out, the engine can't tell what came before it.
+    const stayNew = () => threads.filter(isUnread).filter(({threadId}) => !isReadBeyond(threadId) && !world.inThread(threadId).some(({id, locked}) => locked && !world.deleted.has(id)))
     const most = Math.max(...threads.map(({threadId}) => world.inThread(threadId).length))
-    for (let i = 0; i < most && canBeMarked.some(isUnread); i++) {
+    for (let i = 0; i < most && stayNew().length; i++) {
       for (const room of ROOMS) chat.threads.markAllRead(room).catch(() => {})
       await world.answerAll(settle)
       await recount()
       await world.answerAll(settle)
     }
-    expect(canBeMarked.filter(isUnread), 'stay new, however often they’re marked as read').toEqual([])
+    expect(stayNew(), 'stay new, however often they’re marked as read').toEqual([])
     chat.dispose()
   } finally {
     warn.mockRestore()
