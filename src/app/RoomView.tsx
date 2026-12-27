@@ -10,6 +10,7 @@ import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
 import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
+import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
 const Over = ({title, of, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
@@ -38,6 +39,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const extensions = useExtensions()
+  const theme = useTheme()
   useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
   const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
   const isWithPerson = useChatData(c => !!room?.personId && c.identities.isAloneWith(roomId, room.personId), [roomId, room?.personId])
@@ -62,13 +64,13 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
-    <div className="room" data-beside={(beside && threadId !== null) || undefined}>
+    <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
           <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{plainName(room.name)}</a> : plainName(room.name)}</h2>
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
-          <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+          <span className="quiet encryption">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
           <Contributions items={roomActions} props={{roomId}} />
         </header>
         {roomBanners}

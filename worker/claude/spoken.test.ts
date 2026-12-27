@@ -99,11 +99,11 @@ describe('a voice message', () => {
   it('brings what it answers, like a typed one, also to a session that takes over', async () => {
     const {id} = await world.write(STRANGER, 'weekdays would be nice')
     await transcribe(OWNER, await speak(OWNER, {'m.relates_to': {'m.in_reply_to': {event_id: id}}}), '@Claude, do that')
-    expect(world.briefs).toMatchObject([{refers_to: ['weekdays would be nice']}])
+    expect(world.briefs).toMatchObject([{refers_to: ['(by somebody else) weekdays would be nice']}])
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
     await world.session({state: 'leaving'})
     await world.openPull({mergeable: false})
-    expect(world.briefs[1]).toMatchObject({request: '(transcript) @Claude, do that', refers_to: ['weekdays would be nice'], go_on: {}})
+    expect(world.briefs[1]).toMatchObject({request: '(transcript) @Claude, do that', refers_to: ['(by somebody else) weekdays would be nice'], go_on: {}})
   })
 
   it('is tried again when the homeserver fails in between', async () => {
@@ -174,7 +174,7 @@ describe('answering a voice message that has a transcript with @Claude', () => {
 
   it('waits for the owner if somebody else said them', async () => {
     await answer(FRIEND)
-    expect(world.briefs).toMatchObject([{refers_to: ['(transcript) The dates should be bold.']}])
+    expect(world.briefs).toMatchObject([{refers_to: ['(by somebody else) (transcript) The dates should be bold.']}])
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
   })
 })

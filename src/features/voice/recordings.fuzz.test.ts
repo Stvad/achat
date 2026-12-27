@@ -6,7 +6,8 @@ import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
 import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
 import {readPages, webmBlock, webmHead} from './oggOpus.testing'
-import {createRecorder, type Capture, type Microphone, type Recorder, type Recording} from './recorder'
+import type {Microphone} from './microphone'
+import {createRecorder, type Capture, type Recorder, type Recording} from './recorder'
 
 // Voice messages on a device where achat closes at any moment, and is opened again. Each one that
 // somebody recorded is sent, or thrown away by them, or it's still there, where they recorded it.
