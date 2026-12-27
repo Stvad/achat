@@ -4,12 +4,12 @@ import {fuzz} from '@/fuzz.testing'
 import type {Changes, Pull} from '../../../worker/claude/github'
 import {brief, describe} from '../../../worker/claude/report'
 import {inWords} from '../../../worker/claude/words'
-import {readCard, type PullCard} from './pullCard'
+import {APPROVAL_PAGE, readCard, type PullCard} from './pullCard'
 
 // What a pull request says is written by whoever made it, and what a message says by anybody. The owner approves
 // by what the card shows.
 
-const BUTTON = 'https://merge.example/12'
+const BUTTON = `${APPROVAL_PAGE}12`
 const GITHUB = 'https://github.com/Stvad/achat/pull/12'
 /** Puts another word for each `@`, so that each can be looked for. */
 const withWords = (text: string) => {

@@ -2,3 +2,8 @@
 .quote b { display: block; overflow-wrap: anywhere; color: var(--accent); font-weight: 600; }
 .quote span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .quote-sign { width: 11px; height: 11px; fill: none; stroke: var(--quiet); stroke-width: 1.4; }
+/* A long name or text can't push the warning out of sight. */
+.menu-about { width: auto; margin: .5rem 1rem .35rem; overflow: hidden; }
+/* The whole sheet is for choosing an emoji then. */
+.sheet:has(.emoji-picker) .menu-about { display: none; }
+.menu-about b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

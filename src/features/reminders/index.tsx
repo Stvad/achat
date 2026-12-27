@@ -1,13 +1,13 @@
 import {useState} from 'react'
 import {useChat, useChatData, useStill} from '@/app/context'
 import {actionsFacet, backgroundFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {QuoteWarning} from '@/app/QuoteWarning'
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useToday} from '@/app/When'
 import {useSettled} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
-import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
 import {keepServerInformed} from './keepServerInformed'
 import './reminders.css'
@@ -110,13 +110,14 @@ const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
 
 export const remindersFeature = [
   actionsFacet.of({
-    about: 'message', id: 'remind', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
+    about: 'message', id: 'remind', after: 'copy-link', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
     run: ({message: {roomId, eventId, threadId}}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),
   noticesFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
   roomBannersFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
+  actionsFacet.of({about: 'app', id: 'reminders', label: 'Reminders', run: ({open}) => open(screenHref(SCREEN))}),
   screensFacet.of({fixed: true, id: SCREEN, title: 'Reminders', Component: AllReminders}),
   settingsFacet.of({id: 'reminders', Component: Status}),
   backgroundFacet.of({id: 'keep-reminders-ringing', start: keepServerInformed}),

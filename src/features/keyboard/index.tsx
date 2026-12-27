@@ -3,6 +3,7 @@ import {actionsFacet, backgroundFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {showCombination, useKeysOf} from '@/app/shortcuts'
+import {keyboards} from '../keyboards'
 import {bullets, codeBlock, link, mark, numbers, quote, type Selected} from './formatting'
 import {Jump} from './Jump'
 import './keyboard.css'
@@ -15,7 +16,6 @@ const format = (id: string, label: string, keys: string, change: (selected: Sele
   about: 'writing', id, label, keys, run: ({writing, rewrite}) => rewrite(change(writing)),
 })
 
-const keyboards = matchMedia('(any-hover: hover)')
 /** Not on a phone, which would hardly ever have a keyboard. */
 const Setting = () => {
   const [open, setOpen] = useState(false)
@@ -32,11 +32,11 @@ const Setting = () => {
 
 export const keyboardFeature = [
   actionsFacet.of({
-    fixed: true, about: 'app', id: 'jump', label: 'Go to a conversation, person or message', keys: 'Mod+K',
+    fixed: true, about: 'app', notIn: ['jump'], id: 'jump', label: 'Go to a conversation, person or message', keys: 'Mod+K',
     run: ({show}) => show({label: 'Go to', wide: true, Component: Jump}),
   }),
   actionsFacet.of({
-    fixed: true, about: 'app', id: 'shortcuts', label: 'This list', keys: ['Mod+/', 'F1'],
+    fixed: true, about: 'app', id: 'shortcuts', label: LIST, listedAs: 'This list', keys: ['Mod+/', 'F1'],
     run: ({show}) => show({label: LIST, wide: true, Component: ShortcutList}),
   }),
   format('bold', 'Bold', 'Mod+B', mark('**')),

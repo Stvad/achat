@@ -1,6 +1,7 @@
 import {memo, useEffect, useRef} from 'react'
 import {flushSync} from 'react-dom'
 import type {Message} from '@/chat/api'
+import {shownIn} from '@/chat/words'
 import {startsGroup} from './MessageList'
 
 /** React knows `hidden` only as true or false. */
@@ -8,15 +9,11 @@ const untilFound = (el: HTMLElement | null) => el?.setAttribute('hidden', 'until
 
 /** Their body is a file's name, or the engine's word for something, and doesn't show. */
 const WITHOUT_BODY = ['m.image', 'm.video', 'm.audio', 'm.sticker', 'gallery', 'unsupported']
-const NOT_SHOWN = '[data-mx-spoiler], mx-reply, script, style, template, textarea, title, noscript, iframe, object, svg, math'
 
 /** The words that show where it's drawn. Not what's behind a spoiler. */
 export const wordsOf = ({kind, body, caption, content: {html}}: Message): string => {
   const own = caption !== null && !WITHOUT_BODY.includes(kind) ? `${body} ` : ''
-  if (typeof html !== 'string') return own + (caption ?? (WITHOUT_BODY.includes(kind) ? '' : body))
-  const words = new DOMParser().parseFromString(html, 'text/html').body
-  words.querySelectorAll(NOT_SHOWN).forEach(each => each.remove())
-  return own + (words.textContent ?? '')
+  return own + (typeof html === 'string' ? shownIn(html) : caption ?? (WITHOUT_BODY.includes(kind) ? '' : body))
 }
 
 const Words = memo(({message, named}: {message: Message; named: boolean}) =>
