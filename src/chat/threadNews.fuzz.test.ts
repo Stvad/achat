@@ -166,6 +166,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
       // counts where only what was read last is known, and isn't among them.
       unreadDiagnostics: ({room_id, thread_roots}: {room_id: Room; thread_roots: string[]}) => {
         const [upTo, readable, had] = [all.length, new Set(drawn.readable), new Set(engineHas)]
+        const inRoom = new Set(feeds.get(room_id)?.items.map(({event_id}) => event_id))
         const threads = thread_roots.map(root => {
           const has = inThread(root).filter(({id}) => engineHas.has(id))
           const last = has.findLastIndex(({id, mine}) => mine || receipts.has(id))
@@ -177,7 +178,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
           // Where the engine doesn't count, achat does. Where it does, it had to have it, or to count another that nothing else names.
           const isListedCounted = ({id, threadId}: Said) => {
             const thread = threads.find(({root_event_id}) => root_event_id === threadId)
-            if (!thread?.receipt_event_id || had.has(id) || readable.has(id)) return true
+            if (!thread?.receipt_event_id || had.has(id) || inRoom.has(id)) return true
             const isNamed = (one: Said) => had.has(one.id) && !one.mine && !deleted.has(one.id) && indexOf(one.id) > indexOf(thread.receipt_event_id!) && (one.notifies || readable.has(one.id))
             return inThread(threadId!).some(({wrong}) => wrong) || inThread(threadId!).filter(isNamed).length < thread.unread // a time can put one of them before what was read
           }
@@ -415,7 +416,8 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         for (const threadId of THREADS[now.room as Room]) {
           if (!world.inThread(threadId).some(({id}) => world.deleted.has(id)) && chat.threads.unread(now.room, threadId) > 0) expect(chat.threads.news(now.room).map(one => one.threadId), 'whatever shows as new can be marked').toContain(threadId)
         }
-        for (const {threadId, eventId} of chat.threads.news(now.room) as unknown as {threadId: string; eventId: string}[]) {
+        // A count takes two answers. If the second fails, nothing was counted, though the engine has said what's new.
+        if (chat.threads.settled()) for (const {threadId, eventId} of chat.threads.news(now.room) as unknown as {threadId: string; eventId: string}[]) {
           const said = world.inThread(threadId)
           if (said.every(({id}) => world.drawn.ever.has(id))) expect(world.indexOf(eventId), 'nothing is left that was counted').toBeGreaterThanOrEqual(world.indexOf(said.findLast(({id, mine}) => !mine && !world.deleted.has(id) && world.counted.get(now.room)!.readable.has(id))?.id))
         }
