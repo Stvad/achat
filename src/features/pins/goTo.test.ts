@@ -7,7 +7,7 @@ const ROOM = '!r:x'
 interface Place { loaded: string[]; unread: string | null }
 const chatWith = (room: Place, thread: Place = {loaded: [], unread: null}) => {
   const view = ({loaded, unread}: Place) => ({messages: () => loaded.map(eventId => ({eventId})), reading: {firstUnread: async () => unread}})
-  return standIn({...view(room), threads: {of: async (_: string, id: string) => (thread.loaded.includes(id) ? '$root' : null), in: () => view(thread)}})
+  return standIn({...view(room), threads: {of: async (_: string, id: string) => (thread.loaded.includes(id) ? '$root' : null), in: () => standIn(view(thread))}})
 }
 const loaded = ['$1', '$2', '$3', '$4']
 

@@ -2,13 +2,13 @@ import {expect} from 'vitest'
 import type {ChatApi} from './api'
 import {createDevice} from './drafts.testing'
 
-/** What a test has to say of something: only as much as matters to it, but nothing that the real one hasn't. */
-type Some<T> = T extends (...given: infer Given) => infer Result ? {method(...given: Given): Some<Result>}['method'] // its parameters may be narrower, as with the methods of `ChatApi`
+/** What a test has to say of something: only as much as matters to it. Another chat has to be one of these, too (`threads.in`). */
+type Some<T> = T extends ChatApi ? T : T extends (...given: infer Given) => infer Result ? {method(...given: Given): Some<Result>}['method'] // its parameters may be narrower, as with the methods of `ChatApi`
   : T extends Promise<infer Result> ? Promise<Some<Result>>
     : T extends Blob | ImageData | ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> ? T
       : T extends readonly (infer Each)[] ? readonly Some<Each>[]
         : T extends object ? {[Name in keyof T]?: Some<T[Name]>} : T
-export type SomeChat = Some<ChatApi>
+export type SomeChat = {[Name in keyof ChatApi]?: Some<ChatApi[Name]>}
 
 /** For what a test has to give itself, if anything asks for it. */
 const none = (): never => { throw new Error('Not given') }
@@ -62,25 +62,27 @@ const quiet = (): ChatApi => ({
 })
 
 const isPart = (value: unknown): value is object => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
-/** Fails the test by itself, because what asks can catch what's thrown. */
-const refusing = (name: string) => () => {
-  const why = `The test gives no chat.${name}, and something asked for it`
-  expect.soft(name, why).toBeUndefined()
+/** Fails the test by itself, because what asks can catch what's thrown. `madeIn` is the test that made the chat: something that
+ *  goes on after it is noticed only in another one. */
+const refusing = (name: string, madeIn: string | undefined) => () => {
+  const why = `The test gives no chat.${name}, and something asked for it${madeIn ? ` (a chat made in “${madeIn}”)` : ''}`
+  try { expect.soft(name, why).toBeUndefined() } catch { /* only in a test */ }
   throw new Error(why)
 }
 /** Puts what's missing into what the test gave, which stays the same object: tests change it, and look at it afterwards. */
-const complete = (given: object, all: object, path = ''): void => {
+const complete = (given: object, all: object, madeIn: string | undefined, path = ''): void => {
   for (const [name, value] of Object.entries(all)) {
     const own = Object.getOwnPropertyDescriptor(given, name)
     if (own?.get) continue // it answers for all of it
-    if (!own) Object.defineProperty(given, name, {value: value === none ? refusing(path + name) : isPart(value) ? {} : value, writable: true, enumerable: true, configurable: true})
+    if (!own) Object.defineProperty(given, name, {value: value === none ? refusing(path + name, madeIn) : isPart(value) ? {} : value, writable: true, enumerable: true, configurable: true})
     const now = (given as Record<string, unknown>)[name]
-    if (isPart(value) && isPart(now)) complete(now, value, `${path}${name}.`)
+    if (isPart(value) && isPart(now)) complete(now, value, madeIn, `${path}${name}.`)
   }
 }
 
-/** A chat for a test: it has what's given, and there's nothing going on otherwise. Asking it for anything else fails the test and says for what. */
+/** A chat for a test: it has what's given, and there's nothing going on otherwise. Asking it for anything else fails the test and says for what,
+ *  except where a getter answers for a whole part. */
 export const standIn = (given: SomeChat = {}): ChatApi => {
-  complete(given, quiet())
+  complete(given, quiet(), expect.getState().currentTestName)
   return given as ChatApi
 }

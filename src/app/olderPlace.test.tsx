@@ -52,7 +52,7 @@ const chatAt = (here: string | null): ChatApi => {
         if (!has(newest, eventId)) throw new Error('gone')
         return eventId
       }, find: (_: string, eventId: string) => find(here, eventId)},
-    reading: {position: async () => '', firstUnread: async () => firstUnread, missed: () => null, markRead},
+    reading: {position: async () => { throw new Error('offline') }, firstUnread: async () => firstUnread, missed: () => null, markRead},
     threads: {here: null, of: async () => threadId(), in: () => thread},
     identities: {mayWrite: () => true, others: () => null},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
