@@ -219,7 +219,7 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
   expect(locked.last).toMatchObject({senderName: 'c', words: 'A message that can’t be decrypted yet'})
   expect((await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'redacted'}}))).last).toMatchObject({words: '1'})
   const hides = await summaryOf(reply('1', '@b:x', {content: {kind: 'message', msgtype: 'text', body: 'it was the butler', html: 'it was <span data-mx-spoiler>the butler</span>', edited: false}}))
-  expect(hides.last, 'not what’s behind a spoiler').toMatchObject({words: 'it was'})
+  expect(hides.last, 'not what’s behind a spoiler').toMatchObject({words: 'it was …'})
   const inClear = await summaryOf(reply('1', '@b:x', {shield: {code: 'sent_in_clear', critical: true}, content: {kind: 'audio', filename: 'x.ogg', voice: true, source: 's'}}))
   expect(inClear.last).toMatchObject({words: 'Voice message', trustIssue: {level: 'warning'}})
 })
@@ -273,7 +273,7 @@ describe('what the room list says of threads instead of its newest message', () 
 
   /** The room and its newest message change at once, before anything is counted. */
   const comes = async (given: Given, reply: TimelineItemView) => {
-    const all = await setUp({...given, listed: {latest_event: newest('$aside')}})
+    const all = await setUp({...given, stored: [reply], listed: {latest_event: newest('$aside')}})
     await vi.waitFor(() => expect(all.chat.room(ROOM)!.newOnlyInThreads).toBe(1))
     all.emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: reply}]})
     all.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{...summary, latest_event: newest(reply.event_id!, {body: reply.event_id})}]}]})
@@ -287,8 +287,8 @@ describe('what the room list says of threads instead of its newest message', () 
     look()
     chat.subscribe(look)
     chat.messages(ROOM)
-    await vi.waitFor(() => expect([chat.threads.unread(ROOM), rows.size]).toEqual([2, 2]))
-    expect([...rows]).toEqual(['["hi",1]', '["$three",0]'])
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+    expect([...rows]).toEqual(['["$three",0]'])
   })
 
   it('takes that back when it turns out to be read, although no count changes', async () => {

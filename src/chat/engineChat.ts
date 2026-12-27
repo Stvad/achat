@@ -174,11 +174,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }})
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
-    void changed()
+    void changed(undefined, true) // a step may be showing until then
   })
   const summaryOf = (room: RoomListItemView) => {
     const said = lastSaid.addTo(room, summary(room))
-    return news.addTo(said, lastSaid.from(room.room_id))
+    return news.addTo(said, lastSaid.theirsIn(room))
   }
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
@@ -270,7 +270,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       roomList.stop()
       reading.stop()
       news.stop()
-      lastSaid.stop()
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()
