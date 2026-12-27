@@ -385,7 +385,7 @@ it('doesn’t take what the engine gives up from a new beginning for an answer',
   const {messages, server, sync, again} = setUp()
   await again(1, 'room-list', 19)
   server.takes = Infinity
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 15; i++) {
     const abort = new AbortController()
     void sync('', 'room-list', abort.signal, 19).catch(() => {})
     await vi.advanceTimersByTimeAsync(5000)
@@ -393,19 +393,6 @@ it('doesn’t take what the engine gives up from a new beginning for an answer',
     await vi.advanceTimersByTimeAsync(1)
   }
   expect(messages.state).toBe('failing')
-})
-
-it('isn’t stuck because of what the server answered before it was gone for a while', async () => {
-  const {told, server, again, fetch} = setUp()
-  await again(4, 'keys')
-  expect(told).toEqual([])
-  server.status = 502
-  const asked = fetch('https://x/_matrix/client/versions')
-  await vi.advanceTimersByTimeAsync(10)
-  await asked
-  server.status = 200
-  await again(1, 'keys')
-  expect(told).toEqual([])
 })
 
 it('has the sync for keys wait for nobody after a single failure, because without it new messages can’t be read', async () => {
@@ -665,23 +652,34 @@ describe('says that messages aren’t arriving', () => {
     await after(5000, input)
     return new Response(new ReadableStream({pull: body => body.error(new TypeError('it broke off'))}))
   }
+  const everyOther = () => {
+    let i = 0
+    return () => i++ % 2 === 1
+  }
   const isLongPoll = ({url}: Request) => new URL(url).searchParams.get('timeout') !== '0'
   /** An engine with both syncs. When one fails it gives up the other, asks until the server is there, and begins again. */
-  const run = async ({rooms, keys, lastRoom = 60, check = 0, isThere = true, canRead = true}: {rooms: Server; keys: Server; lastRoom?: number; check?: number; isThere?: boolean; canRead?: boolean}) => {
+  const run = async ({rooms, keys, lastRoom = 60, check = 0, isThere = () => true, canRead = true}: {rooms: Server; keys: Server; lastRoom?: number; check?: number; isThere?: () => boolean; canRead?: boolean}) => {
     const said: [state: string, seconds: number][] = []
     const began = performance.now()
     const servers = {rooms, keys, position: '1'}
     const fetch = brakeSyncs(async input => {
       if (typeof input !== 'string') return (input as Request).url.includes('/rooms/') ? servers.rooms(input as Request) : servers.keys(input as Request)
       await new Promise(resolve => setTimeout(resolve, check))
-      return new Response('{}', {status: isThere ? 200 : 502})
+      return new Response('{}', {status: isThere() ? 200 : 502})
     }, state => {
       if (state !== 'stuck' && state !== said.at(-1)?.[0]) said.push([state, (performance.now() - began) / 1000])
     })
     let isOver = false
-    const ask = async (name: 'rooms' | 'keys', reach: number, waits: boolean, signal: AbortSignal) => (await fetch(`https://x/${name}/sync?pos=${servers.position}&timeout=${waits ? 30_000 : 0}`, {
-      method: 'POST', body: JSON.stringify({conn_id: name === 'rooms' ? 'room-list' : 'encryption', lists: name === 'rooms' ? {all_rooms: {ranges: [[0, reach]]}} : {}}), signal,
-    }).catch(() => null))?.ok === true
+    /** Somebody opens or leaves a room: the engine gives up what it asks for rooms, and asks again. */
+    let open = () => {}
+    const ask = async (name: 'rooms' | 'keys', reach: number, waits: boolean, failed: AbortSignal): Promise<boolean> => {
+      const opened = new AbortController()
+      if (name === 'rooms') open = () => opened.abort()
+      const response = await fetch(`https://x/${name}/sync?pos=${servers.position}&timeout=${waits ? 30_000 : 0}`, {
+      method: 'POST', body: JSON.stringify({conn_id: name === 'rooms' ? 'room-list' : 'encryption', lists: name === 'rooms' ? {all_rooms: {ranges: [[0, reach]]}} : {}}), signal: AbortSignal.any([failed, opened.signal]),
+      }).catch(() => null)
+      return opened.signal.aborted ? ask(name, reach, waits, failed) : response?.ok === true
+    }
     const engine = async () => {
       while (!isOver) {
         const abort = new AbortController()
@@ -694,27 +692,29 @@ describe('says that messages aren’t arriving', () => {
       }
     }
     void engine()
-    return {said, servers, stop: () => { isOver = true }}
+    return {said, servers, open: () => open(), stop: () => { isOver = true }}
   }
   const quiet: Server = input => answers(isLongPoll(input) ? 30_000 : 20)(input)
 
-  it.each<[string, Parameters<typeof run>[0], seconds?: [number, number]]>([
-    ['refuses at once', {rooms: refuses(20), keys: quiet}, [25, 31]],
-    ['refuses, and keys at the same moment', {rooms: refuses(20), keys: refuses(20)}, [25, 31]],
+  it.each<[string, Parameters<typeof run>[0]]>([
+    ['refuses at once', {rooms: refuses(20), keys: quiet}],
+    ['refuses, and then can’t be reached either every second time', {rooms: refuses(20), keys: quiet, isThere: everyOther()}],
+    ['isn’t there at all', {rooms: refuses(20), keys: refuses(20), check: 5000, isThere: () => false}],
+    ['refuses, and keys at the same moment', {rooms: refuses(20), keys: refuses(20)}],
     ['refuses after 25 s', {rooms: refuses(25_000), keys: quiet}],
     ['never answers', {rooms: refuses(Infinity), keys: quiet}],
     ['never answers, and refuses keys now and then', {rooms: refuses(Infinity), keys: refuses(16_000)}],
     ['never answers, and the engine takes 31 s to find that it’s there', {rooms: refuses(Infinity), keys: refuses(50_000), check: 31_000}],
-    ['refuses, and the engine takes 31 s to find that it’s there', {rooms: refuses(20), keys: quiet, check: 31_000}, [25, 31]],
-    ['has each answer break off', {rooms: breaksOff, keys: quiet}, [25, 36]],
+    ['refuses, and the engine takes 31 s to find that it’s there', {rooms: refuses(20), keys: quiet, check: 31_000}],
+    ['has each answer break off', {rooms: breaksOff, keys: quiet}],
     ['sends what the engine can’t read', {rooms: quiet, keys: quiet, canRead: false}],
-  ])('within a minute when the server %s, and takes it back after the next answer', async (_, given, [least, most] = [40, 60]) => {
+  ])('30 seconds after it began to ask when the server %s, and takes it back after the next answer', async (_, given) => {
     const {said, servers, stop} = await run(given)
     await vi.advanceTimersByTimeAsync(1_800_000)
     expect(said.map(([state]) => state)).toEqual(['failing'])
-    expect(said[0][1]).toBeGreaterThanOrEqual(least)
-    expect(said[0][1]).toBeLessThan(most)
-    if (given.canRead ?? true) {
+    expect(said[0][1]).toBeGreaterThanOrEqual(25)
+    expect(said[0][1]).toBeLessThan(31)
+    if ((given.canRead ?? true) && given.isThere?.() !== false) {
       Object.assign(servers, {rooms: quiet, keys: quiet})
       await vi.advanceTimersByTimeAsync(120_000)
       expect(said.map(([state]) => state)).toEqual(['failing', 'fine'])
@@ -722,16 +722,15 @@ describe('says that messages aren’t arriving', () => {
     stop()
   })
 
-  it.each<[string, Server, (input: Request) => boolean]>([
-    ['waiting for news', quiet, isLongPoll],
-    ['anything', quiet, () => true],
-    ['anything, and refuses keys now and then', refuses(44_000), () => true],
-  ])('and doesn’t take it back when the server answers once and then no more to %s', async (_, keys, isHeldUp) => {
+  it.each<[string, Server]>([
+    ['keys', quiet],
+    ['keys, or refuses them now and then', refuses(44_000)],
+  ])('and doesn’t take it back when the server answers about rooms once and then only %s', async (_, keys) => {
     let answered = 0
-    const {said, stop} = await run({rooms: input => (isHeldUp(input) && (isLongPoll(input) || answered++ > 0) ? refuses(Infinity) : quiet)(input), keys})
-    await vi.advanceTimersByTimeAsync(59_000)
+    const {said, stop} = await run({rooms: input => (answered++ > 0 ? refuses(Infinity) : quiet)(input), keys})
+    await vi.advanceTimersByTimeAsync(70_000)
     expect(said.map(([state]) => state)).toEqual(['failing'])
-    await vi.advanceTimersByTimeAsync(isHeldUp === isLongPoll ? 0 : 600_000)
+    await vi.advanceTimersByTimeAsync(600_000)
     expect(said).toHaveLength(1)
     stop()
   })
@@ -750,14 +749,30 @@ describe('says that messages aren’t arriving', () => {
     stop()
   })
 
+  it.each<[string, Server, string[]]>([
+    ['not while someone goes from room to room and nobody writes', quiet, []],
+    ['also while someone goes from room to room', refuses(Infinity), ['failing']],
+  ])('%s', async (_, then, expected) => {
+    const {said, servers, open, stop} = await run({rooms: quiet, keys: quiet})
+    await vi.advanceTimersByTimeAsync(1000)
+    servers.rooms = then
+    for (let i = 0; i < 30; i++) {
+      open()
+      await vi.advanceTimersByTimeAsync(20_000)
+    }
+    expect(said.map(([state]) => state)).toEqual(expected)
+    stop()
+  })
+
   it.each<[string, Parameters<typeof run>[0]]>([
     ['has no news', {rooms: quiet, keys: quiet}],
-    ['isn’t there at all, which the engine says itself', {rooms: refuses(20), keys: refuses(20), check: 5000, isThere: false}],
+    ['never says that there’s no news, but answers all else', {rooms: input => (isLongPoll(input) ? refuses(Infinity) : quiet)(input), keys: quiet}],
+    ['has nothing new, and 25 s of the way there and back', {rooms: input => answers(isLongPoll(input) ? 55_000 : 24_000)(input), keys: quiet, lastRoom: 999}],
     ['takes 20 s for each answer', {rooms: answers(20_000), keys: answers(20_000), lastRoom: 999}],
     ['refuses only to sync keys', {rooms: quiet, keys: refuses(5)}],
     ['refuses only to sync keys, in an account with ten rooms', {rooms: quiet, keys: refuses(5), lastRoom: 9}],
     ['refuses only to sync keys, in an account with twenty rooms', {rooms: quiet, keys: refuses(5), lastRoom: 19}],
-    ['refuses to sync keys after a while, and is slow', {rooms: answers(20_000), keys: refuses(6000)}],
+    ['refuses to sync keys after a while, and is slow', {rooms: answers(20_000), keys: refuses(3000)}],
     ['refuses keys after 25 s, and the engine takes as long to find that it’s there', {rooms: quiet, keys: refuses(25_000), check: 25_000}],
     ['ends each wait for news after 10 s, as some proxies do', {rooms: input => (isLongPoll(input) ? refuses(10_000) : answers(20))(input), keys: quiet}],
   ])('not when the server %s', async (_, given) => {

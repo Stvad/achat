@@ -37,19 +37,23 @@ const story = fc.record({
   lastRoom: fc.constantFrom(0, 9, 19, 60, 299, 999),
   /** How long it is until the next message, one after the other. */
   quiet: fc.array(fc.oneof(fc.integer({min: 500, max: 5000}), fc.integer({min: 10_000, max: 300_000})), {minLength: 1, maxLength: 12}),
-  /** How long the engine takes to find out that the server is there. */
-  checks: fc.array(fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), {minLength: 1, maxLength: 5}),
+  /** After a failure, how long the engine takes to ask whether the server is there, and how often in a row it hears that it isn't. */
+  checks: fc.array(fc.record({takes: fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), fails: fc.oneof({weight: 3, arbitrary: fc.constant(0)}, fc.integer({min: 1, max: 4}))}), {minLength: 1, maxLength: 5}),
   /** After how long somebody opens a room, for which the engine gives up what it asks for rooms and asks anew. */
-  opens: fc.array(fc.integer({min: 100, max: 100_000}), {maxLength: 5}),
+  opens: fc.array(fc.oneof(fc.integer({min: 100, max: 100_000}), fc.integer({min: 5000, max: 28_000})), {maxLength: 12}),
   /** After how long the clock changes, and by how much: it was set, or the device slept and nothing ran meanwhile. */
   clock: fc.array(fc.record({after: fc.integer({min: 100, max: 300_000}), by: fc.oneof(fc.constantFrom(-3_600_000, 3_600_000), fc.integer({min: -120_000, max: 300_000}))}), {maxLength: 3}),
 })
 
-/** By then a message must be here, or a person must be told. All times are while the device is awake. */
-const TOLD_MS = 120_000
-/** Nobody is told that sooner after an answer, and after one that was followed by a refusal. */
-const AT_LEAST_MS = 35_000
-const AT_LEAST_REFUSED_MS = 20_000
+/** When the server has had a message for so long, it must be here, or a person must be told. Only the time counts in which
+ *  the device was awake, and nothing excuses it. */
+const TOLD_MS = 75_000
+/** The server takes no longer than that for each answer, there and back, or messages don't come through as they are sent. */
+const SLOW_MS = 17_000
+/** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. */
+const CLOSED_MS = 24_000
+/** What's said for less time isn't shown (`src/app/connection.ts`). */
+const SHOWN_MS = 5000
 /** After so long in which the server works for rooms, messages arrive soon, and nothing says that they don't. */
 const RECOVERED_MS = 120_000
 const SOON_MS = 60_000
@@ -73,7 +77,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     return performance.now() - (lastBad < 0 ? began : ends[lastBad]) >= RECOVERED_MS
   }
   let check = 0
-  const nextCheck = () => checks[check++ % checks.length]
+  let fails = 0
 
   /** What's new for a sync, and when. */
   const createNews = () => {
@@ -89,22 +93,22 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const news = {[ROOMS]: createNews(), [KEYS]: createNews()}
 
   let told: SyncState = 'fine'
-  /** When there was a right answer about rooms last. */
-  let answeredAt = began
-  /** When one about rooms was refused last, so that nobody waits for news. */
-  let refusedAt = -Infinity
+  let showing: ReturnType<typeof setTimeout> | undefined
+  /** Since when a message about rooms wouldn't have come through, if one had come. Null while it would. */
+  let closedAt: number | null = began
+  /** The longest that was at a stretch, before now, since the last right answer. */
+  let wasClosedFor = 0
+  const closedFor = () => Math.max(wasClosedFor, closedAt === null ? 0 : performance.now() - closedAt)
   let heard: boolean | null = null
-  /** Until then the engine itself said that it's offline. */
-  let offlineUntil = -Infinity
   let toldStuckAt = -Infinity
-  let nonsenseAt = -Infinity
+  /** Which sync got nonsense for its last answer. */
+  const nonsense = {[ROOMS]: false, [KEYS]: false}
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
   const look = setInterval(() => {
-    const waitsFor = performance.now() - Math.max(news[ROOMS].next, offlineUntil)
-    // Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered.
-    if (waitsFor > TOLD_MS + opens.length * 50_000 && told !== 'failing') wrong.add('a message doesnâ€™t arrive, and nobody says so')
+    const waitsFor = performance.now() - news[ROOMS].next
+    if (waitsFor > TOLD_MS && told !== 'failing') wrong.add('a message doesnâ€™t arrive, and nobody says so')
     if (!hasWorked('rooms')) return
     if (told === 'failing') wrong.add('the server works, and it says that messages donâ€™t arrive')
     if (waitsFor > SOON_MS) wrong.add('the server works, and a message doesnâ€™t arrive')
@@ -138,19 +142,26 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     await wait(now.kind === 'slow' ? now.after : 20)
     if (now.kind === 'unreadable' || (now.kind === 'useless' && waits)) {
-      nonsenseAt = performance.now()
+      nonsense[name] = true
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
-    if (position && waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
-    if (name === ROOMS) answeredAt = performance.now()
+    const isOpen = name === ROOMS && (now.kind !== 'slow' || now.after <= SLOW_MS)
+    if (isOpen) [wasClosedFor, closedAt] = [closedFor(), null]
+    try {
+      if (position && waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
+      if (name === ROOMS) [wasClosedFor, closedAt] = [0, performance.now()]
+    } finally {
+      if (isOpen) closedAt = performance.now()
+    }
+    nonsense[name] = false
     // The first answer always brings a position, and the newest messages.
     return say(!position || news[name].isThere() ? 'news' : 'nothing')
   }
   const fetch = brakeSyncs(async input => {
     if (typeof input === 'string') {
       if (modeOf(ROOMS).kind === 'drops' && modeOf(KEYS).kind === 'drops') throw new TypeError('Failed to fetch')
-      return new Response('{}')
+      return new Response('{}', {status: fails-- > 0 ? 502 : 200})
     }
     const {signal, url} = input as Request
     signal.throwIfAborted()
@@ -164,13 +175,14 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
-      if (state === 'failing' && told === 'fine' && lastRoom !== 19 && performance.now() < answeredAt + (refusedAt < answeredAt ? AT_LEAST_MS : AT_LEAST_REFUSED_MS)) wrong.add('there was an answer just now, and it says that messages donâ€™t arrive')
+      if (state === 'failing' && told === 'fine') showing = setTimeout(() => { if (closedFor() < CLOSED_MS) wrong.add('messages come through, and it says that they donâ€™t') }, SHOWN_MS)
+      if (state === 'fine') clearTimeout(showing)
       told = state
       return
     }
     toldStuckAt = performance.now()
     // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
-    if (nonsenseAt < performance.now() - 200_000 && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
+    if (!nonsense[ROOMS] && !nonsense[KEYS] && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
   }, answered => { heard = answered })
 
   let isOver = false
@@ -186,7 +198,6 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const {reason} = abort.signal as {reason?: unknown}
     if (reason) return reason === OPENED ? 'opened' : 'stopped'
     if (name === ROOMS && !response?.ok && heard !== false) wrong.add('the server didnâ€™t answer about rooms, and it says that it did')
-    if (name === ROOMS && !response?.ok) refusedAt = performance.now()
     if (!response?.ok) unreadable[name] = []
     if (response?.status === 400) return 'expired'
     if (!response?.ok) return 'failed'
@@ -218,12 +229,10 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       await Promise.all([run(ROOMS, round), run(KEYS, round)])
       if (round.end === 'expired') positions[ROOMS] = positions[KEYS] = 0
       else {
-        await sleep(nextCheck())
-        while (!isOver && !await fetch('https://x/_matrix/client/versions').then(({ok}) => ok, () => false)) {
-          offlineUntil = Infinity
-          await sleep(1000)
-        }
-        if (offlineUntil === Infinity) offlineUntil = performance.now()
+        const next = checks[check++ % checks.length]
+        fails = next.fails
+        await sleep(next.takes)
+        while (!isOver && !await fetch('https://x/_matrix/client/versions').then(({ok}) => ok, () => false)) await sleep(1000)
       }
     }
   }

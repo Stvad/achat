@@ -9,10 +9,11 @@ const setUp = () => {
 }
 const pass = (seconds: number) => vi.advanceTimersByTime(seconds * 1000)
 
-it('says after 45 seconds without an answer that nothing arrives, and again for whoever begins to listen', () => {
+it('says after 65 seconds without another answer that nothing arrives, and again for whoever begins to listen', () => {
   const {told, rooms} = setUp()
   rooms.asked()
-  pass(44)
+  rooms.arrived()
+  pass(64)
   expect(told).toEqual([])
   pass(1)
   expect(told).toEqual([false])
@@ -20,9 +21,19 @@ it('says after 45 seconds without an answer that nothing arrives, and again for 
   expect(told).toEqual([false, false, false])
 })
 
+it('says so after 30 seconds without a first answer', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  pass(29)
+  expect(told).toEqual([])
+  pass(1)
+  expect(told).toEqual([false])
+})
+
 it('says so after 30 seconds when the server refuses, but doesn’t begin to count again each time that it does', () => {
   const {told, rooms} = setUp()
   rooms.asked()
+  rooms.arrived()
   rooms.refused()
   pass(29)
   expect(told).toEqual([])
@@ -30,10 +41,10 @@ it('says so after 30 seconds when the server refuses, but doesn’t begin to cou
   expect(told).toEqual([false])
   rooms.arrived()
   told.length = 0
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 13; i++) {
     expect(told).toEqual([])
     pass(5)
-    if (i > 3) rooms.refused()
+    if (i > 7) rooms.refused()
   }
   expect(told).toEqual([false])
 })
@@ -41,28 +52,17 @@ it('says so after 30 seconds when the server refuses, but doesn’t begin to cou
 it('says once that something arrives again, and nothing as long as it always does', () => {
   const {told, rooms} = setUp()
   rooms.asked()
+  rooms.arrived()
   for (let i = 0; i < 10; i++) {
-    pass(40)
+    pass(60)
     rooms.asked()
     rooms.arrived()
   }
   expect(told).toEqual([])
-  pass(45)
+  pass(65)
   rooms.arrived()
   rooms.arrived()
   expect(told).toEqual([false, true])
-})
-
-it('gives a new request its time when the engine ended the one before, but takes nothing back', () => {
-  const {told, rooms} = setUp()
-  rooms.asked()
-  pass(40)
-  rooms.beginAnew()
-  pass(40)
-  expect(told).toEqual([])
-  pass(5)
-  rooms.beginAnew()
-  expect(told).toEqual([false])
 })
 
 it('stops when nobody has asked for two minutes, as after signing out, but takes nothing back', () => {
@@ -74,7 +74,7 @@ it('stops when nobody has asked for two minutes, as after signing out, but takes
   told.length = 0
   pass(600)
   rooms.asked()
-  pass(44)
+  pass(29)
   expect(told).toEqual([])
   pass(1)
   expect(told).toEqual([false])
@@ -86,10 +86,10 @@ it('doesn’t go by the clock, and stands still while the device is asleep', () 
   const {told, rooms} = setUp()
   rooms.asked()
   for (const by of [3_600_000, -7_200_000]) {
-    pass(20)
+    pass(14)
     vi.setSystemTime(Date.now() + by)
   }
   expect(told).toEqual([])
-  pass(5)
+  pass(2)
   expect(told).toEqual([false])
 })

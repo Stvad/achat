@@ -32,6 +32,8 @@ interface Asked {
   accepted: boolean
   /** Something asked after this one was given up by the engine. */
   wasLeft: boolean
+  /** The engine has failed since, so it begins again. */
+  hasFailed: boolean
   /** Whether there was an answer that `hear` hasn't been told of. */
   unheard: boolean
 }
@@ -40,6 +42,13 @@ interface Asked {
 const isSending = (pathname: string) => /\/(send\/|media\/.*upload)/.test(pathname)
 
 const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
+
+const withoutWaiting = async (request: Request): Promise<Request> => {
+  const url = urlOf(request)
+  url.searchParams.set('timeout', '0')
+  const {method, headers, credentials, signal} = request
+  return new Request(url, {method, headers, credentials, signal, body: await request.text()})
+}
 
 /** What the engine calls the one for rooms, which brings their messages. */
 const ROOMS = 'room-list'
@@ -88,11 +97,6 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     rooms.refused()
     hear(false)
   }
-  /** Then it's not the engine that's stuck, and the engine itself says why nothing arrives. */
-  const isAway = () => {
-    rooms.beginAnew()
-    last.forEach(asked => { asked.repeats = 0 })
-  }
 
   return async (input, init) => {
     const {pathname, searchParams} = urlOf(input)
@@ -100,47 +104,47 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       sending++
       return send(input, init).finally(() => { sending-- })
     }
-    // The engine asks this when a sync has failed. If there's no answer, it says itself that it's offline.
-    if (pathname.endsWith('/versions')) return send(input, init).then(response => {
-      if (!response.ok) isAway()
-      return response
-    }, (error: unknown) => {
-      isAway()
-      throw error
-    })
+    if (pathname.endsWith('/versions')) last.forEach(asked => { asked.hasFailed = true }) // it asks this each time that a sync failed
     if (!pathname.endsWith('/sync')) return send(input, init)
-    const request = new Request(input, init)
+    let request = new Request(input, init)
     const position = searchParams.get('pos') ?? ''
-    /** Asks the server to wait for news. */
-    const waits = Number(searchParams.get('timeout')) > 0
     const {connection, lastRoom} = await read(request)
     const isForRooms = connection === ROOMS
-    const reach = waits ? Infinity : lastRoom // it does that once it has all rooms
     const before = last.get(connection)
+    /** The engine has all there is, and wants to wait for news. */
+    const hasAll = Number(searchParams.get('timeout')) > 0
+    // Whoever goes from room to room has the engine give up each request before there's an answer. This one brings it at once.
+    const mustAnswer = hasAll && isForRooms && !!before?.wasLeft
+    if (mustAnswer) request = await withoutWaiting(request)
+    /** The server may take its time. */
+    const waits = hasAll && !mustAnswer
+    const reach = waits ? Infinity : lastRoom // it does that once it has all rooms
     const since = before?.ended == null ? Infinity : Math.max(0, Date.now() - before.ended) // a clock can go back
     // The first answer always brings a position, so getting one proves nothing.
     const isRepeated = !!before && (before.position === position || !before.position || !position)
     /** It asks for something else than what was answered: more of the list, or from the position that brought. */
     const isFurther = !!before?.accepted && (before.position !== position || (reach !== before.reach && reach !== FIRST_REACH))
+    /** With exactly 20 rooms the second step is the same as the first, which it otherwise is only after a failure. */
+    const isTwice = !!before?.accepted && !before.hasFailed && !waits && reach === before.reach
     const isStep = isRepeated && isFurther
     /** After what was given up it has to ask again. */
     const isInVain = isRepeated && !isStep && !before.wasLeft
     const asked: Asked = {
       position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain) : 0,
-      ended: null, accepted: false, wasLeft: false, unheard: false,
+      ended: null, accepted: false, wasLeft: false, hasFailed: false, unheard: false,
     }
     last.set(connection, asked)
     if (isInVain && asked.repeats >= STUCK_AFTER && !sending) report('stuck')
     if (before?.position && before.accepted && before.position !== position) getsOn(before)
     if (isForRooms) {
       rooms.asked()
-      if (isFurther) rooms.arrived() // so the last answer was of use
-      if (before?.unheard && waits) {
+      if (isFurther || isTwice) rooms.arrived() // so the last answer was of use
+      if (before?.unheard && hasAll) {
         before.unheard = false // asking again after losing the network says nothing
         hear(true)
       }
-      isLoading = !waits
-      if (waits) waitingForRooms.forEach(end => end())
+      isLoading = !hasAll
+      if (hasAll) waitingForRooms.forEach(end => end())
     }
     if (asked.tries > FREE_TRIES && !isStep) await wait(Math.min(FIRST_WAIT_MS * 2 ** (asked.tries - FREE_TRIES - 1), LONGEST_WAIT_MS) - since, request.signal, waiting)
     // If it goes on failing, the engine gives up the one for rooms too, and each time before there's an answer. But without
@@ -175,7 +179,6 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       const hasWaited = waits && tookMs >= AT_ONCE_MS && (isForRooms || asked.accepted)
       if (hasWaited || (isLeft && isStep && waits)) asked.tries = asked.repeats = 0
       if (isForRooms && hasWaited && asked.accepted) rooms.arrived()
-      if (isForRooms && waits && isLeft) rooms.beginAnew()
       if (isLeft) {
         // It says nothing: the engine does so to ask for another room too, and when the other connection failed.
         if (before) last.set(connection, {...before, tries: asked.tries, repeats: asked.repeats, accepted: false, ended: asked.ended, wasLeft: true})
