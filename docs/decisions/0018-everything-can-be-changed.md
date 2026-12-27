@@ -73,7 +73,7 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 
 With `atOnce` in `composerSuggestersFacet`, a conversation's extension can change what somebody types without a tap: it's visible, and undo takes it back.
 
-What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
+What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code by someone you'd trust with all of your chats, and with your name.
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. It also says who sent the message that the code is from, and whether you changed it, and the page shows that. Once you've put other code in its place, it says nothing. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
@@ -96,6 +96,7 @@ Given 2026-12-27.
   - Everybody can have some.
   - What somebody asks for themselves is on only for them, never for a conversation or for friends.
   - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
+- **What should the warning say, now that friends can send each other extensions?** "New words", where the choices were those, or the old ones: "Only turn on code that you, or a session of yours, wrote." So it's "Only turn on code by someone you'd trust with all of your chats, and with your name."
 
 ## "Change this"
 
