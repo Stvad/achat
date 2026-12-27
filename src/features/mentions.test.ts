@@ -36,3 +36,11 @@ it('still offers people when it isn’t known who may do that', async () => {
   const chat = {people: {inRoom: async () => people}, roomSettings: {mayMentionEveryone: async () => { throw new Error('offline') }}} as unknown as ChatApi
   expect(await suggest('', '!r', chat)).toHaveLength(3)
 })
+
+it('tells someone about the message whose name is a space, ends in one, or looks like code or an address', () => {
+  const textFor = (name: string) => suggestPeople([person('@ann:x', name)], '')[0].mention!.text
+  expect(textFor('Ann ')).toBe('@Ann')
+  expect(textFor(' ')).toBe('@ann:x')
+  expect(textFor('An`n`')).toBe('@ann:x')
+  expect(textFor('Ann https://x.org')).toBe('@ann:x')
+})
