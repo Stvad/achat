@@ -300,6 +300,25 @@ const run = async () => {
   await seen.tab.keyboard.down('Enter')
   await seen.tab.keyboard.up('Enter')
   assert.equal(await seen.tab.locator('#said').textContent(), 'said before')
+  // A press counts only if it begins when the button is ready.
+  const middle = await merge.boundingBox().then(({x, y, width, height}) => [x + width / 2, y + height / 2])
+  await seen.tab.mouse.move(...middle)
+  for (const [how, press, release] of [['mouse', () => seen.tab.mouse.down(), () => seen.tab.mouse.up()], ['space', () => seen.tab.keyboard.down('Space'), () => seen.tab.keyboard.up('Space')]]) {
+    const saysNothing = async () => await seen.tab.locator('#said').textContent() === ''
+    await focus(false)
+    await focus(true)
+    await merge.focus()
+    await seen.tab.locator('#said').evaluate(element => { element.textContent = 'said before' })
+    await press()
+    await wait(1100)
+    assert.equal(await merge.isDisabled(), false)
+    await release()
+    assert.equal(await saysNothing(), false, `${how}: it began too early`)
+    await press()
+    await release()
+    assert.equal(await saysNothing(), true, `${how}: the next one counts`)
+    await seen.reads('no passkey for this page yet')
+  }
   await focus(false)
   await wait(5000)
   assert.equal(await merge.isDisabled(), true, 'another window has the focus')
@@ -346,7 +365,7 @@ const run = async () => {
   // The names of the parts, if they fit, and else how many there are.
   const NAMED = /it changes the part number 1, [^]*; the part number 2, /
   for (const [title, some, size, said] of [['Word '.repeat(51), parts.slice(0, 2), '34px', NAMED], ['W'.repeat(256), parts, '34px', /it changes 19 sensitive parts/], ['Few words', parts.slice(0, 8), '17px', NAMED],
-    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/]]) {
+    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/], [`Few words${'\u2800\u3164'.repeat(100)}and more`, [], '17px', /^#7: Few words and more\n/]]) {
     world.change = {...CHANGE, title, parts: some}
     await seen.tab.reload()
     await seen.tab.evaluate(given => { document.documentElement.style.fontSize = given }, size)

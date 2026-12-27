@@ -40,18 +40,22 @@ const sign = async challenge => {
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
 }
 
-/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`. It never is
- *  `disabled`: that would take the focus from it. */
+/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`, and a press
+ *  counts only from when it's ready. It never is `disabled`: that would take the focus from it. */
 const button = (label, work) => {
-  let [isBusy, isHeld] = [false, false]
+  let [isBusy, isHeld, isTooEarly] = [false, false, false]
+  const begin = () => { isTooEarly = isBusy || isHeld }
   const update = () => element.setAttribute('aria-disabled', isBusy || isHeld)
   const element = make('button', {type: 'button', hold: held => {
     isHeld = held
     update()
-  }, onkeydown: event => {
-    if (event.repeat) event.preventDefault() // held down since before it worked
+  }, onpointerdown: begin, onkeydown: event => {
+    if (event.repeat) event.preventDefault() // or a key that's held down would press it again and again
+    else begin()
   }, onclick: async () => {
-    if (isBusy || isHeld) return
+    const counts = !(isBusy || isHeld || isTooEarly)
+    isTooEarly = false // this press is over, and the next may have no beginning, such as a screen reader's
+    if (!counts) return
     isBusy = true
     update()
     say('')
@@ -68,6 +72,8 @@ const button = (label, work) => {
 }
 
 const LOOK = 1000
+/** Also letters that look like a space. */
+const BLANKS = /[\s\u115f\u1160\u2800\u3164\uffa0]+/g
 let look = () => {}
 for (const change of ['focus', 'blur', 'resize']) addEventListener(change, () => look())
 /** What a button does and the button, which waits until all of that has been in view for a second, in the window that
@@ -155,7 +161,7 @@ const showPull = async number => {
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.
-        make('h2', {}, `#${number}: ${title.replace(/\s+/g, ' ')}`),
+        make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
         parts.length ? [parts.join('; '), `${plural(parts.length, 'sensitive part')}, listed at the top`].map(what => `Look closely: it changes ${what}.`) : []),
     )
   }
