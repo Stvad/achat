@@ -279,7 +279,7 @@ it('is out of trouble once the server keeps a sync open to wait for news', async
   expect(told).toEqual(['failing', 'fine'])
 })
 
-it.each([6000, 30_000, 60_000])('says that messages aren’t arriving when each request takes long to fail (%i ms)', async takes => {
+it.each([6000, 30_000, 59_000])('says that messages aren’t arriving when each request takes long to fail (%i ms)', async takes => {
   const {told, server, repeat} = setUp()
   Object.assign(server, {status: 504, takes})
   await repeat(10 * 60_000, 1, 19)
@@ -429,16 +429,63 @@ it('calls it neither failing nor stuck when the engine begins with the first roo
   expect(told).toEqual([])
 })
 
-it('calls it neither failing nor stuck when the sync for keys fails and rooms only have no news', async () => {
+it.each([9, 19, 60])('calls it neither failing nor stuck when the sync for keys fails and the rooms up to number %i have no news', async lastRoom => {
   const {told, server, sync, again} = setUp()
   for (let i = 0; i < 12; i++) {
     await again(1, 'room-list', 19)
+    await again(1, 'room-list', lastRoom)
     const abort = new AbortController()
-    const given = sync(1, 'room-list', abort.signal, 19, 30_000).catch(() => {})
+    const given = sync(1, 'room-list', abort.signal, lastRoom, 30_000).catch(() => {})
     await vi.advanceTimersByTimeAsync(server.takes / 2)
     abort.abort()
     await given
   }
+  expect(told).toEqual([])
+})
+
+it('ends a request that gets no answer, and says that messages aren’t arriving', async () => {
+  const {told, server, sync} = setUp()
+  server.takes = Infinity
+  const ended = expect(sync(1, 'room-list', undefined, 19)).rejects.toThrow('didn’t answer')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await ended
+  expect(told).toEqual(['failing'])
+})
+
+it('lets a large answer take its time', async () => {
+  const fetch = brakeSyncs(async input => {
+    const {signal} = input as Request
+    return new Response(new ReadableStream({start: body => {
+      signal.addEventListener('abort', () => body.error(signal.reason))
+      setTimeout(() => {
+        body.enqueue(new TextEncoder().encode('{}'))
+        body.close()
+      }, 90_000)
+    }}))
+  }, () => {})
+  const answer = fetch('https://x/sync?pos=1', {method: 'POST', body: JSON.stringify({conn_id: 'room-list'})})
+  await vi.advanceTimersByTimeAsync(90_000)
+  expect(await (await answer).json()).toEqual({})
+})
+
+it.each([['room-list', 1], ['keys', 0]])('lets rooms go first after an outage, because the sync for keys could fail and end theirs (%s)', async (connection, times) => {
+  const {sent, server, sync, again} = setUp()
+  server.status = 502
+  await again(12, connection)
+  sent.length = 0
+  void sync(1, connection)
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(sent.length).toBe(times)
+})
+
+it('ends a request that a phone slept through, without calling it trouble', async () => {
+  const {told, server, sync} = setUp()
+  server.takes = Infinity
+  const ended = expect(sync(1, 'room-list', undefined, 19)).rejects.toThrow('didn’t answer')
+  await vi.advanceTimersByTimeAsync(3000)
+  vi.setSystemTime(Date.now() + 600_000) // nothing runs meanwhile
+  await vi.advanceTimersByTimeAsync(57_000)
+  await ended
   expect(told).toEqual([])
 })
 
