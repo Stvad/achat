@@ -1,6 +1,5 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {Message} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
 import {actionsFacet, openToOf, type Action, type Fixed} from '../extensionPoints'
 import {bind, pick, pressed, type Bound} from './bind'
@@ -19,8 +18,8 @@ const PRESSES = {
   '⌘K': press('k', 'KeyK'), 'F8': press('F8', 'F8', {metaKey: false}), 'Esc': press('Escape', 'Escape', {metaKey: false}), '⌘7': press('7', 'Digit7'),
   '⌘/': press('/', 'Slash'), '⌘⇧/ on an English keyboard': press('?', 'Slash', {shiftKey: true}), '⌘⇧7 on a German keyboard, which is also ⌘/': press('/', 'Digit7', {shiftKey: true}),
 }
-const JOINED = {room: () => ({invited: false})}
-const HERE = {roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, message: {} as Message, writing: null, rooms: [], means: {}} as unknown as Here
+const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
+const HERE = {roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: 'one', writing: null, rooms: [], means: {}} as unknown as Here
 
 const keys = fc.array(fc.constantFrom(...KEYS), {maxLength: 2})
 const actions = (ids: readonly string[], isOwn: boolean) => fc.array(fc.record({
@@ -54,18 +53,14 @@ fuzz('goes by the same order whatever comes in which order, and a room takes no 
     const isBesideWayOut = all.some(bound => bound.action.fixed && fits(false)(bound) && !fits(true)(bound))
     const others = exact.includes(found) ? exact.filter(({hasRoomsKeys}) => !(isBesideWayOut && hasRoomsKeys && !found.hasRoomsKeys)) : canRun.filter(bound => fits(false)(bound) && !exact.includes(bound))
     const kindOf = ({action, ofRoom}: Bound) => (action.fixed ? 0 : ofRoom ? 1 : 2)
-    /** Null where the room has one with the same id as achat's, and the person chose keys for that: bind.test.ts says what those are for. */
-    const isChosen = ({action: {id}, ofRoom, hasRoomsKeys}: Bound) => {
-      if (ofRoom && ownKeys.some(each => each.id === id) && ownActions.some(each => each.id === id)) return null
-      return ownKeys.some(each => each.id === id) || (hasRoomsKeys && roomKeys.some(each => each.id === id))
-    }
+    /** A person's keys are for what they knew, not for something of the room's that has the same id as one of achat's. */
+    const isChosen = ({action: {id}, ofRoom, hasRoomsKeys}: Bound) =>
+      (hasRoomsKeys && roomKeys.some(each => each.id === id)) || (ownKeys.some(each => each.id === id) && !(ofRoom && ownActions.some(each => each.id === id)))
     const nth = ({action, ofRoom}: Bound) => (ofRoom ? roomActions : ownActions).indexOf(action)
     for (const other of others.filter(each => each !== found)) {
       expect(kindOf(found), 'ways out, then the room’s, then the rest').toBeLessThanOrEqual(kindOf(other))
       if (kindOf(found) !== kindOf(other)) continue
-      const [mine, theirs] = [isChosen(found), isChosen(other)]
-      if (mine === null || theirs === null) continue
-      if (mine !== theirs) expect(mine, 'chosen keys before those that it came with').toBe(true)
+      if (isChosen(found) !== isChosen(other)) expect(isChosen(found), 'chosen keys before those that it came with').toBe(true)
       else expect(nth(found), 'the later one first').toBeGreaterThan(nth(other))
     }
   }))
