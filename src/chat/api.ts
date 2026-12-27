@@ -138,7 +138,7 @@ export interface Message {
   id: string
   /** The server's id, the same for everyone. Null until the message is sent. */
   eventId: string | null
-  /** What this device calls it until it's sent. Null for what it didn't send. */
+  /** What this device called it before it was sent. Null for what it didn't send since achat was opened. */
   transactionId: string | null
   roomId: string
   senderId: string

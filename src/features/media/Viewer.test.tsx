@@ -50,17 +50,20 @@ it('never shows another picture in place of one that wasn’t sent yet, which ha
   expect(name()).toContain('You')
 })
 
-it('goes on showing a picture while it’s sent, and has the server’s id in the address from then on', async () => {
+it('shows a picture that was sent between the tap and the first look at it, and goes on with the same one', async () => {
   const mine = picture('7', 'mine', {transactionId: 't1', senderName: 'You'})
+  const address = pictureId(mine)
+  const sent = {...mine, eventId: '$mine'}
+  shown = [sent]
+  await open(address)
+  expect(name()).toContain('You')
   shown = [mine]
-  await open(pictureId(mine))
-  expect(page.textContent).toContain('You')
-  await change([{...mine, transactionId: null, eventId: '$mine'}])
-  expect(page.textContent).toContain('You')
-  expect(location.hash).toContain(encodeURIComponent('$mine'))
-  // From here on it's found again wherever its row is.
-  await change([picture('7', 'theirs', {eventId: '$theirs'}), {...mine, id: '3', transactionId: null, eventId: '$mine'}])
-  expect(page.textContent).toContain('You')
+  await open(address)
+  const viewer = page.querySelector('.viewer')
+  await change([picture('5', 'theirs', {eventId: '$theirs'}), sent])
+  expect(name()).toContain('You')
+  expect(page.querySelector('.viewer'), 'with its zoom and the keyboard’s place').toBe(viewer)
+  expect(pictureId(sent), 'an address made from now on lasts longer').toBe('$mine')
 })
 
 it('doesn’t stay with the picture before when the address names one that isn’t loaded', async () => {
