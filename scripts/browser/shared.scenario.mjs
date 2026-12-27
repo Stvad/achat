@@ -61,6 +61,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await tiles.last().click()
   await opened.waitFor()
   assert.equal(await opened.getAttribute('alt'), 'lake 1.png')
+  const oldest = page.url()
   await page.keyboard.press('ArrowRight')
   await until('the next one', async () => await opened.getAttribute('alt') === 'lake 2.png')
   await shot('large')
@@ -104,4 +105,9 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('the photos without a connection', async () => await tiles.count() >= 60)
   await page.context().setOffline(false)
   step('the list needs no connection')
+
+  await page.reload()
+  await page.goto(oldest)
+  await until('the oldest photo', async () => await opened.count() === 1 && await opened.getAttribute('alt') === 'lake 1.png')
+  step('the address of a photo leads to it, however far back it is')
 }
