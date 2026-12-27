@@ -62,11 +62,13 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   gate.sendsToForbid = 1
   await edit('dinner at 8 sharp', 'dinner at 8')
   await refused.waitFor()
-  await press('Try again')
-  await bobHas('dinner at 8')
+  assert.equal(await line.getByRole('button', {name: 'Try again'}).count(), 0, 'it could go over something newer')
+  await press('Don’t send')
   await refused.waitFor({state: 'detached'})
+  await edit('dinner at 8 sharp', 'dinner at 8')
+  await bobHas('dinner at 8')
   await own('dinner at 8').waitFor()
-  step('it can be sent again as it is')
+  step('or it can be given up')
 
   // The first of the two is refused, once both are there.
   const {promise, resolve: goOn} = Promise.withResolvers()
@@ -133,7 +135,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(' changes ')).length), 0)
   step('all of that is so after a restart too')
 
-  // As if achat ended the moment the server refuses, so nobody hears of it. The engine wouldn't say so again by itself.
+  // As if achat ended the moment the server refuses, so nobody hears of it. The engine doesn't say so by itself, and sends nothing
+  // more in the room. After half a minute with a connection achat asks it.
   let edits = 0
   gate.meddle = ({method, path, body}) => {
     if (method !== 'PUT' || !/\/send\//.test(path) || !body.includes('m.replace')) return
@@ -144,10 +147,15 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await edit('dinner at 12', 'dinner at 14')
   await page.waitForFunction(() => window.hasMissedIt)
   assert.equal(await refused.count(), 0)
+  await page.clock.install()
   await page.reload()
+  await own('dinner at 14').waitFor()
+  await bob.sendTextMessage(roomId, 'I have one')
+  await page.getByText('I have one').last().waitFor()
+  await page.clock.fastForward(30_000)
   await refused.getByText('dinner at 14').waitFor()
   await own('dinner at 12').waitFor()
-  assert.equal(edits, 2, 'it has to be tried again for that')
+  assert.equal(edits, 1, 'it isn’t sent again for that')
   await box.fill('and a torch')
   await send.click()
   await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'and a torch'))

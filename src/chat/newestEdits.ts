@@ -1,6 +1,9 @@
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Drafts, Mention, Message, OutgoingText} from './api'
+import {isForPerson, isOnItsWay, isToBeLetGo, nextState, type ChangeEvent, type ChangeState} from './changeStates'
 import {eventIdOf, remembered, type ChatCore} from './core'
+import {deletedBy} from './message'
 import {toOutgoing} from '../../shared/markdown'
 
 /** What someone can change about it. Undefined if there's nothing, as in a deleted message. */
@@ -15,123 +18,178 @@ const withText = (body: string, html: string | null) => remembered((item: Timeli
 
 /** The engine shows an edit a moment after the server has it. */
 const SHOWN_WITHIN_MS = 1000
-/** For one that was sent, and whose answer came just when achat ended. */
-const FORGOTTEN_MS = 7 * 24 * 60 * 60 * 1000
+/** On a fast Mac the engine sends the first one 20 ms after the server answers. */
+const SILENT_MS = 30_000
 
-interface Edit {
+/** What's kept on the device: the engine doesn't give back the words. */
+interface Kept {
   /** As it is without the change. */
   message: Message
   text: OutgoingText
-  /** Nobody typed it, such as a transcript. It can be made again. */
+  /** Nobody typed it, such as a transcript. It has no formatting, and can be made again. */
   isMadeHere: boolean
-  state: 'waiting' | 'through' | 'refused'
-  /** The engine's name for it, from when it's first sent, and until the engine has let go of a refused one. The same after a restart. */
+  /** The engine's name for it, from when it's first sent. */
   transactionId: string | null
-  at: number
-  /** Whether the engine may send it, and whether it has it for sure, also after a restart. Then it's kept on the device. */
+  state: ChangeState
+}
+interface Change extends Omit<Kept, 'state'> {
+  /** `typed`: the engine doesn't have it for sure, so it isn't kept here. `through`: the server has it, and the engine is about to show it. */
+  state: ChangeState | 'typed' | 'through'
+  /** From before this start. */
+  isOld: boolean
+  /** The engine may send it. */
   isHandedOver: boolean
-  isTaken: boolean
-  /** Shows it in place of what the engine says. Not for one from before a restart. */
-  apply: ((item: TimelineItemView) => TimelineItemView) | null
+  hasGoneOut: boolean
+  /** It takes too long to say that it will be sent. It still can be. */
+  isHidden: boolean
+  /** The engine can go on showing the words for a moment after it has let go. So only what it says after that is the message's own. */
+  isOutOfView: boolean
+  apply: (item: TimelineItemView) => TimelineItemView
 }
 
 const PART = 'changes'
+const STATES: readonly unknown[] = ['waiting', 'sending', 'doubtful', 'refused', 'dropped', 'free'] satisfies ChangeState[]
+const isKept = (change: Change): change is Change & Kept => STATES.includes(change.state)
+
+const toChange = (kept: Omit<Change, 'isOld' | 'isHandedOver' | 'hasGoneOut' | 'isHidden' | 'isOutOfView' | 'apply'>, isOld: boolean): Change => ({
+  ...kept, isOld, isHandedOver: isOld, hasGoneOut: false, isHidden: false, isOutOfView: isOld && kept.state === 'free', apply: withText(kept.text.body, kept.isMadeHere ? null : toOutgoing(kept.text).formatted),
+})
 /** Without the content, because that of a file has its key. */
-const pack = ({message, text: {body, mentions}, isMadeHere, state, transactionId, at}: Edit) => ({message: {...message, content: {}}, body, mentions, isMadeHere, state, transactionId, at})
+const pack = ({message, text: {body, mentions}, isMadeHere, transactionId, state}: Kept) => ({message: {...message, content: {}}, body, mentions, isMadeHere, transactionId, state})
 const isMention = (value: Partial<Record<keyof Mention, unknown>> | null): value is Mention => typeof value?.userId === 'string' && typeof value.text === 'string'
 /** Another version of achat may have written it. */
-const unpack = (value: Partial<Record<keyof ReturnType<typeof pack>, unknown>> | null): Edit[] => {
-  const {message, body, mentions, isMadeHere, state, transactionId, at} = value ?? {}
+const unpack = (value: Partial<Record<keyof ReturnType<typeof pack>, unknown>> | null): Change[] => {
+  const {message, body, mentions, isMadeHere, transactionId, state} = value ?? {}
   const {id, eventId, roomId, senderId} = (message ?? {}) as Partial<Record<keyof Message, unknown>>
-  if (![id, eventId, roomId, senderId, body].every(part => typeof part === 'string') || typeof at !== 'number') return []
-  const edit: Edit = {
-    message: message as Message, text: {body: body as string, mentions: Array.isArray(mentions) ? mentions.filter(isMention) : []}, isMadeHere: isMadeHere === true,
-    state: state === 'refused' ? state : 'waiting', transactionId: typeof transactionId === 'string' ? transactionId : null, at, isHandedOver: true, isTaken: true, apply: null,
-  }
-  return edit.state === 'waiting' && edit.transactionId && Date.now() - at > FORGOTTEN_MS ? [] : [edit]
+  if (![id, eventId, roomId, senderId, body].every(part => typeof part === 'string') || !STATES.includes(state)) return []
+  const text = {body: body as string, mentions: Array.isArray(mentions) ? mentions.filter(isMention) : []}
+  return [toChange({message: message as Message, text, isMadeHere: isMadeHere === true, transactionId: typeof transactionId === 'string' ? transactionId : null, state: state as ChangeState}, true)]
 }
 
-/** What was typed here, until the server has it, or refuses it and someone decides. The engine says neither, and doesn't give back
- *  the words. Of several edits that wait it shows only the first, and then each as it's sent. */
-export const createNewestEdits = ({engine: {onEditNews, rpc: {messages}}, item: itemOf, changed, onDispose}: ChatCore, drafts: Drafts) => {
-  /** By message, in the order they're sent. So what's heard of one says that those before it are over. */
-  const all = new Map([...drafts.saved(PART)].map(([id, list]) => [id, (Array.isArray(list) ? list : []).flatMap(unpack)] as const))
-  const set = (message: Message, change: (list: Edit[]) => Edit[]) => {
-    const id = eventIdOf(message)
-    const list = change(all.get(id) ?? [])
-    all.set(id, list)
-    const kept = list.filter(({isTaken, state}) => isTaken && state !== 'through')
-    drafts.save(PART, id, kept.length ? kept.map(pack) : null)
-    void changed(message.roomId)
+/** The changes to messages that were typed here, until the server has them, or refuses them and somebody decides. What becomes of
+ *  one is up to `nextState`. The engine shows only the first of several that wait, so the newest words are laid over the message. */
+export const createNewestEdits = (core: ChatCore, drafts: Drafts) => {
+  const {engine, engine: {rpc: {messages}}, changed, onDispose} = core
+  /** Those of one message in the order they're sent. */
+  let all = [...drafts.saved(PART).values()].flatMap(list => (Array.isArray(list) ? list : []).flatMap(unpack))
+  const save = ({message: {roomId}}: Change) => {
+    const kept = all.filter(isKept).filter(({message}) => message.roomId === roomId)
+    drafts.save(PART, roomId, kept.length ? kept.map(pack) : null)
+    void changed(roomId)
   }
-  const drop = (edit: Edit) => set(edit.message, list => list.filter(other => other !== edit))
-  const newest = (messageId: string) => all.get(messageId)?.findLast(({apply}) => apply)
-  /** Not while something newer is on its way. */
-  const refusedOf = ({eventId}: Message) => {
-    const last = all.get(eventId ?? '')?.at(-1)
-    return last?.state === 'refused' && !last.isMadeHere && last.text.body ? last : null
+  const remove = (change: Change) => {
+    all = all.filter(other => other !== change)
+    save(change)
   }
-
-  /** The engine would show a refused one for good, in place of what everybody else sees, and may send nothing more in its room. */
-  const letGo = (edit: Edit) => void messages.cancelSend({room_id: edit.message.roomId, transaction_id: edit.transactionId!}).then(() => { edit.transactionId = null })
-    .catch(error => console.warn('The engine may go on showing a refused edit', error)).then(() => {
-      edit.apply = null
-      if (edit.isMadeHere || !edit.text.body) drop(edit) // a file whose text was to go has it again
-      else set(edit.message, list => list)
+  const happens = (change: Change, event: ChangeEvent) => {
+    if (!isKept(change)) return
+    const next = nextState(change.state, event, !change.isMadeHere && !!change.text.body)
+    if (next === change.state) return
+    if (isOnItsWay(change.state) && (next === 'gone' || !isOnItsWay(next))) endOlder(change)
+    if (next === 'gone') return remove(change)
+    change.state = next
+    save(change)
+    if (isToBeLetGo(next)) letGo(change)
+  }
+  /** Whatever became of this one, nobody needs those that were typed before it. */
+  const endOlder = (change: Change) => {
+    if (!change.isMadeHere) olderThan(change).forEach(other => happens(other, 'newer answered'))
+  }
+  // If this fails, or achat ends before, it's done at the next start.
+  const letGo = (change: Change) => void messages.cancelSend({room_id: change.message.roomId, transaction_id: change.transactionId!}).then(
+    () => happens(change, 'let go'),
+    (error: unknown) => {
+      if (error instanceof EngineError && error.code === 'unknown_local_echo') happens(change, 'not there')
+      else console.warn('The engine may go on showing a refused change', error)
     })
-  // Achat may have ended before it was told to, or before anybody heard of the refusal. Trying again brings that back.
-  for (const edit of [...all.values()].flat()) if (edit.transactionId) {
-    if (edit.state === 'refused') letGo(edit)
-    else messages.retrySend({room_id: edit.message.roomId, transaction_id: edit.transactionId}).catch(() => {}) // it's just on its way, or was sent
+  const of = (messageId: string | null) => all.filter(({message}) => message.eventId === messageId)
+  const olderThan = (change: Change) => all.slice(0, all.indexOf(change)).filter(({message}) => message.eventId === change.message.eventId)
+  const newest = (messageId: string | null) => of(messageId).findLast(({isHidden}) => !isHidden)
+  const isWaiting = ({state}: Change) => state === 'typed' || (state !== 'through' && isOnItsWay(state))
+
+  for (const change of all) {
+    happens(change, 'start')
+    if (isKept(change) && isToBeLetGo(change.state)) letGo(change)
   }
 
   /** Sent, but not known here, such as one from an achat that didn't keep them yet. */
   const unknown = new Set<string>()
-  onDispose(onEditNews(({messageId, transactionId, fate}) => {
+  onDispose(engine.onEditNews(({messageId, transactionId, fate}) => {
     if (unknown.has(transactionId)) return
-    const list = all.get(messageId) ?? []
-    const edit = list.find(edit => edit.transactionId === transactionId) ?? (fate === 'sending' ? list.find(edit => edit.isHandedOver && edit.state === 'waiting' && !edit.transactionId) : null)
-    if (!edit) return void unknown.add(transactionId)
-    if (fate === 'sending') Object.assign(edit, {transactionId, isTaken: true})
-    else edit.state = fate === 'accepted' ? 'through' : 'refused'
-    set(edit.message, list => (fate === 'sending' ? list : list.slice(list.indexOf(edit))))
-    if (fate === 'accepted') setTimeout(drop, SHOWN_WITHIN_MS, edit)
-    if (fate === 'refused') letGo(edit)
+    const mine = of(messageId)
+    const change = mine.find(change => change.transactionId === transactionId) ?? (fate === 'sending' ? mine.find(change => change.isHandedOver && !change.transactionId) : null)
+    if (!change) return void unknown.add(transactionId)
+    if (fate === 'sending') {
+      const older = olderThan(change)
+      Object.assign(change, {transactionId, hasGoneOut: true, isHidden: false, state: isKept(change) ? change.state : 'waiting'})
+      happens(change, 'goes out')
+      for (const other of all) if (older.includes(other) || (other.isOld && !change.isOld && other.message.roomId === change.message.roomId)) happens(other, 'passed')
+      return
+    }
+    if (fate === 'refused' || !isWaiting(change)) return happens(change, fate)
+    endOlder(change)
+    Object.assign(change, {state: 'through'})
+    save(change)
+    setTimeout(remove, SHOWN_WITHIN_MS, change)
   }))
+
+  let listening: ReturnType<typeof setTimeout> | undefined
+  onDispose(engine.onRoomsAnswered(isAnswered => {
+    if (!isAnswered) clearTimeout(listening)
+    listening = isAnswered ? listening ?? setTimeout(() => all.filter(({isOld, hasGoneOut}) => isOld && !hasGoneOut).forEach(change => {
+      const isIn = core.rooms().some(room => room.room_id === change.message.roomId && room.state === 'joined')
+      happens(change, isIn ? 'silent' : 'room left')
+    }), SILENT_MS) : undefined
+  }))
+  onDispose(engine.onEvent(event => {
+    if (event.type !== 'timeline_aggregations' || !all.length) return
+    event.items.map(deletedBy).forEach(id => typeof id === 'string' && of(id).forEach(change => happens(change, 'deleted')))
+  }))
+  onDispose(() => clearTimeout(listening))
+
+  /** What somebody has to decide about. Not while something newer is on its way. */
+  const refusedOf = ({eventId}: Message): Change | null => {
+    const last = newest(eventId)
+    return last && isKept(last) && isForPerson(last.state) ? last : null
+  }
   return {
-    /** `isMadeHere` for words that nobody typed. They have no formatting. */
     begin: (message: Message, text: OutgoingText, isMadeHere = false) => {
-      const edit: Edit = {
-        message, text, isMadeHere, state: 'waiting', transactionId: null, at: Date.now(), isHandedOver: false, isTaken: false,
-        apply: withText(text.body, isMadeHere ? null : toOutgoing(text).formatted),
-      }
-      const now = (change: Partial<Edit>) => {
-        Object.assign(edit, change)
-        set(message, list => list)
-      }
-      set(message, list => [...list, edit])
+      eventIdOf(message)
+      const change = toChange({message, text, isMadeHere, transactionId: null, state: 'typed'}, false)
+      all = [...all, change]
+      void changed(message.roomId)
       return {
-        handedOver: () => now({isHandedOver: true}),
-        taken: () => now({isTaken: true}),
-        /** To say that it will be sent. It still can be. */
-        tooLong: () => now({apply: null}),
-        failed: () => drop(edit),
+        handedOver: () => { change.isHandedOver = true },
+        /** The engine has it for sure, also after a restart. */
+        taken: () => {
+          if (change.state !== 'typed') return
+          Object.assign(change, {state: 'waiting', isHidden: false})
+          save(change)
+        },
+        tooLong: () => {
+          change.isHidden = true
+          void changed(message.roomId)
+        },
+        failed: () => remove(change),
       }
     },
     shown: (item: TimelineItemView): TimelineItemView => {
-      const last = all.get(item.event_id ?? '')?.at(-1)
-      if (item.content.kind === 'redacted' && last?.state === 'refused' && !last.transactionId) drop(last) // with its message
-      return newest(item.event_id ?? '')?.apply!(item) ?? item
+      const last = all.length && item.event_id ? newest(item.event_id) : null
+      if (!last) return item
+      const now = textOf(item)
+      if (now === undefined) of(item.event_id).forEach(change => happens(change, 'deleted'))
+      else if (now !== (last.text.body || null)) last.isOutOfView ||= last.state === 'free'
+      else if (last.isOutOfView) happens(last, 'said')
+      return isWaiting(last) || last.state === 'through' ? last.apply(item) : item
     },
     /** Whether others still see something else. */
-    isWaiting: (messageId: string): boolean => newest(messageId)?.state === 'waiting',
-    refusedOf, drop,
-    /** Whether the message still says what it did when this was typed. If not, this would undo what somebody changed since. */
-    isUpToDate: ({message}: Edit): boolean => {
-      const now = itemOf(message)
-      return !!now && textOf(now) === ((message.attachment ? message.caption : message.body) || null)
+    isWaiting: (messageId: string): boolean => {
+      const last = newest(messageId)
+      return !!last && isWaiting(last)
     },
-    refusedIn: (roomId: string) => [...all.values()].flatMap(([one]) => (one?.message.roomId === roomId ? refusedOf(one.message) ?? [] : [])),
+    refusedOf,
+    refusedIn: (roomId: string): Change[] => all.filter(change => change.message.roomId === roomId && refusedOf(change.message) === change),
+    decide: (change: Change) => happens(change, 'decided'),
   }
 }
 export type NewestEdits = ReturnType<typeof createNewestEdits>

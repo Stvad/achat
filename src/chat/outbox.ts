@@ -20,11 +20,10 @@ const holdsUp = ({send_state: state}: TimelineItemView) => state?.status === 'fa
 const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
 
 /** `itemsIn` gives what a room has loaded, threads included, and `read` what one of those says. */
-export const createOutbox = (core: ChatCore, {itemsIn, read, edits, changes}: {
+export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
   edits: NewestEdits
-  changes: Pick<ChatApi['changes'], 'edit' | 'setCaption'>
 }): ChatApi['outbox'] => {
   const {messages} = core.engine.rpc
   const target = (message: Message) => {
@@ -42,21 +41,13 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits, changes}: {
       const items = itemsIn(roomId)
       return items.some(holdsUp) && items.some(isPending)
     },
-    canRetry: message => {
-      const change = edits.refusedOf(message)
-      return change ? edits.isUpToDate(change) : message.status === 'failed'
-    },
-    retry: async message => {
-      const change = edits.refusedOf(message)
-      if (!change) return void await messages.retrySend(target(message))
-      if (!edits.isUpToDate(change)) throw new Error('The message says something else by now.')
-      await changes[message.attachment ? 'setCaption' : 'edit'](message, change.text)
-      edits.drop(change)
-    },
+    // Not a change: the message can say something newer by now, which people see when they edit it again.
+    canRetry: message => message.status === 'failed' && !edits.refusedOf(message),
+    retry: async message => { await messages.retrySend(target(message)) },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
       const change = edits.refusedOf(message)
-      if (change) return edits.drop(change)
+      if (change) return edits.decide(change)
       if (!(await messages.cancelSend(target(message)))) throw new Error('Too late, it has just been sent.')
     },
   }

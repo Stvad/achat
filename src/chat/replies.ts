@@ -2,7 +2,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
-import type {OwnMessage} from './message'
+import {deletedBy, type OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 
@@ -63,12 +63,11 @@ const editOf = (original: Source): string | null => {
   return typeof id === 'string' ? id : null
 }
 
-/** The message that an event edits or deletes. */
-const changedBy = ({content}: TimelineItemView): unknown => {
+/** The message that an event edits. */
+const editedBy = ({content}: TimelineItemView): unknown => {
   if (content.kind !== 'hidden_event') return null
-  const raw = content.content as Unknown<'redacts' | 'm.relates_to'>
+  const raw = content.content as Unknown<'m.relates_to'>
   const about = raw?.['m.relates_to'] as Relation
-  if (content.event_type === 'm.room.redaction') return content.redacts ?? raw?.redacts
   return about?.rel_type === 'm.replace' ? about.event_id : null
 }
 
@@ -159,8 +158,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
    *  that can end. */
   core.onDispose(core.engine.onEvent(event => {
     if (event.type !== 'timeline_aggregations') return
-    const changed = new Set(event.items.map(changedBy))
-    const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
+    const deleted = new Set(event.items.map(deletedBy))
+    const changed = new Set([...deleted, ...event.items.map(editedBy)])
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
       const editId = editIds.get(key) ?? ''
