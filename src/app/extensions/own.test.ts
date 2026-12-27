@@ -148,25 +148,25 @@ it('names no code in the account that isn’t there, when more is decided while 
   account.server.meanwhile = () => own.put(put('second'), 'two')
   await own.put(put('first'), 'one')
   await settle()
-  const hashes = account.server.lists.flatMap(list => list?.items.map(({hash}) => hash) ?? [])
-  expect(hashes).toHaveLength(2)
-  expect(hashes.filter(hash => !account.server.code.has(hash))).toEqual([])
+  const places = account.server.lists.flatMap(list => list?.items.map(({at}) => at) ?? [])
+  expect(places).toHaveLength(2)
+  expect(places.filter(at => !account.server.code.has(at))).toEqual([])
 })
 
 it('leaves off one whose code couldn’t be shown, until it has been', async () => {
   await (await account.createDevice().open()).own.put(put('code'), 'one')
   await settle()
-  const [[hash, source]] = account.server.code
+  const [[at, source]] = account.server.code
   account.server.code.clear()
   const {own, runs} = await account.createDevice().open()
   await own.accept(own.asking()!, new Set())
-  account.server.code.set(hash, source)
+  account.server.code.set(at, source)
   await account.tell()
   own.setRooms('one', null) // anything that makes it look again
   await settle()
   expect([runs(), own.state('one').kind]).toEqual([[], 'new'])
   expect(() => own.turnOn('one', 'something else')).toThrow('changed meanwhile')
-  own.turnOn('one', hash)
+  own.turnOn('one', await hashOf(source))
   await settle()
   expect(runs()).toEqual(['code'])
 })
@@ -526,6 +526,55 @@ it('brings together what was only said no to on two devices, and is quiet then',
   const {length} = lists
   for (const device of [phone, tablet, phone]) expect((await device.open()).own.whole()).toHaveLength(2)
   expect(lists).toHaveLength(length)
+})
+
+it('keeps one off that was removed while it was off, however late it was turned on and changed elsewhere', async () => {
+  const {phone, tablet} = await sharing()
+  const page = await phone.open()
+  page.own.turnOff('one')
+  await settle()
+  const off = account.server.lists.at(-1)
+  const there = await tablet.open()
+  there.own.turnOn('one')
+  there.own.setRooms('one', [ROOM])
+  there.own.setRooms('one', null)
+  await settle()
+  const changed = account.server.lists.at(-1)
+  account.server.shows = off
+  const here = await phone.open()
+  here.own.remove('one')
+  await settle()
+  account.server.shows = changed
+  await account.tell()
+  expect(here.runs()).toEqual([])
+  account.server.shows = undefined
+  expect((await tablet.open()).runs()).toEqual([])
+})
+
+it('runs nothing that nobody looked at here, whatever older lists the server shows one after the other', async () => {
+  const {phone, tablet} = await sharing()
+  const page = await phone.open()
+  const {lists} = account.server
+  await page.own.put(put('v1'), 'two')
+  await settle()
+  const first = lists.at(-1)
+  await page.own.put(put('v2'), 'two')
+  await settle()
+  const second = lists.at(-1)
+  page.own.remove('two')
+  page.own.turnOff('one')
+  page.own.turnOn('one')
+  await settle()
+  const newest = lists.at(-1)!
+  // As if this device had only ever heard of the newest without it.
+  account.server.shows = {...newest, items: newest.items.filter(({id}) => id === 'one')}
+  const here = await tablet.open()
+  for (const older of [first, second]) {
+    account.server.shows = older
+    await account.tell()
+    expect(here.runs()).toEqual(['code'])
+  }
+  expect(here.own.state('two').kind).toBe('new')
 })
 
 it('leaves off what achat got stuck with right before that, and only that', async () => {

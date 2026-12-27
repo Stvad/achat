@@ -25,7 +25,7 @@ const setUp = (kept = new Map<string, Kept>()) => {
   } as unknown as ChatCore)
   return {kept, setSealedData, device}
 }
-const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', hash: 'h', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
+const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
 const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
   await vi.waitFor(() => expect(own.list()).not.toBeUndefined())
   return own.list()
@@ -42,21 +42,22 @@ it('has on the other device what was put in, and says at once what’s there whe
   expect(await read(other)).toMatchObject(list)
 })
 
-it('gives code by its hash, and none that the server could have written', async () => {
+it('gives exactly the code that’s asked for, and none that the server could have written', async () => {
   const {device, kept} = setUp()
   const own = device()
-  await own.save('code')
+  await own.save('p1', 'code')
   const [[place, code]] = kept
-  const hash = place.split('.').at(-1)!
-  expect(hash).toBe(createHash('sha256').update('code').digest('hex'))
-  expect(await own.load(hash)).toBe('code')
+  const hash = createHash('sha256').update('code').digest('hex')
+  const from = {at: 'p1', hash}
+  expect(place, 'so that the server can’t recognize public code').not.toContain(hash)
+  expect(await own.load(from)).toBe('code')
   for (const odd of [{...code, state: 'plain' as const}, {...code, content: {source: 'other'}}, {...code, content: null}]) {
     kept.set(place, odd)
-    await expect(own.load(hash)).rejects.toThrow('hasn’t arrived')
+    await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
   }
   kept.set(place, code)
-  await own.forget(hash)
-  await expect(own.load(hash)).rejects.toThrow('hasn’t arrived')
+  await own.forget('p1')
+  await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
 })
 
 it('leaves out entries it can’t make sense of, above all about where they may run', async () => {
@@ -70,6 +71,6 @@ it('leaves out entries it can’t make sense of, above all about where they may 
 
 it('refuses what’s too long', async () => {
   const {device, setSealedData} = setUp()
-  await expect(device().save('x'.repeat(45_000))).rejects.toThrow('too long')
+  await expect(device().save('p1', 'x'.repeat(45_000))).rejects.toThrow('too long')
   expect(setSealedData).not.toHaveBeenCalled()
 })

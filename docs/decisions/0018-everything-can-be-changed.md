@@ -49,11 +49,11 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | What it is | A file the room carries | A file your account carries | achat's own code |
 | Acts | In that room, once it's open | Everywhere, or in rooms you name | Everywhere |
 | Points | `room` | `room` and `person` | All |
-| Gets | That room's messages and people | `ChatApi` | Everything |
+| Gets | That room's messages and people | What's on a list of `ChatApi`: reading, and with a tap most changes. Never other extensions, notifications, verifying or devices | Everything |
 | Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
 | On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
 
-What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm.
+What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 

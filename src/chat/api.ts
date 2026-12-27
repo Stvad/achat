@@ -250,6 +250,8 @@ export interface OwnExtension {
   name: string
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  at: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
   /** Stays in the list, so that a device that doesn't know yet can't bring it back. */
@@ -689,12 +691,12 @@ export interface ChatApi {
     list(): OwnExtensionList | null | undefined
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
-    /** Code by its hash. Rejects if it isn't there. */
-    load(hash: string): Promise<string>
+    /** Rejects if exactly this code isn't there. */
+    load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
     /** Saves code, before a list names it. */
-    save(source: string): Promise<void>
+    save(at: string, source: string): Promise<void>
     /** For code that no list names any more. */
-    forget(hash: string): Promise<void>
+    forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
   }

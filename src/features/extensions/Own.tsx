@@ -7,7 +7,7 @@ import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, OwnExtensionList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {readClaims} from './code'
-import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
 /** Of a room, for those that it carries. */
@@ -72,8 +72,6 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const REACH = `This code runs inside achat on all of your devices. ${DANGER}`
-
 const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
   const {busy, error, attempt} = useAttempt()
@@ -133,7 +131,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
-      <p>{REACH}</p>
+      <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff())}>Not on this device</button>}
@@ -174,7 +172,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       <Code source={source} />
-      <p>{REACH}</p>
+      <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={() => setLooking(false)}>Back</button>

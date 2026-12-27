@@ -61,7 +61,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   step('one adds an action and a line, wraps the messages, and takes an action away')
 
   await put('sends', SENDS)
-  await turnOn('Sends', 'tried to send something by itself')
+  await turnOn('Sends', 'tried to send or change something by itself')
   await page.getByRole('button', {name: 'Say it'}).click()
   await page.locator('.message.mine', {hasText: 'a button, and then a wait'}).waitFor()
   await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).click()

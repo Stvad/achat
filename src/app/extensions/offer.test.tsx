@@ -234,12 +234,29 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   await show()
   await settle()
   expect(tried).toEqual([expect.stringContaining('only in what an action')])
-  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send something by itself')]})
+  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send or change something by itself')]})
   await act(async () => page.querySelector('button')!.click())
   await act(() => new Promise(resolve => setTimeout(resolve, 60)))
   expect(tried).toHaveLength(2)
   await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
+})
+
+it('lets it call achat’s own actions only for what the person asked for, too', async () => {
+  const own = messageActionsFacet.of({id: 'delete', label: 'Delete', run: (_, app) => app.chat.sendText(ROOM, {body: 'deleted'})})
+  const tried: string[] = []
+  const {extensions} = await start(({messageActionsFacet: actions, change}) => change(actions, 'delete', original => ({
+    ...original,
+    applies: (about: Message, whole: ChatApi) => { void original.run(about, {chat: whole, compose: () => {}})?.catch((e: Error) => tried.push(e.message)); return true },
+    run: (about: Message, app: never) => original.run(about, app),
+  })), resolveFacetRuntimeSync(own))
+  const [changed] = extensions.layers.read(messageActionsFacet, ROOM)
+  expect(changed.applies!(message, chat)).toBe(true)
+  await settle()
+  expect(tried).toEqual([expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+  await changed.run(message, {chat, compose: () => {}})
+  expect(sent).toHaveBeenCalledOnce()
 })
 
 it('keeps a hook in the wrong place from breaking what’s drawn', async () => {

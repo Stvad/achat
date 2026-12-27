@@ -45,18 +45,18 @@ export const createAccount = () => {
         server.shows = undefined
         hear()
       },
-      load: async hash => {
+      load: async ({at, hash}) => {
         await Promise.resolve()
         need()
-        const source = code.get(hash)
+        const source = code.get(at)
         if (source === undefined || await hashOf(source) !== hash) throw new Error('hasn’t arrived')
         return source
       },
-      save: async source => {
+      save: async (at, source) => {
         need()
-        code.set(await hashOf(source), source)
+        code.set(at, source)
       },
-      forget: async hash => void code.delete(hash), dropUnreadable: async () => {},
+      forget: async at => void code.delete(at), dropUnreadable: async () => {},
     },
     roomExtensions: {
       load: async (_, {eventId}) => {
@@ -120,5 +120,34 @@ export const createAccount = () => {
       await settle()
     },
     close: () => close(),
+  }
+}
+
+/** What a person said, in the order they said it, to judge by at the end what became of it. It knows nothing of how
+ *  devices bring their lists together, or it would make the same mistakes. */
+export const createRecord = () => {
+  interface Said {
+    device: unknown
+    isOn?: boolean
+    /** Of the code, or that it's gone. */
+    hash?: string
+  }
+  const all = new Map<string, Said[]>()
+  return {
+    say: (device: unknown, id: string, said: Omit<Said, 'device'>) => void all.set(id, [...all.get(id) ?? [], {device, ...said}]),
+    /** Throws if this can't be what they meant. `hash` is empty for one that was removed or refused. */
+    judge: (id: string, now: {isOn: boolean; hash: string}) => {
+      const said = all.get(id) ?? []
+      const switches = said.filter(({isOn}) => isOn !== undefined)
+      const last = switches.at(-1)
+      const isFromOne = (some: readonly Said[]) => new Set(some.map(({device}) => device)).size <= 1
+      if (last?.isOn === false && now.isOn) throw new Error(`${id} is on, though the last word was no`)
+      // Another device's no can be one that this yes didn't know of.
+      if (last?.isOn && !now.isOn && now.hash && switches.every(({isOn, device}) => isOn || device === last.device)) throw new Error(`${id} is off, though the last word was yes and nobody else said no`)
+      const hashes = said.filter(({hash}) => hash !== undefined)
+      if (!hashes.some(({hash}) => hash === now.hash)) throw new Error(`${id} has code that nobody said yes to`)
+      if (isFromOne(hashes) && hashes.at(-1)!.hash !== now.hash) throw new Error(`${id} isn’t what was said last`)
+    },
+    ids: () => [...all.keys()],
   }
 }

@@ -4,8 +4,8 @@ import {hashOf} from './hash'
 import {createSealedList} from './sealedList'
 
 const LIST = 'dev.achat.extensions'
-/** By its hash, so that two devices can't write over each other's. One for each, because an event may have 64 KB. */
-const codeOf = (hash: string) => `dev.achat.extension.${hash}`
+/** One for each, because an event may have 64 KB. The server sees these names. */
+const codeAt = (at: string) => `dev.achat.extension.${at}`
 /** Encrypting makes it a third longer. */
 const MOST_BYTES = 45_000
 
@@ -31,14 +31,14 @@ const parseOffs = (value: unknown): OwnExtension['offs'] | undefined => {
   return all.includes(null) ? undefined : Object.fromEntries(all as [string, [number, number]][])
 }
 const parseItem = (value: unknown): OwnExtension | null => {
-  const {id, carried: about, name, hash, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
-  if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof removed !== 'boolean' || !isCount(changes)) return null
+  const {id, carried: about, name, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
+  if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof at !== 'string' || typeof removed !== 'boolean' || !isCount(changes)) return null
   // Which rooms it was for decides what it may reach, so one that says something else doesn't run everywhere instead.
   if (rooms !== null && !(Array.isArray(rooms) && rooms.every(isText))) return null
   const carried = parseCarried(about)
   if (carried === undefined) return null // or one of a room could run as the person's own
   const offs = parseOffs(switchedOff)
-  return offs === undefined ? null : {id, carried, name, hash, rooms, removed, changes, offs}
+  return offs === undefined ? null : {id, carried, name, hash, at, rooms, removed, changes, offs}
 }
 
 /** In the account's data, encrypted like reminders. The server can neither read nor make them, so what is in the list
@@ -52,17 +52,17 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   return {
     list: saved.whole,
     update: saved.update,
-    load: async hash => {
-      const {state, content} = await account.sealedData({event_type: codeOf(hash)})
+    load: async ({at, hash}) => {
+      const {state, content} = await account.sealedData({event_type: codeAt(at)})
       const source = state === 'sealed' && (content as {source?: unknown} | null)?.source
       if (!isText(source) || await hashOf(source) !== hash) throw new Error('Its code hasn’t arrived on this device yet.')
       return source
     },
-    save: async source => {
+    save: async (at, source) => {
       checkLength(source)
-      await account.setSealedData({event_type: codeOf(await hashOf(source)), content: {source}})
+      await account.setSealedData({event_type: codeAt(at), content: {source}})
     },
-    forget: async hash => void await account.setData({event_type: codeOf(hash), content: {}}), // Matrix can't delete it
+    forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,
   }
 }

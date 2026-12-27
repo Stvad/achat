@@ -27,7 +27,7 @@ interface Copy {
   extensions: readonly Kept[]
   /** Where this device's copies of the code are, by hash. */
   code: Readonly<Record<string, string>>
-  /** Hashes of code in the account that the list named no more. It goes at the next start, unless it's used again by
+  /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
 }
@@ -42,7 +42,7 @@ const read = (key: string): Copy => {
     return none
   }
 }
-const plain = ({id, carried, name, hash, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, hash, rooms, removed, changes, offs})
+const plain = ({id, carried, name, hash, at, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, hash, at, rooms, removed, changes, offs})
 const isThere = ({removed}: OwnExtension) => !removed
 const isOwn = ({carried}: OwnExtension) => carried === null
 /** Whether they agreed to any code of it, though it may be off now. */
@@ -50,7 +50,7 @@ const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
 const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen
 /** One of a room that's off leaves no copy here. The room has the code. */
 const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
-const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', hash: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false}
+const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false}
 /** The id of what the person decided about a room's extension. Their own have a random one without a space. */
 const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${id}`
 
@@ -126,7 +126,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const theirs = list.items.find(({id}) => id === mine.id)
       const both = theirs ? merge(mine, theirs) : mine
       const isNew = both.hash !== mine.hash
-      return {...both, stuck: mine.stuck && !isNew, unseen: isNew ? isUnseen(both) : mine.unseen}
+      const wasShown = !!seen?.has(mine.id) && both.hash === theirs?.hash
+      // Other code doesn't make up for not having looked. The server could show one old list after the other.
+      return {...both, stuck: mine.stuck && !isNew, unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || (isNew && (isOld || isUnseen(both))))}
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
@@ -153,25 +155,26 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const lost = kept.filter(([hash, address, source]) => source === null && copy.code[hash] === address).map(([hash]) => hash)
     if (lost.length) set({code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !lost.includes(hash)))})
   }
-  const missing = () => [...new Set(copy.extensions.filter(extension => isOwn(extension) && isThere(extension) && !copy.code[extension.hash]).map(({hash}) => hash))]
+  const missing = () => copy.extensions.filter(extension => isOwn(extension) && isThere(extension) && !copy.code[extension.hash])
   const fetchCode = async ({load}: ChatApi['ownExtensions']) => {
-    for (const hash of missing()) {
-      const source = await load(hash).catch(() => null)
+    for (const extension of missing()) {
+      const source = await load(extension).catch(() => null)
       if (source !== null) await withCopy(source, addCopy)
     }
   }
-  /** What this device saved since achat started. The account can take a moment to have it. */
+  /** Where this device saved code since achat started. The account can take a moment to have it. */
   const saved = new Set<string>()
   /** Puts code into the account that isn't there, though this device has it. Another device may have taken it away
    *  without knowing that it's needed again. */
   const saveCode = async ({load, save}: ChatApi['ownExtensions']) => {
-    const next = () => copy.extensions.find(extension => isOwn(extension) && isThere(extension) && copy.code[extension.hash] && !saved.has(extension.hash))?.hash
-    for (let hash = next(); hash !== undefined; hash = next()) {
-      const isInAccount = await load(hash).then(() => true, () => false)
+    const next = () => copy.extensions.find(extension => isOwn(extension) && isThere(extension) && copy.code[extension.hash] && !saved.has(extension.at))
+    for (let extension = next(); extension; extension = next()) {
+      const {hash, at} = extension
+      const isInAccount = await load(extension).then(() => true, () => false)
       if (!copy.code[hash]) continue // not needed any more, for now
       const source = isInAccount ? null : await readCode(copy.code[hash])
-      if (source !== null) await save(source)
-      saved.add(hash)
+      if (source !== null) await save(at, source)
+      saved.add(at)
     }
     return next
   }
@@ -194,12 +197,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     })
     const now = told as OwnExtensionList | null
     if (!now) return
-    set({follows: {id: now.id, revision: now.revision}, leftOver: [...new Set([...copy.leftOver, ...list?.items.filter(one => isOwn(one) && isThere(one)).map(({hash}) => hash) ?? []])]})
+    set({follows: {id: now.id, revision: now.revision}, leftOver: [...new Set([...copy.leftOver, ...list?.items.filter(one => isOwn(one) && isThere(one)).map(({at}) => at) ?? []])]})
   }
   const clearUp = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
     if (!copy.leftOver.length) return
-    const used = new Set([...copy.extensions, ...list?.items ?? []].filter(isThere).map(({hash}) => hash))
-    for (const hash of copy.leftOver) if (!used.has(hash)) await own.forget(hash)
+    const used = new Set([...copy.extensions, ...list?.items ?? []].filter(isThere).map(({at}) => at))
+    for (const at of copy.leftOver) if (!used.has(at)) await own.forget(at)
     set({leftOver: []})
   }
 
@@ -269,7 +272,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       void sync()
     }
   }
-  const switchTo = (on: boolean) => (now: Kept) => (isOn(now) === on ? {} : {offs: on ? switchedOn(now) : switchedOff(now, copy.device)})
+  const on = (now: Kept) => ({offs: switchedOn(now)})
+  /** Also if it's off already: someone may have turned it on elsewhere, and that can come later. */
+  const off = (now: Kept) => ({offs: switchedOff(now, copy.device)})
 
   const old = oldDecisions(userId).filter(({roomId, id}) => !lastDecision(roomId, {id}))
   try {
@@ -333,7 +338,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     isPutOff: () => copy.notNow === account()?.id,
     putOff: () => set({notNow: account()?.id ?? null}),
     /** The code of one that's asked about. */
-    codeAsked: async (extension: OwnExtension) => (extension.carried ? loadCarried(chat!, extension) : chat!.ownExtensions.load(extension.hash)),
+    codeAsked: async (extension: OwnExtension) => (extension.carried ? loadCarried(chat!, extension) : chat!.ownExtensions.load(extension)),
     /** `shown` is what the person was shown, and `seen` the ids of those whose code was there. */
     accept: async (shown: OwnExtensionList, seen: ReadonlySet<string>) => {
       const list = account()
@@ -346,17 +351,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** `source` is what the person was shown. With `id`, it's a new version of that one. */
     put: async ({name, source, rooms}: {name: string; source: string; rooms: readonly string[] | null}, id: string = crypto.randomUUID()) => {
       checkLength(source)
-      checkLength([...copy.extensions.map(plain), {id, carried: null, name, hash: '0'.repeat(64), rooms, removed: false, changes: 1, offs: {}}])
-      await withCopy(source, (hash, address) => decide(id, now => ({name, hash, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...switchTo(true)(now)}), {[hash]: address}))
+      checkLength([...copy.extensions.map(plain), {id, carried: null, name, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
+      const at = crypto.randomUUID()
+      await withCopy(source, (hash, address) => decide(id, now => ({name, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address}))
     },
     /** `shown` is the hash of the code that the person was shown, for one that's `new` here. */
     turnOn: (id: string, shown?: string) => decide(id, now => {
       if (now.unseen && now.hash !== shown) throw new Error('This has changed meanwhile. Look at it again.')
-      return {stuck: false, unseen: false, ...switchTo(true)(now)}
+      return {stuck: false, unseen: false, ...on(now)}
     }),
-    turnOff: (id: string) => decide(id, switchTo(false)),
+    turnOff: (id: string) => decide(id, off),
     setRooms: (id: string, rooms: readonly string[] | null) => decide(id, ({changes}) => ({rooms, changes: changes + 1})),
-    remove: (id: string) => decide(id, now => ({name: '', hash: '', rooms: null, removed: true, changes: now.changes + 1, ...switchTo(false)(now)})),
+    remove: (id: string) => decide(id, now => ({name: '', hash: '', at: '', rooms: null, removed: true, changes: now.changes + 1, ...off(now)})),
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       /** Those that are on, in which room. */
@@ -385,7 +391,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         checkLength([...copy.extensions.map(plain), {...UNKNOWN, ...about}])
         decide(about.id, now => ({
-          ...about, stuck: false, unseen: false, ...switchTo(true)(now),
+          ...about, stuck: false, unseen: false, ...on(now),
           changes: now.hash === hash && now.carried?.eventId === eventId ? now.changes : now.changes + 1,
         }), {[hash]: address}, true)
       }),
@@ -396,7 +402,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         const isDecided = !!decisionOnVersion(roomId, extension)
         decide(idOf(roomId, extension), now => ({
           carried: {roomId, id, eventId}, rooms: [roomId], stuck: false, unseen: false,
-          ...(isDecided ? switchTo(false)(now) : {hash: '', changes: now.changes + 1, offs: switchedOff(now, copy.device)}),
+          ...off(now), ...(!isDecided && {hash: '', changes: now.changes + 1}),
         }))
       },
       /** The code that they agreed to, for as long as it's on. */

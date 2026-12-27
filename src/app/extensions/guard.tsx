@@ -57,8 +57,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   const limitedChats = new WeakMap<object, object>()
   /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
-  const byTap = (chat: ChatApi): ChatApi | RoomChat => {
-    const only = onlyIn === null ? chat : onlyRoom(chat, onlyIn)
+  const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
     const limited = onlyByTap(only, send => {
@@ -69,8 +68,8 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
         sent.catch(() => {}) // or the browser would complain, too
         return sent
       }
-      tell('It tried to send something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+      tell('It tried to send or change something by itself. That works only when you tap or press something.')
+      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done.')
     })
     limitedChats.set(only, limited)
     return limited
@@ -96,7 +95,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   }
   const guard: Guard = {
     onlyIn,
-    limit: (given, more = each => each) => withChat(given, byTap).map((each, i) => {
+    limit: (given, more = each => each) => withChat(given, chat => byTap(onlyIn === null ? chat : onlyRoom(chat, onlyIn))).map((each, i) => {
       const {compose} = (each ?? {}) as {compose?: unknown}
       const theirs = more(typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each)
       if (typeof theirs === 'object' && theirs !== null && theirs !== given[i]) wholes.set(theirs, given[i])
@@ -138,9 +137,10 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       // Without a place to wait of its own, one that waits for something would hold up all of achat.
       return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
     },
+    // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), wholeOf)) : value]
+      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))) : value]
     })) as typeof original,
   }
   return {
