@@ -511,23 +511,22 @@ const handleMessage = async push => {
   await inTurn(async () => {
     const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    let sounded = 0
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId)
       const {room, show} = known
       const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
-      const last = onItsWay.get(tag) ?? there.find(one => one.tag === tag)?.data
+      const last = coming.get(tag) ?? there.find(one => one.tag === tag)?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {title, body, data, isRepeated} = compose(push, {room, text, show, last})
-      // Gone with the notification that made it: whoever dealt with that wants to hear of what's new.
-      sounded = Math.max(sounded, ...[...there.map(one => one.data), ...onItsWay.values()].map(data => (data?.roomId === roomId && data.sounded) || 0))
-      const isQuiet = Math.abs(Date.now() - sounded) < QUIET_MS
-      const isSilent = inUse || room.look?.silent === true || isRepeated || isQuiet
-      if (!isSilent) sounded = Date.now()
-      data.sounded = sounded
+      // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
+      const now = Date.now()
+      const sounded = Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (data?.roomId === roomId && data.sounded <= now ? data.sounded : 0)))
+      const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
+      data.sounded = isSilent ? sounded : now
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
