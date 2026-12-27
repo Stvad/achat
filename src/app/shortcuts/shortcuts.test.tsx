@@ -7,11 +7,13 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useSheets, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
+import {leaveOlderPlace} from '../leave'
+import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
 import {createSheets, type Sheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
+import {GO_TO_NEWEST} from './focus'
 import {hereAt, whileHere} from './place'
 import {isSecondEnter} from './typing'
 import {shellShortcuts} from './shell'
@@ -22,7 +24,7 @@ const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
 const chat = {
   subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
-  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat},
+  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat}, around: {here: null, in: (): ChatApi => chat},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 } as unknown as ChatApi
 const threadChat = {...chat, threads: {here: '$t'}} as unknown as ChatApi
@@ -169,6 +171,29 @@ it('Escape goes from a message to the text box, and there marks the conversation
   expect(done).not.toHaveBeenCalled()
   await press('Escape')
   expect(done.mock.calls).toEqual([['read']])
+})
+
+const whenAsked = () => document.querySelector('.conversation .timeline')!.addEventListener(GO_TO_NEWEST, () => done('newest'), {once: true})
+it('Escape leaves older messages, and marks nothing as read there', async () => {
+  history.replaceState(null, '', aroundHref(roomHref(NEXT), '$old'))
+  whenAsked()
+  box().focus()
+  await press('Escape')
+  expect(done.mock.calls).toEqual([['newest']])
+  leaveOlderPlace()
+  await press('Escape')
+  expect(done.mock.calls, 'the second half of a double press').toEqual([['newest']])
+})
+
+it('Escape stays at older messages where it’s for something else', async () => {
+  history.replaceState(null, '', aroundHref(roomHref(ROOM), '$old'))
+  whenAsked()
+  const field = document.body.appendChild(document.createElement('input'))
+  field.value = 'Lunch'
+  field.focus()
+  await press('Escape')
+  field.remove()
+  expect(done).not.toHaveBeenCalled()
 })
 
 it('Escape lets go of a message also where a warning stands in place of the text box', async () => {

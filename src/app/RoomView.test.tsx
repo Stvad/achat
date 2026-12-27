@@ -43,7 +43,7 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
     replaced: {by: () => null, before: () => null},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')

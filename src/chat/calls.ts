@@ -89,14 +89,16 @@ export const createCalls = ({engine, changed, onDispose}: ChatCore) => {
   }))
 
   return {
-    in: (roomId: string, items: readonly TimelineItemView[], reachedStart: boolean): readonly Loaded[] => {
+    /** `items` can also be messages around an old one, which don't reach the end. */
+    in: (roomId: string, items: readonly TimelineItemView[], reachedStart: boolean, reachesEnd = true): readonly Loaded[] => {
       const room = rooms.get(roomId)
       if (!room?.calls.size) return items
       const named = [...room.calls.values()].map(call => {
-        const {sender_name, sender_name_ambiguous} = items.findLast(({sender}) => sender === call.sender) ?? room.names.get(call.sender!) ?? call
+        const isCaller = ({sender}: TimelineItemView) => sender === call.sender
+        const {sender_name, sender_name_ambiguous} = items.findLast(isCaller) ?? room.items.findLast(isCaller) ?? room.names.get(call.sender!) ?? call
         return {...call, sender_name, sender_name_ambiguous}
       })
-      return withCalls(items, named, reachedStart)
+      return withCalls(items, named, reachedStart, reachesEnd)
     },
     /** Looks for them in an open room, once for each value of `loads`. */
     follow: (roomId: string, {loads, items}: {loads: number; items: readonly TimelineItemView[]}) => {
@@ -123,13 +125,14 @@ const placeAt = (items: readonly Loaded[], time: number): number => {
   return place
 }
 
-/** With these among them. Only the time says where they belong, and before what's loaded nobody knows. */
-export const withCalls = (items: readonly Loaded[], calls: readonly Loaded[], reachedStart: boolean): readonly Loaded[] => {
+/** With these among them. Only the time says where they belong, and before what's loaded nobody knows. Nor after it, for messages
+ *  around an old one. */
+export const withCalls = (items: readonly Loaded[], calls: readonly Loaded[], reachedStart: boolean, reachesEnd = true): readonly Loaded[] => {
   if (!calls.length) return items
   const all = [...items]
   for (const call of calls.toSorted((one, other) => one.timestamp - other.timestamp)) {
     const place = placeAt(all, call.timestamp)
-    if (place > 0 || reachedStart) all.splice(place, 0, call)
+    if ((place > 0 || reachedStart) && (place < all.length || reachesEnd)) all.splice(place, 0, call)
   }
   return all
 }

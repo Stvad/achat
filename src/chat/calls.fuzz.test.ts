@@ -13,8 +13,8 @@ const items = fc.array(fc.tuple(time, fc.boolean()), {maxLength: 12}).map(all =>
 const calls = fc.array(time, {maxLength: 6}).map(all => all.map((timestamp, i) => item(`call${i}`, {timestamp, content: {kind: 'call_invite'}})))
 const isCall = ({content}: Loaded) => content.kind === 'call_invite'
 
-fuzz('moves nothing else, and keeps calls in order, each where the fewest are on the wrong side of it', 400, fc.property(items, calls, fc.boolean(), (items, calls, reachedStart) => {
-  const all = withCalls(items, calls, reachedStart)
+fuzz('moves nothing else, and keeps calls in order, each where the fewest are on the wrong side of it', 400, fc.property(items, calls, fc.boolean(), fc.boolean(), (items, calls, reachedStart, reachesEnd) => {
+  const all = withCalls(items, calls, reachedStart, reachesEnd)
   expect(all.filter(one => !isCall(one))).toEqual(items)
   const placed = all.filter(isCall)
   expect(placed.map(({timestamp}) => timestamp)).toEqual(placed.map(({timestamp}) => timestamp).toSorted())
@@ -24,8 +24,9 @@ fuzz('moves nothing else, and keeps calls in order, each where the fewest are on
     const before = all.slice(0, all.indexOf(call)).filter(one => !isCall(one)).length
     const fewest = Math.min(...items.map((_, i) => wrongAt(i + 1)), wrongAt(0))
     if (placed.includes(call)) expect(wrongAt(before)).toBe(fewest)
-    else expect([reachedStart, wrongAt(0)]).toEqual([false, fewest])
+    else expect((!reachedStart && wrongAt(0) === fewest) || (!reachesEnd && wrongAt(items.length) === fewest)).toBe(true)
   }
+  if (!reachesEnd && items.length > 0) expect(all.at(-1)).toBe(items.at(-1))
 }))
 
 const [id, ring] = [fc.constantFrom('$a', '$b'), fc.constant({notification_type: 'ring'})]

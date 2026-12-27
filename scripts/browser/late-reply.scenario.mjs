@@ -25,7 +25,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   keys = promise
   await bob.getCrypto().forceDiscardSession(roomId)
   const {event_id: replyId} = await sendInThread(bob, roomId, rootId, 'I bring the salad')
-  await start.getByText('1 new').waitFor()
+  await start.getByText('New', {exact: true}).waitFor() // without a number, because it could be a program's step
   assert.equal(await room.getByText('Can’t decrypt this yet').count(), 0)
   await shot('locked')
   // It counts as read only after this, so what would have been read by mistake has been by then.

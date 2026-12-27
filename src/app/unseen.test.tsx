@@ -55,7 +55,7 @@ const chat = {
   live: () => isLive,
   messages: () => messages,
   room: () => ({unreadInRoom: unread, markedUnread}),
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1)},
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1), find: async (_: string, eventId: string) => ({id: eventId.slice(1), around: null})},
   reading: {firstUnread: async () => {
     if (isOffline) throw new Error('offline')
     // What came since it opened, or since everything was read, is unread.
@@ -66,6 +66,7 @@ const chat = {
     if (!upTo) readAll()
   }},
   threads: {here: null, of: async () => null},
+  around: {here: null},
   happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
 } as unknown as ChatApi
 

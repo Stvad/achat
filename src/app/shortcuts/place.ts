@@ -92,7 +92,7 @@ export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick
 interface Around {
   target: Element | null
   route: Route
-  viewIn(roomId: string, threadId: string | null): {chat: ChatApi; composers: Composers}
+  viewIn(roomId: string, threadId: string | null, around?: string | null): {chat: ChatApi; composers: Composers}
   wholeChat: ChatApi
   rooms: readonly string[]
 }
@@ -106,6 +106,8 @@ export interface Here {
   threadId: string | null
   /** The message that has the focus, by achat's own id. */
   messageId: string | null
+  /** Where that is, which can be around an old message. */
+  messageChat: ChatApi
   writing: Writing | null
   /** The conversations as the list shows them. */
   rooms: readonly string[]
@@ -117,13 +119,14 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   const conversation = roomId === null ? null : conversationAt(target)
   const threadId = conversation?.matches('.thread') ? route.threadId : null
   const {chat, composers} = roomId === null ? {chat: wholeChat, composers: null} : viewIn(roomId, threadId)
+  const messageChat = roomId !== null && threadId === null ? viewIn(roomId, null, route.around).chat : chat
   const box = textBoxIn(conversation)
   const text = box?.value
   const writing: Writing | null = box && box === target ? {
     text: box.value, start: box.selectionStart, end: box.selectionEnd, mode: composers!.read(roomId!).mode?.id ?? null,
   } : null
   return {
-    chat, wholeChat, roomId, threadId, writing, rooms,
+    chat, messageChat, wholeChat, roomId, threadId, writing, rooms,
     messageId: focusedRow(target)?.dataset.id ?? null,
     means: {
       open: goTo,
@@ -140,7 +143,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
 
 /** What an action is about here, or null if there's nothing like it, for example any more: it can be asked again later. */
 const SUBJECTS: {readonly [Of in About]: (here: Here) => Subjects[Of] | null} = {
-  message: ({chat, roomId, messageId}) => {
+  message: ({messageChat: chat, roomId, messageId}) => {
     const message = roomId !== null && messageId !== null && chat.messages(roomId).find(({id}) => id === messageId)
     return message ? {message, chat} : null
   },

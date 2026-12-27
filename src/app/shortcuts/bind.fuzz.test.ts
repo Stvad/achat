@@ -19,7 +19,7 @@ const PRESSES = {
   '⌘/': press('/', 'Slash'), '⌘⇧/ on an English keyboard': press('?', 'Slash', {shiftKey: true}), '⌘⇧7 on a German keyboard, which is also ⌘/': press('/', 'Digit7', {shiftKey: true}),
 }
 const JOINED = {room: () => ({invited: false}), messages: () => [{id: 'one'}]}
-const HERE = {roomId: '!a:x', threadId: null, chat: JOINED, wholeChat: JOINED, messageId: 'one', writing: null, rooms: [], means: {}} as unknown as Here
+const HERE = {roomId: '!a:x', threadId: null, chat: JOINED, messageChat: JOINED, wholeChat: JOINED, messageId: 'one', writing: null, rooms: [], means: {}} as unknown as Here
 
 const keys = fc.array(fc.constantFrom(...KEYS), {maxLength: 2})
 const actions = (ids: readonly string[], isOwn: boolean) => fc.array(fc.record({
