@@ -368,6 +368,8 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
+    /** Whether the server doesn't show you how a thread began, as when you joined later. Then nothing older comes. */
+    isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
     /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */

@@ -16,6 +16,7 @@ const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
+const REFUSALS = ['denied', 'not_found']
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
@@ -24,6 +25,8 @@ export interface Timeline {
   readonly opened: Promise<unknown>
   /** Nothing older exists. Can turn false again: after a gap in syncing, the list starts over with the newest messages. */
   readonly reachedStart: boolean
+  /** Only for a thread: the server doesn't show us how it began, as to somebody who joined the room later. */
+  readonly isCutOff: boolean
   /** Loads one page of older messages, which may contain nothing visible, and resolves once they are
    *  shown. Asking again meanwhile gives the same page. */
   loadOlder(count?: number): Promise<void>
@@ -50,7 +53,7 @@ export const placeOf = (roomId: string, threadId: string | null) => (threadId ==
 export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
-  let reachedStart = false
+  let [reachedStart, isCutOff] = [false, false]
   /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
   let changes = 0
   /** How many older pages have brought something. */
@@ -94,7 +97,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         startedOver()
       }
       waiting.forEach(resolve => resolve())
-    } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
+    } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start || isCutOff
     else return
     void changed(sending)
   })
@@ -130,6 +133,17 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       }
     }
   }
+  /** Without the first message, a server says nothing about a thread, however often it's asked. So a refusal is an
+   *  answer: what has come by itself is all there is. Null then. */
+  const orCutOff = async <Answer>(asked: Promise<Answer>): Promise<Answer | null> => {
+    try {
+      return await asked
+    } catch (error) {
+      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.code)) throw error
+      reachedStart = isCutOff = true
+      return null
+    }
+  }
   const setHeldUp = (now: boolean) => {
     if (isHeldUp === now) return
     isHeldUp = now
@@ -139,10 +153,12 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     const subscription = await followed.started
     let [before, start] = [changes, starts]
     shownBefore ??= new Set(items.map(item => item.event_id))
-    const {reached_end, added} = await request(() => {
+    const answer = await orCutOff(request(() => {
       [before, start] = [changes, starts]
       return timeline.paginate({subscription, direction: 'backward', count})
-    }, () => setHeldUp(true)).finally(() => setHeldUp(false))
+    }, () => setHeldUp(true))).finally(() => setHeldUp(false))
+    if (!answer) return void await changed()
+    const {reached_end, added} = answer
     if (added) pages++
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     const deadline = Date.now() + PAGE_ARRIVES_MS
@@ -159,7 +175,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     await followed.started
     for (let answers = 0; answers < MOST_ANSWERS && isOpen; answers++) {
       const before = pages
-      const {added_reply: added, complete} = await request(() => timeline.refreshThread({room_id: roomId, root_event_id: threadId, count: NEWEST_REPLIES}))
+      const answer = await orCutOff(request(() => timeline.refreshThread({room_id: roomId, root_event_id: threadId, count: NEWEST_REPLIES})))
+      if (!answer) return
+      if (isCutOff) reachedStart = isCutOff = false
+      const {added_reply: added, complete} = answer
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
@@ -175,7 +194,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
   const catchUp = () => {
     if (threadId === null || !isOpen) return
-    if (!isBehind) [isBehind, gotMissing, isWhole] = [true, false, Promise.withResolvers()]
+    if (!isBehind) {
+      [isBehind, gotMissing, isWhole] = [true, false, Promise.withResolvers()]
+      // Whoever shows it has to see this even if it doesn't last.
+      void changed(true)
+    }
     // What this one is for may have come after the answer that's on its way.
     if (catchingUp) return void (onceMore = true)
     clearTimeout(nextTry)
@@ -220,6 +243,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       return gotMissing
     },
     get reachedStart() { return reachedStart },
+    get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
     get isHeldUp() { return isHeldUp },
   }

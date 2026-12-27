@@ -437,7 +437,7 @@ describe('a thread', () => {
     const wasBehind: boolean[] = []
     changed.mockImplementation(async () => { wasBehind.push(timeline.isBehind) })
     emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'clear'}, {op: 'append', values: [item('z')]}]})
-    expect(wasBehind).toEqual([true])
+    expect(new Set(wasBehind)).toEqual(new Set([true]))
     await timeline.caughtUp()
     expect(timeline.isBehind).toBe(false)
   })
@@ -474,5 +474,49 @@ describe('a thread', () => {
     const {timeline} = open(() => new Promise(resolve => setTimeout(resolve, 3000, done)))
     await vi.advanceTimersByTimeAsync(2900)
     expect(timeline.isHeldUp).toBe(false)
+  })
+})
+
+describe('a thread whose first message the server doesn’t show us, as to somebody who joined later', () => {
+  const refuse = async (code: string) => { throw new EngineError('request', JSON.stringify({code})) }
+  const REFUSALS = ['denied', 'not_found']
+
+  it.each(REFUSALS)('takes that for an answer, and doesn’t ask again and again: %s', async code => {
+    vi.useFakeTimers()
+    const refreshThread = vi.fn(() => refuse(code))
+    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(timeline).toMatchObject({isBehind: false, reachedStart: true, isCutOff: true})
+    expect(refreshThread).toHaveBeenCalledOnce()
+    expect(await timeline.whole()).toBe(false)
+  })
+
+  it.each(REFUSALS)('has nothing older, however often somebody looks: %s', async code => {
+    const paginate = vi.fn(() => refuse(code))
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread: () => new Promise(() => {}), paginate}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
+    await timeline.loadOlder()
+    expect(timeline).toMatchObject({reachedStart: true, isCutOff: true})
+    emit({type: 'timeline_pagination', subscription: 7, reached_start: false})
+    expect(timeline.reachedStart).toBe(true)
+  })
+
+  it('shows the rest once we may see it', async () => {
+    const refreshThread = vi.fn(async () => ({added_reply: null, complete: true}))
+    refreshThread.mockImplementationOnce(() => refuse('denied'))
+    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
+    await timeline.caughtUp()
+    timeline.catchUp()
+    await timeline.caughtUp()
+    expect(timeline).toMatchObject({isBehind: false, reachedStart: false, isCutOff: false})
+  })
+
+  it('is no answer about a room', async () => {
+    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), paginate: () => refuse('denied')}})
+    const timeline = openTimeline(engine, '!r:x', async () => {})
+    await expect(timeline.loadOlder()).rejects.toThrow()
+    expect(timeline).toMatchObject({reachedStart: false, isCutOff: false})
   })
 })
