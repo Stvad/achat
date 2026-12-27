@@ -1046,6 +1046,37 @@ describe('asking for the threads of rooms that aren’t open', () => {
     chat.dispose()
   })
 
+  it.each([['isn’t open', false], ['is open', true]])('is done again when it took too long, in a room that %s', async (_, look) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']})
+    onTestFinished(() => { vi.useRealTimers() })
+    const {chat, listThreads} = await setUp({room: [aside], inbox: [notified('$loud', 7)]}, false)
+    listThreads.mockReturnValueOnce(new Promise(() => {}))
+    if (look) chat.messages(ROOM)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(listThreads).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(listThreads).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(listThreads, 'and once it’s answered, no more').toHaveBeenCalledTimes(2)
+    chat.dispose()
+  })
+
+  it('still learns from an answer that comes after it was given up', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']})
+    onTestFinished(() => { vi.useRealTimers() })
+    const {chat, listThreads} = await setUp({inbox: [notified('$loud', 7)]}, false)
+    const late = Promise.withResolvers<Awaited<ReturnType<typeof listThreads>>>()
+    listThreads.mockReturnValueOnce(late.promise).mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(35_000)
+    expect(chat.threads.unread(ROOM)).toBe(1)
+    late.resolve({roots: [item('0', {event_id: ROOT, thread_summary: {num_replies: 2, latest_event_id: '$quiet', latest_timestamp: 8, latest_sender: '@b:x'}})], next_batch: null})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(chat.threads.unread(ROOM)).toBe(2)
+    chat.dispose()
+  })
+
   it('isn’t done again for what a program says in passing, but for an answer', async () => {
     const counted = {unread: 1, notifying: 1, highlight: 0}
     const step = (n: number) => ({type: 'm.room.message', event_id: `$step${n}`, sender: '@b:x', content: {msgtype: 'm.notice', body: 'hi', 'm.relates_to': {rel_type: 'm.thread', event_id: ROOT}}, origin_server_ts: 9})
