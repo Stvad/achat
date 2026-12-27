@@ -43,6 +43,36 @@ it('says so when someone who left can’t be asked back, because nobody would re
   await expect(createJoining({engine: {rpc}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).direct(BEA)).rejects.toThrow('doesn’t answer')
 })
 
+describe('with an invitation that waits', () => {
+  /** As the engine gives it: it says that a chat is direct, but not with whom. */
+  const invited = (room_id: string, is_direct = true) => ({room_id, state: 'invited', is_direct, direct_targets: []})
+  const joined = {room_id: '!joined:x', state: 'joined', is_direct: true, direct_targets: [BEA]}
+  const setUp = (rooms: object[], from: Record<string, string>) => {
+    const createDm = vi.fn(async () => '!made:x')
+    const inviteTriage = vi.fn(async () => Object.entries(from).map(([room_id, inviter]) => ({room_id, inviter})))
+    const rpc = {rooms: {createDm}, account: {inviteTriage}, room_state: {fullState: async () => [membership(BEA, 'join')]}}
+    return {direct: createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore).direct, createDm, inviteTriage}
+  }
+
+  it('goes to the one from this person, and makes no second chat', async () => {
+    const {direct, createDm} = setUp([invited('!cleo:x'), invited('!bea:x')], {'!cleo:x': '@c:x', '!bea:x': BEA})
+    expect(await direct(BEA)).toBe('!bea:x')
+    expect(createDm).not.toHaveBeenCalled()
+  })
+
+  it('takes none to a group, or from somebody else', async () => {
+    expect(await setUp([invited('!group:x', false)], {'!group:x': BEA}).direct(BEA)).toBe('!made:x')
+    expect(await setUp([invited('!cleo:x')], {'!cleo:x': '@c:x'}).direct(BEA)).toBe('!made:x')
+  })
+
+  it('stays with the chat that’s there already', async () => {
+    const {direct, createDm, inviteTriage} = setUp([invited('!bea:x'), joined], {'!bea:x': BEA})
+    createDm.mockResolvedValue(joined.room_id)
+    expect(await direct(BEA)).toBe(joined.room_id)
+    expect(inviteTriage).not.toHaveBeenCalled()
+  })
+})
+
 describe('after writing to somebody for the first time failed', () => {
   const [ANN, CLEO] = ['@a:x', '@c:x']
   type State = Record<string, unknown>[]
