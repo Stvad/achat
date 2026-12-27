@@ -2,7 +2,7 @@ import {isNotWaiting} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import {isClosed, type ChatCore} from './core'
-import {didFail, type OwnMessage} from './message'
+import {alone, didFail, type OwnMessage} from './message'
 import type {NewestEdits} from './newestEdits'
 
 /** Why a message won't be sent, in words for the person. Null when there's nothing useful to say. */
@@ -38,7 +38,7 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
   return {
     failed: roomId => [...itemsIn(roomId).filter(didFail).flatMap(item => {
       const own = read(roomId, item)
-      return own ? [{...own, replyTo: null, linked: [], thread: null, seenBy: [], isChanging: false}] : []
+      return own ? [alone(own)] : []
     }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, linked: [], body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],
     refusedText: message => edits.refusedOf(message)?.text ?? null,
     isHeldUp: roomId => {

@@ -49,7 +49,8 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   preview: room.latest_event ? toPreview(room.latest_event) : '',
   unsent: room.latest_event?.sending === true,
   replaced: room.is_tombstoned === true,
-  leftBehind: false, // src/chat/replaced.ts knows
+  leftBehind: false, // src/chat/replaced.ts knows, and also this:
+  sentTooLate: false,
 })
 
 export const createMarks = ({engine, engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({

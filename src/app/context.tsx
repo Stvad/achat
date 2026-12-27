@@ -13,6 +13,7 @@ import {createSheets, type Sheets} from './sheets'
 import {stayOpen} from './stayOpen'
 
 export type {ExtensionState} from './extensions/running'
+export type {Composers} from './composers'
 
 interface App {
   chat: ChatApi
@@ -90,8 +91,7 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
-/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording.
- *  Not those too big to be kept on the device. */
+/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording. */
 export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
   const whole = useWholeChat()
   const {composers} = viewOf(whole)

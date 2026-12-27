@@ -32,6 +32,8 @@ export interface Drafts {
     /** `piece` counts from 0. False if it isn't on the device, but can still be sent: then whoever holds it has
      *  to say so. Never rejects. */
     keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<boolean>
+    /** Says that one waits there that's too large for `keep`, until it's dropped or achat closes. */
+    hold(part: string, place: string, id: number): void
     /** For what was sent or thrown away. It's never there again from when this returns, also if achat closes right then.
      *  Resolves once it's deleted, or can't be for now. */
     drop(part: string, place: string, id: number): Promise<void>
@@ -255,6 +257,7 @@ export const createDrafts = (userId: string): Drafts => {
         note(part, place, id, true)
         return change(store => isDropped() || store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
       },
+      hold: (part, place, id) => note(part, place, id, true),
       drop,
       places: () => places,
       subscribe: listener => {

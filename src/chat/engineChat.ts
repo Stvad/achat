@@ -21,7 +21,7 @@ import {createJoining} from './joining'
 import {createLateReactions} from './lateReactions'
 import {toOutgoing} from '../../shared/markdown'
 import {mixedUpAmong} from './lookalike'
-import {isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createOwnExtensions} from './ownExtensions'
@@ -199,7 +199,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
   }
   const {checkBeforeSending, ...identities} = createIdentities(unguarded)
-  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, roomsChanged)
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
+    ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
+      const own = item.is_own && readerOf(roomId).own(item)
+      return own ? [alone(own)] : []
+    }),
+    changed: roomsChanged,
+  })
   const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
     checkIsOpen(roomId)
     await checkBeforeSending(roomId)

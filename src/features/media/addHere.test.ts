@@ -8,9 +8,17 @@ import {mediaFeature} from '.'
 import {addHere, carryFiles, takeAllBack} from './addHere'
 import {stagingOf} from './staging'
 
+/** As `chat.threads.in` has them. */
+const threadDrafts = (drafts: ChatApi['drafts']): ChatApi['drafts'] => {
+  const END = ' $thread'
+  return {...drafts, save: (part, place, value) => drafts.save(part, place + END, value),
+    saved: part => new Map([...drafts.saved(part)].flatMap(([place, value]) => (place.endsWith(END) ? [[place.slice(0, -END.length), value]] : [])))}
+}
 const setUp = ({mayWrite = true, replaced = false, device = createDevice()} = {}) => {
   const chat = {room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: device.reopen()} as unknown as ChatApi
-  return {chat, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
+  const inThread = {...chat, drafts: threadDrafts(chat.drafts)}
+  Object.assign(chat, {threads: {in: () => inThread}})
+  return {chat, inThread, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
 }
 const mode = {id: 'x', label: 'x', message: {id: '1', roomId: '!a'} as Message}
 const bob = {userId: '@bob:x', text: '@Bob'}
@@ -91,14 +99,16 @@ it('takes along what’s left of files that couldn’t be kept: the words that w
   expect([composers.read('!a').text, composers.read('!new').text, stagingOf(chat).of('!a').caption]).toEqual(['', 'about the lake', ''])
 })
 
-it('puts words whose files weren’t kept back in the text box at the start, without anyone opening the room', async () => {
+it('puts words whose files weren’t kept back in the text box at the start, without anyone opening the room or the thread', async () => {
   const device = createDevice()
   const before = setUp({device})
   before.chat.drafts.save('caption', '!a', 'about the lake')
   before.chat.drafts.save('caption', '!a $thread', 'in a thread')
-  const {chat, composers} = setUp({device})
+  const {chat, composers, inThread} = setUp({device})
   takeAllBack(chat)
-  await vi.waitFor(() => expect(composers.read('!a').text).toBe('about the lake'))
+  await vi.waitFor(() => expect([composers.read('!a').text, composers.in('$thread').read('!a').text]).toEqual(['about the lake', 'in a thread']))
   expect([...composers.rooms()]).toEqual(['!a'])
-  expect([...chat.drafts.saved('caption')]).toEqual([['!a $thread', 'in a thread']])
+  expect([...chat.drafts.saved('caption')]).toEqual([])
+  expect(composers.read('!a $thread').text, 'once, also when somebody opens the thread').toBe('in a thread')
+  expect(stagingOf(inThread).of('!a').caption).toBe('')
 })

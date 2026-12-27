@@ -91,6 +91,13 @@ describe('under a room’s name', () => {
     await end()
   })
 
+  it('says that something was sent only once the chat was closed', async () => {
+    const closed = {...cellar, replaced: true}
+    const {previews, end} = await show([{...closed, preview: 'You: see you', sentTooLate: true}, {...closed, id: '!other:x'}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['Sent too late: You: see you', 'This chat is closed'])
+    await end()
+  })
+
   it('says what an extension has to say, where it counts, but first of all what somebody forgot to send or answer', async () => {
     const given = vi.fn()
     const quiet = {...attic, unsent: false}

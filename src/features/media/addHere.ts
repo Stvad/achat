@@ -1,4 +1,4 @@
-import {composersOf} from '@/app/context'
+import {composersOf, type Composers} from '@/app/context'
 import type {TextBox} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {CAPTION, stagingOf} from './staging'
@@ -14,20 +14,23 @@ export const addHere = (chat: ChatApi, roomId: string, files: readonly File[]): 
 
 /** Once no files are left, because they were sent, taken out or given up: what was typed for them goes back to the text box,
  *  or to the one in the room where the chat goes on. */
-export const takeBack = (chat: ChatApi, roomId: string, to: TextBox = {chat, roomId}): void => {
+export const takeBack = (chat: ChatApi, roomId: string, composers: Composers = composersOf(chat), to = roomId): void => {
   const staging = stagingOf(chat)
   const {items, caption, mentions} = staging.of(roomId)
   if (items.length > 0 || !caption) return
-  composersOf(to.chat).restore(to.roomId, {body: caption, mentions}, null)
+  composers.restore(to, {body: caption, mentions}, null)
   staging.setCaption(roomId, '')
 }
 
 /** At the start, for words whose files weren't kept: only the text box and the drafts show them, and in a room that was closed
- *  there's no text box to take them back. Those of a thread come back there. */
+ *  there's no text box to take them back. */
 export const takeAllBack = (chat: ChatApi): () => void => {
   let ended = false
-  const rooms = [...chat.drafts.saved(CAPTION).keys()].filter(place => !place.includes(' ')) // a thread's has a second part
-  if (rooms.length) void stagingOf(chat).loaded.then(() => ended || rooms.forEach(roomId => takeBack(chat, roomId)))
+  for (const place of chat.drafts.saved(CAPTION).keys()) {
+    const [roomId, threadId] = place.split(' ') // a thread's has a second part
+    const [where, composers] = threadId ? [chat.threads.in(roomId, threadId), composersOf(chat).in(threadId)] : [chat, composersOf(chat)]
+    void stagingOf(where).loaded.then(() => ended || takeBack(where, roomId, composers))
+  }
   return () => { ended = true }
 }
 
@@ -40,7 +43,7 @@ export const carryFiles = async (from: TextBox, to: TextBox): Promise<void> => {
   await here.loaded
   const {items, caption, mentions, sending} = here.of(from.roomId)
   const files = items.filter(({id}) => !carried.has(id))
-  if (sending || !files.length) return takeBack(from.chat, from.roomId, to)
+  if (sending || !files.length) return takeBack(from.chat, from.roomId, composersOf(to.chat), to.roomId)
   files.forEach(({id}) => carried.add(id))
   const kept = stagingOf(to.chat).add(to.roomId, files.map(({file}) => file), {body: caption, mentions})
   here.setCaption(from.roomId, '')

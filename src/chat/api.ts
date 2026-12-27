@@ -53,6 +53,8 @@ export interface RoomSummary {
   replaced: boolean
   /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
   leftBehind: boolean
+  /** The last thing said there is yours, and it only got there once it was closed (`ChatApi.replaced.tooLate`). */
+  sentTooLate: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -754,6 +756,12 @@ export interface ChatApi {
     by(roomId: string): Replacement | null
     /** The room that goes on in this one: both say so, and you're in both. */
     before(roomId: string): string | null
+    /** What you wrote that only got there once it was closed, because it waited for a connection. The oldest first. Maybe nobody
+     *  reads it. The server takes it from an admin, and from everyone if only the closing was sent. Only of the last week, and
+     *  nothing for a room that wasn't opened lately. */
+    tooLate(roomId: string): readonly Message[]
+    /** Doesn't tell of this one again, nor of those before it, on any of your devices. */
+    settle(message: Message): void
   }
   /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
   ownProfile: {
