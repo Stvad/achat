@@ -1,7 +1,6 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {isLocked, repliesTo} from './message'
-import {inTime} from './people'
 
 /** Someone waits for it with nothing to look at. */
 export const ANSWER_MS = 3000
@@ -13,7 +12,7 @@ const threadInSource = (source: string): string | null => {
   return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id || null : null
 }
 
-const isRefusal = (error: unknown): error is EngineError => error instanceof EngineError && error.code === 'rate_limited'
+const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
 
 export const askForThread = async (engine: Engine, roomId: string, eventId: string) =>
   threadInSource((await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})).source)
@@ -44,14 +43,15 @@ export const createLockedReplies = (engine: Engine, roomId: string, shownIn: str
   }
   return {
     fillIn,
-    /** Like `repliesTo`, but for a locked message it takes a request, so only ask when it matters. Null also if there's no answer.
-     *  Fails if the server was asked too much: after enough others, that would pass for an answer about all that follow. */
+    /** Like `repliesTo`, but for a locked message it takes a request, so only ask when it matters. Null also if the server can't
+     *  say. Fails if there's no answer for now: taken for one, it would have the message read where it isn't. */
     threadOf: async (item: TimelineItemView): Promise<string | null> => {
       const {event_id: eventId} = item
       if (!isLocked(item) || eventId === null) return repliesTo(item)
-      let refusal: EngineError | null = null
-      if (!known.has(eventId)) await inTime(ask(eventId).catch(error => { if (isRefusal(error)) refusal = error }), undefined, ANSWER_MS)
-      if (refusal) throw refusal
+      if (!known.has(eventId)) await Promise.race([
+        ask(eventId).catch(error => { if (isForNow(error)) throw error }),
+        new Promise((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t say in time which thread a message is in.')) }),
+      ])
       // Its key can have come meanwhile.
       return known.get(eventId) ?? repliesTo(items.find(({event_id}) => event_id === eventId) ?? item)
     },

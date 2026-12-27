@@ -899,10 +899,10 @@ describe('a message that can’t be decrypted', () => {
     expect(new Set(markRead.mock.calls.map(call => JSON.stringify(call)))).toEqual(new Set([JSON.stringify([{room_id: ROOM, event_id: '$aside', fully_read: true}])]))
   })
 
-  it('isn’t taken for read when the server was asked too much, and is asked about again', async () => {
+  it.each(['rate_limited', 'unavailable'])('isn’t taken for read when there’s no answer for now (%s), and is asked about again', async code => {
     const {chat, markRead, eventSource} = await setUp({room: [root, aside, locked], source: inIt, receipts: {main: '$aside'}})
-    eventSource.mockRejectedValue(new EngineError('timeline.event_source', '{"code":"rate_limited","message":"Too many requests"}'))
-    await expect(chat.reading.markRead(ROOM)).rejects.toThrow('rate_limited')
+    eventSource.mockRejectedValue(new EngineError('timeline.event_source', JSON.stringify({code})))
+    await expect(chat.reading.markRead(ROOM)).rejects.toThrow(EngineError)
     expect(markRead).not.toHaveBeenCalled()
     expect(await chat.reading.firstUnread(ROOM)).toBe('$locked')
     eventSource.mockResolvedValue({source: JSON.stringify(inIt), encrypted: true, encryption: null})
@@ -922,14 +922,20 @@ describe('a message that can’t be decrypted', () => {
     expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$later', fully_read: true}]])
   })
 
-  it('doesn’t keep a room from being read when nobody answers', async () => {
+  it('isn’t taken for read when nobody answers in time, and the answer counts once it comes', async () => {
     vi.useFakeTimers({shouldAdvanceTime: true})
     onTestFinished(() => void vi.useRealTimers())
-    const {chat, markRead} = await setUp({room: [root, locked], source: new Promise(() => {})})
-    const reading = chat.reading.markRead(ROOM)
+    const {promise: source, resolve: answer} = Promise.withResolvers<object>()
+    const {chat, markRead, eventSource} = await setUp({room: [root, aside, locked], source})
+    const reading = expect(chat.reading.markRead(ROOM)).rejects.toThrow('in time')
     await vi.advanceTimersByTimeAsync(3000)
     await reading
-    expect(markRead).toHaveBeenCalled()
+    expect(markRead).not.toHaveBeenCalled()
+    answer(inIt)
+    await vi.advanceTimersByTimeAsync(0)
+    await chat.reading.markRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$aside', fully_read: true}]])
+    expect(eventSource).toHaveBeenCalledOnce()
   })
 })
 
