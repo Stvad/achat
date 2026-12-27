@@ -1,5 +1,6 @@
 import type {ChatApi, Doubt, Identity, Person, RoomPerson} from './api'
 import type {ChatCore} from './core'
+import {inDiffs} from './diffs'
 import {createEverVerified} from './everVerified'
 import {follow, type Followed} from './follow'
 import {createPeople} from './people'
@@ -33,9 +34,12 @@ interface Watched {
   watchers: number
 }
 
-export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
+/** `editWaits`: whether a change to a message in that room hasn't gone out yet. */
+export const createIdentities = (core: ChatCore, editWaits: (roomId: string) => boolean): ChatApi['identities'] & {
   /** For right before something is sent. Rejects if it might go to an identity that isn't the verified one. */
   checkBeforeSending(roomId: string): Promise<void>
+  /** Whether someone there isn't who was verified any more, also if that was only ever seen by the engine. */
+  hasChanged(roomId: string): Promise<boolean>
 } => {
   const {engine, engine: {rpc}, userId, rooms, changed, onDispose} = core
   const people = createPeople(core)
@@ -74,8 +78,10 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
 
   /** Those who were verified always, and in a small room also whoever may have become so, or wasn't seen yet.
    *  Someone without an identity may have one by the next time that the room is opened. */
-  const toLookAt = (those: readonly Person[], who: 'verified' | 'all' | 'opening') => those.map(({id}) => id).filter(id => {
+  const toLookAt = (roomId: string, those: readonly Person[], who: 'verified' | 'all' | 'opening') => those.map(({id}) => id).filter(id => {
     const identity = known.get(id)
+    // The engine may be holding it back because of anyone here, and says whom only for whole messages. Whoever has no identity wasn't verified.
+    if (who !== 'verified' && identity?.trust !== 'none' && editWaits(roomId)) return true
     return everVerified.has(id) || (those.length <= MANY && (!identity || who === 'opening' || (who === 'all' && identity.trust === 'unverified')))
   })
   const othersIn = async (roomId: string): Promise<readonly RoomPerson[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
@@ -91,7 +97,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       room.isRead = true
       void changed()
     }
-    await lookAt(toLookAt(room.people, room.isSettled ? 'all' : 'opening'))
+    await lookAt(toLookAt(roomId, room.people, room.isSettled ? 'all' : 'opening'))
     room.isSettled = true
     void changed()
   }
@@ -133,7 +139,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       next = null
       watched.forEach((room, roomId) => { if (!room.members) followRoom(roomId, room) })
       await Promise.all([...watched].filter(([, {isStale}]) => isStale).map(([roomId]) => read(roomId)))
-      await lookAt([...new Set([...watched.values()].flatMap(room => toLookAt(room.people, now)))])
+      await lookAt([...new Set([...watched].flatMap(([roomId, room]) => toLookAt(roomId, room.people, now)))])
     }
     isOn = false
   }
@@ -148,7 +154,13 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     if (event.type === 'sync_status' && event.state === 'live') {
       watched.forEach(markStale)
       void lookAgain('all')
-    } else if (event.type === 'timeline_diff' && watched.size > 0) void lookAgain('verified')
+      return
+    }
+    if (event.type !== 'timeline_diff') return
+    // Someone whom achat has never seen as verified isn't looked at in a big room, and then nothing would ask about them.
+    const why = inDiffs(event.diffs).map(({send_state: state}) => (state?.status === 'failed' ? state.blocked : null))
+    void lookAt([...new Set(why.flatMap(blocked => (blocked?.kind === 'identity_changed' ? blocked.user_ids : [])))])
+    if (watched.size > 0) void lookAgain('verified')
   }))
 
   /** Null means that it isn't known yet. */
@@ -199,6 +211,12 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       const others = room && !room.isStale ? room.people : await othersIn(roomId).catch(cantTell)
       const found = await Promise.all(others.map(({id}) => id).filter(id => everVerified.has(id)).map(look)).catch(cantTell)
       if (found.some(({trust}) => trust === 'changed')) throw new Error('Someone here isn’t who you verified any more, so nothing was sent. The chat with them says more.')
+    },
+    hasChanged: async roomId => {
+      if (isPlain(roomId)) return false
+      const others = (await othersIn(roomId)).map(({id}) => id)
+      await lookAt(others.filter(id => known.get(id)?.trust !== 'none'))
+      return others.some(id => known.get(id)?.trust === 'changed')
     },
     acceptChange: async personId => {
       // By now they may count as verified again. Then the engine should go on watching over that.

@@ -1,0 +1,180 @@
+What an extension of achat sends by itself says nothing about what somebody has read.
+
+An own message counts as having read everything before it. For an answer that an extension gives while nobody looks,
+that's wrong: the messages it answers would no longer count as unread on any device
+(https://github.com/Stvad/achat/pull/372). Such a message has `dev.achat.by_extension` in its content.
+
+Nor does an own message that can't be decrypted yet, or that was deleted, because it may have been one of these. The
+first is looked at again once its key is there. For the second, what it said before stays.
+
+Ours, and only for achat.
+
+diff --git a/crates/matrix-sdk-common/src/serde_helpers.rs b/crates/matrix-sdk-common/src/serde_helpers.rs
+index 3f1f353..79cd929 100644
+--- a/crates/matrix-sdk-common/src/serde_helpers.rs
++++ b/crates/matrix-sdk-common/src/serde_helpers.rs
+@@ -25,7 +25,7 @@ use ruma::{
+     room_version_rules::RedactionRules,
+     serde::Raw,
+ };
+-use serde::Deserialize;
++use serde::{Deserialize, de::IgnoredAny};
+ use serde_json::value::RawValue;
+ 
+ #[derive(Deserialize)]
+@@ -79,6 +79,24 @@ pub fn extract_relation(event: &Raw<AnySyncTimelineEvent>) -> Option<(RelationTy
+     Some((relates_to.rel_type, relates_to.event_id?))
+ }
+ 
++/// Whether an extension of achat sent this by itself. Then it says nothing
++/// about what its sender has read.
++///
++/// The field is `"content"."dev.achat.by_extension"`.
++pub fn is_sent_by_extension(event: &Raw<AnySyncTimelineEvent>) -> bool {
++    #[derive(Deserialize)]
++    struct Content {
++        #[serde(rename = "dev.achat.by_extension")]
++        by_extension: Option<IgnoredAny>,
++    }
++
++    event
++        .get_field::<Content>("content")
++        .ok()
++        .flatten()
++        .is_some_and(|content| content.by_extension.is_some())
++}
++
+ /// Try to extract the event ID of the event targeted by `event` if it is of
+ /// type `m.room.redaction`.
+ pub fn extract_redaction_target(
+diff --git a/crates/matrix-sdk/src/event_cache/caches/read_receipts.rs b/crates/matrix-sdk/src/event_cache/caches/read_receipts.rs
+index 56f7eec..2af0bc9 100644
+--- a/crates/matrix-sdk/src/event_cache/caches/read_receipts.rs
++++ b/crates/matrix-sdk/src/event_cache/caches/read_receipts.rs
+@@ -72,7 +72,8 @@
+ //! rules:
+ //!
+ //! - an event we sent counts as a read receipt (it's called the implicit read
+-//!   receipt in the spec),
++//!   receipt in the spec), unless an extension sent it by itself
++//!   ([`says_what_was_read`]),
+ //! - an event which is referenced in the read receipt event content (either a
+ //!   private or a public read receipt, of type unthreaded or main, to keep
+ //!   maximal compatibility with thread-unaware clients),
+@@ -111,7 +112,7 @@ use matrix_sdk_base::{
+ };
+ use matrix_sdk_common::{
+     deserialized_responses::TimelineEvent, ring_buffer::RingBuffer,
+-    serde_helpers::extract_thread_root,
++    serde_helpers::{extract_thread_root, is_sent_by_extension},
+ };
+ use ruma::{
+     EventId, OwnedEventId, OwnedUserId, RoomId, UserId,
+@@ -509,7 +510,7 @@ where
+             }
+             // Try to find an implicit read receipt (i.e. an event sent by the
+             // current user).
+-            else if event.sender().as_deref() == Some(user_id) {
++            else if event.sender().as_deref() == Some(user_id) && says_what_was_read(event) {
+                 trace!(implicit = %event_id, "found an implicit receipt; stopping search");
+                 receipt = Some(event_id.to_owned());
+             }
+@@ -760,6 +761,15 @@ fn marks_as_unread(event: &Raw<AnySyncTimelineEvent>, user_id: &UserId) -> bool
+     true
+ }
+ 
++/// Whether an event of ours says that we've read what's before it.
++///
++/// Not if an extension sent it by itself. One that's deleted, or that we can't
++/// decrypt, may have been such a message. The latter is looked at again once
++/// its key is there.
++fn says_what_was_read(event: &TimelineEvent) -> bool {
++    !event.kind.is_utd() && !is_redacted(event.raw()) && !is_sent_by_extension(event.raw())
++}
++
+ /// Has the event been redacted?
+ fn is_redacted(event: &Raw<AnySyncTimelineEvent>) -> bool {
+     #[derive(serde::Deserialize)]
+@@ -853,8 +863,13 @@ mod tests {
+         read_receipts::{LatestReadReceipt, ReadReceipts},
+         store::MemoryStore,
+     };
+-    use matrix_sdk_common::{deserialized_responses::TimelineEvent, ring_buffer::RingBuffer};
++    use matrix_sdk_common::{
++        deserialized_responses::{TimelineEvent, UnableToDecryptInfo, UnableToDecryptReason},
++        ring_buffer::RingBuffer,
++    };
+     use matrix_sdk_test::{TestRoom, User, event_factory::EventFactory};
++    use ruma::serde::Raw;
++    use serde_json::json;
+     use ruma::{
+         EventId, MilliSecondsSinceUnixEpoch, event_id,
+         events::{
+@@ -1395,6 +1410,67 @@ mod tests {
+         assert_eq!(receipt.unwrap(), "$2");
+         // And there are no pending receipts.
+         assert!(pending_receipts.is_empty());
++
++        // What an extension sends after that doesn't count, nor what may be that.
++        let answer = Raw::new(&json!({
++            "type": "m.room.message",
++            "event_id": "$4",
++            "sender": own_user_id,
++            "origin_server_ts": 4,
++            "content": {
++                "msgtype": "m.notice",
++                "body": "Event 4",
++                "dev.achat.by_extension": { "name": "Away" },
++            },
++        }))
++        .unwrap();
++        let locked = TimelineEvent::from_utd(
++            Raw::new(&json!({
++                "type": "m.room.encrypted",
++                "event_id": "$5",
++                "sender": own_user_id,
++                "origin_server_ts": 5,
++                "content": { "algorithm": "m.megolm.v1.aes-sha2" },
++            }))
++            .unwrap()
++            .cast_unchecked(),
++            UnableToDecryptInfo {
++                session_id: None,
++                reason: UnableToDecryptReason::MissingMegolmSession { withheld_code: None },
++            },
++        );
++        let deleted = Raw::new(&json!({
++            "type": "m.room.message",
++            "event_id": "$6",
++            "sender": own_user_id,
++            "origin_server_ts": 6,
++            "content": {},
++            "unsigned": {
++                "redacted_because": {
++                    "type": "m.room.redaction",
++                    "event_id": "$7",
++                    "sender": own_user_id,
++                    "origin_server_ts": 7,
++                    "content": { "redacts": "$6" },
++                },
++            },
++        }))
++        .unwrap();
++        linked_chunk.push_events(vec![
++            TimelineEvent::from_plaintext(answer.cast_unchecked()),
++            locked,
++            TimelineEvent::from_plaintext(deleted.cast_unchecked()),
++        ]);
++
++        let receipt = select_best_receipt(
++            own_user_id.into(),
++            &linked_chunk,
++            &event_filter,
++            &mut pending_receipts,
++            new_receipt_event,
++            active_receipt,
++        );
++        assert_eq!(receipt.unwrap(), "$2");
+     }
+ 
+     #[test]

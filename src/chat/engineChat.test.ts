@@ -233,3 +233,30 @@ describe('having loaded', () => {
     await vi.waitFor(() => expect(seen.at(-1), 'and whoever shows it hears of it').toBe(true))
   })
 })
+
+it('asks to verify somebody where the engine does, and writes to them where they are', async () => {
+  const [ME, BEA] = ['@me:x', '@bea:x']
+  const view = (room_id: string, timestamp: number) => ({
+    room_id, display_name: 'Bea', display_avatar_url: null, state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA], tags: [], encrypted: true, is_tombstoned: false,
+    counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, unread: 0, group_members: [],
+    latest_event: {own: true, sending: false, kind: 'text', body: 'hi', timestamp, event_id: '$1', sender: ME, sender_label: null, emotes: []},
+  })
+  const [invite, requestVerification] = [vi.fn(async () => null), vi.fn(async () => 'flow')]
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => []}, timeline: {subscribeRoomList: async () => ({subscription: 1}), events: async () => []},
+    encryption: {status: async () => ({verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}), requestVerification},
+    rooms: {createDm: async () => '!old', invite},
+    room_state: {fullState: async ({room_id}: {room_id: string}) => [ME, BEA].map(id => ({type: 'm.room.member', state_key: id, content: {membership: id === BEA && room_id === '!old' ? 'leave' : 'join'}}))},
+  })
+  const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+  await vi.waitFor(() => {
+    emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [view('!old', 1), view('!new', 2)]}]} as never)
+    expect(chat.rooms()).toHaveLength(2)
+  })
+  expect(await chat.joining.direct(BEA)).toBe('!new')
+  expect(invite).not.toHaveBeenCalled()
+  await chat.verifyPerson.start(BEA)
+  expect(requestVerification).toHaveBeenCalledWith({user_id: BEA})
+  expect(invite, 'or a request would be called off in the wrong chat').toHaveBeenCalledExactlyOnceWith({room_id: '!old', user_id: BEA})
+  chat.dispose()
+})

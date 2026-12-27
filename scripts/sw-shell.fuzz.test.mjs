@@ -38,6 +38,12 @@ const setUp = () => {
     world.loss = null
   }
   const isEngine = path => path.endsWith('.wasm')
+  /** Files that were here and whole when the server's answer had come to its end, and were written all the same. */
+  const writtenOver = []
+  const [storedAt, endedAt] = [new Map(), new Map()]
+  let count = 0
+  /** Only for what has a hash in its name. The pages change, and are too small to matter. */
+  const noteEnd = path => { if (path.startsWith('/assets/')) endedAt.set(path, ++count) }
   let isFreeing = false
   /** Chromium gives the room of a deleted file back only once nobody holds an answer with it that hasn't been read. */
   const handedOut = []
@@ -55,6 +61,10 @@ const setUp = () => {
       const isAnother = path => isEngine(path) && path !== pathOf(request)
       const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && (isFreeing || [...stored.keys()].some(isAnother) || handedOut.some(({path, answer}) => isAnother(path) && !stored.has(path) && !answer.bodyUsed))
       if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
+      // Somebody may be reading it, and that ends WebKit's process for the storage.
+      const isLate = storedAt.get(pathOf(request)) < endedAt.get(pathOf(request))
+      if (isLate && await stored.get(pathOf(request))?.clone().text().catch(() => '')) writtenOver.push(pathOf(request))
+      storedAt.set(pathOf(request), ++count)
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
@@ -87,7 +97,7 @@ const setUp = () => {
     if (fate === 'in pieces') return new Response(new ReadableStream({start: body => { world.send = piece => (piece ? body.enqueue(new TextEncoder().encode(piece)) : body.close()) }}), {headers: {'content-type': 'application/wasm'}})
     const inTwo = (text, then) => new ReadableStream({start: body => {
       body.enqueue(new TextEncoder().encode(text.slice(0, 5)))
-      then(body, () => { body.enqueue(new TextEncoder().encode(text.slice(5))); body.close() })
+      then(body, () => { body.enqueue(new TextEncoder().encode(text.slice(5))); body.close(); noteEnd(path) })
     }})
     const cut = body => body.error(new TypeError('cut'))
     const bodies = {
@@ -96,6 +106,7 @@ const setUp = () => {
       'stalls': text => inTwo(text, (_, end) => void turns(45).then(end)),
       'stalls and breaks off': text => inTwo(text, body => void turns(45).then(() => cut(body))),
     }
+    if (!bodies[fate]) noteEnd(path)
     const answer = (text, type, headers = {}) => new Response(bodies[fate]?.(text) ?? text, {headers: {...headers, 'content-type': type}})
     if (path === '/version.txt') return answer('abc', 'text/plain')
     const parts = [...partsOf(servedVersion, servedEngine), ...searchOf(servedVersion)]
@@ -144,6 +155,7 @@ const setUp = () => {
   /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together.
    *  With `stopsAfter`, the browser stops the worker after so many of the questions that it asks once achat runs. */
   const open = async ({stopsAfter} = {}) => {
+    expect(writtenOver, 'written although it was here').toEqual([])
     world.now += 5000 // it takes a while to close it and come back
     try {
       const [, version, engine] = /^page (\d+) (\d+)/.exec(await ask('/', 'navigate')) ?? []
@@ -165,7 +177,7 @@ const setUp = () => {
   /** Parts of the page that's kept which aren't here. */
   const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
   const sayTo = data => new Promise(resolve => worker.message({data, waitUntil: promise => resolve(promise)}))
-  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end}
+  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end, writtenOver}
 }
 
 const fate = fc.oneof({weight: 5, arbitrary: fc.constant('works')}, {weight: 4, arbitrary: fc.constantFrom('fails', 'hangs', 'crawls', 'breaks off')})
@@ -390,6 +402,18 @@ fuzz('keeps every part of the version that’s kept, however its downloads overl
 it('keeps a part that was written just before the download that took over is answered', () => keepsEveryPart([
   {act: 'open', fate: [], pause: 3}, {act: 'deploy an engine'}, {act: 'open', fate: ['works', 'crawls and breaks off'], pause: 10}, {act: 'open', fate: [], pause: 0},
 ]))
+
+it('leaves the engine alone that came while achat was in the background, though it asked for it again on coming back', async () => {
+  const {world, open, stored, writtenOver} = setUp()
+  world.fate = ['works', 'works', 'works', 'stalls']
+  const first = open()
+  await turns(20)
+  world.fate = ['works', 'stalls']
+  await open()
+  await first
+  await turns(100)
+  expect([stored.has('/assets/sable_wasm_bg-1.wasm'), writtenOver]).toEqual([true, []])
+})
 
 fuzz('opens with a connection at the latest at the second start, whatever the browser has lost of what was kept', 150, fc.asyncProperty(fc.array(fc.record({act: acts, fate: fates, loss: fc.option(loss), fullFor: fc.option(fc.constantFrom('wasm', 'worker', 'index', 'newest', 'before'), {freq: 3})}), {maxLength: 12, size: 'max'}), loss, async (steps, last) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})

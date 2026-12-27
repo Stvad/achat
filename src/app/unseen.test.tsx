@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
-import {ASK_AGAIN_MS, PATIENCE_MS} from './opening'
+import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS} from './opening'
 import {SECOND_TAP_MS} from './settled'
 import {Timeline} from './Timeline'
 import {GIVE_UP_MS} from './useSeen'
@@ -102,6 +102,7 @@ beforeEach(() => {
   root = createRoot(page)
 })
 afterEach(async () => {
+  await act(async () => void dispatchEvent(new Event('pointercancel')))
   await act(async () => root.unmount())
   page.remove()
   vi.useRealTimers()
@@ -355,6 +356,21 @@ it('asks again before it gives up on what a list that started over lacks', async
   await load(messages)
   await pause()
   expect([shown(), told.at(-1)]).toEqual([['@'], '$49'])
+})
+
+it('asks for the whole time again once another device has marked it as unread', async () => {
+  await open(lines(100))
+  isOffline = true
+  await load(lines(101))
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  told = []
+  markedUnread = true
+  await load(messages)
+  await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+  await pause()
+  expect(told).toEqual([])
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  expect(told).toContain(true)
 })
 
 it('doesn’t give up as long as there’s no connection, also if more comes meanwhile', async () => {
@@ -837,4 +853,104 @@ it('somebody can change what a button says, or take one away', async () => {
   unreadFrom = '$20'
   await open(lines(100, [60]), quiet, change(timelineButtonsFacet, 'next-mention', () => null))
   expect(shown()).toEqual(['↓'])
+})
+
+describe('what comes during a press doesn’t show yet, and still', () => {
+  const tell = (type: string) => act(async () => void timeline().dispatchEvent(new Event(type, {bubbles: true})))
+  const isAtEnd = () => timeline().scrollTop + VIEW === rows().length * HEIGHT
+  /** Two in a row with no click, so that nothing moves for longer than one press can do that. */
+  const pressLong = async (during: () => Promise<void>) => {
+    await tell('pointerdown')
+    await wait(100)
+    await during()
+    for (let i = 0; i < 2; i++) {
+      await wait(800)
+      await tell('pointerup')
+      await wait(100)
+      await tell('pointerdown')
+    }
+    await tell('pointercancel')
+  }
+
+  it('one’s own message is gone to, also when it has been sent before that', async () => {
+    unreadFrom = '$20'
+    await open(lines(100))
+    await tell('pointerdown')
+    await load([...lines(100), line(100, {mine: true, eventId: null, status: 'sending'})])
+    await load([...lines(100), line(100, {mine: true})])
+    expect(isOnScreen(20), 'not under the finger').toBe(true)
+    await tell('pointercancel')
+    expect(rows()).toHaveLength(101)
+    expect(isAtEnd()).toBe(true)
+    expect(page.querySelector('.unread-line')).toBeNull()
+  })
+
+  it('one’s own message doesn’t take somebody away from where that press leads', async () => {
+    await open(lines(100), timelineButtonsFacet.of({id: 'there', show: () => ({text: 'There', label: 'There'}), run: ({goTo}) => goTo(line(50))}) as never)
+    await tell('pointerdown')
+    await load([...lines(100), line(100, {mine: true, eventId: null, status: 'sending'})])
+    await load([...lines(100), line(100, {mine: true})])
+    await press('There')
+    expect(rows().at(-1)!.getAttribute('data-event')).toBe('$100')
+    expect(isOnScreen(50)).toBe(true)
+  })
+
+  it('one’s own message is forgotten in time if it never shows', async () => {
+    await open(lines(100))
+    await scrollBy(-2000)
+    await tell('pointerdown')
+    await load([...lines(100), line(100, {mine: true, eventId: null, status: 'sending'})])
+    await load(lines(100))
+    await tell('pointercancel')
+    await wait(LANDING_MS)
+    await load(lines(101))
+    expect(rows().at(-1)!.getAttribute('data-event')).toBe('$100')
+    expect(isAtEnd()).toBe(false)
+  })
+
+  it('one’s own message is gone to again when it’s sent once more', async () => {
+    const own = (status: Message['status']) => load([...lines(100), line(100, {mine: true, eventId: null, status})])
+    await open(lines(100))
+    for (let time = 0; time < 2; time++) {
+      await scrollBy(-2000)
+      await own('sending')
+      expect(isAtEnd()).toBe(true)
+      await own('failed')
+    }
+  })
+
+  it('the conversation opens at the first unread message', async () => {
+    const late = Promise.withResolvers<string>()
+    unreadFrom = late.promise
+    await open(lines(100).slice(90))
+    await pressLong(async () => {
+      await load(lines(100))
+      await act(async () => late.resolve('$20'))
+    })
+    await pause()
+    expect(isOnScreen(20)).toBe(true)
+    expect(told).not.toContain(true)
+  })
+
+  it('a message is gone to that was found meanwhile', async () => {
+    const late = Promise.withResolvers<{id: string; around: null}>()
+    vi.spyOn(chat.history, 'find').mockReturnValueOnce(late.promise)
+    jumpsTo = 20
+    await open(lines(100).slice(90))
+    await pressLong(async () => {
+      await load(lines(100))
+      await act(async () => late.resolve({id: '20', around: null}))
+    })
+    expect(isOnScreen(20)).toBe(true)
+    expect(page.textContent).not.toContain('Couldn’t find')
+  })
+
+  it('a button can lead to it', async () => {
+    await open(lines(100), timelineButtonsFacet.of({id: 'last', show: () => ({text: 'Last', label: 'Last'}), run: ({chat, goTo}) => goTo(chat.messages('!r').at(-1)!)}) as never)
+    await scrollBy(-2000)
+    await tell('pointerdown')
+    await load(lines(101))
+    await press('Last')
+    expect(isOnScreen(100)).toBe(true)
+  })
 })

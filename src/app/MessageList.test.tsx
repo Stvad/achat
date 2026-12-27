@@ -56,6 +56,17 @@ it('also if that person’s messages are too far back to be drawn', async () => 
   expect(await showFrom(2, {personId: '@mika:x'}, 'theo', 'me', 'mika')).toEqual(['mika'])
 })
 
+it('doesn’t name a photo that its sender hid, even where nothing can draw it', async () => {
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({personId: null}), happenings: () => [], drafts: createDevice().reopen(), identities: {others}} as unknown as ChatApi
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  const photo = {...from('mika', 1), kind: 'm.image', body: 'they-marry.jpg', attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={[photo]} rest={[]} unreadFrom={null} /></AppProvider>))
+  expect(page.querySelector('.bubble')!.textContent).toContain('Hidden photo')
+  expect(page.innerHTML).not.toContain('they-marry')
+  await act(async () => root.unmount())
+})
+
 describe('groups', () => {
   /** `rest` isn't drawn, and `before` was drawn first, in the same list. */
   const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), {unreadFrom = null, rest = [], before, happenings = []}: {unreadFrom?: string | null; rest?: readonly Message[]; before?: readonly Message[]; happenings?: readonly Happening[]} = {}) => {

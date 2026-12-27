@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {useStill} from './still'
+import {afterTaps, useStill} from './still'
 
 const List = ({rooms}: {rooms: string}) => <p>{useStill(rooms)}</p>
 
@@ -84,4 +84,27 @@ it('isn’t started by a click without a press, as from a keyboard', async () =>
   await happen('click')
   await show('after')
   expect(shown()).toBe('after')
+})
+
+it('gives up on something only after so long without a tap, however many there are', async () => {
+  const [giveUp, never] = [vi.fn(), vi.fn()]
+  afterTaps(() => 500, giveUp)
+  afterTaps(() => 500, never)()
+  await act(() => vi.advanceTimersByTimeAsync(400))
+  for (let i = 0; i < 3; i++) {
+    await happen('pointerdown')
+    await act(() => vi.advanceTimersByTimeAsync(900))
+    await happen('pointerup')
+    await act(() => vi.advanceTimersByTimeAsync(200))
+  }
+  await happen('pointercancel')
+  await act(() => vi.advanceTimersByTimeAsync(499))
+  expect(giveUp).not.toHaveBeenCalled()
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(giveUp).toHaveBeenCalledOnce()
+  await happen('pointerdown')
+  await happen('pointercancel')
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(giveUp).toHaveBeenCalledOnce()
+  expect(never).not.toHaveBeenCalled()
 })

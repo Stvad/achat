@@ -118,7 +118,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       refresh(roomId)
     },
     load: async (roomId, {eventId, addedBy}) => {
-      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
       const source = content?.[FIELD]?.source
       if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
