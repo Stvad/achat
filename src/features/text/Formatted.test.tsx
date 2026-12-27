@@ -1,9 +1,12 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
-import {Formatted, isOnlyWords, mentionedUser, mentionsOf} from './Formatted'
+import {mentionedUser} from '@/chat/words'
+import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
+const route = vi.hoisted(() => ({threadId: null as string | null}))
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
-const shown = (html: string) => renderToStaticMarkup(<Formatted html={html} />)
+vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => route}))
+const shown = (html: string) => renderToStaticMarkup(<Formatted roomId="!r" html={html} />)
 
 it('keeps formatting, lists, code and links', () => {
   const same = '<strong>a</strong> <em>b</em><ul><li>one</li></ul><pre><code>x &lt; y\n</code></pre><blockquote>q</blockquote>'
@@ -69,17 +72,47 @@ it('spells out an address in letters that look like others', () => {
 })
 
 it('shows people as people, and me differently', () => {
-  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toBe('<span class="mention" title="@bob:x.org">Bob</span>')
-  expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toBe('<span class="mention me" title="@me:x.org">@Me</span>')
+  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toBe('<a class="mention" href="#/room/!r/person/%40bob%3Ax.org" title="@bob:x.org" draggable="false" data-hold="true">Bob</a>')
+  expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toContain('<a class="mention me" href="#/room/!r/person/%40me%3Ax.org"')
   expect(mentionedUser('https://matrix.to/#/!room:x.org')).toBeNull()
   expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
   expect(mentionsOf('<a href="matrix:u/bob:x.org" data-bare-user-id="">@bob:x.org</a>'), 'an id written out mentions nobody').toEqual([])
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })
 
+it('takes only what looks like an id for a person, because their page shows it', () => {
+  const link = (id: string) => `https://matrix.to/#/${encodeURIComponent(id)}`
+  for (const id of ['@', '@bob', '@bob:', '@:x.org', '@Your session has expired: go to x.org', '@a\nb:x.org', '@bob\u202E:x.org', '@bob:x.org\u200B', '@bob\u2800:x.org', '@bob:x\u3164.org', `@${'b'.repeat(300)}:x.org`])
+    expect(mentionedUser(link(id)), id).toBeNull()
+  for (const id of ['@bob:x.org', '@b=2f/ob+1.2_3-x:x.org:8448', '@Bob:[::1]', '@jürgen:x.org']) expect(mentionedUser(link(id)), id).toBe(id)
+})
+
+it('opens the person who’s mentioned over the thread that’s open', () => {
+  route.threadId = '$t'
+  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toContain('href="#/room/!r/thread/%24t/person/%40bob%3Ax.org"')
+  route.threadId = null
+})
+
+it('draws no mention in a link, where it would look like a button', () => {
+  const [outer, inner] = [document.createElement('a'), document.createElement('a')]
+  outer.href = 'https://x.org/a'
+  inner.href = 'https://matrix.to/#/@me:x.org'
+  inner.append('Me')
+  outer.append(inner)
+  // As browsers read it with a table between them. The parser here takes the links apart.
+  vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementationOnce(() => {
+    const page = document.implementation.createHTMLDocument('')
+    page.body.append(outer)
+    return page
+  })
+  const link = (inside: string) => `<a href="https://x.org/a" title="https://x.org/a" target="_blank" rel="noreferrer noopener">${inside}</a>`
+  expect(shown('nested')).toBe(link('Me'))
+  expect(renderToStaticMarkup(<Formatted roomId="!r" html={'<a href="https://x.org/a"><span data-mx-room-mention>@room</span></a>'} isLoud />)).toBe(link('@room'))
+})
+
 it('shows @room as a mention to those it told', () => {
   const marked = '<span data-mx-room-mention>@room</span>'
-  const told = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)
+  const told = (html: string) => renderToStaticMarkup(<Formatted roomId="!r" html={html} isLoud />)
   expect(told(`hi ${marked}`)).toBe('hi <span class="mention me">@room</span>')
   expect(shown(`hi ${marked}`), 'from who may not, it’s a word').toBe('hi @room')
   expect(told(`<blockquote>${marked}</blockquote>`), 'nor does a quote tell anyone').toBe('<blockquote>@room</blockquote>')

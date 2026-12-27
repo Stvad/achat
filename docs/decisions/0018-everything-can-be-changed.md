@@ -30,9 +30,9 @@ Until then, what people can do was in a list for each place it's reached from: t
 
 The owner about the design: "If you look at knowledge medium, we can decorate actions. That seems a good property to have." So `change` is there for our own features as well, not only for extensions, and it can take many at once.
 
-Who may use an action, and what it gets, depends on what it's about. Before, that was a matter of which list it was in. So an extension can neither change nor replace an action it couldn't have reached then.
+Who may use an action, and what it gets, depends on what it's about. An extension can neither change nor replace one about something that isn't open to it.
 
-A shortcut is an action with keys. The ones for getting around are `fixed`: no extension may change or replace them, and only a person's own can give them other keys. ⌘K finds actions next.
+A shortcut is an action with keys ([decision 20](0020-keyboard.md)), and ⌘K finds actions by their words.
 
 From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
 
@@ -45,15 +45,14 @@ From Knowledge Medium come the single description, the one function that runs al
 
 | | Today, for our own features | To add |
 |---|---|---|
-| How a message looks, and what's with it | Yes | |
-| Actions on messages and rooms, menus | Yes | |
-| Shortcuts | Yes ([decision 20](0020-keyboard.md)) | |
+| How a message looks, what's with it and beside it, and how messages are grouped | Yes | |
+| What people can do: menus, swiping, shortcuts, ⌘K | Yes | |
 | Panels, screens, banners, notices, settings | Yes | |
-| Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |
-| Row in the room list, order of the list, header of a room | | A few named *parts* of the shell, which `change` can wrap or replace |
+| Text box | Controls, modes, suggestions, the plus, and other words for what's about to be sent (only for one's own, and shown before) | The box itself |
+| Row in the room list, order of the list, header of a room | What a row says under the name | A few named *parts* of the shell, which `change` can wrap or replace |
 | Colours and sizes | | A theme: values for the variables in `styles.css`, for one room or for all |
 | Something new was said | | A function that hears of each new message |
-| Notifications | | Data the service worker reads, such as a room's icon or words. It can't run extensions |
+| Notifications | What they show of a room, sound, sign and name, as data that the service worker reads. It can't run extensions | A picture of one's own |
 
 Parts are a promise: changing one later breaks whoever replaced it. So few, and only on demand.
 
@@ -71,6 +70,8 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | Gets | That room's messages and people | What's on a list of `ChatApi`: reading, and with a tap most changes. Never other extensions, notifications, verifying or devices | Everything |
 | Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
 | On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
+
+With `atOnce` in `composerSuggestersFacet`, a conversation's extension can change what somebody types without a tap: it's visible, and undo takes it back.
 
 What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
 
@@ -98,7 +99,7 @@ Given 2026-12-27.
 
 ## "Change this"
 
-You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
+You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. In a menu it names the action by achat's id for it, because all of a menu's lines look the same. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 

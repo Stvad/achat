@@ -158,7 +158,7 @@ const run = async () => {
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
   await phone.tab.locator('.act button').scrollIntoViewIfNeeded()
-  await phone.tab.locator('.act button:enabled').waitFor()
+  await phone.tab.locator('.act button[aria-disabled=false]').waitFor()
   await phone.tab.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'))
     document.querySelector('.act button').click()
@@ -282,9 +282,43 @@ const run = async () => {
   }
   await showOnlyButton()
   await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
-  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n[^]*it changes\n[^]*the server part, which also decides[^]*\nMerge #7$/i)
+  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n+Look closely: it changes the server part, which also decides[^]*\nMerge #7/)
   await wait(900)
   assert.equal(await merge.isDisabled(), true, 'not for long enough')
+  // With a keyboard or a screen reader: it can be reached and says why it waits, and pressing it does nothing yet.
+  await merge.focus()
+  assert.match(await merge.ariaSnapshot(), /button "Merge #7" \[disabled\]/)
+  await seen.tab.getByRole('button', {name: 'Merge #7', description: 'It works once all of this has been in view for a second.'}).waitFor()
+  // Whatever the button does begins with taking away what was said.
+  await seen.tab.locator('#said').evaluate(element => { element.textContent = 'said before' })
+  await seen.tab.keyboard.press('Enter')
+  await merge.evaluate(element => element.click())
+  // Nor does a key that's held down until it works.
+  await seen.tab.keyboard.down('Enter')
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  await seen.tab.keyboard.down('Enter')
+  await seen.tab.keyboard.up('Enter')
+  assert.equal(await seen.tab.locator('#said').textContent(), 'said before')
+  // A press counts only if it begins when the button is ready.
+  const middle = await merge.boundingBox().then(({x, y, width, height}) => [x + width / 2, y + height / 2])
+  await seen.tab.mouse.move(...middle)
+  for (const [how, press, release] of [['mouse', () => seen.tab.mouse.down(), () => seen.tab.mouse.up()], ['space', () => seen.tab.keyboard.down('Space'), () => seen.tab.keyboard.up('Space')]]) {
+    const saysNothing = async () => await seen.tab.locator('#said').textContent() === ''
+    await focus(false)
+    await focus(true)
+    await merge.focus()
+    await seen.tab.locator('#said').evaluate(element => { element.textContent = 'said before' })
+    await press()
+    await wait(1100)
+    assert.equal(await merge.isDisabled(), false)
+    await release()
+    assert.equal(await saysNothing(), false, `${how}: it began too early`)
+    await press()
+    await release()
+    assert.equal(await saysNothing(), true, `${how}: the next one counts`)
+    await seen.reads('no passkey for this page yet')
+  }
   await focus(false)
   await wait(5000)
   assert.equal(await merge.isDisabled(), true, 'another window has the focus')
@@ -307,12 +341,40 @@ const run = async () => {
   await wait(200)
   assert.equal(await merge.isDisabled(), false)
   assert.equal(world.merged.length, merges)
-  await seen.tab.setViewportSize({width: 390, height: height - 20})
+  await seen.tab.setViewportSize({width: 390, height: 100}) // too small also for the shorter words, whatever the font
   await seen.reads('This window is too small to show what you’d merge')
   assert.equal(await merge.count(), 0)
   await shoot(seen, 'small')
   await seen.tab.setViewportSize({width: 390, height})
   await merge.waitFor()
+  await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
+  await merge.focus()
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  assert.ok(await merge.evaluate(element => element === document.activeElement && !element.hasAttribute('aria-describedby')), 'it keeps the focus, and needs no reason any more')
+  assert.deepEqual(await merge.evaluate(element => ['first', 'second'].map(words => {
+    const said = document.querySelector('#said')
+    said.textContent = words
+    element.click()
+    return said.textContent
+  })), ['', 'second'], 'one press at a time')
+  assert.ok(await merge.evaluate(element => element === document.activeElement), 'nor does its work take the focus')
+  // A phone with the largest text, the longest title that GitHub allows, and every sensitive part that there is.
+  const parts = Array.from({length: 19}, (_, i) => `the part number ${i + 1}, which has a rather long name`)
+  await seen.tab.setViewportSize({width: 360, height: 640})
+  // The names of the parts, if they fit, and else how many there are.
+  const NAMED = /it changes the part number 1, [^]*; the part number 2, /
+  for (const [title, some, size, said] of [['Word '.repeat(51), parts.slice(0, 2), '34px', NAMED], ['W'.repeat(256), parts, '34px', /it changes 19 sensitive parts/], ['Few words', parts.slice(0, 8), '17px', NAMED],
+    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/], [`Few words${'\u2800\u3164'.repeat(100)}and more`, [], '17px', /^#7: Few words and more\n/]]) {
+    world.change = {...CHANGE, title, parts: some}
+    await seen.tab.reload()
+    await seen.tab.evaluate(given => { document.documentElement.style.fontSize = given }, size)
+    await seen.tab.evaluate(() => dispatchEvent(new Event('resize')))
+    await merge.waitFor()
+    assert.match(await atButton.innerText(), said)
+  }
+  await shoot(seen, 'large')
+  world.change = CHANGE
   step('the button waits until what it merges has been in view for a second, in the window that’s used')
 
   // Code in achat's page, such as an extension of a room, has no way to this page's passkey, wherever it asks from.
@@ -320,7 +382,21 @@ const run = async () => {
   await evil.tab.goto(achat)
   const attempts = await evil.tab.evaluate(async page => {
     const {hostname} = new URL(page)
-    const ask = (place, rpId) => place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId, timeout: 1000}})
+    /** Null if the window was asked too early: it has lost its connection to the browser then, for good. */
+    const askIn = async (place, rpId) => {
+      const {name, message = ''} = await place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId, timeout: 1000}}).then(() => ({name: 'worked'}), error => error)
+      if (message.includes('not enabled in this document')) return 'forbidden'
+      if (name !== 'NotSupportedError') return name
+      // Chromium's other reason for that name is that this test's finger isn't in that window. The address was fine
+      // then, so it must never pass for a refusal.
+      return message.includes('Error connecting') ? null : 'allowed'
+    }
+    const ask = async (open, rpId) => {
+      for (;;) {
+        const answer = await askIn(await open(), rpId)
+        if (answer) return answer
+      }
+    }
     const frame = src => new Promise(resolve => {
       const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
       document.body.append(element)
@@ -336,11 +412,12 @@ const run = async () => {
       return opened
     }}
     const results = {}
-    for (const [name, place] of Object.entries(places)) results[name] = await place().then(found => ask(found, hostname)).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    for (const [name, place] of Object.entries(places)) results[name] = await ask(place, hostname).catch(error => error.name)
+    const own = await ask(places['empty window'], location.hostname) // to see that asking from there can work at all
     results['to the server'] = await fetch(`${page}open`, {method: 'POST', body: '{"pull":7}'}).then(() => 'worked', error => error.name)
-    return results
+    return {...results, 'for a passkey of achat’s': own}
   }, page)
-  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError'})
+  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError', 'for a passkey of achat’s': 'allowed'})
   problems.length = 0 // the browser says so, too
   step('code in achat can’t ask for the passkey, from no window or frame that it can make')
 

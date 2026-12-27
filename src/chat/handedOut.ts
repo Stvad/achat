@@ -9,7 +9,7 @@ export const handOut = <Value>(value: Value): Value => {
   if (typeof value !== 'object' || value === null || all.has(value) || !isPlain(value)) return value
   all.add(value)
   for (const [name, part] of Object.entries(value)) {
-    if (name === 'picture' && typeof part === 'string') pictures.add(part)
+    if (['picture', 'senderPicture'].includes(name) && typeof part === 'string') pictures.add(part)
     handOut(part)
   }
   return Object.freeze(value)

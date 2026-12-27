@@ -12,13 +12,25 @@ export const takeFocus = () => {
 }
 
 const FIRST_CHOICE = ':is(input:not([hidden], [type=file]), textarea, button, a[href]):not(.back, :disabled)'
-/** For a panel or screen: the focus goes to the first thing to write in or choose, if keys opened it. */
-export const useKeyboardFocus = () => {
+const isInSightOf = (section: HTMLElement) => (choice: HTMLElement) => {
+  const [{top, bottom}, around] = [choice.getBoundingClientRect(), section.getBoundingClientRect()]
+  return top >= (section.querySelector(':scope > .bar')?.getBoundingClientRect().bottom ?? around.top) && bottom <= around.bottom
+}
+/** For a panel or screen: the focus goes to the first thing in sight to write in or choose, if keys opened it. For a thread: to its
+ *  text box, if keys closed what covered it. */
+export const useKeyboardFocus = (isCovered = false) => {
   const section = useRef<HTMLElement>(null)
+  const wasCovered = useRef(isCovered)
+  useEffect(() => {
+    if (wasCovered.current && !isCovered && takeFocus()) textBoxIn(section.current)?.focus()
+    wasCovered.current = isCovered
+  }, [isCovered])
   useEffect(() => {
     const element = section.current!
     if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
-    (element.querySelector<HTMLElement>(FIRST_CHOICE) ?? element.querySelector<HTMLElement>('.back'))?.focus()
+    const choices = [...element.querySelectorAll<HTMLElement>(FIRST_CHOICE)]
+    // A list that someone comes back to is where they left it, and its first button can be far above.
+    ;(choices.find(isInSightOf(element)) ?? choices[0] ?? element.querySelector<HTMLElement>('.back'))?.focus()
   }, [])
   return section
 }
@@ -26,6 +38,12 @@ export const useKeyboardFocus = () => {
 const CONVERSATION = '.conversation, .thread'
 const ROW = '.message[data-id]'
 const PANEL = '.room > .panel:not(.thread)'
+const BESIDE = '.room > .panel.beside'
+
+/** Whether the page that's open leaves the conversation in sight. */
+export const isPageBeside = () => document.querySelector(BESIDE) !== null
+/** The page that the open one belongs to. */
+export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
@@ -37,10 +55,26 @@ export const conversationAt = (target: Element | null): HTMLElement | null => {
   return [target?.closest<HTMLElement>(CONVERSATION), lastUsed].find(one => one && all.includes(one)) ?? all.at(-1) ?? null
 }
 
+/** What to send to a `.timeline`, so that it shows its end. */
+export const GO_TO_NEWEST = 'go-to-newest'
+
 export const textBoxIn = (conversation: Element | null) => conversation?.querySelector<HTMLTextAreaElement>('.composer > textarea') ?? null
 export const rowsIn = (conversation: Element | null) => [...conversation?.querySelectorAll<HTMLElement>(ROW) ?? []]
 /** The message that keys went to, not something in it. */
 export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[tabindex]`) ? target as HTMLElement : null)
+
+/** Call it once a dialog that keys opened has closed. Chromium gives the focus back to the text box, but loses the cursor when the dialog
+ *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. If what had the focus is gone, such as with
+ *  another conversation, the closed dialog still has it, and then nothing. Not behind a panel, where nobody
+ *  would see what they write. */
+export const wakeTextBox = () => {
+  const had = document.activeElement
+  const isLost = had === document.body || had?.closest('dialog:not([open])')
+  const box = !isLost ? had : readRoute(location.hash).panel === null ? textBoxIn(conversationAt(null)) : null
+  if (!(box instanceof HTMLTextAreaElement)) return
+  box.blur()
+  box.focus()
+}
 
 let labels = 0
 /** Only for as long as keys go through the messages: with a click, a message must not take the focus, or the next letter would act on it. */
@@ -79,7 +113,7 @@ const isUsable = (element: Element) => !element.closest('[inert]') && element.ge
 const sections = (): {part: Element; enter(): void}[] => {
   const list = document.querySelector('nav > .screen') ?? document.querySelector('nav')
   const panel = document.querySelector('.shell > main .screen') ?? document.querySelector(PANEL)
-  const conversations = panel ? [] : [...document.querySelectorAll(CONVERSATION)]
+  const conversations = panel && !panel.matches(BESIDE) ? [] : [...document.querySelectorAll(CONVERSATION)]
   return [
     ...(list ? [{part: list, enter: () => {
       const links = roomLinks().filter(isUsable)
@@ -106,7 +140,7 @@ export const focusAt = (to: Route, from: Route) => {
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
   const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
-  if (!box) return
+  if (!box || box.closest('[inert]')) return // `useKeyboardFocus` has it once that's lifted
   takeFocus()
   box.focus()
 }

@@ -6,7 +6,7 @@ import {createReminders} from './reminders'
 
 const LIST = 'list'
 const about = {roomId: '!r:x', eventId: '$a', senderName: 'Bea', trustIssue: null}
-const message = (over: object = {}) => ({...about, kind: 'm.text', caption: null, body: 'coming?', status: 'sent', ...over}) as unknown as Message
+const message = (over: object = {}) => ({...about, kind: 'm.text', caption: null, body: 'coming?', status: 'sent', attachment: null, content: {}, ...over}) as unknown as Message
 const reminder = (over: object = {}) => ({id: 'one', ...about, text: 'coming?', at: 1000, ...over})
 const saved = (revision: number, ...reminders: object[]) => ({id: LIST, revision, reminders})
 
@@ -71,6 +71,7 @@ it('keeps what the message said, with its warning, so that nobody has to be aske
   }
   expect(await kept({trustIssue})).toMatchObject({senderName: 'Bea', text: 'coming?', trustIssue})
   expect((await kept({body: 'a.jpg', caption: 'look'})).text).toBe('look')
+  expect((await kept({body: 'it was the butler', content: {html: 'it was <span data-mx-spoiler>the butler</span>'}})).text).toBe('it was …')
   expect((await kept({body: '👍'.repeat(200)})).text).toBe(`${'👍'.repeat(140)}…`)
   expect((await kept({kind: 'unsupported', body: 'poll'})).text, 'the engine’s name for it says nothing').toBe('')
 })

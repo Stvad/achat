@@ -1,9 +1,10 @@
-import {useEffect, useRef, useState, type PointerEvent} from 'react'
+import {useEffect, useRef, useState, type PointerEvent, type ReactNode} from 'react'
+import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
-import type {Message} from '@/chat/api'
-import {canForward, openForward} from './Forward'
+import type {FileOf, Message, TrustIssue} from '@/chat/api'
+import {captionOf} from '@/chat/words'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -96,15 +97,23 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
 
 /** Not `Message.id`: the address outlives the list, and in the next one that can be another picture's. One that isn't sent yet
  *  is found by the same address afterwards too, until achat is opened anew. */
-export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
+export const pictureId = ({eventId, transactionId}: Pick<Message, 'eventId' | 'transactionId'>) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
-/** A panel, so the phone's back button closes it. */
-export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
+const ForwardButton = ({message, onError}: {message: Message; onError: (why: string) => void}) => {
+  const forward = useAction('message', 'forward', usePlaceOf(message))
+  return forward && <button className="chip" onClick={() => void forward().catch((e: Error) => onError(e.message))}>Forward</button>
+}
+
+/** For somebody who can't see it. */
+export const altOf = (message: Pick<Message, 'body' | 'caption' | 'content'>) => captionOf(message) || message.body
+
+type Viewable = FileOf & Pick<Message, 'id' | 'eventId' | 'transactionId' | 'body' | 'caption' | 'senderName' | 'sentAt'> & {/** Undefined until it's known. */ trustIssue: TrustIssue | null | undefined}
+/** The one of `pictures` that `argument` names, by its `pictureId`, and ways to the others. `children` are buttons for it. */
+export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {pictures: readonly Viewable[]; argument: string | null; hrefOf: (id: string) => string; onClose: () => void; children?: ReactNode}) => {
   const chat = useChat()
-  const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
   const at = pictures.findIndex(({eventId, transactionId}) => argument !== null && [eventId, transactionId].includes(argument))
-  const message = pictures[at] as Message | undefined
+  const message = pictures[at] as Viewable | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!), {online: true})
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */
@@ -112,7 +121,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
-    if (next) goInstead(panelHref(roomId, 'photo', pictureId(next), chat.threads.here))
+    if (next) goInstead(hrefOf(pictureId(next)))
   }
   useEffect(() => {
     const onKey = ({key}: KeyboardEvent) => {
@@ -126,20 +135,35 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
     <div className="viewer">
-      {url ? <Zoomable key={message.id} url={url} alt={message.caption ?? message.body} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
+      {url ? <Zoomable key={message.id} url={url} alt={altOf(message)} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}
       {at < pictures.length - 1 && <button className="viewer-step" data-side="right" aria-label="Next picture" onClick={() => go(1)}>›</button>}
       <footer>
         <span className="viewer-about">
-          {message.caption && <span>{message.caption}</span>}
+          {message.caption && <span>{captionOf(message) || 'Hidden words'}</span>}
           {/* The shell's own label is in the conversation, which this covers, and swiping gets here without passing it. */}
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
-          <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
+          <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}{message.trustIssue === undefined && ' · checking…'}</small>
         </span>
-        {canForward(message) && <button className="chip" onClick={() => openForward(message)}>Forward</button>}
-        <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
+        {children}
+        {/* Not the action, which loads the file first: a phone opens its share sheet only right after a tap. */}
+        <button className="chip" disabled={!full.blob || message.trustIssue === undefined} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>
+  )
+}
+
+/** A panel, so the phone's back button closes it. */
+export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
+  const {threads: {here}} = useChat()
+  const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
+  const message = argument === null ? undefined : pictures.find(({eventId, transactionId}) => [eventId, transactionId].includes(argument))
+  const [problem, setProblem] = useState('')
+  return (
+    <PictureViewer pictures={pictures} argument={argument} hrefOf={id => panelHref(roomId, 'photo', id, here)} onClose={onClose}>
+      {problem && <p className="error" role="alert">{problem}</p>}
+      {message && <ForwardButton message={message} onError={setProblem} />}
+    </PictureViewer>
   )
 }

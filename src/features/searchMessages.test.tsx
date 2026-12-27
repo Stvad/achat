@@ -1,4 +1,4 @@
-import {act} from 'react'
+import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
@@ -8,11 +8,11 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {searchMessagesFeature} from './searchMessages'
 
 const runtime = resolveFacetRuntimeSync([searchMessagesFeature])
-const [{Component: Results}] = runtime.read(searchSectionsFacet)
+const Results: ComponentType<{query: string; roomId?: string}> = runtime.read(searchSectionsFacet)[0].Component
 
 const pageOf = (...bodies: string[]): SearchPage => ({
   more: () => new Promise(answer => further.push(answer)),
-  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', senderName: 'Bea', body, sentAt: 0, matched: []})),
+  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', from: null, body, sentAt: 0, matched: []})),
 })
 
 let root: Root
@@ -38,8 +38,8 @@ const chat = {
 
 /** React runs effects at the end of an act, so what waits for one needs its own. */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(1000))
-const search = async (query: string) => {
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Results query={query} /></AppProvider>))
+const search = async (query: string, roomId?: string) => {
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Results query={query} roomId={roomId} /></AppProvider>))
   await settle()
 }
 const answer = (at: number, ...bodies: string[]) => act(async () => answers[at](pageOf(...bodies)))
@@ -108,4 +108,20 @@ it('leaves out further pages of an earlier search', async () => {
   await act(async () => further[0](pageOf('another lake')))
   expect(page.textContent).toContain('the sea')
   expect(page.textContent).not.toContain('another lake')
+})
+
+it('says which chat a message is from once for those that follow each other, and nothing about it in one chat', async () => {
+  const from = (roomName: string, id: string, who: string | null) => ({...pageOf(id).found[0], roomId: `!${roomName}`, roomName, from: who})
+  const found = [from('Lake house', 'one', 'Bea'), from('Lake house', 'two', 'You'), from('Bea', 'three', null), from('Lake house', 'four', 'Bea')]
+  const lines = () => [...page.querySelectorAll('h4, .words')].map(({textContent}) => textContent)
+  await search('lake')
+  await act(async () => answers[0]({found, more: null}))
+  expect(lines()).toEqual(['Lake house', 'Bea: one', 'You: two', 'Bea', 'three', 'Lake house', 'Bea: four'])
+  expect([...page.querySelectorAll('a')].every(link => /^(Lake house|Bea)/.test(link.textContent))).toBe(true)
+  await search('lakes')
+  await act(async () => answers[1]({found: [found[0], {...found[1], roomId: '!gone', roomName: ''}], more: null}))
+  expect(lines()).toEqual(['Lake house', 'Bea: one', 'A chat that isn’t in the list', 'You: two'])
+  await search('lake', '!Lake house')
+  await act(async () => answers[2]({found: found.slice(0, 2), more: null}))
+  expect(lines()).toEqual(['Bea: one', 'You: two'])
 })

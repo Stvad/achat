@@ -18,7 +18,7 @@ fuzz('names everyone who wrote in a thread once, the latest first, and what came
   const items = all.map(({thread, sender, content, state}, i) => item(String(i), {
     event_id: `$${i}`, thread_root: thread, sender, sender_name: sender.slice(1, 4), sender_avatar: `picture ${i}`, timestamp: i + 1, content: CONTENT[content], send_state: STATE[state], row: content === 'joining' ? 'state' : 'message',
   }))
-  const threads = summarizeThreads(items, one => toMessage(one, '!r:x', '@me:x'), () => 0)
+  const threads = summarizeThreads(items, one => toMessage(one, '!r:x', '@me:x'), () => ({unread: 0, mayBeFewer: false}))
   for (const thread of ['$one', '$two']) {
     const messages = all.map((one, i) => ({...one, i})).filter(one => one.thread === thread && (one.content === 'words' || one.content === 'locked'))
     const summary = threads.get(thread)
@@ -31,6 +31,6 @@ fuzz('names everyone who wrote in a thread once, the latest first, and what came
     expect(summary).toMatchObject({replies: arrived.length, failed: arrived.length < messages.length, lastAt: arrived.length ? arrived.at(-1)!.i + 1 : 0})
     expect(summary!.people).toEqual([...lastOf].sort(([, one], [, other]) => other - one).map(([id, i]) => ({id, name: id.slice(1, 4), picture: `picture ${i}`})))
     const last = arrived.at(-1)
-    expect(summary!.last && [summary!.last.senderName, summary!.last.kind]).toEqual(last ? [last.sender.slice(1, 4), last.content === 'words' ? 'm.text' : 'undecryptable'] : null)
+    expect(summary!.last && [summary!.last.senderName, summary!.last.words]).toEqual(last ? [last.sender.slice(1, 4), last.content === 'words' ? 'words' : 'A message that can’t be decrypted yet'] : null)
   }
 }))

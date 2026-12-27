@@ -22,7 +22,7 @@ let edge = 0
 /** jsdom has no layout, so this is one: rows below each other. */
 const layOut = (scroller: HTMLElement) => {
   let top = 0
-  const rows = () => [...scroller.querySelectorAll<HTMLElement>('.message')]
+  const rows = () => [...scroller.querySelectorAll<HTMLElement>('li')]
   const heightOf = (some: HTMLElement[]) => some.reduce((sum, row) => sum + Number(row.dataset.height), 0)
   const inside = (to: number) => Math.max(0, Math.min(to, heightOf(rows()) - view))
   Object.defineProperties(scroller, {
@@ -38,7 +38,7 @@ const layOut = (scroller: HTMLElement) => {
 }
 
 /** Where the view is after these steps, and whether it offers to go to the newest message. */
-const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
+const after = async (steps: readonly Step[], {atOnce, follows, lines = false}: {atOnce: boolean; follows?: boolean; lines?: boolean}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class {
     constructor(told: () => void) { settle = told }
@@ -53,12 +53,12 @@ const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
   let element: HTMLDivElement | undefined
   const Rows = ({rows}: {rows: readonly Row[]}) => {
     const scroller = useRef<HTMLDivElement | null>(null)
-    steady = useSteadyScroll(scroller, rows)
+    steady = useSteadyScroll(scroller, rows, follows)
     const place = (found: HTMLDivElement | null) => {
       scroller.current = found
       if (found && !element) layOut(element = found)
     }
-    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} className="message" data-event={`$${id}`} data-height={height} />)}</ol></div>
+    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} />))
@@ -110,6 +110,9 @@ it('leaves somebody where they scrolled when a message comes before the browser 
 it('also further up', async () => {
   const steps: Step[] = [{act: 'scroll', by: -200}, {act: 'tell'}, {act: 'scroll', by: -100}, {act: 'older', height: 60}]
   expect(await after(steps, {atOnce: false})).toMatchObject({below: 300, away: true})
+})
+it('keeps the lines for what happened in place too, where there’s no message on screen', async () => {
+  expect(await after([{act: 'scroll', by: -200}, {act: 'tell'}, {act: 'older', height: 60}], {atOnce: true, lines: true})).toMatchObject({below: 200, away: true})
 })
 it('also right after going to a message', async () => {
   expect(await after([{act: 'goTo', id: 20}, {act: 'scroll', by: -200}, {act: 'older', height: 60}], {atOnce: false}))
@@ -173,6 +176,13 @@ it('still follows new messages at the end when something above the conversation 
   expect(await after([{act: 'barGoes', by: 86}, {act: 'arrive', height: 60}], {atOnce: false})).toMatchObject({below: 0, away: false})
 })
 
+it('stays where somebody reads at the end when that’s not the newest message, and more is loaded below', async () => {
+  const toEnd: Step[] = [{act: 'goTo', id: 20}, {act: 'tell'}, {act: 'scroll', by: 9999}, {act: 'tell'}]
+  expect(await after([...toEnd, {act: 'arrive', height: 60}, {act: 'arrive', height: 70}], {atOnce: true, follows: false})).toMatchObject({below: 130, away: true})
+  expect(await after([...toEnd.slice(0, -1), {act: 'arrive', height: 60}], {atOnce: false, follows: false})).toMatchObject({below: 60, away: true})
+  expect(await after([...toEnd, {act: 'taller', by: -150}, {act: 'arrive', height: 60}], {atOnce: true, follows: false})).toMatchObject({below: 210, away: true})
+})
+
 const height = fc.integer({min: 1, max: 300})
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({act: fc.constant('scroll' as const), by: fc.integer({min: -300, max: 300})}),
@@ -180,6 +190,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({act: fc.constant('barGoes' as const), by: fc.constantFrom(-86, 86)}),
   fc.record({act: fc.constantFrom('tell' as const, 'newest' as const)}),
 )
-fuzz('ends up in the same place, however late the browser tells of a scroll', 100, fc.asyncProperty(fc.array(step, {maxLength: 10}), async steps => {
-  expect(await after(steps, {atOnce: false})).toEqual(await after(steps, {atOnce: true}))
+fuzz('ends up in the same place, however late the browser tells of a scroll', 100, fc.asyncProperty(fc.array(step, {maxLength: 10}), fc.boolean(), async (more, follows) => {
+  const steps = follows ? more : [{act: 'goTo', id: 20} as const, {act: 'tell'} as const, ...more] // around an old message, it goes to that one first
+  expect(await after(steps, {atOnce: false, follows})).toEqual(await after(steps, {atOnce: true, follows}))
 }))

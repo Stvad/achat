@@ -287,7 +287,7 @@ it('looks as it will once it’s sent, and the same object stays as long as noth
   const {first, thread, set, change} = await setUp()
   await change('at **8**')
   expect(first()).toMatchObject({body: 'at **8**', edited: true, content: {html: 'at <strong>8</strong>'}})
-  expect(thread.messages(ROOM)[0].replyTo?.text, 'a quote of it in a thread').toBe('at **8**')
+  expect(thread.messages(ROOM).at(-1)!.replyTo?.text, 'a quote of it in a thread').toBe('at 8')
   const before = first()
   set(1, item('2', {timestamp: 6}))
   expect(first()).toBe(before)

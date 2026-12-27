@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {MessageShieldView, SendStateView} from '@/engine/generated/protocol'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -22,7 +22,7 @@ it('can show the time of a message whose server claims it was sent after the end
 })
 
 it('leaves a trace of messages it can’t show', () => {
-  for (const kind of ['poll', 'call_invite', 'malformed', 'something_new'])
+  for (const kind of ['poll', 'malformed', 'something_new'])
     expect(read({content: {kind}})).toMatchObject({kind: 'unsupported', body: kind})
 })
 
@@ -74,6 +74,49 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   // The engine counts from the start each time, so by now another message has its number.
   await thread.sendText('!r:x', {body: 'yes', replyTo: {...thread.messages('!r:x')[1], id: thread.messages('!r:x')[0].id}})
   expect(send).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$2', thread_root: '$root'}))
+  chat.dispose()
+})
+
+it('tells somebody who left from somebody who took their name, also in a thread and where one is quoted', async () => {
+  const [before, now] = [{sender: '@left:x', sender_name: 'Bea'}, {sender: '@new:x', sender_name: 'bea'}]
+  const room = [item('1', before), item('2', now), item('3', {sender: '@kim:x', sender_name: 'Kim', in_reply_to: {event_id: '$1'}})]
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null,
+      subscribe: async ({focus}: {focus?: {root_event_id: string}}) => (focus ? {subscription: 3, items: [item('9', {...before, in_reply_to: {event_id: '$2'}})]} : {subscription: 2, items: room}),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  await vi.waitFor(() => expect(chat.messages('!r:x').map(({senderName}) => senderName)).toEqual(['Bea (@left:x)', 'bea (@new:x)', 'Kim']))
+  expect(chat.messages('!r:x')[2].replyTo?.senderName).toBe('Bea (@left:x)')
+  await vi.waitFor(() => expect(chat.threads.in('!r:x', '$1').messages('!r:x').map(({eventId, senderName}) => [eventId, senderName])).toEqual([['$1', 'Bea (@left:x)'], ['$9', 'Bea (@left:x)']]))
+  expect(chat.threads.in('!r:x', '$1').messages('!r:x')[1].replyTo?.senderName, 'quoted from the room').toBe('bea (@new:x)')
+  const [first] = chat.messages('!r:x')
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: item('4', now)}]})
+  await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(4))
+  expect(chat.messages('!r:x')[0], 'or every row would be drawn again').toBe(first)
+  chat.dispose()
+})
+
+it('shows what a new thread is about at once, without waiting for the server', async () => {
+  const never = () => new Promise(() => {})
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, refreshThread: never, paginate: never,
+      subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 3, items: []} : {subscription: 2, items: [item('1'), item('2')]}),
+      unreadDiagnostics: never,
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  chat.messages('!r:x')
+  await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(2))
+  const thread = chat.threads.in('!r:x', '$1')
+  expect(thread.messages('!r:x').map(({eventId}) => eventId)).toEqual(['$1'])
+  expect(thread.history.hasOlder('!r:x')).toBe(false)
+  expect(await thread.reading.firstUnread('!r:x')).toBeNull()
+  expect(thread.history.isBehind('!r:x'), 'so nothing counts as read yet').toBe(true)
   chat.dispose()
 })
 
@@ -141,5 +184,52 @@ describe('a thread that’s open', () => {
     expect(thread.history.isBehind('!r:x')).toBe(true)
     await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledOnce())
     chat.dispose()
+  })
+})
+
+describe('having loaded', () => {
+  const start = (subscribeRoomList: () => Promise<{subscription: number}> = async () => ({subscription: 1})) => {
+    const {engine, emit} = fakeEngine({account: {setReadReceipts: async () => null}, timeline: {subscribeRoomList, unsubscribe: async () => null}})
+    const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    onTestFinished(() => chat.dispose())
+    return {chat, sync: (state: string) => emit({type: 'sync_status', state}), list: (values: object[]) => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values}]})}
+  }
+
+  it.each(['live', 'offline'])('waits for the list that the engine had kept, though it’s %s already', async state => {
+    const {chat, sync, list} = start()
+    await Promise.resolve()
+    sync(state)
+    expect(chat.ready(), 'or it would say that there are no chats, and forget their names for notifications').toBe(false)
+    list([])
+    await vi.waitFor(() => expect(chat.ready()).toBe(true))
+  })
+
+  it('shows the chats that were kept without waiting for the server', async () => {
+    const {chat, sync, list} = start()
+    sync('syncing')
+    list([{room_id: '!r:x', name: 'Holiday plans'}])
+    await vi.waitFor(() => expect(chat.ready()).toBe(true))
+  })
+
+  it('waits for the server when nothing was kept', async () => {
+    const {chat, sync, list} = start()
+    await Promise.resolve()
+    list([])
+    sync('syncing')
+    expect(chat.ready()).toBe(false)
+    sync('offline')
+    expect(chat.ready()).toBe(true)
+  })
+
+  it('doesn’t wait for a list that can’t be had', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const {promise, reject} = Promise.withResolvers<never>()
+    const {chat, sync} = start(() => promise)
+    sync('live')
+    const seen: boolean[] = []
+    chat.subscribe(() => seen.push(chat.ready()))
+    await vi.waitFor(() => expect(seen).toContain(false))
+    reject(new Error('no'))
+    await vi.waitFor(() => expect(seen.at(-1), 'and whoever shows it hears of it').toBe(true))
   })
 })

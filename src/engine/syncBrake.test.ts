@@ -13,7 +13,8 @@ const setUp = () => {
   /** `quiet` is a position without news, so it's kept open. */
   const server = {status: 200, takes: 10, isReachable: true, quiet: 'none'}
   const fetch = brakeSyncs(async input => {
-    const {search} = new URL(input instanceof Request ? input.url : input)
+    const {pathname, search} = new URL(input instanceof Request ? input.url : input)
+    if (pathname.endsWith('/versions')) return new Response('{}')
     sent.push(search)
     const takes = search.startsWith(`?pos=${server.quiet}&`) ? 30_000 : server.takes
     await new Promise((resolve, reject) => {
@@ -28,25 +29,37 @@ const setUp = () => {
     if (state === 'stuck') told.push(state)
     else messages.state = state
   })
+  /** What the engine asks whenever a sync failed, also one whose answer it couldn't use. */
+  const fails = () => fetch('https://x/_matrix/client/versions')
   /** With `lastRoom` as on the way down the list, where the server isn't to wait. After a failure the engine begins there. */
-  const sync = (position: string | number, connection = 'room-list', signal?: AbortSignal, lastRoom?: number, timeout = lastRoom ? 0 : 30_000) =>
-    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}&timeout=${timeout}`, {
+  const sync = async (position: string | number, connection = 'room-list', signal?: AbortSignal, lastRoom?: number, timeout = lastRoom ? 0 : 30_000) => {
+    const answer = fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}&timeout=${timeout}`, {
       method: 'POST', body: JSON.stringify({conn_id: connection, lists: lastRoom && {all_rooms: {ranges: [[0, lastRoom]]}}}), signal,
     })
-  /** As the engine does: at once, until the time is over. */
+    const isFine = await answer.then(({ok}) => ok, () => !!signal?.aborted) // what it gave up itself is no failure
+    if (!isFine) await fails()
+    return answer
+  }
+  /** As an engine does that can't use the answers: at once, until the time is over. */
   const repeat = async (ms: number, position: string | number = 1, lastRoom?: number) => {
     const end = Date.now() + ms
-    const loop = async () => { while (Date.now() < end) await sync(position, undefined, undefined, lastRoom) }
+    const loop = async () => {
+      while (Date.now() < end) {
+        await sync(position, undefined, undefined, lastRoom)
+        await fails()
+      }
+    }
     const done = loop()
     await vi.advanceTimersByTimeAsync(ms + 60_000)
     await done
   }
-  /** That many in a row, and not a moment longer. */
-  const again = async (times: number, connection?: string, lastRoom?: number) => {
+  /** That many in a row, and not a moment longer. `canUse` if the engine gets something out of the answers. */
+  const again = async (times: number, connection?: string, lastRoom?: number, canUse = false) => {
     for (let i = 0; i < times; i++) {
       let answered = false
       void sync(1, connection, undefined, lastRoom).catch(() => {}).then(() => { answered = true })
       while (!answered) await vi.advanceTimersByTimeAsync(50)
+      if (!canUse) await fails()
     }
   }
   const next = async (position: string | number, connection?: string) => {
@@ -54,7 +67,7 @@ const setUp = () => {
     await vi.advanceTimersByTimeAsync(server.takes)
     return answer
   }
-  return {sent, told, messages, server, fetch, sync, repeat, again, next}
+  return {sent, told, messages, server, fetch, sync, fails, repeat, again, next}
 }
 
 it('lets an engine that gets on ask as often as it likes', async () => {
@@ -113,8 +126,9 @@ it('goes on when a list isn’t as expected', async () => {
 })
 
 it('but not when it begins with the first ones again and again', async () => {
-  const {told, server, sync} = setUp()
+  const {told, server, sync, fails} = setUp()
   for (const lastRoom of [19, 99, 19, 99, 19, 99, 19, 99, 19]) {
+    if (lastRoom === 19) await fails()
     void sync(1, 'room-list', undefined, lastRoom)
     await vi.advanceTimersByTimeAsync(server.takes + 1000)
   }
@@ -187,6 +201,30 @@ it('says that the engine is stuck only if the server did answer', async () => {
   refused.server.status = 429
   await refused.repeat(5000)
   expect(refused.told).toEqual([])
+})
+
+it('doesn’t call the engine stuck when it can use the answers, but the server stays at the same position', async () => {
+  const {sent, told, server, again, next} = setUp()
+  // As Synapse does, for as long as it writes somebody else's keys, once it has news about one's own.
+  await again(20, 'encryption', undefined, true)
+  expect(told).toEqual([])
+  const waited = sent.length
+  await next(2, 'encryption')
+  await next(3, 'encryption')
+  expect(sent.length - waited, 'and it goes on at once after that').toBe(2)
+  server.takes = 10
+  await again(6, 'encryption')
+  expect(told, 'but is still found out if it fails').toContain('stuck')
+})
+
+it('says so no more once the engine can use the answers, though the position stays', async () => {
+  const {told, again} = setUp()
+  await again(6)
+  expect(told).toContain('stuck')
+  await again(1, undefined, undefined, true)
+  told.length = 0 // that one still followed a failure
+  await again(5, undefined, undefined, true)
+  expect(told).toEqual([])
 })
 
 it.each(['client/v3/rooms/!r/send/m.room.message/1', 'media/v3/upload'])('doesn’t call the engine stuck while something is being sent (%s)', async path => {
@@ -335,14 +373,13 @@ it('goes down a long list at once after answers of no use, and without calling t
     void sync(1, 'room-list', undefined, 19, 30_000)
     await vi.advanceTimersByTimeAsync(20_000)
   }
-  told.length = 0
   const began = Date.now()
-  for (const lastRoom of [19, 99, 199, 299, 399, 499]) await again(1, 'room-list', lastRoom)
+  for (const lastRoom of [19, 99, 199, 299, 399, 499]) await again(1, 'room-list', lastRoom, true)
   expect(Date.now() - began).toBeLessThan(16_000) // for the first one
   server.takes = 30_000
   void sync(1, 'room-list', undefined, 499, 30_000)
   await vi.advanceTimersByTimeAsync(6000)
-  expect(told).toEqual(['stuck'])
+  expect(told).toEqual([])
 })
 
 it.each([9, 19, 60])('doesn’t call it stuck when the sync for keys fails and the rooms up to number %i have no news', async lastRoom => {
@@ -589,6 +626,29 @@ it('doesn’t ask more often for one that fails because there’s much news for 
   isOver = true
   await vi.advanceTimersByTimeAsync(60_000)
   await done
+})
+
+it.each([
+  ['at once', 0], ['a moment later', 300], ['a second later', 1000],
+])('asks soon when the device has a connection again, which works only %s', async (_, worksAfterMs) => {
+  const {sent, server, sync, again} = setUp()
+  server.isReachable = false
+  await again(12)
+  const before = sent.length
+  let isAnswered = false
+  /** As the engine does: again after each failure. */
+  const goOn = async (): Promise<void> => {
+    if (await sync(1).then(({ok}) => ok, () => false)) isAnswered = true
+    else await goOn()
+  }
+  void goOn()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(sent.length).toBe(before)
+  dispatchEvent(new Event('online'))
+  await vi.advanceTimersByTimeAsync(worksAfterMs)
+  server.isReachable = true
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(isAnswered).toBe(true)
 })
 
 it('doesn’t hold back a request that the engine gave up', async () => {

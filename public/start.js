@@ -25,7 +25,7 @@
   }
   /** Whether all that the newest page begins with can be loaded now. */
   const isWhole = async () => {
-    const page = await fetch('/', {cache: 'no-store'}).then(response => response.text(), () => '')
+    const page = await fetch('/', {cache: 'no-store'}).then(response => response.text()).catch(() => '')
     const paths = [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(([, path]) => path)
     const right = await Promise.all(paths.map(async path => await isRight(path, 'force-cache') || isRight(path, 'reload')))
     return right.length > 0 && right.every(Boolean)

@@ -4,6 +4,24 @@ import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {device, openRoom, PASSWORD, until} from './fixture.mjs'
 import {emojiOn} from './newcomer.mjs'
 
+/** Keeps the engine at hand, to ask it what achat asks it. */
+export const prepare = context => context.addInitScript(() => {
+  const {postMessage} = Worker.prototype
+  Worker.prototype.postMessage = function (...sent) {
+    if (sent[0]?.request?.kind === 'call') window.testEngine = this
+    return postMessage.apply(this, sent)
+  }
+})
+const hasHeardOfChange = (page, personId) => page.evaluate(user_id => new Promise(resolve => {
+  const hear = ({data}) => {
+    if (data.id !== -1) return // achat counts up from 1
+    window.testEngine.removeEventListener('message', hear)
+    resolve(data.value?.verification_violation === true)
+  }
+  window.testEngine.addEventListener('message', hear)
+  window.testEngine.postMessage({id: -1, request: {kind: 'call', method: 'encryption.user_security', params: {user_id}}})
+}), personId)
+
 /** Bob's half, up to where he has to say whether the emoji are the same. */
 const emojiFor = async request => {
   const verifier = await until('the comparison', () => request.verifier)
@@ -94,6 +112,8 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
     setupNewCrossSigning: true,
     authUploadDeviceSigningKeys: send => send({type: 'm.login.password', identifier: {type: 'm.id.user', user: friend}, password: PASSWORD}),
   })
+  // Before that a message can still go out (docs/decisions/0021-verifying-people.md).
+  await until('the engine to hear of it', () => hasHeardOfChange(page, bobId))
   // At once, which can be before achat has looked again.
   if (await box.isVisible()) await page.getByRole('button', {name: 'Send'}).click({timeout: 2000}).catch(() => {})
   await page.getByText('Is this still Bob?').waitFor({timeout: 40_000})

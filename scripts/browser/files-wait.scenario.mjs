@@ -100,6 +100,9 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await context.setOffline(true)
   await sendFile('regret.bin', Buffer.alloc(1000, 1))
   await say('not held up')
+  await message('not held up').waitFor() // it moves the file's "Cancel" up, and during the click that would lose it
+  await message('regret.bin').getByText('Not sent yet. Trying again…').waitFor() // from then on it asks
+  page.once('dialog', dialog => dialog.accept())
   await message('regret.bin').getByRole('button', {name: 'Cancel'}).click()
   await message('regret.bin').waitFor({state: 'detached'})
   await context.setOffline(false)
@@ -123,6 +126,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await page.reload()
   await row.getByText('Not sent yet:').waitFor({timeout: 15_000})
   await openRoom(page, /Secret plans/)
+  page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()
   await line.waitFor({state: 'detached'})
   await until('the text', () => arrived('look at this'), 60_000)
@@ -140,6 +144,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   for (const text of ['the first behind it', 'the second behind it']) await say(text)
   await line.getByText('“map.bin” wasn’t sent in a thread: It’s larger than the server takes. What you wrote after it waits.').waitFor()
+  page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()
   await line.waitFor({state: 'detached'})
   await until('all that waited', () => arrived('the first behind it') && arrived('the second behind it'), 30_000)

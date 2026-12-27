@@ -28,7 +28,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await page.goto(app)
   await signIn()
   await unlock()
-  const linksOn = on => on.locator('.message', {hasText: 'fixed in'}).getByRole('link').count()
+  const linksOn = on => on.locator('.bubble', {hasText: 'fixed in'}).getByRole('link').count()
   /** From "Your extensions", which lies over the list. */
   const openWorkshop = async on => {
     await mine(on).getByRole('link', {name: 'Back to rooms'}).click()
@@ -46,10 +46,14 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   assert.equal(await mine(page).locator('pre').innerText(), CODE)
   await mine(page).getByRole('button', {name: 'Turn on'}).scrollIntoViewIfNeeded()
   await shot('agreeing')
+  let isSaved = false
+  gate.meddle = ({method, path, ended}) => (method === 'PUT' && path.endsWith('/account_data/dev.achat.extensions') ? {before: () => { isSaved = true; return ended }} : undefined)
   await mine(page).getByRole('button', {name: 'Turn on'}).click()
   await mine(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
   await shot('on')
-  await page.goto(app)
+  await until('the list to be in the account', () => isSaved)
+  await page.goto(app) // before it hears that. It has to know the list for its own, or the others hear of nothing it decides.
+  gate.meddle = null
   await openRoom(page, /Workshop/)
   await until('the link', async () => await linksOn(page) === 1)
   step('one is added after seeing its code, and works at once')
@@ -88,9 +92,39 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await until('it to be everywhere again', async () => await linksOn(tablet) === 1)
   step('it can be limited to one conversation, which the other device follows')
 
+  await openWorkshop(page)
+  const box = page.getByLabel('Message', {exact: true})
+  await box.fill('half a thought')
+  await page.goto(`${app}/#/screen/extensions`)
+  await mine(page).getByRole('button', {name: 'Send it to somebody'}).click()
+  const sending = page.getByRole('dialog', {name: 'Send “GitHub issue links” to somebody'})
+  await sending.getByRole('button', {name: /Workshop/}).click()
+  const handedOn = await sending.locator('pre').innerText()
+  await shot('sending')
+  await sending.getByRole('button', {name: 'Send', exact: true}).scrollIntoViewIfNeeded()
+  await shot('sending-end')
+  await sending.locator('[data-settling]').waitFor({state: 'detached'}) // nobody has read it before that
+  const {x, y, width, height} = await sending.getByRole('button', {name: 'Send', exact: true}).boundingBox()
+  const hit = [x + width - 40, y + height / 2]
+  await page.mouse.click(...hit)
+  await page.waitForTimeout(150) // as somebody taps twice
+  await page.mouse.click(...hit)
+  await page.locator('.message.mine', {hasText: 'An extension for achat'}).getByRole('button', {name: 'Look at this extension'}).waitFor()
+  await sending.waitFor({state: 'detached'})
+  await shot('sent')
+  const theirs = await until('the extension at the other person', async () => {
+    const arrived = bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent().body).find(body => body?.startsWith('An extension'))
+    return arrived
+  })
+  assert.equal(theirs, handedOn, 'exactly what was shown')
+  assert.ok(theirs.includes(CODE.trim()))
+  assert.equal(await box.inputValue(), 'half a thought', 'the second tap didn’t send what waits there')
+  await box.fill('')
+  step('it can be sent to somebody, who gets exactly what was shown')
+
   const {room_id: party} = await alice.createRoom({name: 'Party'})
   await alice.sendTextMessage(party, 'bring cake')
-  const cakeOn = on => on.locator('.message', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())
+  const cakeOn = on => on.locator('.bubble', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())
   const panelOn = on => on.getByRole('region', {name: 'Extensions'})
   const openPanel = on => on.goto(`${app}/#/room/${encodeURIComponent(party)}/extensions`)
   await openPanel(page)

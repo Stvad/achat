@@ -1,23 +1,23 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useWholeChat} from '@/app/context'
 import {panelsFacet, searchSectionsFacet, actionsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, readRoute} from '@/app/route'
+import {When} from '@/app/When'
 import type {ChatApi, FoundMessage, SearchPage, SearchReach} from '@/chat/api'
 import {markMatches} from './searchHighlight'
 import {useAttempt} from './useAttempt'
 import './searchMessages.css'
 
 const TYPING_MS = 250
-const day = new Intl.DateTimeFormat([], {year: 'numeric', month: 'short', day: 'numeric'})
 
 const LIMITS: Record<Exclude<SearchReach, 'everything'>, string> = {
-  'still-reading': 'Older messages are still being added to the search on this device, so some may be missing.',
-  'some-unreadable': 'Part of the history couldn’t be read, so some messages may be missing.',
-  full: 'Only the newest messages are searched. This device has reached the limit it keeps.',
+  'still-reading': 'Older messages are still being read on this device, so some may be missing.',
+  'some-unreadable': 'Part of the history couldn’t be read, so some may be missing.',
+  full: 'Only the newest messages count here. This device has reached the limit it keeps.',
 }
 
 /** `answered` once a search is done. If how far the index got still isn't known by then, something may be missing. */
-const Reach = ({answered}: {answered: boolean}) => {
+export const Reach = ({answered}: {answered: boolean}) => {
   const reach = useChatData(chat => chat.search.index()?.reach, []) ?? (answered && 'still-reading')
   return reach && reach !== 'everything' ? <p className="reach quiet">{LIMITS[reach]}</p> : null
 }
@@ -59,14 +59,17 @@ const useSearch = (query: string, roomId?: string) => {
   return {...state, searching: state.for !== query, loadMore}
 }
 
-const Found = ({message, inRoom}: {message: FoundMessage; inRoom: boolean}) => {
+/** The chat's name stands over the first of those from it, unless there's only one chat. */
+const Found = ({message, inRoom, before}: {message: FoundMessage; inRoom: boolean; before: FoundMessage | undefined}) => {
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
+  const chatName = message.roomName || 'A chat that isn’t in the list'
   return (
     <li>
+      {!inRoom && before?.roomId !== message.roomId && <h4>{chatName}</h4>}
       <a href={messageHref(message.roomId, message.id)}>
-        <span className="from">{inRoom ? message.senderName : `${message.senderName} in ${message.roomName}`}</span>
-        <time>{day.format(message.sentAt)}</time>
-        <span className="words">{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
+        {!inRoom && <span className="unseen">{chatName}</span>}
+        <span className="words">{message.from !== null && <><span className="from">{message.from}:</span> </>}{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
+        <When at={message.sentAt} />
       </a>
     </li>
   )
@@ -90,7 +93,7 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
       <h3>Messages</h3>
       <Reach answered={!searching} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      <ul>{found.map(message => <Found key={message.id} message={message} inRoom={!!roomId} />)}</ul>
+      <ul>{found.map((message, i) => <Found key={message.id} message={message} inRoom={!!roomId} before={found[i - 1]} />)}</ul>
       {!found.length && !error && <p className="quiet pad">{searching ? 'Searching…' : 'No message with that.'}</p>}
       {more && <More key={query} load={loadMore} />}
     </section>
@@ -101,7 +104,7 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
 const lastSearches = new WeakMap<ChatApi, Map<string, string>>()
 
 const SearchRoom = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
+  const chat = useWholeChat()
   const [query, setQuery] = useState(() => lastSearches.get(chat)?.get(roomId) ?? '')
   useEffect(() => {
     lastSearches.set(chat, (lastSearches.get(chat) ?? new Map()).set(roomId, query))
@@ -117,9 +120,9 @@ const SearchRoom = ({roomId}: {roomId: string}) => {
 export const searchMessagesFeature = [
   searchSectionsFacet.of({id: 'messages', Component: Results}),
   actionsFacet.of({
-    about: 'openRoom', id: 'search-room', label: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', keys: 'Mod+F',
+    about: 'openRoom', id: 'search-room', label: 'Search in the conversation', listedAs: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', keys: 'Mod+F',
     applies: () => readRoute(location.hash).panel !== 'search',
     run: ({roomId, threadId, open}) => open(panelHref(roomId, 'search', undefined, threadId)),
   }),
-  panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, Component: SearchRoom}),
+  panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, beside: true, Component: SearchRoom}),
 ]

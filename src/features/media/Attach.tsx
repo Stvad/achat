@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
+import {GoesAsTyped} from '@/app/Instead'
 import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {useSettled} from '@/app/settled'
@@ -111,10 +112,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
   useEffect(() => {
-    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
+    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last, unless a page is over that. */
     const isHere = ({target}: Event) => {
       const at = target instanceof Element ? target.closest(CONVERSATIONS) : null
-      return (at ?? [...document.querySelectorAll(CONVERSATIONS)].at(-1)) === dialog.current!.closest(CONVERSATIONS)
+      return (at ?? [...document.querySelectorAll<HTMLElement>(CONVERSATIONS)].findLast(({inert}) => !inert)) === dialog.current!.closest(CONVERSATIONS)
     }
     const onPaste = (event: ClipboardEvent) => {
       if (!isHere(event)) return
@@ -181,6 +182,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {error && <p className="error" role="alert">{error}</p>}
         <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
+        <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>

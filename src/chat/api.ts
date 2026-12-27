@@ -1,11 +1,13 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
+import type {Shared} from './shared'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
+export type {SharedItem, SharedKind} from './shared'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -34,6 +36,10 @@ export interface RoomSummary {
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
+  /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. `newInThreadsMayBeFewer` says whether that's a number to show. */
+  newOnlyInThreads: number
+  /** As `threads.mayBeFewer` says it of these. */
+  newInThreadsMayBeFewer: boolean
   /** By hand, to come back to. */
   markedUnread: boolean
   notify: NotifyMode
@@ -43,6 +49,10 @@ export interface RoomSummary {
   preview: string
   /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
   unsent: boolean
+  /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
+  replaced: boolean
+  /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
+  leftBehind: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -122,6 +132,8 @@ export interface ThreadSummary {
   lastAt: number
   /** How many of them are from others and new to you. */
   unread: number
+  /** As `ChatApi.threads.mayBeFewer`. */
+  mayBeFewer: boolean
   /** Something you wrote there didn't send. */
   failed: boolean
   /** Who wrote there, the latest first. Empty where only the server has told of the thread, which doesn't say. */
@@ -129,8 +141,9 @@ export interface ThreadSummary {
   /** The last message there, its words cut short. Null in the same case. */
   last: ThreadEnd | null
 }
-export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
-  voice: boolean
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'trustIssue'> {
+  /** What it says, or what it is. */
+  words: string
 }
 
 export interface Message {
@@ -143,6 +156,8 @@ export interface Message {
   roomId: string
   senderId: string
   senderName: string
+  /** Like `Person.picture`. */
+  senderPicture: string | null
   mine: boolean
   sentAt: number
   /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`,
@@ -180,6 +195,31 @@ export interface Message {
   /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
+
+/** What's needed to load a message's file. */
+export type FileOf = Pick<Message, 'kind' | 'attachment' | 'content'>
+
+/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never the first unread one, nor the
+ *  last one. In the list of rooms, the engine counts a call between two people as unread. */
+export interface Happening {
+  /** For telling them apart in this list, like a message's. */
+  id: string
+  /** `unclear`: somebody deleted what it was, and `person` may have joined or left. `named` is for the chat. `encrypted`:
+   *  encryption was turned on. `called`: from another app, because achat can't take or make calls. How the chat was set up
+   *  isn't in here. */
+  kind: 'called' | 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+  at: number
+  /** Whom it's about. The same as `by` where nobody else had a hand in it. */
+  person: HappeningPerson
+  by: HappeningPerson
+  /** The chat's new name, on one line and cut short. Null when it was taken away, and for all other kinds. */
+  name: string | null
+  /** The `id` of the message in `messages` before it, null if there's none. */
+  after: string | null
+}
+/** The name is on one line and cut short, and with the id where they could be mistaken for someone else. Anybody can call
+ *  themselves what reads like a sentence, so it belongs in quotes. */
+export type HappeningPerson = Pick<Person, 'id' | 'name' | 'me'>
 
 export interface Person {
   id: string
@@ -233,6 +273,18 @@ export interface Invitation {
   /** Whether you share a room with whoever sent it. */
   known: boolean
   reason: string
+}
+
+/** What was said when a room was closed for a newer one. */
+export interface Replacement {
+  /** Null if that names no room. */
+  next: Pick<RoomAddress, 'address' | 'via'> | null
+  /** Who said so. Anyone who may close a room can name any other one. */
+  by: Person
+  /** Whether you're in the new one already. */
+  joined: boolean
+  /** Whether the new one says that it replaces this one. Null while you're in it and that isn't known yet. */
+  confirmed: boolean | null
 }
 
 /** A small program that a room carries for everyone in it. */
@@ -291,8 +343,10 @@ export interface FoundMessage {
   /** The server's id for it. */
   id: string
   roomId: string
+  /** Empty for a chat that isn't in the list. */
   roomName: string
-  senderName: string
+  /** Who wrote it, for beside the name of its chat: "You", or null if that chat is only with this person and has their name. */
+  from: string | null
   body: string
   sentAt: number
   /** The words of `body` that matched. */
@@ -395,14 +449,19 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
+  /** Who came and went, and the like, among what `messages` has loaded (src/chat/happenings.ts). Nothing in a thread. */
+  happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
-  media(message: Message): Promise<Blob>
+  media(message: FileOf): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
+  shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
   places: Places
-  /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */
+  /** `messages` returns what's loaded, up to the newest, or only some around an old one (`around`). This loads
+   *  more (src/chat/history.ts). */
   history: {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
@@ -415,15 +474,32 @@ export interface ChatApi {
     isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
+    /** Whether there may be messages after the ones loaded. Only around an old message. */
+    hasNewer(roomId: string): boolean
+    loadNewer(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
-     *  Rejects when it was deleted, isn't there, or is thousands of messages back. */
+     *  Rejects when it was deleted, isn't there, or is thousands of messages back. Around an old message it loads nothing. */
     loadBackTo(roomId: string, eventId: string): Promise<string>
+    /** Gets to a message however old it is, and says where it is: here or in the usual chat, with its own id there, or in
+     *  the chat around a message (`around.in`). Rejects when it was deleted or isn't there. */
+    find(roomId: string, eventId: string): Promise<{id: string; around: string | null}>
+  }
+  /** src/chat/around.ts */
+  around: {
+    /** The message around which this object shows a room. Null for the usual one, which goes up to the newest. */
+    here: string | null
+    /** The same chat, where the room has only messages around an old one: `messages`, `history` and `reading` are about
+     *  those. New messages don't come there, and nothing counts as read. Always the same object for the same message. */
+    in(roomId: string, eventId: string): ChatApi
   }
   /** src/chat/reading.ts */
   reading: {
-    /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
+    /** Loads back to the first message you haven't read, or from which the room was marked as unread, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
+    /** Another text whenever that can have another answer, because more was read, here or on another device, or something was marked
+     *  as unread. It says nothing else. It's here at once, while finding the first unread message can take many requests. */
+    position(roomId: string): Promise<string>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
      *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
      *  when the conversation couldn't be opened. */
@@ -448,8 +524,10 @@ export interface ChatApi {
     in(roomId: string, threadId: string): ChatApi
     /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, or can't be found soon. */
     of(roomId: string, eventId: string): Promise<string | null>
-    /** How many replies are new to you, in one thread or in all of the room's. */
+    /** How many replies are new to you, in one thread or in all of the room's. `mayBeFewer` says whether that's a number to show. */
     unread(roomId: string, threadId?: string): number
+    /** Whether what a program said in passing may be among those, which isn't new. Until achat can tell, there's no number to show. */
+    mayBeFewer(roomId: string, threadId?: string): boolean
     /** The room's threads with something new, when the last of that was sent, and how much of it this person
      *  wants to be told about. */
     news(roomId: string): readonly {threadId: string; at: number; notifying: number}[]
@@ -459,7 +537,8 @@ export interface ChatApi {
     failed(roomId: string): boolean
     /** The messages that began the room's threads, the most recently answered first. Asks the server. */
     list(roomId: string): Promise<ThreadPage>
-    /** Counts everything in the room's threads as read. */
+    /** Marks as read what was counted as new in the room's threads (`unread`), not what has come since. Also what can't be decrypted at
+     *  the end of the room and turns out to be in a thread. */
     markAllRead(roomId: string): Promise<void>
   }
   /** src/chat/drafts.ts */
@@ -469,7 +548,22 @@ export interface ChatApi {
     canReply(message: Message): boolean
     /** Fetches what a message replies to and links to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
-    load(message: Message): Promise<void>
+    load(message: Pick<Message, 'roomId' | 'replyTo' | 'linked'>): Promise<void>
+  }
+  /** The messages that somebody pinned in a room, for everyone in it (src/chat/pins.ts). */
+  pins: {
+    /** The newest pin first. The same list until something in it changes. Null until it's known, which takes `watch`. A quote stays
+     *  `unknown` until `replies.load` is called with it as one of `linked`, which only achat's own parts can do so far. */
+    list(roomId: string): readonly Quote[] | null
+    /** Keeps all of this up to date for a room, until the returned function is called. */
+    watch(roomId: string): () => void
+    isPinned(message: Pick<Message, 'roomId' | 'eventId'>): boolean
+    /** Whether this person may pin and unpin there. False until it's known. */
+    mayChange(roomId: string): boolean
+    /** Whether it's something they could pin now. */
+    canPin(message: Message): boolean
+    pin(message: Message): Promise<void>
+    unpin(message: Pick<Message, 'roomId' | 'eventId'>): Promise<void>
   }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
@@ -527,13 +621,15 @@ export interface ChatApi {
     /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
      *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
+    /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {
-    unread(roomId: string): Promise<void>
+    /** It opens there again if `from` has the server's id of a message, on this person's other devices too. */
+    unread(roomId: string, from?: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
     /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */
@@ -550,6 +646,8 @@ export interface ChatApi {
     me: string
     /** Those with the most say first, then those who haven't joined yet. */
     inRoom(roomId: string): Promise<RoomPerson[]>
+    /** Somebody who was there and isn't any more, by the name they had. Null for anyone else. */
+    former(roomId: string, personId: string): Promise<Person | null>
     /** Calls back when someone joins, leaves or changes. Returns how to stop. */
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
@@ -602,6 +700,9 @@ export interface ChatApi {
     look(personId: string): Promise<Identity>
     /** Keeps `of` up to date for the people in a room, until the returned function is called. */
     watch(roomId: string): () => void
+    /** Who else is in a watched room or invited to it, as far as that was heard. Null until it's known. Nothing about
+     *  trust can go by this. */
+    others(roomId: string): readonly RoomPerson[] | null
     /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
      *  alone doesn't say who is there. */
     isAloneWith(roomId: string, personId: string): boolean
@@ -646,6 +747,13 @@ export interface ChatApi {
     join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
+  }
+  /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
+  replaced: {
+    /** What the one who closed it says. Null if it's open, and until it's known. */
+    by(roomId: string): Replacement | null
+    /** The room that goes on in this one: both say so, and you're in both. */
+    before(roomId: string): string | null
   }
   /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
   ownProfile: {

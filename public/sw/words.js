@@ -7,8 +7,12 @@
   /** Of all. Android cuts what's longer than 1024, and that would be the newest. */
   const [MESSAGES, ALL_LINES, ALL_CHARS] = [6, 10, 900]
   const INDENT = '\u2002\u2002'
-  // The words of the room list (src/chat/rooms.ts).
+  // The words of the room list (src/chat/words.ts).
   const KIND = {'m.image': 'Photo', 'm.video': 'Video', 'm.audio': 'Audio', 'm.file': 'File', 'm.location': 'Location'}
+
+  const NO_CALLS = 'achat can’t take calls yet'
+  /** Between two people, and of Element Call under both of its names (src/chat/calls.ts). */
+  const CALLS = ['m.call.invite', 'org.matrix.msc4075.rtc.notification', 'm.rtc.notification']
 
   /** Looks like a space, but isn't one to JavaScript. */
   const BLANK = '\\u2800\\u3164\\u115F\\u1160\\uFFA0'
@@ -78,24 +82,31 @@
       (isQuote ? `“${text.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')}${lines[i + 1]?.isQuote ? '' : '”'}` : text)).join('\n')
   }
 
+  /** Whether its sender hid some of the words. `body` has them all, and nothing here can read HTML well enough to say which.
+   *  Any case counts, as in HTML. */
+  const hidesWords = ({formatted_body: html}) => typeof html === 'string' && /data-mx-spoiler/i.test(html)
+
   /** Empty if there's nothing to say but that a message came. */
   const describe = (type, content) => {
     if (typeof content !== 'object' || content === null) return ''
     if (type === 'm.sticker') return ['Sticker', oneLine(content.body)].filter(Boolean).join(': ')
     if (type === 'm.room.member') return content.membership === 'invite' ? 'Invited you' : ''
+    if (CALLS.includes(type)) return `Called. ${NO_CALLS}`
+    if (type.startsWith('m.call.')) return NO_CALLS // what follows a call, such as hanging up, also one that they were called with
     if (type !== 'm.room.message') return ''
     const {msgtype, filename} = content
     if (msgtype === 'm.key.verification.request') return 'Wants to compare emoji' // its text says that the app can't do it
-    const text = inLines(withoutQuote(content), content.format === 'org.matrix.custom.html')
+    const text = hidesWords(content) ? 'Hidden words' : inLines(withoutQuote(content), content.format === 'org.matrix.custom.html')
     const kind = 'org.matrix.msc3245.voice' in content ? 'Voice message' : Object.hasOwn(KIND, msgtype) ? KIND[msgtype] : null
     if (!kind) return text
-    if (kind === 'Location' || filename === undefined) return kind // the text is only an address or a file's name
+    if (kind === 'Location' || filename === undefined || hidesWords(content)) return kind // the text is only an address or a file's name, or can't be shown
     return content.body === filename || !text ? kind : `${kind}: ${text}`
   }
 
   /** With one more. Several in a row from one person that have no text count as one. */
   const addMessage = (messages, {who, text}) => {
     const last = messages.at(-1)
+    if (text === NO_CALLS && last?.text?.endsWith(NO_CALLS) && last.who === who) return messages
     if (!text && last && !last.text && last.who === who) return [...messages.slice(0, -1), {who, count: last.count + 1}]
     return [...messages, {who, ...(text ? {text} : {count: 1})}].slice(-MESSAGES)
   }

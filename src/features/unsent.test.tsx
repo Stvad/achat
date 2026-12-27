@@ -22,9 +22,10 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, status, notSentBecause: null, ...over}) as Message
-const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
+const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, kind: 'm.text', content: {}, status, notSentBecause: null, ...over}) as Message
+const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null, replaced = false) => {
   const chat = {
+    room: () => ({replaced}),
     subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
     outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
   } as unknown as ChatApi
@@ -71,6 +72,12 @@ it('tries again or gives up the one it names, and says when that doesn’t work'
   const {outbox} = await show([failed, message('b', 'failed')], {drop: vi.fn(async () => { throw new Error('Too late, it has just been sent.') })})
   await press('Try again')
   expect(outbox.retry).toHaveBeenCalledWith(failed)
+  const ask = vi.fn(() => false)
+  vi.stubGlobal('confirm', ask)
+  await press('Don’t send')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(outbox.drop, 'after a No').not.toHaveBeenCalled()
+  ask.mockReturnValue(true)
   await press('Don’t send')
   expect(outbox.drop).toHaveBeenCalledWith(failed)
   expect(page.querySelector('[role=alert]')?.textContent).toBe('Too late, it has just been sent.')
@@ -142,4 +149,17 @@ describe('a change that the server refused', () => {
     expect(composersOf(chat).read('!r').mode).toBeNull()
     expect(composersOf(chat).in('$t').read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit-caption'}})
   })
+})
+
+it('keeps the words of what a closed room refused as a draft, before it lets go of them', async () => {
+  const [failed, file] = [message('look @Bea', 'failed', {content: {html: 'look <a href="https://matrix.to/#/@bea:x">@Bea</a>'}}), message('hike.mp4', 'failed', {kind: 'm.video'})]
+  await show([failed])
+  expect(page.textContent).not.toContain('Keep as a draft')
+  await show([file], {}, null, true)
+  expect(page.textContent).not.toContain('Keep as a draft')
+  const drop = vi.fn(async () => { throw new Error('Too late') })
+  const chat = await show([failed], {drop}, null, true)
+  await press('Keep as a draft')
+  expect(drop).toHaveBeenCalledWith(failed)
+  expect(composersOf(chat).read('!r')).toMatchObject({text: 'look @Bea', mentions: [{userId: '@bea:x', text: '@Bea'}]})
 })

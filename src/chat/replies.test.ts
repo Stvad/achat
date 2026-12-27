@@ -1,6 +1,6 @@
 import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatCore} from './core'
-import {fakeEngine, item} from './engine.testing'
+import {fakeEngine, item, refusal} from './engine.testing'
 import {toMessage} from './message'
 import {createReplies} from './replies'
 
@@ -12,10 +12,10 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
   eventSource ??= vi.fn(async () => ({source: JSON.stringify(source), encrypted, encryption: encrypted ? JSON.stringify({verification_state_now: state}) : null}))
   const people = [{user_id: '@b:x', display_name: 'Bea'}, ...others]
   const {engine, emit} = fakeEngine({timeline: {eventSource}, members: {list: async () => people}})
-  const {api, quoteIn, linkedIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
+  const {api, quoteIn, linkedIn, quote: byId, lookAgain} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
   const linked = (roomId = '!r:x') => linkedIn(roomId, answer, new Map())
-  return {quote, linked, loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: linked()} as never)}
+  return {byId: (id = '$q') => byId('!r:x', id, new Map()), lookAgain: (...ids: string[]) => lookAgain('!r:x', ids), quote, linked, loadIds: (ids: string[]) => api.load({roomId: '!r:x', replyTo: null, linked: ids.map(id => byId('!r:x', id, new Map()))} as never), loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: linked()} as never)}
 }
 
 it('quotes a loaded original as it is now, with its own warning', () => {
@@ -45,6 +45,56 @@ it.each([
   expect(quote()?.trustIssue).toEqual({text: warning, level: 'warning'})
 })
 
+it('says that an original isn’t there only if the Matrix server says so', async () => {
+  for (const status of [403, 404] as const) {
+    const {quote, load} = setUp({eventSource: async () => { throw refusal(status) }})
+    await load()
+    expect(quote()).toMatchObject({state: 'gone', text: ''})
+    const inHotel = setUp({eventSource: async () => { throw refusal(status, null) }})
+    await expect(inHotel.load()).rejects.toThrow()
+    expect(inHotel.quote()?.state).toBe('unknown')
+  }
+})
+
+it('has nothing to show for an edit that’s asked for by its id', async () => {
+  const {byId, load} = setUp({source: {sender: '@b:x', content: {body: '* at 8', 'm.relates_to': {rel_type: 'm.replace', event_id: '$other'}}}})
+  await load()
+  expect(byId()).toMatchObject({state: 'gone', text: ''})
+})
+
+it('waits for the key of an original, and says that it isn’t there only without one', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const locked = {type: 'm.room.encrypted', sender: '@b:x', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
+  const at = async (opensAt: number) => {
+    let asked = 0
+    const {quote, load} = setUp({eventSource: async () => ({source: JSON.stringify(++asked < opensAt ? locked : {sender: '@b:x', content: {body: 'coming?'}}), encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})})})
+    await load()
+    const first = quote()?.state
+    await vi.advanceTimersByTimeAsync(60_000)
+    return [first, quote()?.text, quote()?.state, asked]
+  }
+  expect(await at(2)).toEqual(['unknown', 'coming?', 'known', 2])
+  expect(await at(3)).toEqual(['unknown', 'coming?', 'known', 3])
+  expect(await at(99)).toEqual(['unknown', '', 'gone', 3])
+})
+
+it('looks again only at what it has looked up and isn’t loaded', async () => {
+  let isLoaded = false
+  let words = 'at 7'
+  const eventSource = vi.fn(async () => ({source: JSON.stringify({sender: '@b:x', content: {body: words}}), encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}))
+  const {byId, load, lookAgain} = setUp({eventSource, isLoaded: () => isLoaded})
+  lookAgain('$q')
+  expect(eventSource).not.toHaveBeenCalled()
+  await load()
+  words = 'at 8'
+  lookAgain('$q', '$never')
+  await vi.waitFor(() => expect(byId().text).toBe('at 8'))
+  isLoaded = true
+  lookAgain('$q')
+  expect(eventSource).toHaveBeenCalledTimes(2)
+})
+
 it('warns about nothing in a room where nothing is encrypted', async () => {
   const {quote, load} = setUp({encrypted: false, encryptedRoom: false})
   await load()
@@ -64,6 +114,12 @@ it('leaves out what the original answered itself, and copes with deleted or odd 
   const inReply = setUp({source: {sender: '@b:x', content: {body: '> <@c:x> one\n> two\n\n> mine', 'm.relates_to': {'m.in_reply_to': {}}}}})
   await inReply.load()
   expect(inReply.quote()?.text).toBe('> mine')
+  const emote = setUp({source: {sender: '@b:x', content: {body: '> * <@c:x> one\n\nwaves', 'm.relates_to': {'m.in_reply_to': {}}}}})
+  await emote.load()
+  expect(emote.quote()?.text).toBe('waves')
+  const quoting = setUp({source: {sender: '@b:x', content: {body: '> to be\n\nwho said that?', 'm.relates_to': {'m.in_reply_to': {}}}}})
+  await quoting.load()
+  expect(quoting.quote()?.text).toBe('> to be who said that?')
   for (const content of [{}, null, {body: 3}]) {
     const odd = setUp({source: {sender: '@b:x', content}})
     await odd.load()
@@ -77,6 +133,48 @@ it('says whose words they are when two people have one name', async () => {
     await load()
     expect(quote()?.senderName).toBe('Bea (@b:x)')
   }
+})
+
+it('doesn’t ask again for what isn’t there, but does for what it had no key for', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const gone = vi.fn(async (): Promise<object> => { throw refusal(404) })
+  const locked = vi.fn(async (): Promise<object> => ({source: JSON.stringify({type: 'm.room.encrypted', sender: '@b:x'}), encrypted: true, encryption: null}))
+  for (const [eventSource, times] of [[gone, 0], [locked, 3]] as const) {
+    const {byId, load, lookAgain} = setUp({eventSource})
+    await load()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(byId().state).toBe('gone')
+    for (const again of [load, () => lookAgain('$q')]) {
+      eventSource.mockClear()
+      await again()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(eventSource).toHaveBeenCalledTimes(times)
+    }
+  }
+})
+
+it('asks for a few at a time, and first for what was wanted last', async () => {
+  const asked: string[] = []
+  const answers: (() => void)[] = []
+  const eventSource = ({event_id}: {event_id: string}) => new Promise<object>((_, reject) => {
+    asked.push(event_id)
+    answers.push(() => reject(refusal(404)))
+  })
+  const {loadIds, byId} = setUp({eventSource})
+  const ids = Array.from({length: 9}, (_, i) => `$${i}`)
+  const loading = loadIds(ids)
+  await vi.waitFor(() => expect(asked).toEqual(['$0', '$1', '$2', '$3']))
+  answers[0]()
+  await vi.waitFor(() => expect(asked).toEqual(['$0', '$1', '$2', '$3', '$8']))
+  for (let i = 1; i < ids.length; i++) {
+    await vi.waitFor(() => expect(answers.length).toBeGreaterThan(i))
+    answers[i]()
+  }
+  await loading
+  expect(ids.map(id => byId(id).state)).toEqual(ids.map(() => 'gone'))
+  void loadIds(['$x', '$y'])
+  await vi.waitFor(() => expect(asked.slice(9), 'the places are free again').toEqual(['$x', '$y']))
 })
 
 it('looks again each time a quote is shown, because the original may have been deleted', async () => {
@@ -168,6 +266,31 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     expect(quote(), 'whatever was asked before').toMatchObject({state, text: ''})
     await vi.waitFor(() => expect(warn).toHaveBeenCalled())
     expect(quote()).toMatchObject({state, text: ''})
+  })
+
+  it.each([['that is being fetched for the first time', '$new'], ['a newer one is being fetched', '$old']])('shows no words of an edit that’s deleted while %s', async (_, deleted) => {
+    const words: Record<string, string> = {$q: 'at 7', $old: 'at 8', $new: 'at 9'}
+    const kept = deleted === '$old' ? ['$old'] : []
+    let holding = Promise.resolve()
+    const eventSource = vi.fn(async ({event_id: id}: {event_id: string}) => {
+      const [body, latest] = [words[id], kept.at(-1)]
+      const content = id === '$q' ? {body} : {'m.new_content': {body}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
+      const unsigned = {'m.relations': id === '$q' && latest ? {'m.replace': {event_id: latest}} : {}}
+      if (id === '$new') await holding
+      return {source: JSON.stringify({type: 'm.room.message', event_id: id, sender: '@b:x', content, unsigned}), encrypted: false, encryption: null}
+    })
+    const {quote, load, emit} = setUp({eventSource})
+    await load()
+    const {promise, resolve} = Promise.withResolvers<void>()
+    holding = promise
+    kept.push('$new')
+    emit(edits('$q'))
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalledWith(expect.objectContaining({event_id: '$new'})))
+    kept.splice(kept.indexOf(deleted), 1)
+    emit(hidden('m.room.redaction', {redacts: deleted}))
+    expect(quote()?.text, 'at once').toBe('')
+    resolve()
+    await vi.waitFor(() => expect(quote()?.text).toBe(deleted === '$new' ? 'at 7' : 'at 9'))
   })
 
   it('is asked for anew after a request that never ends', async () => {
@@ -263,7 +386,7 @@ describe('an edited original that isn’t loaded', () => {
 
   it('leaves what looks like a quote in the new words', async () => {
     const content = {'m.new_content': {body: '> really?\n\nyes', 'm.relates_to': {'m.in_reply_to': {}}}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
-    expect((await look(original(), edit({content}))).quote?.text).toBe('> really?\n\nyes')
+    expect((await look(original(), edit({content}))).quote?.text).toBe('> really? yes')
   })
 
   it.each([
@@ -323,10 +446,36 @@ describe('messages that one links to', () => {
   })
 })
 
-it('doesn’t quote words that the sender hid, loaded or not', async () => {
-  const html = 'who: <span data-mx-spoiler><b>the butler</b></span>!'
-  const {quote, load} = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html}}})
+const HTML = 'org.matrix.custom.html'
+const secret = '<SPAN DATA-MX-SPOILER><b>the butler</b></SPAN>'
+/** What the engine makes of text without formatting. */
+const plain = (body: string) => (body && `<span data-plain-body="">${body}</span>`)
+const said = (body: string, html = plain(body)) => ({kind: 'message', msgtype: 'text', body, html})
+const file = (kind: string, filename: string, caption: string | null = null, over: object = {}) => ({kind, filename, caption, html: caption && plain(caption), ...over})
+it.each<[string, object, object, string]>([
+  ['plain text on one line', {msgtype: 'm.text', body: 'milk\neggs'}, said('milk\neggs'), 'milk eggs'],
+  ['three dots', {msgtype: 'm.text', body: '…'}, said('…'), '…'],
+  ['words that the sender hid', {msgtype: 'm.text', body: 'who: the butler!', format: HTML, formatted_body: `who: ${secret}!`}, said('who: the butler!', `who: ${secret}!`), 'who: …!'],
+  ['nothing but such words', {msgtype: 'm.text', body: 'the butler', format: HTML, formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['hidden words in a format with another name', {msgtype: 'm.text', body: 'the butler', format: 'x', formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['HTML without a format', {msgtype: 'm.text', body: 'at 8', formatted_body: 'at <b>9</b>'}, said('at 8'), 'at 8'],
+  ['HTML with nothing to show', {msgtype: 'm.text', body: 'hello', format: HTML, formatted_body: '<mx-reply>x</mx-reply>'}, said('hello'), 'hello'],
+  ['a photo', {msgtype: 'm.image', body: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a photo with its name in both places', {msgtype: 'm.image', body: 'IMG_1.jpg', filename: 'IMG_1.jpg', format: HTML, formatted_body: '<b>IMG_1.jpg</b>'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a video', {msgtype: 'm.video', body: 'MOV_1.mp4'}, file('video', 'MOV_1.mp4'), 'Video'],
+  ['what was written with a photo', {msgtype: 'm.image', body: 'the lake', filename: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg', 'the lake'), 'Photo: the lake'],
+  ['a file', {msgtype: 'm.file', body: 'plan.pdf'}, file('file', 'plan.pdf'), 'File'],
+  ['a file whose words are hidden', {msgtype: 'm.file', body: 'the butler', filename: 'plan.pdf', format: HTML, formatted_body: secret}, file('file', 'plan.pdf', 'the butler', {html: secret}), 'File'],
+  ['a voice message', {msgtype: 'm.audio', body: 'voice.ogg', 'org.matrix.msc3245.voice': {}}, file('audio', 'voice.ogg', null, {voice: true}), 'Voice message'],
+  ['a sound', {msgtype: 'm.audio', body: 'song.mp3', 'org.matrix.msc3245.voice': null}, file('audio', 'song.mp3'), 'Audio'],
+  ['text that claims to be one', {msgtype: 'm.text', body: 'hello', 'org.matrix.msc3245.voice': {}}, said('hello'), 'hello'],
+  ['a photo that claims to be one', {msgtype: 'm.image', body: 'IMG_1.jpg', 'org.matrix.msc3245.voice': {}}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a sticker', {type: 'm.sticker', body: 'a cat'}, {kind: 'sticker', body: 'a cat'}, 'Sticker'],
+  ['several files', {msgtype: 'dm.filament.gallery', body: ''}, {kind: 'gallery', body: '', html: ''}, 'Several files'],
+  ['what was written with several files', {msgtype: 'dm.filament.gallery', body: 'our trip'}, {kind: 'gallery', body: 'our trip', html: plain('our trip')}, 'our trip'],
+])('quotes %s in the same words, loaded or not', async (_, {type = 'm.room.message', ...content}: {type?: string}, loaded, words) => {
+  const {quote, load} = setUp({source: {type, sender: '@b:x', content}})
   await load()
-  expect(quote()?.text).toBe('who: …!')
-  expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
+  expect(quote()?.text, 'looked up').toBe(words)
+  expect(quote([item('q', {content: loaded})])?.text, 'loaded').toBe(words)
 })
