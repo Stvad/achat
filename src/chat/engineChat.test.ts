@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import type {MessageShieldView, SendStateView} from '@/engine/generated/protocol'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -66,4 +66,71 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   await thread.sendText('!r:x', {body: 'yes', replyTo: {...thread.messages('!r:x')[1], id: thread.messages('!r:x')[0].id}})
   expect(send).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$2', thread_root: '$root'}))
   chat.dispose()
+})
+
+describe('a thread that’s open', () => {
+  const START_OVER = [{op: 'clear'}, {op: 'append', values: [item('2')]}]
+  const threadAt = (answerMs: number) => {
+    /** By room, or by room and thread. */
+    const subscriptions = new Map<string, number>()
+    const closed = new Set<number>()
+    const refreshThread = vi.fn(() => new Promise(resolve => { setTimeout(() => resolve({added_reply: null, complete: true}), answerMs) }))
+    const {engine, emit} = fakeEngine({
+      account: {setReadReceipts: async () => null},
+      timeline: {
+        refreshThread, subscribeRoomList: async () => ({subscription: 1}),
+        unsubscribe: async ({subscription}: {subscription: number}) => void closed.add(subscription),
+        subscribe: async ({room_id, focus}: {room_id: string; focus?: {root_event_id: string}}) => {
+          const subscription = 2 + subscriptions.size
+          subscriptions.set([room_id, focus?.root_event_id].filter(Boolean).join(' '), subscription)
+          return {subscription, items: [item('1')]}
+        },
+      },
+    })
+    const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    const startOver = (place: string) => {
+      const subscription = subscriptions.get(place)!
+      if (!closed.has(subscription)) emit({type: 'timeline_diff', subscription, diffs: START_OVER})
+    }
+    const write = () => emit({type: 'timeline_diff', subscription: subscriptions.get('!r:x $root')!, diffs: [{op: 'push_back', value: item('3')}]})
+    return {chat, thread: chat.threads.in('!r:x', '$root'), refreshThread, startOver, write}
+  }
+
+  it('says that it’s behind before it has caught up, however short that is', async () => {
+    vi.useFakeTimers()
+    const {chat, thread, startOver, write} = threadAt(20)
+    const isBehind = () => thread.history.isBehind('!r:x')
+    thread.messages('!r:x')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(isBehind()).toBe(false)
+    for (const place of ['!r:x $root', '!r:x']) {
+      // Something else has just been drawn, so the next drawing would wait.
+      write()
+      await vi.advanceTimersByTimeAsync(0)
+      const drawn: boolean[] = []
+      const stop = chat.subscribe(() => drawn.push(isBehind()))
+      startOver(place)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(drawn[0], `after a gap in ${place}`).toBe(true)
+      expect(drawn.at(-1)).toBe(false)
+      stop()
+    }
+    chat.dispose()
+    vi.useRealTimers()
+  })
+
+  it('hears of a gap in its room, also when somebody has been in many others since', async () => {
+    const {chat, thread, refreshThread, startOver} = threadAt(0)
+    thread.messages('!r:x')
+    for (const other of ['!a:x', '!b:x', '!c:x', '!d:x', '!e:x', '!f:x']) {
+      chat.messages(other)
+      thread.messages('!r:x')
+    }
+    await vi.waitFor(() => expect(thread.history.isBehind('!r:x')).toBe(false))
+    refreshThread.mockClear()
+    startOver('!r:x')
+    expect(thread.history.isBehind('!r:x')).toBe(true)
+    await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledOnce())
+    chat.dispose()
+  })
 })

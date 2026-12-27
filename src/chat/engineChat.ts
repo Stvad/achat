@@ -106,8 +106,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
-  /** `threadId` is null for the room itself, here and below. */
-  const openIn = (roomId: string, threadId: string | null): Timeline => {
+  const keepOpen = (roomId: string, threadId: string | null): Timeline => {
     const place = placeOf(roomId, threadId)
     const known = open.get(place)
     if (known) {
@@ -127,6 +126,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       readers.delete(oldest)
       shown.delete(oldest)
     }
+    return timeline
+  }
+  /** `threadId` is null for the room itself, here and below. */
+  const openIn = (roomId: string, threadId: string | null): Timeline => {
+    const timeline = keepOpen(roomId, threadId)
+    // Only the room hears of a gap in syncing, so it's kept for as long as its threads.
+    if (threadId !== null) keepOpen(roomId, null)
     return timeline
   }
   const openRoom = (roomId: string) => openIn(roomId, null)
