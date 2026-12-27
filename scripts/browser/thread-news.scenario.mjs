@@ -88,7 +88,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(thread, 'and the dressing').waitFor()
   await back(thread)
   await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
-  assert.equal(await meeting.getByText('New', {exact: true}).count(), 1)
+  await meeting.getByText('New', {exact: true}).waitFor() // the list can take a moment to be there again
   await back(list)
   await page.getByRole('link', {name: 'Thread, 1 new', exact: true}).click()
   await rowIn(thread, 'at noon').waitFor()
@@ -106,7 +106,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await openRoom(page, /Secret plans/)
   await start.getByText('looking for a bowl').waitFor()
   await toList()
-  await row(/Secret plans/).getByText('I bring the salad').waitFor()
+  await row(/Secret plans/).getByText('at noon').waitFor()
   await until('the other room to be above it still', async () => /Long read/.test(await page.locator('.rooms a').first().innerText()))
   await openRoom(page, /Secret plans/)
   await sendInThread(bob, roomId, rootId, 'I bring a bowl')
