@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {createWorld, OWNER, PNG, type World} from './world.testing'
+import {createWorld, FRIEND, OWNER, PNG, type World} from './world.testing'
 
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't.
@@ -15,14 +15,16 @@ const step = fc.record({
   minutes: fc.nat(25),
 })
 
-fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
+fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncProperty(fc.array(step, {maxLength: 25, size: 'max'}), fc.constantFrom(OWNER, OWNER, FRIEND), fc.nat(10), async (steps, asker, ahead) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world: World = createWorld({dailyLimit: 100})
   vi.stubGlobal('fetch', world.fakeFetch)
   try {
     world.media = new Proxy({}, {has: () => true, get: () => PNG})
-    const {id: thread} = await world.write(OWNER, '@Claude show the weekday')
+    world.invited.set(FRIEND, OWNER)
+    world.ahead = {[FRIEND]: ahead * MINUTE}
+    const {id: thread} = await world.write(asker, '@Claude show the weekday')
     const got: string[] = []
     let seen = 0
     let isGone = false // the session, as far as itself knows
@@ -58,6 +60,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
         written.push({text, wasThere, before: await write(text)})
       } else if (act === 'stop') {
         await write('stop')
+        expect(world.rows('SELECT id FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL')).toEqual([])
         stoppedAt = written.length
       } else if (act === 'homeserverFails') world.refusesMessages = 1
       else if (act === 'wait') vi.setSystemTime(Date.now() + minutes * MINUTE)

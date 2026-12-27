@@ -27,3 +27,8 @@ it('doesn’t spend itself on what nobody sees of a very long message', () => {
   expect(show(`lake${'🏔'.repeat(1000)}`, []).at(-1)).not.toMatch(/[\uD800-\uDBFF]$/)
   expect(show(`l${'🏔'.repeat(1000)}`, ['z'])).toMatch(/🏔$/u)
 })
+
+it('doesn’t cut a character in half at the end, with nothing to mark either', () => {
+  const body = `${'a'.repeat(399)}👍 and more`
+  for (const words of [[], ['a']]) expect(markMatches(body, words).map(({text}) => text).join('')).toBe('a'.repeat(399))
+})

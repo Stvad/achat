@@ -1,0 +1,81 @@
+// @vitest-environment node
+import fc from 'fast-check'
+import {expect, vi} from 'vitest'
+import {fuzz} from '@/fuzz.testing'
+import {createOverlap, order, overtaking} from './overlapping.testing'
+import {REPOSITORY} from './settings'
+import {ADMIN, createWorld, OWNER} from './world.testing'
+
+// GitHub calls several times when checks end, and a ✅ or the look of every minute can come in between.
+
+const ASKS = /put a ✅ on (this|the) message/
+const about = {pull_request: {number: 12}}
+
+fuzz('merges what has a ✅ once, and then asks for none and says no longer that it’s ready', 35, fc.asyncProperty(
+  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), fc.oneof(overtaking, order({minLength: 20, maxLength: 60})),
+  async (kind, passedBefore, hasTold, others, picks) => {
+    vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = createWorld({ownerSkipsApproval: kind === 'merges by itself'})
+    try {
+      const {run} = createOverlap(world)
+      const isAsked = kind !== 'not asked for'
+      if (isAsked) await world.write(OWNER, '@Claude show the weekday')
+      await world.openPull(isAsked ? {} : {head: {ref: 'claude/other', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
+      if (passedBefore || !isAsked) {
+        world.checks = 'success'
+        if (hasTold || !isAsked) await world.webhook('pull_request', about)
+      }
+      const asking = world.sent.findLast(({id}) => ASKS.test(world.shown(id)))
+      world.checks = 'success'
+      const calls = {
+        hint: () => world.webhook('pull_request', about), checks: () => world.finishChecks('success'), minute: () => world.nextMinute(),
+        admin: async () => (asking ? (await world.react(ADMIN, asking.id)).status : 0),
+      }
+      await run([...asking ? [calls.admin] : [], calls.checks, ...others.map(other => calls[other])], picks)
+      // Afterwards it's quiet, and everything answers.
+      await world.nextMinute()
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+      await world.checkUp()
+      const said = world.sent.map(({id}) => world.shown(id))
+      const end = said.findIndex(text => text.startsWith('Merged'))
+      expect([world.merges.length, end >= 0], said.join('\n---\n')).toEqual([asking || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
+      if (end < 0) return
+      expect(said.slice(end + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
+      if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toContain('It’s merged.')
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  }))
+
+fuzz('merges on a ✅ on any message that still asks for one, though the checks passed while it was being written', 25, fc.asyncProperty(
+  fc.nat(16), fc.boolean(), fc.nat(5), fc.oneof(fc.constant([0, ...Array<number>(60).fill(-1)]), order({minLength: 20, maxLength: 60})),
+  async (steps, looksTwice, pick, picks) => {
+    vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const world = createWorld()
+    try {
+      const {run} = createOverlap(world)
+      await world.write(OWNER, '@Claude show the weekday')
+      const pass = async () => {
+        await fetch(`https://api.github.com/repos/${REPOSITORY}/pulls/12`) // so that the case says when they pass
+        await world.finishChecks('success')
+      }
+      // The first look gets some steps ahead. Then the checks pass, often before it goes on.
+      await run([() => world.openPull(), pass, ...looksTwice ? [() => world.webhook('pull_request', about)] : []], [1, ...Array<number>(steps).fill(-1), ...picks])
+      await world.nextMinute()
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+      await world.checkUp()
+      const said = world.sent.map(({id}) => world.shown(id))
+      const asking = world.sent.filter(({id}) => ASKS.test(world.shown(id)))
+      expect(asking.length, said.join('\n---\n')).toBeGreaterThan(0)
+      await world.react(ADMIN, asking[pick % asking.length].id)
+      expect(world.merges, `${said.join('\n---\n')}\n--- then a ✅ on\n${world.shown(asking[pick % asking.length].id)}\n${world.last().body}`).toHaveLength(1)
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  }))

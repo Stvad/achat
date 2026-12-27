@@ -148,7 +148,7 @@ export const connectRuns = (db: Database) => {
       'UPDATE claude_follow_ups SET settled_at = ? WHERE run_id = ? AND id <= ? AND settled_at IS NULL RETURNING *', now, id, seen),
     /** Notes that something was written in the thread, for everything asked for there before. */
     written: (thread: string, eventId: string, at: number) => run(
-      'UPDATE claude_runs SET written_at = max(coalesce(written_at, 0), ?1) WHERE thread_id = ?2 AND event_id != ?3 AND coalesce(asked_at, created_at) <= ?1', at, thread, eventId),
+      'UPDATE claude_runs SET written_at = max(coalesce(written_at, 0), ?1) WHERE thread_id = ?2 AND event_id != ?3 AND min(coalesce(asked_at, created_at), created_at) <= ?1', at, thread, eventId),
     /** Whether something was written that a pull request opened at `since` may not have in it: it came
      *  later, or the last thing isn't known to have reached this session, whatever kept it from that. */
     hasNews: async ({id}: Run, since: number) => await first(`

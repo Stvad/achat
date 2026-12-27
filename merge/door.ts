@@ -20,6 +20,8 @@ export interface View {
     title: string
     what: string
     notTested: string
+    /** Whether its description says more than these two. */
+    hasMore: boolean
     files: {path: string; added: number; removed: number}[]
     /** The sensitive parts it changes. Finishes "it changes …". */
     parts: string[]
