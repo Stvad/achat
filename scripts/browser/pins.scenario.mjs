@@ -48,8 +48,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await setPins([address, inThread, code])
   await line.getByText('All 3').waitFor()
+  await line.getByText('the code is').waitFor() // it says "Pinned message" until it has been looked up
   const words = await line.innerText()
-  assert.match(words, /the code is/)
   assert.doesNotMatch(words, /0000/, 'hidden words stay hidden')
   await line.getByRole('link').click()
   const panel = page.getByRole('region', {name: 'Pinned messages'})
@@ -165,8 +165,13 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await panel.getByRole('button', {name: /Shore Lane 5/}).click()
   await onScreen(row('Shore Lane 5'))
   assert.equal(hasRead(below), false, 'nothing unseen counts as read')
-  await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
-  await until('all to be read', () => hasRead(below))
+  // It can be shown among those around it, where nothing counts as read, and which has a button at its end.
+  const goOn = page.getByRole('button', {name: 'Go on to the newest messages'})
+  await until('all to be read', async () => {
+    await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
+    if (await goOn.count()) await goOn.click()
+    return hasRead(below)
+  }, 20_000)
   await page.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
   await line.getByRole('button').click()
   await onScreen(row('on the fridge'))
