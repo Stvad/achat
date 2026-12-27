@@ -12,8 +12,8 @@ import {appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSy
 import {basename, dirname, join, resolve} from 'node:path'
 import {inputsHash, LIBRARY_PATCHES, LOCAL, LOCK, main, PATCHES, patchFiles, readJson} from './engine-bundle.mjs'
 
-const UPSTREAM = 'engine/upstream.json'
-const TYPES = 'src/generated/protocol.ts'
+export const UPSTREAM = 'engine/upstream.json'
+export const TYPES = 'src/generated/protocol.ts'
 /** What the generated types are beyond our patches. `--types` writes it, and it's always the last one. */
 export const TYPES_PATCH = join(PATCHES, '9999-generated-types.patch')
 export const PLAN = join(LOCAL, 'update/plan.json')
@@ -29,11 +29,16 @@ const only = (text, pattern, what) => {
   return found[0]
 }
 
+/** The commit of matrix-rust-sdk that Sable's Cargo.toml names. */
+export const libraryIn = (repository, manifest) => {
+  const [from, commit] = only(manifest, /^matrix-sdk[\w-]* = \{.*?git = "([^"]+)".*?rev = "([0-9a-f]{40})"/gm, 'matrix-rust-sdk').split(' ')
+  if (from !== repository) throw new Error('Sable takes matrix-rust-sdk from another place now. Look at that before following it.')
+  return commit
+}
+
 /** What engine/upstream.json has to say for Sable's `commit`, from its own files. The checksums are those that Sable checks too. */
 export const readPins = (before, commit, {manifest, lock, toolchain, tools}) => {
   const {repository} = before.library
-  const [from, library] = only(manifest, /^matrix-sdk[\w-]* = \{.*?git = "([^"]+)".*?rev = "([0-9a-f]{40})"/gm, 'matrix-rust-sdk').split(' ')
-  if (from !== repository) throw new Error('Sable takes matrix-rust-sdk from another place now. Look at that before following it.')
   const toolAt = (name, version) => {
     const {url, version: old, sha256} = before.tools[name]
     if (version === old) return {version, url, sha256}
@@ -45,7 +50,7 @@ export const readPins = (before, commit, {manifest, lock, toolchain, tools}) => 
     return {version, url: address, sha256: checksum}
   }
   return {
-    ...before, commit, library: {repository, commit: library},
+    ...before, commit, library: {repository, commit: libraryIn(repository, manifest)},
     rust: only(toolchain, /^channel = "(\d+\.\d+\.\d+)"$/gm, 'Rust version'),
     tools: {
       ...before.tools,
@@ -106,10 +111,10 @@ export const cratesOf = (names, read) => {
 
 // ——— The sources ———
 
-const git = (repository, args, {env, ...options} = {}) => execFileSync('git', ['-C', repository, '-c', 'gc.auto=0', ...args], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env, ...env}, ...options})
+export const git = (repository, args, {env, ...options} = {}) => execFileSync('git', ['-C', repository, '-c', 'gc.auto=0', ...args], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env, ...env}, ...options})
 
 /** All commits, and of the files only those that are looked at. */
-const clone = (name, url) => {
+export const clone = (name, url) => {
   const path = join(LOCAL, 'update', `${name}.git`)
   if (!existsSync(path)) {
     mkdirSync(path, {recursive: true})
@@ -179,7 +184,7 @@ const writeInputs = inputs => {
     writeFileSync(path, text)
   }
 }
-const withoutTypes = ({[TYPES_PATCH]: _, ...inputs}) => inputs
+const withoutTypes = inputs => Object.fromEntries(Object.entries(inputs).filter(([path]) => path !== TYPES_PATCH))
 const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort())
 
 /** From the pins of `before` to those of `after`, or to Sable's newest commit. */
@@ -240,7 +245,7 @@ const update = () => {
   const offer = process.argv.includes('--offered') ? readOffer() : null
   if (offer?.isBeingMerged) return {state: 'nothing', why: 'The open pull request isn’t a draft any more, so it’s left as it is.'}
   const before = readJson(UPSTREAM)
-  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: offer?.head ?? null, byHand: []}
+  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: offer?.head ?? null, byHand: [], isSomebodys: offer?.isSomebodys ?? false}
   let inputs = inputsOf(plan, patches)
   if (offer?.isSomebodys) {
     // What our own update would have made is still what tells which patches somebody had to change.

@@ -13,13 +13,14 @@ on:
     branches: [claude/dreamy-wright-h6n2jy-upstream]
 
 permissions: {}
+cache-mode: none
 
 concurrency:
   group: engine-update
 
 jobs:
   look:
-    name: Look what’s new
+    name: See what’s new
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -27,11 +28,12 @@ jobs:
       pull-requests: read
     outputs:
       state: ${{ steps.update.outputs.state }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0 # to see who made the commits of the open pull request
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
@@ -40,8 +42,9 @@ jobs:
         run: node scripts/engine-update.mjs --offered
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: upload
         if: steps.update.outputs.state != 'nothing'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: update
           path: |
@@ -49,13 +52,14 @@ jobs:
             engine/patches
             .local/engine/update/plan.json
           include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7
 
   build:
     name: Build it
     needs: look
     if: needs.look.outputs.state == 'build'
-    runs-on: macos-15 # Apple silicon
+    runs-on: macos-15 # with Apple silicon, as the tools in engine/upstream.json
     timeout-minutes: 120
     permissions:
       contents: read
@@ -70,23 +74,119 @@ jobs:
       - run: rm -r engine/patches
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: update
-      - run: df -h /System/Volumes/Data; ls -d /opt/homebrew/opt/llvm*; sysctl hw.ncpu hw.memsize
-      - run: |
-          node scripts/engine-build.mjs || { node scripts/engine-update.mjs --types && node scripts/engine-build.mjs; }
+          artifact-ids: ${{ needs.look.outputs.artifact }}
+      # The second time with the types written anew, in case it was only that they didn't match.
+      - run: node scripts/engine-build.mjs || { node scripts/engine-update.mjs --types && node scripts/engine-build.mjs; }
         env:
           LLVM_BIN: /opt/homebrew/opt/llvm@18/bin
       - if: always()
-        run: df -h /System/Volumes/Data; du -sh .local/engine/*; ls -l .local/engine/bundles/*; cat engine/lock.json
+        run: df -h /System/Volumes/Data; du -sh .local/engine/* || true
+      - run: |
+          mkdir "$RUNNER_TEMP/built"
+          cp .local/engine/bundles/*/engine-*.tar.gz "$RUNNER_TEMP/built/engine.tar.gz"
+          if [ -f engine/patches/9999-generated-types.patch ]; then cp engine/patches/9999-generated-types.patch "$RUNNER_TEMP/built/types.patch"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: built
+          path: ${{ runner.temp }}/built
+          if-no-files-found: error
+          retention-days: 7
 
-  try:
+  offer:
+    name: Offer it
+    needs: [look, build]
+    # Also when the build failed: then the pull request says so.
+    if: ${{ !cancelled() && needs.look.outputs.artifact && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the branch, and the release with the bundle
+      pull-requests: write
+    outputs:
+      built: ${{ steps.offer.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: rm -r engine/patches
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.look.outputs.artifact }}
+      - if: needs.build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: built
+          path: ${{ runner.temp }}/built
+      - id: offer
+        run: |
+          gh auth setup-git
+          node scripts/engine-offer.mjs offer "$RUNNER_TEMP/built"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  check:
+    name: Have it checked
+    needs: offer
+    if: ${{ !cancelled() && needs.offer.outputs.built == 'true' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-slim
+    timeout-minutes: 50
     permissions:
       contents: read
+      actions: write # to start check.yml on the branch, because what this workflow pushes starts nothing
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node scripts/engine-offer.mjs check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  advisories:
+    name: Compare with the published advisories
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node scripts/engine-advisories.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  say:
+    name: Say in an issue that it broke
+    needs: [look, offer, check, advisories]
+    # Not for the build: what's wrong with that is in the pull request.
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh api 'repos/matrix-org/matrix-rust-sdk/security-advisories?per_page=100' > one.json || true
-          gh api 'advisories?ecosystem=rust&affects=matrix-sdk,matrix-sdk-crypto,matrix-sdk-base,matrix-sdk-common,matrix-sdk-indexeddb,matrix-sdk-ui,matrix-sdk-store-encryption&per_page=100' > two.json || true
-          jq length one.json two.json; echo BEGIN1; gzip -9 < one.json | base64 -w 0; echo; echo BEGIN2; jq -c 'map({ghsa_id,type,published_at,withdrawn_at,vulnerabilities})' two.json; gh api rate_limit --jq .rate
+          echo "The daily update of the engine, or its look at the published advisories, stopped before it was done. The log says where: $RUN" > issue.md
+          gh label create 'engine update' --description 'The daily update of the engine broke' --force
+          open=$(gh issue list --label 'engine update' --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md
+          else gh issue create --title 'The daily update of the engine broke' --label 'engine update' --body-file issue.md; fi

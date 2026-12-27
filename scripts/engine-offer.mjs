@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+// Makes the pull request for what engine-update.mjs found, for .github/workflows/engine-update.yml. It never merges.
+// What the build hands over was made by a job that ran others' code. So of that this takes a checksum, and a patch that may
+// change one file only, and it runs none of it.
+//
+//   node scripts/engine-offer.mjs offer <folder with what was built, or none>
+//   node scripts/engine-offer.mjs check
+import {execFileSync} from 'node:child_process'
+import {appendFileSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
+import {basename, join} from 'node:path'
+import {assetName, inputsHash, LOCAL, LOCK, main, PATCHES, readJson, RELEASES, sha256, withOlder} from './engine-bundle.mjs'
+import {BRANCH, isCommit, PLAN, ROBOT, TYPES, TYPES_PATCH, UPSTREAM} from './engine-update.mjs'
+import {quote} from './quote.mjs'
+
+/** Whether a check signs in with the old engine, and then opens that with the new one, the old one and the new one again. */
+const TESTS_STORED_LOGIN = false
+
+// ——— What it says ———
+
+const some = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`
+const several = (all, say, most = 12) => [...all.slice(0, most).map(say), ...(all.length > most ? [`and ${all.length - most} more`] : [])]
+const listed = lines => lines.map(line => `- ${line}`).join('\n')
+const IS_ABOUT_KEYS = /crypt|key|backup|identit|verif|device|olm|send_queue|recipient/i
+const aboutKeys = ({path, text}) => (IS_ABOUT_KEYS.test([basename(path), ...text.matchAll(/^diff --git a\/(.*) b\//gm)].join(' ')) ? ' **It’s about keys, encryption or who a message goes to.**' : '')
+const patchesOf = ({core, library}) => [...core.patches, ...library.patches]
+
+/** Why the owner has to agree before this goes live. Without a reason, a session that has read it is enough. */
+export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {}) => {
+  const {core, library, moved, byHand} = plan
+  const conflicts = patchesOf(plan).filter(({outcome}) => outcome === 'conflict')
+  const parts = [core, library]
+  const versions = parts.flatMap(part => part.versions)
+  const stores = parts.flatMap(part => part.stores)
+  return [
+    ...conflicts.map(patch => `Our patch ${quote(basename(patch.path))} no longer fits, and somebody has to decide how it goes on.${aboutKeys(patch)}`),
+    ...byHand.filter(path => !conflicts.some(patch => patch.path === path)).map(path => `${quote(path)} was changed by hand for this.${aboutKeys({path, text: patchesOf(plan).find(patch => patch.path === path)?.text ?? ''})}`),
+    versions.length && `A number that says how things are stored changed: ${several(versions, ({name, from, to}) => `${quote(name)} from ${quote(from)} to ${quote(to)}`).join(', ')}.`,
+    stores.length && `The code that stores things on a device changed: ${several(stores, path => quote(path)).join(', ')}.`,
+    moved.length && `These come from another place than before: ${several(moved, ({name, source}) => `${quote(name)} from ${quote(source)}`).join(', ')}.`,
+    !testsStoredLogin && 'No test yet opens what the old engine has stored with the new one, then with the old one, and with the new one again.',
+  ].filter(Boolean)
+}
+
+const CHECKS = '**Checks:**'
+export const withChecks = (body, says) => body.replace(new RegExp(`^${CHECKS.replaceAll('*', '\\*')}.*$`, 'm'), () => `${CHECKS} ${says}`)
+
+const web = repository => repository.replace(/\.git$/, '')
+const sayPart = (title, {from, to, files, commits}, repository, paths) => {
+  if (from === to) return `**${title}** didn’t change.`
+  const compared = `[the whole comparison](${web(repository)}/compare/${from}..${to}), or only that: \`git diff ${from} ${to} -- ${paths}\``
+  return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')}. ${compared}\n\n${listed(several(commits, line => quote(line), 20))}`
+}
+
+/** `built`: whether there's a bundle; nothing if there was nothing to build. */
+export const describe = (plan, {built, run, until, ...options}) => {
+  const {pins: {before, after}, core, library} = plan
+  const patches = patchesOf(plan)
+  const names = outcome => patches.filter(patch => patch.outcome === outcome).map(({path}) => quote(basename(path)))
+  const reasons = reasonsToAsk(plan, options)
+  const conflict = patches.find(({outcome}) => outcome === 'conflict')
+  const missing = built === false ? `The build failed. [Its log](${run}) says where.`
+    : built === undefined && conflict ? `Our patch ${quote(basename(conflict.path))} no longer fits ${conflict.files.length ? `in ${several(conflict.files, path => quote(path)).join(', ')}` : 'there'}. The patches after it weren’t tried, and nothing was built.` : null
+  const [merged, types] = [names('merged'), names('types')]
+  return `${missing ? `**Not ready.** ${missing}\n\n` : ''}${reasons.length
+    ? `**The owner has to agree before this goes live:**\n\n${listed(reasons)}`
+    : '**This may go live without asking the owner**, once every check has passed and a Claude session has read what changed.'}
+
+${CHECKS} ${missing ? 'not started, because there’s no engine to check.' : 'started, without a result yet.'}
+
+## What changed
+
+achat’s engine is brought up to date with Sable, the project it comes from. achat itself stays as it is. People get it as any other update: the new engine loads while they go on with the one they have.
+
+## Not tested
+
+${options.testsStoredLogin ?? TESTS_STORED_LOGIN ? '' : 'Whether somebody stays signed in, with all messages and keys, when their device goes from the old engine to the new one, back, and to the new one again. '}Nothing was tried on a phone.
+
+## To read before this goes live
+
+Only titles are listed here. They were written by others, and say nothing for sure.
+
+${sayPart('Sable, the parts that we use', core, before.repository, 'crates Cargo.toml Cargo.lock')}
+
+${sayPart('matrix-rust-sdk', library, before.library.repository, 'crates Cargo.toml')}
+
+**Our patches:** ${[
+    merged.length && `Git merged these with what changed around them, without a conflict, so read them again: ${merged.join(', ')}.`,
+    types.length && `These fit, only the generated types were written anew: ${types.join(', ')}.`,
+    names('fits').length === patches.length && 'all fit as they were.',
+  ].filter(Boolean).join(' ') || 'see above.'}
+
+**Tools:** ${[['Rust', before.rust, after.rust], ...Object.keys(after.tools).map(name => [name, before.tools[name]?.version, after.tools[name].version])]
+    .filter(([, from, to]) => from !== to).map(([name, from, to]) => `${name} ${from} → ${to}`).join(', ') || 'the same versions'}.
+
+**What’s looked at for the stores:** files that store things or move them to a new format, and constants with VERSION or SCHEMA in their name, in the crates of the engine and in the library. A type that’s stored can also change elsewhere, and this wouldn’t notice it.
+${until ? `\nThe engine that’s live now may still open until ${until} while this one loads. If this isn’t merged well before that, give it a new day, or people wait for the download.\n` : ''}
+## How it goes on
+
+This is a draft that is made anew when Sable has something new. Marking it as ready keeps it as it is, and starts the checks that a merge needs. To repair something, push a commit to \`${BRANCH}\` that changes only \`engine/\`, and start the workflow “Engine update” by hand: it builds what’s there, and keeps your commit.
+
+[This run](${run})
+`
+}
+
+// ——— Doing it ———
+
+const run = (command, args, options) => execFileSync(command, args, {encoding: 'utf8', maxBuffer: 1 << 28, ...options}).trim()
+const gh = (...args) => run('gh', args)
+const api = path => JSON.parse(gh('api', path))
+const send = (method, path, body) => run('gh', ['api', '--silent', '--method', method, path, '--input', '-'], {input: JSON.stringify(body)})
+const thisRun = () => `https://github.com/${RELEASES}/actions/runs/${process.env.GITHUB_RUN_ID}`
+
+/** What the generated types are beyond our patches: nothing else may be in there. */
+export const isOnlyTypes = path => {
+  const files = run('git', ['apply', '--numstat', '-z', path]).split('\0').filter(Boolean)
+  return files.length === 1 && files[0].split('\t')[2] === TYPES
+}
+
+const takeBundle = (folder, live) => {
+  const [archive, types] = ['engine.tar.gz', 'types.patch'].map(name => join(folder, name))
+  rmSync(TYPES_PATCH, {force: true})
+  if (existsSync(types)) {
+    if (!isOnlyTypes(types)) throw new Error('the patch that the build made for the generated types changes something else as well.')
+    copyFileSync(types, TYPES_PATCH)
+  }
+  const hash = inputsHash()
+  const tag = `engine-${hash}`
+  const releases = api(`repos/${RELEASES}/releases?per_page=100`)
+  const digest = releases.find(release => release.tag_name === tag)?.assets.find(({name}) => name === assetName(hash))?.digest
+  // One that's published never changes.
+  if (digest) return withOlder({hash, sha256: digest.replace('sha256:', '')}, live, Date.now())
+  const named = join(LOCAL, 'update', assetName(hash))
+  mkdirSync(join(LOCAL, 'update'), {recursive: true})
+  copyFileSync(archive, named)
+  gh('release', 'create', tag, named, '--repo', RELEASES, '--latest=false', '--title', `Engine ${hash}`, '--notes',
+    `Built by ${thisRun()} from Sable at ${readJson(UPSTREAM).commit}, with the patches in engine/patches. AGPL-3.0-or-later; see engine/README.md.`)
+  return withOlder({hash, sha256: sha256(named)}, live, Date.now())
+}
+
+/** On top of somebody's commits, or else instead of what was offered before. */
+const pushBranch = ({offered, isSomebodys}, message) => {
+  if (offered) run('git', ['fetch', '--quiet', '--no-tags', 'origin', `refs/heads/${BRANCH}`])
+  const base = isSomebodys ? offered : run('git', ['rev-parse', 'HEAD'])
+  const index = {env: {...process.env, GIT_INDEX_FILE: `${process.env.RUNNER_TEMP}/offer-index`}}
+  run('git', ['read-tree', base], index)
+  run('git', ['add', '--all', '--', UPSTREAM, PATCHES, LOCK], index)
+  const tree = run('git', ['write-tree'], index)
+  if (offered && tree === run('git', ['rev-parse', `${offered}^{tree}`])) return offered
+  const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap(role => [[`GIT_${role}_NAME`, 'github-actions[bot]'], [`GIT_${role}_EMAIL`, ROBOT]]))
+  const commit = run('git', ['commit-tree', tree, '-p', base, '-m', message], {env: {...process.env, ...identity}})
+  // Refused if somebody pushed since we looked.
+  run('git', ['push', '--quiet', `--force-with-lease=refs/heads/${BRANCH}:${offered ?? ''}`, 'origin', `${commit}:refs/heads/${BRANCH}`])
+  return commit
+}
+
+const findPull = () => api(`repos/${RELEASES}/pulls?state=open&base=main&head=${RELEASES.split('/')[0]}:${BRANCH}`)[0]
+
+const offer = folder => {
+  const plan = readJson(PLAN)
+  const {commit} = plan.pins.after
+  if (!isCommit(commit)) throw new Error('the plan names no commit.')
+  const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
+  const live = readJson(LOCK)
+  if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(folder, live), null, 2)}\n`)
+  pushBranch(plan, `The engine moves to Sable at ${commit.slice(0, 10)}`)
+  const body = describe(plan, {built, run: thisRun(), until: readJson(LOCK).older?.[live.hash]})
+  const title = `The engine moves to Sable’s version of ${new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', timeZone: 'UTC'})}`
+  const pull = findPull()
+  if (pull) send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {title, body})
+  else {
+    try {
+      send('POST', `repos/${RELEASES}/pulls`, {title, body, head: BRANCH, base: 'main', draft: true})
+    } catch (error) {
+      throw new Error(`the branch ${BRANCH} is there, but its pull request couldn’t be opened. Is “Allow GitHub Actions to create and approve pull requests” on, under Settings → Actions → General? ${error.stderr}`, {cause: error})
+    }
+  }
+  appendFileSync(process.env.GITHUB_OUTPUT, `built=${built === true}\n`)
+}
+
+/** What a run of the checks ended with, in words. The names of its jobs are ours. */
+export const sayResult = ({conclusion, html_url: url}, jobs) => {
+  if (conclusion === 'success') return `[all passed](${url}).`
+  const failed = jobs.filter(job => !['success', 'skipped'].includes(job.conclusion) && job.name !== 'check').map(({name}) => name)
+  return `**[failed](${url})**${failed.length ? `: ${failed.join(', ')}` : ''}.`
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+/** What the workflow pushes itself starts nothing on GitHub, except when it asks for it like this. */
+const check = async () => {
+  const pull = findPull()
+  gh('workflow', 'run', 'check.yml', '--repo', RELEASES, '--ref', BRANCH)
+  const end = Date.now() + 40 * 60_000
+  let found
+  while (found?.status !== 'completed' && Date.now() < end) {
+    await wait(20_000)
+    found = api(`repos/${RELEASES}/actions/workflows/check.yml/runs?event=workflow_dispatch&head_sha=${pull.head.sha}&per_page=1`).workflow_runs[0]
+  }
+  const says = found?.status === 'completed' ? sayResult(found, api(`repos/${RELEASES}/actions/runs/${found.id}/jobs?per_page=100`).jobs) : 'they didn’t end in time.'
+  send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {body: withChecks(findPull().body, says)})
+}
+
+if (import.meta.main) await main(() => {
+  const [what, folder] = process.argv.slice(2)
+  if (what === 'offer' && folder) return offer(folder)
+  if (what === 'check') return check()
+  throw new Error('say `offer <folder>` or `check`.')
+})
