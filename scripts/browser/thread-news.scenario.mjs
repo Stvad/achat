@@ -106,7 +106,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await openRoom(page, /Secret plans/)
   await start.getByText('looking for a bowl').waitFor()
   await toList()
-  await row(/Secret plans/).getByText('I bring the salad').waitFor()
+  await row(/Secret plans/).getByText('at noon').waitFor()
   await until('the other room to be above it still', async () => /Long read/.test(await page.locator('.rooms a').first().innerText()))
   await openRoom(page, /Secret plans/)
   await sendInThread(bob, roomId, rootId, 'I bring a bowl')
@@ -140,7 +140,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const older = Promise.withResolvers()
   gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => older.promise} : undefined)
   await page.context().setOffline(false)
-  await row(/Secret plans/).getByText('1 new in threads').waitFor() // rather than the last step
+  await row(/Secret plans/).getByText(/\d+ new in threads/).waitFor() // rather than the last step, which may be counted until the others are here
   gate.meddle = null
   older.resolve()
   await row(/Secret plans/).getByText('said while you were away').waitFor()
