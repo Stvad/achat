@@ -106,7 +106,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const filter = filters.find(({id}) => id === filterId)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
-  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
+  const {main, low} = useMemo(() => (filter && !query.trim() ? arrangeRooms(rooms.filter(filter.matches), query, filter.isLast) : arrangeRooms(rooms, query)), [rooms, filter, query])
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])

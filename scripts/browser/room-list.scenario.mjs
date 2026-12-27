@@ -16,6 +16,7 @@ export const run = async ({page, context, browserName, app, gate, alice, bob, si
   const news = await room('Bulletin')
   const books = await room('Book club')
   const other = await room('Attic')
+  await alice.http.authedRequest('PUT', `/pushrules/global/room/${encodeURIComponent(other)}`, undefined, {actions: []}) // as "Mentions" is set in other apps
   const {room_id: space} = await alice.createRoom({name: 'Village', creation_content: {type: 'm.space'}})
   await alice.sendStateEvent(space, 'm.space.child', {via: ['localhost']}, books)
   const {room_id: direct} = await bob.createRoom({is_direct: true, preset: 'trusted_private_chat', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -88,6 +89,10 @@ export const run = async ({page, context, browserName, app, gate, alice, bob, si
   await page.getByRole('button', {name: 'Unread', exact: true}).click()
   await page.locator('.rooms .picture.person').waitFor({state: 'detached'})
   assert.equal(await row(/Book club/).count(), 1)
+  await row(/Attic/).getByLabel('New messages, without notifications').waitFor()
+  const names = (await page.locator('.rooms .room-name').allTextContents()).filter(name => ['Attic', 'Book club', 'Lake house'].includes(name))
+  assert.deepEqual(names, ['Book club', 'Lake house', 'Attic'], 'what makes no noise comes after the others, though it’s the newest')
+  await shot('unread-only')
   await page.getByRole('button', {name: 'People', exact: true}).click()
   await until('one person', async () => (await page.locator('.rooms a').count()) === 1)
   await page.getByRole('button', {name: 'People', exact: true}).click()
@@ -99,5 +104,5 @@ export const run = async ({page, context, browserName, app, gate, alice, bob, si
   await until('one result', async () => (await page.locator('.rooms a').count()) === 1)
   await row(/Bulletin/).waitFor()
   await page.getByLabel('Search', {exact: true}).fill('')
-  step('the list can be narrowed, to a space too, and searched wherever a room is kept')
+  step('the list can be narrowed, with what makes no noise at the end of “Unread”, to a space too, and searched wherever a room is kept')
 }

@@ -11,16 +11,18 @@ const rooms = fc.uniqueArray(fc.record({
 
 const ids = (list: readonly RoomSummary[]) => list.map(({id}) => id).sort()
 
-fuzz('shows every room once, with nothing set apart from what comes later', 200, fc.property(rooms, all => {
+fuzz('shows every room once, with nothing set apart from what comes later', 200, fc.property(rooms, fc.func(fc.boolean()), (all, answer) => {
+  const isLast = ({id}: RoomSummary) => answer(id)
   const before = [...all]
-  const {main, low} = arrangeRooms(all, '  ')
+  const {main, low} = arrangeRooms(all, '  ', isLast)
   expect(all).toEqual(before)
   expect(ids([...main, ...low])).toEqual(ids(all))
   expect(low.every(room => room.lowPriority) && main.every(room => !room.lowPriority)).toBe(true)
   for (const list of [main, low]) {
     list.slice(1).forEach((room, i) => {
       const [place, above] = [room, list[i]].map(({invited, favourite}) => (invited ? 0 : favourite ? 1 : 2))
-      expect(above < place || (above === place && list[i].lastActivity >= room.lastActivity)).toBe(true)
+      const [last, lastAbove] = [isLast(room), isLast(list[i])]
+      expect(last === lastAbove ? above < place || (above === place && list[i].lastActivity >= room.lastActivity) : last).toBe(true)
     })
   }
 }))

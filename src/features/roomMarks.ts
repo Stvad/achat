@@ -3,6 +3,8 @@ import type {ChatApi, RoomSummary} from '@/chat/api'
 
 const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
 const hasNews = (room: RoomSummary) => isUnread(room) || room.quietNews
+/** New without a notification, as in a group on "Mentions". Whoever turned a group off doesn't want to hear of it at all. */
+const isQuietlyNew = (room: RoomSummary) => room.quietNews && room.notify !== 'none' && !isUnread(room) && !room.invited
 const markAllRead = async (roomId: string, {reading, threads}: ChatApi) => {
   await Promise.all([reading.markRead(roomId), threads.markAllRead(roomId)])
 }
@@ -21,7 +23,7 @@ export const roomMarksFeature = [
   roomFiltersFacet.of({
     id: 'kinds',
     choices: () => [
-      {id: 'unread', label: 'Unread', matches: room => isUnread(room) || room.invited},
+      {id: 'unread', label: 'Unread', matches: room => isUnread(room) || room.invited || isQuietlyNew(room), isLast: isQuietlyNew},
       {id: 'people', label: 'People', matches: room => room.direct},
       {id: 'groups', label: 'Groups', matches: room => !room.direct},
     ],
