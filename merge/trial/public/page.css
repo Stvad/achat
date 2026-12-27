@@ -1,0 +1,10 @@
+:root { color-scheme: light dark; font: 17px/1.45 system-ui, sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+body { max-width: 40rem; margin: auto; padding: 1.25rem 1rem; overflow-wrap: anywhere; }
+main { display: grid; gap: 1rem; }
+h1 { font-size: 1.35rem; }
+section { display: grid; gap: .5rem; }
+button { min-height: 50px; border: 0; border-radius: 12px; background: light-dark(#1f5c4d, #7cc4ae); color: light-dark(#fffefa, #12211c); font: inherit; font-weight: 600; }
+button:disabled { opacity: .5; }
+section p { min-height: 1.45em; }
+footer { margin-top: 2rem; font-size: .75rem; opacity: .7; }

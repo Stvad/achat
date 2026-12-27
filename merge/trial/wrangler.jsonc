@@ -1,0 +1,10 @@
+// A page to try on a phone whether a passkey works at an address of its own, opened from the installed app.
+// It merges nothing, knows nothing and sends nothing. The real one takes its place, and then this goes.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "achat-merge",
+  "compatibility_date": "2026-12-01",
+  "assets": {"directory": "./public"},
+  "workers_dev": true,
+  "preview_urls": false
+}
