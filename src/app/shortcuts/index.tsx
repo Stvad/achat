@@ -120,11 +120,11 @@ export const Shortcuts = () => {
     const note = (event: KeyboardEvent) => {
       if (!event.isTrusted) return
       noteKey(event, event.timeStamp)
-      noteKeys()
+      noteKeys(event)
     }
     const onFocus = (event: Event) => {
       noteUse(event)
-      noteFocus()
+      noteFocus(event)
     }
     const onInput = (event: Event) => { if (event.isTrusted) noteInput(event) }
     const onPointerDown = (event: Event) => {

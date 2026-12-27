@@ -6,8 +6,8 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {panelHref, roomHref} from '../route'
-import {goTo} from './focus'
+import {panelHref, roomHref, threadHref} from '../route'
+import {goTo, wakeTextBox} from './focus'
 import {Shortcuts} from '.'
 
 const chat = {
@@ -23,7 +23,7 @@ const runtime = resolveFacetRuntimeSync([
 const Page = ({thread, over}: {thread: boolean; over: 'page' | 'dialog' | 'whole page' | null}) => (
   <>
     <nav><input aria-label="Search" /><ul className="rooms"><li><a href={roomHref('!a:x')}>A</a></li></ul></nav>
-    <div className="room" data-room="!a:x">
+    <div className="room" data-room="!a:x" data-thread={thread ? '$t' : undefined}>
       <section className="conversation">
         <div className="timeline"><ol><li className="message" data-id="one"><div className="bubble">one</div><button>👏 1</button></li></ol></div>
         <footer className="composer"><textarea aria-label="room" /></footer>
@@ -38,7 +38,10 @@ const Page = ({thread, over}: {thread: boolean; over: 'page' | 'dialog' | 'whole
 )
 
 let root: Root
-const show = ({thread = false, over = null}: Partial<Parameters<typeof Page>[0]> = {}) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page thread={thread} over={over} /></AppProvider>))
+const show = ({thread = false, over = null}: Partial<Parameters<typeof Page>[0]> = {}) => act(async () => {
+  if (thread) location.hash = threadHref('!a:x', '$t')
+  root.render(<AppProvider chat={chat} runtime={runtime}><Page thread={thread} over={over} /></AppProvider>)
+})
 const find = (what: string) => document.querySelector<HTMLElement>(what)!
 const real = <E extends Event>(event: E) => Object.defineProperty(event, 'isTrusted', {value: true})
 /** As a mouse does: what can have the focus gets it, and with anything else it's gone. */
@@ -112,6 +115,38 @@ it.each<[string, KeyboardEventInit, string]>([
   expect(at()).toBe(where)
 })
 
+it('pastes also with a keyboard for another alphabet', async () => {
+  await click('.bubble')
+  await press('м', {code: 'KeyV', ctrlKey: true})
+  expect(at()).toBe('room')
+})
+
+it.each<[string, () => Promise<unknown>]>([
+  ['went to another window and back', async () => {
+    await press('c', {ctrlKey: true})
+    await press('Meta')
+    find('.rooms a').dispatchEvent(new Event('focusin', {bubbles: true}))
+  }],
+  ['closed with Escape what they had opened', async () => {
+    find('nav input').focus()
+    await press('Escape')
+    find('.rooms a').focus()
+  }],
+])('also for somebody who %s', async (_, meanwhile) => {
+  await click('.rooms a')
+  await meanwhile()
+  await press('h')
+  expect(at()).toBe('room')
+})
+
+it.each<[string, () => Promise<unknown>]>([['Enter', () => press('Enter')], ['a click', () => click('.rooms a')]])('once somebody who got to a chat with keys opens it with %s', async (_, open) => {
+  await press('Tab')
+  find('.rooms a').focus()
+  await open()
+  await press('h')
+  expect(at()).toBe('room')
+})
+
 it('leaves alone where somebody writes already', async () => {
   await click('nav input')
   await press('h')
@@ -164,6 +199,34 @@ it('not into the chat from before, when the next one isn’t there yet', async (
   location.hash = roomHref('!b:x')
   await press('h')
   expect(at()).toBe('A')
+})
+
+it('nor into the room or a thread from before while the next thread opens', async () => {
+  await click('.bubble')
+  location.hash = threadHref('!a:x', '$t')
+  await press('h')
+  expect(at()).toBe('BODY')
+  await show({thread: true})
+  await press('h')
+  expect(at()).toBe('room')
+})
+
+it('nor once the dialog closes that led to the next one', async () => {
+  goTo(roomHref('!b:x'))
+  wakeTextBox()
+  expect(at()).toBe('BODY')
+  location.hash = roomHref('!a:x')
+  wakeTextBox()
+  expect(at()).toBe('room')
+})
+
+it('not from a page that another page beside the chat led to', async () => {
+  await show({over: 'page'})
+  await click('.beside button')
+  await show()
+  await show({over: 'page'})
+  await press('h')
+  expect(at()).toBe('BODY')
 })
 
 it('nor when keys lead to the next one', async () => {

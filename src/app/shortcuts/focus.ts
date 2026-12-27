@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react'
-import {readRoute, type Route} from '../route'
+import {readRoute, routeNow, type Route} from '../route'
 
 /** Keys just led somewhere, so what opens there takes the focus. After a tap it doesn't: a phone would show its keyboard. */
 let byKeyboard = false
@@ -42,6 +42,12 @@ const BESIDE = '.room > .panel.beside'
 
 /** Whether the page that's open leaves the conversation in sight. */
 export const isPageBeside = () => document.querySelector(BESIDE) !== null
+/** Whether the conversation of the address can be seen: it isn't behind a page, and not the one from before, while the next is still to come. */
+export const isChatInSight = () => {
+  const {roomId, threadId, panel} = routeNow()
+  const {room, thread} = document.querySelector<HTMLElement>('.room')?.dataset ?? {}
+  return room === roomId && (thread ?? null) === threadId && (panel === null || isPageBeside())
+}
 /** The page that the open one belongs to. */
 export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
 
@@ -70,7 +76,7 @@ export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[t
 export const wakeTextBox = () => {
   const had = document.activeElement
   const isLost = had === document.body || had?.closest('dialog:not([open])')
-  const box = !isLost ? had : readRoute(location.hash).panel === null ? textBoxIn(conversationAt(null)) : null
+  const box = !isLost ? had : routeNow().panel === null && isChatInSight() ? textBoxIn(conversationAt(null)) : null
   if (!(box instanceof HTMLTextAreaElement)) return
   box.blur()
   box.focus()
