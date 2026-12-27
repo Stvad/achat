@@ -17,8 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Each rule takes FUZZ_TIME_MS, two files at a time. The largest part has 44, which is 7.5 minutes.
-          # A new rule adds 10 seconds to one of them, and the time limit below leaves room for as many again.
+          # Each rule takes FUZZ_TIME_MS, two files at a time. The limits leave room for about twice the rules of December 2026.
           - {part: 1 of 4, what: --shard=1/4, ms: 20000}
           - {part: 2 of 4, what: --shard=2/4, ms: 20000}
           - {part: 3 of 4, what: --shard=3/4, ms: 20000}
