@@ -153,6 +153,8 @@ export interface Message {
   /** What the sender wrote with a file. */
   caption: string | null
   edited: boolean
+  /** It was changed here, and others don't have that yet. */
+  isChanging: boolean
   reactions: readonly Reaction[]
   /** What it answers. That can be in another place: a thread, or the room. */
   replyTo: Quote | null
@@ -483,8 +485,10 @@ export interface ChatApi {
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
-     *  opened lately. */
+     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should. */
     failed(roomId: string): readonly Message[]
+    /** What was typed for such a change, to go on with it. Null for anything else. */
+    refusedText(message: Message): OutgoingText | null
     /** Whether something else there waits for one of those. */
     isHeldUp(roomId: string): boolean
     canRetry(message: Message): boolean

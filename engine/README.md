@@ -24,7 +24,7 @@ Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
    git -C .local/engine/source diff > engine/patches/0002-what-it-does.patch
    ```
 
-4. `pnpm engine:build`, commit the patch and `lock.json`, then `pnpm engine:publish`. CI fails until it's published.
+4. `pnpm engine:build`, then `pnpm engine:publish`, and commit the patch and `lock.json`. CI fails until it's published.
 
 To change the last patch instead, write `git diff HEAD~1` over it.
 
@@ -57,11 +57,21 @@ Commit in the source before going on to the next patch. Never resolve `protocol.
 
 Upstream's stores can change between commits. Try the new engine on a test account that the old one signed in, before anyone's phone gets it.
 
-An older engine can also meet what a newer one has stored. Without a connection, or with a slow one, achat opens the version it has kept, and that can be the one before. `settle` in `public/sw.js` deletes its page when the version that runs has another engine, but only once that engine runs, so achat can be closed in between. So far that's harmless, because all our engines are built from the same upstream commit and store everything in the same way. It isn't any more once `upstream.json` moves. Before that goes live, either see the old engine open what the new one has written, in both browsers and without losing keys, or have the older page deleted before the new engine opens the stores.
+An older engine can also meet what a newer one has stored. Without a connection, or with a slow one, achat opens the version it has kept, and that can be the one before. The same can happen with a good connection, if a newer engine ran but couldn't be kept, and yet another is on its way. `settle` in `public/sw.js` deletes its page when the version that runs has another engine, but only once that engine runs, so achat can be closed in between. So far that's harmless, because all our engines are built from the same upstream commit and store everything in the same way. It isn't any more once `upstream.json` moves. Before that goes live, either see the old engine open what the new one has written, in both browsers and without losing keys, or have the older page deleted before the new engine opens the stores.
+
+## How a new engine reaches a device
+
+It's 7 to 9 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). A file that has arrived is kept, so the next visit goes on from there. The engine itself is one file, and one that broke off begins anew. Updates without a new engine are there at the next start, as always.
+
+`older` in `lock.json` has the engines before, each with the day until which it may still open. `pnpm engine:publish` gives the one that's live ten days, and the others keep theirs. So nobody stays behind for good, also when new engines come one after the other.
+
+**For something urgent**, set all days in `older` to one that has passed, and leave them like that. From then on, when there's a connection, none of these engines opens any more, and people wait for the download. Only the page from the server counts for this: an extension could forge what's on the device.
+
+On a device that's full, achat says so and tries again after a day.
 
 ## Going back to the version before
 
-- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release.
+- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because the older one doesn't know it.
 - **What it does to a device:** at its next start with a connection it gets the older version. It stays signed in, and keeps its messages and keys, also those that came while the newer one ran. That holds for engines from the same upstream commit. Tried on 26 December 2026 with `0cfba5a071b32aa0`, `8a61fb866e8892a1`, back and forth again, in Chromium and WebKit, not on a phone.
 - **What comes back:** the faults that the newer one repaired. What it has already repaired in the stored messages stays.
 

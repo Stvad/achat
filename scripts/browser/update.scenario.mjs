@@ -25,7 +25,7 @@ const packageWith = worker => `
 
 export const prepare = context => context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', {value: {}, configurable: true}))
 
-export const run = async ({page, browserName, app, answers, problems, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step, shot}) => {
   const worker = only('worker for transcribing', name => name.startsWith('worker-entry-'))
   answers.set(only('package for transcribing', name => name.endsWith('.js') && /\bas createTranscriber\b/.test(readFileSync(join('dist/assets', name), 'utf8'))), packageWith(worker))
   await page.goto(app)
@@ -42,8 +42,6 @@ export const run = async ({page, browserName, app, answers, problems, bob, roomI
   answers.set(worker, null)
   await transcribe.click()
   await page.getByRole('alert').getByText('The worker couldn’t start.').waitFor()
-  // WebKit reads the page it gets as if it were the script.
-  if (browserName === 'webkit') await until('its complaint', () => problems.length === 1 && problems[0].includes('Unexpected token \'<\'') && problems.pop())
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByText('A new version is ready.').waitFor()
   await until('the rooms to be drawn', async () => (await page.locator('.rooms').innerText()).includes('Secret plans'))

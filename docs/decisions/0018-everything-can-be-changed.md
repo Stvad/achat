@@ -72,6 +72,10 @@ Given 2026-12-27.
 - **Does turning on a conversation's extension on one device count for all?** "3 once", where the choices were once for all devices or each device by itself. Built as above.
 - **May an extension send messages in your name without a tap?** "4 yes", where the choices were "no" and "yes, if I allow it". So there's a permission for it (see "Answering by itself").
 - **May friends see a request for a change that's only for you?** "Eventually I want to have a way to do it privately as well, but we can have yes for now." So requests go through the group chat, and achat says before sending who can read it there. The private way is [346](https://github.com/Stvad/achat/issues/346).
+- **May extensions of one's own go live, before there's a sandbox?** "Are you asking if we should put infrastructure for this? Then yes. Are you asking if we should allow sharing extensions between people? Sure, but I guess by default we should be enabling it for one person if they are asking to build it for themselves." So:
+  - Everybody can have some.
+  - What somebody asks for themselves is on only for them, never for a conversation or for friends.
+  - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
 
 ## Answering by itself
 
@@ -93,7 +97,7 @@ The smallest version uses what's there: the request goes into the group chat, a 
 
 ## Sandbox
 
-An extension can reach what achat can, keys included. Until that changes, only code by the owner's own sessions goes to other people.
+An extension can reach what achat can, keys included. Until that changes, everyone who turns one on trusts whoever wrote it with all of that, and only the code and the warning tell them so.
 
 A sandbox is a frame with an address of its own and no network, which gets one room's messages and answers with data. Functions that take and return data fit in there as they are: links, themes, shortcuts, hearing of new messages. Components don't: they would need a frame of their own for each place, or a way to describe an interface as data, as Slack does. So where a point can work with data, it should.
 
