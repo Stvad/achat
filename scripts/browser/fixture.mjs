@@ -28,9 +28,9 @@ export const until = async (what, check, ms = 10_000) => {
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
-// `answers` has what to send for an address, or for a file of which it has part of the name. Null is what a
-// deploy leaves of a file: the app's page. Our Worker isn't here: `answerPush` stands in for it, and gets
-// each path below /push/ with its body.
+// `answers` has what to send for an address, or for a file of which it has part of the name: text, or `{type, text,
+// kept}` with how long a browser may keep it. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
+// `answerPush` stands in for it, and gets each path below /push/ with its body.
 export const serveApp = async homeserver => {
   let [refused, answerPush] = [null, null]
   const answers = new Map()
@@ -53,8 +53,9 @@ export const serveApp = async homeserver => {
       return response.writeHead(503).end()
     }
     const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
-    const wanted = join('dist', answer === null ? '/' : pathname)
-    const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
+    if (answer?.text) return response.writeHead(200, {'content-type': answer.type, 'cache-control': answer.kept}).end(answer.text)
+    const file = pathname === '/' ? 'dist/index.html' : join('dist', pathname)
+    if (answer === null || !existsSync(file) || !statSync(file).isFile()) return response.writeHead(404, {'cache-control': 'no-store'}).end()
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
