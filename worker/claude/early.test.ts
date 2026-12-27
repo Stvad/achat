@@ -568,12 +568,13 @@ describe('an early approval that ended stays ended', () => {
     expect(world.shown(world.last().id)).toContain('The checks passed. It needs the owner’s approval')
   })
 
-  it('also when somebody objects right before it’s merged, and another look has said so', async () => {
+  it.each([['has said so', 0], ['couldn’t say so yet', 1]])('also when somebody objects right before it’s merged, and another look %s', async (_, refused) => {
     await approved()
     world.checks = 'success'
     let hasRead = false
     during(url => (hasRead ||= url.includes('/messages?')) && url.endsWith('/pulls/12'), async () => {
       world.put(FRIEND, {msgtype: 'm.text', body: 'wait', ...{'m.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+      world.refusesMessages = refused
       await look()
     })
     await look()
