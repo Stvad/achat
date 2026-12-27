@@ -100,6 +100,8 @@ it('stands beside “Save”, and says why it didn’t work', async () => {
   const names = () => [...page.querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)
   await show(file('notes.txt'))
   expect(names()).toEqual(['Save notes.txt'])
+  await show(file('exe.\u202Efdp', 'application/pdf'))
+  expect(names(), 'both in the order it’s written').toEqual(['Save exe.fdp', 'Open exe.fdp'])
   await show(file('plan.pdf'))
   expect(names()).toEqual(['Save plan.pdf', 'Open plan.pdf'])
   await act(async () => page.querySelectorAll('button')[1].click())

@@ -69,7 +69,7 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
     await finger('touchEnd')
     assert.deepEqual(await speedNow(), ['1.1×', 1.1])
     await finger('touchStart', [cx, cy])
-    await page.waitForTimeout(700) // longer than a long press
+    await page.waitForTimeout(700) // eslint-disable-line tests/no-waiting -- longer than a long press
     assert.equal(await page.getByRole('dialog').count(), 0, 'holding the speed must not open the message’s menu')
     await finger('touchMove', [cx + 16, cy])
     await finger('touchEnd')
@@ -83,7 +83,7 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
     await until('the menu to close', async () => (await page.getByRole('dialog').count()) === 0)
     await finger('touchStart', spot)
     await finger('touchMove', [spot[0] + 8, spot[1]])
-    await page.waitForTimeout(700)
+    await page.waitForTimeout(700) // eslint-disable-line tests/no-waiting -- longer than a long press
     assert.equal(await page.getByRole('dialog').count(), 0, 'pointing slowly at a place must not open the menu')
     await finger('touchEnd')
     step('works with a finger; only a still press on the waveform opens the message’s menu')

@@ -61,6 +61,17 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect(chat.attachments.send).not.toHaveBeenCalled()
 })
 
+it('passes a document on under a name that shows what kind of file it is', async () => {
+  await change([{...picture, kind: 'm.file', body: 'plan\u202Efdp.exe', attachment: {filename: 'plan\u202Efdp.exe'}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading planfdp.exe…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'application/x-msdownload'})))
+  expect(stagingOf(chat).of('b').items[0].file.name).toBe('planfdp.exe')
+  await act(async () => stagingOf(chat).add('b', [new File(['x'], 'own\u202Efdp.exe')]))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+  expect([...page.querySelectorAll('.staged-file b')].map(({textContent}) => textContent)).toEqual(['planfdp.exe', 'ownfdp.exe'])
+})
+
 it('keeps a photo that its sender hid hidden: it’s neither named nor shown, and goes on with the mark, also after achat closed', async () => {
   const device = createDevice()
   chat.drafts = device.reopen()

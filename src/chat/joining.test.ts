@@ -206,7 +206,7 @@ describe('with more than one chat with this person', () => {
     const answer = fullState.getMockImplementation()!
     let isSlow = false
     fullState.mockImplementation(async of => {
-      if (isSlow) await new Promise(resolve => setTimeout(resolve, 20))
+      if (isSlow) await new Promise(resolve => setTimeout(resolve))
       return answer(of)
     })
     const first = direct(BEA)

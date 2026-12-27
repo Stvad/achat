@@ -230,11 +230,13 @@ describe('message notifications', () => {
 
   it('takes down at sign-out also what was shown until the service worker could see that nothing may be', async () => {
     await messages.turnOnMessagePush(registrar)
-    vi.stubGlobal('caches', {delete: async () => {
-      await new Promise(resolve => setTimeout(resolve, 20))
-      shown = ['!a:x room']
+    const deletions: Promise<void>[] = []
+    vi.stubGlobal('caches', {delete: () => {
+      deletions.push(new Promise(resolve => setTimeout(resolve)).then(() => { shown = ['!a:x room'] }))
+      return deletions.at(-1)
     }})
     await messages.forgetNotifications(() => true)
+    await Promise.all(deletions)
     expect(shown).toEqual([])
   })
 

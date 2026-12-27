@@ -40,7 +40,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await openRoom(page, /Busy room/)
   await until('it to stop waiting for old messages', opensAtNewest)
   assert.equal(await line.count(), 0)
-  await new Promise(resolve => setTimeout(resolve, 1000)) // Longer than it takes to say that something was read.
+  await new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
   assert.equal(receiptOf(bob, alice.getUserId(), busyRoom), undefined, 'what’s above was never seen, so nothing counts as read')
   await back()
   letHistoryThrough()

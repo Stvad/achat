@@ -27,9 +27,15 @@ const runtime = resolveFacetRuntimeSync([
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
 ])
 
+/** How far the clock is ahead. It never goes back, because the page remembers when something was pressed last. */
+let ahead = 0
+const realNow = performance.now.bind(performance)
+vi.spyOn(performance, 'now').mockImplementation(() => realNow() + ahead)
+
 let page: HTMLElement
 let root: Root
 beforeEach(async () => {
+  ahead += SECOND_TAP_MS
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = roomHref('!r')
   page = document.body.appendChild(document.createElement('div'))
@@ -91,7 +97,7 @@ it('doesn’t come up while a hand trembles between two clicks', async () => {
   expect(inBar()[0], 'on its way elsewhere').toBe('two')
   await leave('two')
   await click()
-  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)) // a timer can be a little early
+  ahead += SECOND_TAP_MS
   await point('[data-id=two] .bubble')
   expect(inBar()[0], 'later').toBe('two')
 })
