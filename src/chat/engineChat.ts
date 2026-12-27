@@ -305,7 +305,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
-  const joining = createJoining(core)
+  const {asEngine, ...joining} = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -349,7 +349,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining,
     identities,
-    verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
+    verifyPerson: createVerifyPerson(unguarded, {identities, chatWith: asEngine}),
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),

@@ -17,7 +17,10 @@ const SIGNED_WITHIN_MS = 30_000
 const CHAT_WITHIN_MS = 15_000
 
 export const createVerifyPerson = (
-  core: ChatCore, {identities, joining}: Pick<ChatApi, 'identities' | 'joining'>,
+  core: ChatCore, {identities, chatWith}: Pick<ChatApi, 'identities'> & {
+    /** Where the engine asks them, which isn't always where `joining.direct` leads. */
+    chatWith(personId: string): Promise<string>
+  },
 ): ChatApi['verifyPerson'] => {
   const {engine, userId, rooms, changed, onDispose} = core
   const {encryption} = engine.rpc
@@ -52,7 +55,7 @@ export const createVerifyPerson = (
     try {
       await flows.calledOff
       if (mine !== flows.current) return
-      const roomId = await joining.direct(personId)
+      const roomId = await chatWith(personId)
       if (rooms().find(({room_id}) => room_id === roomId)?.state === 'invited') throw new Error('They’ve invited you to a chat. Accept that first.')
       // The engine asks in the chat with them. One that's only just been made it doesn't find yet, and would make another.
       const isThere = () => rooms().some(room => room.room_id === roomId && room.state === 'joined' && personIn(room) === personId)
