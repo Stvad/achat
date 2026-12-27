@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {actionsAbout, labelOf} from '../actions'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {actionsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type About, type ActionOn, type BackSign, type MessageAction, type Place, type Subjects} from '../extensionPoints'
+import {actionsFacet, backSignsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type About, type ActionOn, type BackSign, type MessageAction, type Place, type Subjects} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers} from './layers'
 import {bring, type Extension} from './offer'
@@ -180,6 +180,13 @@ it('takes an answer that there’s nothing, and does without one that’s no use
   const answers = [{text: '3', label: 'three'}, null, undefined, {text: 3}, 'three']
   const {contributions} = bring(({backSignsFacet: signs}) => answers.map((answer, i) => signs.of({id: `${i}`, sign: () => answer as never})), 'person', guard, () => {})
   expect(contributions.map(({value}) => (value as BackSign).sign(ROOM, chat))).toEqual([{text: '3', label: 'three'}, null, null, null, null])
+})
+
+it('lets a changed one say nothing where the original has something to say', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const original: BackSign = {id: 'count', sign: () => ({text: '3', label: 'three'})}
+  expect(backSignsFacet.check({...original, sign: () => null}, guard, original).sign(ROOM, chat)).toBeNull()
+  expect(backSignsFacet.check({...original, sign: () => 'three'}, guard, original).sign(ROOM, chat), 'but not by mistake').toEqual({text: '3', label: 'three'})
 })
 
 it('opens to a person’s own what’s open to a room’s, and more, but not what’s closed', () => {
