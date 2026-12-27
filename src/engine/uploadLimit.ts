@@ -17,6 +17,7 @@ const limitIn = (text: string): number | null => {
  * Before the engine takes a file, it asks the server how large one may be. Without a connection it then takes none,
  * although it has a queue for them that waits. If the connection hangs, it gives up after three seconds, and what else
  * takes time counts too. So this answers at once with what the server said last, and what it says now is for the next start.
+ * Unless that's here first: storage can be slow, too.
  */
 export const rememberUploadLimit = (send: typeof fetch): typeof fetch => async (input, init) => {
   const {href, origin, pathname} = new URL(input instanceof Request ? input.url : input)
@@ -27,12 +28,13 @@ export const rememberUploadLimit = (send: typeof fetch): typeof fetch => async (
     const limit = answer.ok ? limitIn(await answer.clone().text()) : null
     // The engine doesn't wait for this, because storage can be slow.
     if (limit !== null) void caches.open(CACHE).then(cache => cache.put(origin, Response.json({[LIMIT]: limit}))).catch(error => console.warn('How large a file may be can’t be remembered', error))
-    return answer
+    return {answer, isLimit: limit !== null}
   }
   const asking = ask()
-  asking.catch(() => {}) // nobody may be waiting for it
-  const kept = await caches.open(CACHE).then(cache => cache.match(origin)).catch(() => undefined)
-  return kept ? Object.defineProperty(kept, 'url', {value: href}) : asking // the engine crashes without an address
+  const fromCache = caches.open(CACHE).then(cache => cache.match(origin)).catch(() => undefined)
+    // The engine crashes without an address.
+    .then(async kept => (kept ? Object.defineProperty(kept, 'url', {value: href}) : (await asking).answer))
+  return Promise.race([fromCache, asking.then(({answer, isLimit}) => (isLimit ? answer : fromCache), () => fromCache)])
 }
 
 export const forgetUploadLimit = async (): Promise<void> => { await caches.delete(CACHE) }

@@ -30,7 +30,7 @@ const Former = ({id, room, allowed}: {id: string} & Pick<Subjects['person'], 'ro
   if (!found) return <p className="quiet pad">Loading…</p>
   const {person, error} = found
   if (error) return <p className="error pad" role="alert">{error}</p>
-  if (!person) return <p className="quiet pad">Nobody with this id is in this conversation: {id}</p>
+  if (!person) return <p className="quiet pad nobody">Nobody with this id is in this conversation: {id}</p>
   const at = {person: {...person, role: null, level: 0, invited: false, banned: false}, room, allowed, chat}
   return (
     <div className="room-details person-page">

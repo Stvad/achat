@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
 import type {Message} from '@/chat/api'
 import {createComposers, type ComposerMode} from './composers'
@@ -110,6 +110,44 @@ it('brings a change under way back as that change, when a swipe started a reply'
   expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
   composers.finish('a')
   expect(composers.read('a')).toMatchObject({text: 'my draft', mode: null})
+})
+
+describe('a change that was begun', () => {
+  const begin = () => {
+    const composers = createComposers()
+    composers.setText('a', 'my draft')
+    composers.start('a', edit)
+    composers.setText('a', 'new words')
+    return composers
+  }
+  it('goes on when it’s begun again, and goes out once', async () => {
+    const composers = begin()
+    composers.start('a', edit)
+    expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
+    await composers.send('a', arrives)
+    expect(composers.read('a')).toMatchObject({text: 'my draft', mode: null})
+  })
+
+  it('goes on after something else was begun, also a second time', async () => {
+    const composers = begin()
+    const other = mode('edit', {message: {...message, eventId: '$2'}, text: 'another'})
+    for (const between of [reply, other]) {
+      composers.start('a', between)
+      composers.start('a', edit)
+      expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
+    }
+    await composers.send('a', arrives)
+    expect(composers.read('a')).toMatchObject({text: 'my draft', mode: reply})
+  })
+
+  it('makes room for words that somebody else puts in for the same message, and comes back', () => {
+    const composers = begin()
+    composers.start('a', {...edit, text: ''})
+    expect(composers.read('a').text).toBe('')
+    composers.setText('a', 'refused words')
+    composers.finish('a')
+    expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
+  })
 })
 
 it('brings an answer back as that answer, when a message was changed in between', async () => {

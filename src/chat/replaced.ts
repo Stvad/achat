@@ -1,5 +1,5 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
-import {PERSON, ROOM_ID} from './address'
+import {PERSON_ID, ROOM_ID} from './address'
 import type {ChatApi, Person, Replacement, RoomSummary} from './api'
 import {isClosed, remembered, type ChatCore} from './core'
 import {inTime, toPerson} from './people'
@@ -56,7 +56,7 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, changed
   const closingOf = lookedUp<Closing>(async (roomId, before) => {
     const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
     const by = typeof closing?.sender === 'string' ? closing.sender : ''
-    const server = PERSON.exec(by)?.[1]
+    const server = PERSON_ID.exec(by)?.[1]
     if (!server) return null
     const address = roomIn(fields(closing.content).replacement_room)
     const servers = address ? await rpc.rooms.upgradeServers({room_id: roomId}).catch(() => []) : []
