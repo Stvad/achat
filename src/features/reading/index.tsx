@@ -44,7 +44,7 @@ const Typing = ({roomId}: {roomId: string}) => {
   return (
     <>
       <TellTyping roomId={roomId} />
-      {typing.length > 0 && <p className="typing" role="status">{typing.length > MANY ? 'Several people are' : `${names(typing)} ${typing.length > 1 ? 'are' : 'is'}`} typing…</p>}
+      {typing.length > 0 && <p className="typing" role="status"><span>{typing.length > MANY ? 'Several people' : names(typing)}</span><span>{typing.length > 1 ? ' are' : ' is'} typing…</span></p>}
     </>
   )
 }

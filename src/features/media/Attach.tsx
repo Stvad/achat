@@ -75,11 +75,29 @@ const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('F
 const touch = matchMedia('(pointer: coarse)')
 const CONVERSATIONS = '.conversation, .thread'
 
+/** Whether something has been so for this long, because what's over in a moment needs no words. */
+const useLasting = (isSo: boolean, ms: number) => {
+  const [lasts, setLasts] = useState(false)
+  useEffect(() => {
+    if (!isSo) return
+    const timer = setTimeout(() => setLasts(true), ms)
+    return () => {
+      clearTimeout(timer)
+      setLasts(false)
+    }
+  }, [isSo, ms])
+  return lasts
+}
+const PATIENCE_MS = 500
+
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, mentions, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items, caption, mentions, sending, checking, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  /** Too late to change what goes out. */
+  const underway = sending && !checking
+  const showsChecking = useLasting(items.some(({isChecked}) => !isChecked), PATIENCE_MS) && !underway
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -153,7 +171,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        if (!sending) staging.clear(roomId)
+        if (!underway) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
@@ -162,18 +180,20 @@ export const Attach = ({roomId}: {roomId: string}) => {
           {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />
-              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={sending} onClick={() => staging.remove(roomId, item.id)}>×</button>
+              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={underway} onClick={() => staging.remove(roomId, item.id)}>×</button>
             </li>
           ))}
         </ul>
-        <FilesNotKept items={items} />
+        {items.map(({id, refused}) => refused && <p key={id} className="error" role="alert">{refused}</p>)}
+        <FilesNotKept items={items.filter(({refused}) => !refused)} />
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
         <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
-          <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>
+          <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>
+          {showsChecking && <small className="quiet" role="status">Checking…</small>}
           <button className="primary" ref={sendButton} disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>
       </dialog>

@@ -9,7 +9,7 @@ const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {
   const sent: [string, string | undefined][] = []
   const look = async ({name}: File): Promise<PlaceIn> => (name === 'from Paris' ? 'known' : name.startsWith('unclear') ? 'unclear' : 'none')
   const room = {keeps: false}
-  const staging = createStaging({attachments: {location: {look, isKept: async () => room.keeps}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
+  const staging = createStaging({attachments: {refusal: async () => null, location: {look, isKept: async () => room.keeps}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
     await send(attachment)
     sent.push([attachment.file.name, attachment.caption])
   })} as never, drafts: device.reopen()})
@@ -89,12 +89,18 @@ it('sends nothing until someone decided about a file that may say where it was t
 
 it('looks at a file again if it couldn’t the first time', async () => {
   const send = vi.fn(async () => {})
-  const look = vi.fn(async (): Promise<PlaceIn> => 'unclear').mockRejectedValueOnce(new Error('busy'))
-  const staging = createStaging({attachments: {location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
+  const checked: boolean[] = []
+  const look = vi.fn(async (): Promise<PlaceIn> => {
+    checked.push(staging.of('!a').items[0].isChecked)
+    return 'unclear'
+  }).mockRejectedValueOnce(new Error('busy'))
+  const staging = createStaging({attachments: {refusal: async () => null, location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
   await staging.add('!a', [file('one')])
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({isChecked}) => isChecked)).toEqual([true]))
   await staging.send('!a')
+  expect(checked, 'the dialog says so again').toEqual([false])
   expect(send).not.toHaveBeenCalled()
-  expect(staging.of('!a').items.map(({place}) => place)).toEqual(['unclear'])
+  expect(staging.of('!a').items.map(({place, isChecked}) => [place, isChecked])).toEqual([['unclear', true]])
 })
 
 it('doesn’t ask in a room that keeps places', async () => {
@@ -103,6 +109,139 @@ it('doesn’t ask in a room that keeps places', async () => {
   staging.add('!a', [file('unclear')])
   await staging.send('!a')
   expect(sent.length).toBe(1)
+})
+
+/** Looking through a file takes until `found`. */
+const setUpSlow = () => {
+  const looks: {name: string; signal: AbortSignal; found: (place?: PlaceIn) => void}[] = []
+  const send = vi.fn<(roomId: string, attachment: OutgoingAttachment) => Promise<void>>(async () => {})
+  const room = {keeps: false}
+  const look = ({name}: File, signal: AbortSignal) => new Promise<PlaceIn>((resolve, reject) => {
+    looks.push({name, signal, found: (place = 'none') => resolve(place)})
+    signal.addEventListener('abort', () => reject(new Error('stopped')))
+  })
+  const refusal = async ({name}: File) => (name === 'huge' ? 'huge is too large.' : null)
+  const staging = createStaging({attachments: {refusal, location: {look, isKept: async () => room.keeps}, send} as never, drafts: createDevice().reopen()})
+  return {staging, looks, room, sent: () => send.mock.calls.map(([, {file: {name}, caption}]) => [name, caption])}
+}
+
+it('says at once that a file is too large, without looking through it, and sends nothing until it’s taken out', async () => {
+  const {staging, looks, sent} = setUpSlow()
+  void staging.add('!a', [file('one'), file('huge')])
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({refused}) => refused)).toEqual([null, 'huge is too large.']))
+  expect(looks.map(({signal}) => signal.aborted)).toEqual([false, true])
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({isChecked}) => isChecked)).toEqual([false, true]))
+  await staging.send('!a')
+  expect(staging.of('!a')).toMatchObject({sending: false, error: 'Nothing was sent. First take out huge.'})
+  expect(sent()).toEqual([])
+  staging.remove('!a', staging.of('!a').items[1].id)
+  expect(staging.of('!a').error).toBe('')
+  looks[0].found()
+  await staging.send('!a')
+  expect(sent()).toEqual([['one', '']])
+})
+
+it.each([false, true])('sends nothing when Send comes before it’s known that a file is too large (in a room that keeps places: %s)', async keeps => {
+  const {staging, sent, room} = setUpSlow()
+  room.keeps = keeps
+  void staging.add('!a', [file('one'), file('huge')])
+  await staging.send('!a')
+  expect(staging.of('!a')).toMatchObject({sending: false, checking: false, error: 'Nothing was sent. First take out huge.'})
+  expect(sent()).toEqual([])
+})
+
+it('waits for the server’s limit also after looking through the file failed', async () => {
+  let answer: (refused: string) => void = () => {}
+  const send = vi.fn(async () => {})
+  const refusal = () => new Promise<string>(resolve => { answer = resolve })
+  const look = vi.fn(async () => 'none').mockRejectedValueOnce(new Error('busy'))
+  const staging = createStaging({attachments: {refusal, location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
+  void staging.add('!a', [file('huge')])
+  await new Promise(resolve => setTimeout(resolve))
+  const sending = staging.send('!a')
+  await new Promise(resolve => setTimeout(resolve))
+  answer('huge is too large.')
+  await sending
+  expect(send).not.toHaveBeenCalled()
+  expect(staging.of('!a')).toMatchObject({sending: false, items: [{refused: 'huge is too large.', isChecked: true}]})
+})
+
+it('is still checking a file until the server’s limit is known', async () => {
+  let answer: (refused: null) => void = () => {}
+  const refusal = () => new Promise<null>(resolve => { answer = resolve })
+  const staging = createStaging({attachments: {refusal, location: {look: async () => 'known'}} as never, drafts: createDevice().reopen()})
+  void staging.add('!a', [file('one')])
+  await vi.waitFor(() => expect(staging.of('!a').items).toMatchObject([{place: 'known', isChecked: false}]))
+  await new Promise(resolve => setTimeout(resolve))
+  expect(staging.of('!a').items[0].isChecked).toBe(false)
+  answer(null)
+  await vi.waitFor(() => expect(staging.of('!a').items[0].isChecked).toBe(true))
+})
+
+it('can still be cancelled while files are looked through, and then neither sends them nor goes on looking', async () => {
+  const {staging, looks, sent} = setUpSlow()
+  void staging.add('!a', [file('one'), file('two')])
+  staging.setCaption('!a', 'look')
+  const sending = staging.send('!a')
+  expect(staging.of('!a')).toMatchObject({sending: true, checking: true})
+  staging.clear('!a')
+  expect(looks.map(({signal}) => signal.aborted)).toEqual([true, true])
+  expect(staging.of('!a')).toMatchObject({items: [], caption: 'look', sending: false, checking: false})
+  // What's picked next is on its own.
+  void staging.add('!a', [file('three')])
+  const next = staging.send('!a')
+  await sending
+  expect(staging.of('!a')).toMatchObject({sending: true, checking: true, error: ''})
+  looks[2].found()
+  await next
+  expect(sent()).toEqual([['three', 'look']])
+  expect(staging.of('!a')).toMatchObject({items: [], sending: false, checking: false})
+})
+
+it('doesn’t ask about a file that was taken out at the last moment', async () => {
+  const asked: ((keeps: boolean) => void)[] = []
+  const send = vi.fn(async () => {})
+  const isKept = () => new Promise<boolean>(resolve => { asked.push(resolve) })
+  const staging = createStaging({attachments: {refusal: async () => null, location: {look: async ({name}: File) => (name === 'unclear' ? 'unclear' : 'none'), isKept}, send} as never, drafts: createDevice().reopen()})
+  void staging.add('!a', [file('one'), file('unclear')])
+  const sending = staging.send('!a')
+  await vi.waitFor(() => expect(asked.length).toBe(1))
+  asked[0](false)
+  await vi.waitFor(() => expect(asked.length).toBe(2))
+  staging.remove('!a', staging.of('!a').items[1].id)
+  asked[1](false)
+  await sending
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(staging.of('!a')).toMatchObject({items: [], error: ''})
+})
+
+it('sends the others when one is taken out while they’re looked through, with the caption', async () => {
+  const {staging, looks, sent} = setUpSlow()
+  void staging.add('!a', [file('one'), file('two')])
+  staging.setCaption('!a', 'look')
+  const sending = staging.send('!a')
+  staging.remove('!a', staging.of('!a').items[1].id)
+  looks[0].found()
+  await sending
+  expect(sent()).toEqual([['one', 'look']])
+})
+
+it('can’t be cancelled any more once files go out', async () => {
+  let letGo = () => {}
+  const {staging} = setUp(() => new Promise<void>(resolve => (letGo = resolve)))
+  void staging.add('!a', [file('one')])
+  const sending = staging.send('!a')
+  await vi.waitFor(() => expect(staging.of('!a')).toMatchObject({sending: true, checking: false}))
+  letGo()
+  await sending
+})
+
+it('doesn’t wait for the look in a room that keeps places', async () => {
+  const {staging, room, sent} = setUpSlow()
+  room.keeps = true
+  void staging.add('!a', [file('one')])
+  await staging.send('!a')
+  expect(sent()).toEqual([['one', '']])
 })
 
 it('sends once, however often it’s asked', async () => {

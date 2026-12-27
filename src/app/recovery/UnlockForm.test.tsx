@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {Account, type Turn} from '@/engine/account.testing'
 import type {Engine} from '@/engine/engine'
 import {RecoveryBanner} from '../RecoveryBanner'
@@ -87,4 +87,53 @@ it('asks about a backup that another app turned off, though it opens for a momen
   await say(false)
   await press('Turn it on')
   await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
+})
+
+describe('during a tap', () => {
+  const finger = (type: string) => act(async () => void window.dispatchEvent(new Event(type)))
+  /** However slow this computer is, the tap lasts until it's ended. */
+  const touch = async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    await finger('pointerdown')
+  }
+  const isDone = () => vi.waitFor(async () => {
+    await act(async () => {})
+    expect(mayInterrupt()).toBe(true)
+  }, {interval: 1})
+  afterEach(async () => {
+    await finger('pointercancel')
+    vi.useRealTimers()
+  })
+
+  it('stays, or the list below would move under the finger', async () => {
+    const last = Promise.withResolvers<void>()
+    const {say} = await unlocked({says: 'Unlocking…', change: () => {}, turn: async call => {
+      if (call === 'see backup answered') await last.promise
+    }})
+    await say(true)
+    await touch()
+    last.resolve()
+    await isDone()
+    expect(page.querySelector('form')).not.toBeNull()
+    await finger('pointercancel')
+    expect(page.textContent).toBe('')
+  })
+
+  it('keeps what it has to ask, though the backup was open for a moment during the press', async () => {
+    let isBroken = true
+    const last = Promise.withResolvers<void>()
+    const {say} = await unlocked({says: 'no connection', change: account => { account.isBackupOff = true }, turn: async call => {
+      if (isBroken) throw new Error('no connection')
+      if (call === 'see backup answered') await last.promise
+    }})
+    isBroken = false
+    await touch()
+    await say(true)
+    await press('Unlock')
+    await finger('pointercancel')
+    await say(false)
+    last.resolve()
+    vi.useRealTimers()
+    await shows('turned off the backup')
+  })
 })

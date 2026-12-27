@@ -49,6 +49,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await rowIn(thread, 'where shall we eat?').waitFor()
   assert.deepEqual((await thread.locator('.message .text').allInnerTexts()).map(text => text.trim()), ['where shall we eat?', 'somewhere with noodles', 'or dumplings'])
   assert.equal(await thread.locator('.quote, .thread-replies').count(), 0, 'inside, all that goes without saying')
+  assert.equal((await thread.getByRole('heading').innerText()).replace('\n', ' in '), 'Thread in Secret plans', 'it covers the room, so it says which one it is')
   await shot('thread')
   step('a thread opens by itself, with what it’s about on top')
 
