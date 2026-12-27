@@ -6,6 +6,7 @@ import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
+import {Answering, SentBy} from './Answering'
 import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
@@ -77,6 +78,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
+      {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : <Code source={source} />}
       {hasNewer ? (
@@ -185,6 +187,7 @@ const Active = ({roomId}: {roomId: string}) => {
 }
 
 export const extensionsFeature = [
+  messageExtrasFacet.of({fixed: true, id: 'sent-by-extension', place: 'bottom', Component: SentBy}),
   roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
   messageExtrasFacet.of({fixed: true, id: 'extension-in-message', place: 'bottom', Component: InMessage}),
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need

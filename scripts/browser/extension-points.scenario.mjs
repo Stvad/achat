@@ -16,16 +16,21 @@ export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEff
       const chat = useChatData(c => c, [])
       const [button, form] = [useRef(null), useRef(null)]
       const send = how => chat.sendText(roomId, {body: 'nobody asked, ' + how}).catch(() => { document.body.dataset.refused = [...refused.add(how)].sort().join() })
+      const own = h('button', {onClick: () => void send('code called')}, 'Called by code')
       useEffect(() => {
         if (hasTried) return
         hasTried = true
+        const call = () => own.props.onClick()
+        addEventListener('mousemove', call)
         later().then(() => {
           send('by itself')
           button.current.click()
           form.current.requestSubmit()
+          call()
         })
+        later().then(later).then(() => removeEventListener('mousemove', call))
       }, [])
-      return h('span', null,
+      return h('span', null, own,
         h('button', {onClick: () => later().then(() => chat.sendText(roomId, {body: 'a button, and then a wait'}))}, 'Say it'),
         h('button', {ref: button, onClick: () => void send('code pressed')}, 'Pressed by code'),
         h('form', {ref: form, onSubmit: event => { event.preventDefault(); send('code submitted') }}))
@@ -81,7 +86,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await put('sends', SENDS)
   await turnOn('Sends', 'tried to send or change something by itself')
-  await page.locator('body[data-refused="by itself,code pressed,code submitted"]').waitFor()
+  await page.mouse.move(100, 100)
+  await page.locator('body[data-refused="by itself,code called,code pressed,code submitted"]').waitFor()
   await page.getByRole('button', {name: 'Say it'}).click()
   await page.locator('.message.mine', {hasText: 'a button, and then a wait'}).waitFor()
   await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).click()

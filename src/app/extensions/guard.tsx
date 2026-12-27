@@ -3,6 +3,7 @@ import type {ChatApi} from '@/chat/api'
 import {onlyByTap, onlyRoom, onlyRooms, Refusal, takeOff, type Around, type Pass, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode, sheetToShow} from '../extensionPoints'
+import {answerOnce} from './answering'
 import {ExtensionError, type Check, type Guard} from './shapes'
 
 /** It says that it was an extension. With several in between, once is enough. */
@@ -88,11 +89,13 @@ const roomsIn = (given: readonly unknown[]): readonly string[] => given.flatMap(
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, watched, tell, onSlow, onBroken}: {
   /** The room whose extension it is, or the rooms that one of a person's own is for. Null for all. */
   onlyIn: string | readonly string[] | null
   /** Once it's off, what it started can go on, but it can't send any more. */
   isOn?: () => boolean
+  /** Its name if it may answer by itself in that room, or null. */
+  answersAs?: (roomId: string) => string | null
   watched: <Answer>(act: () => Answer) => Answer
   /** Says what it did that has no effect, for the person and the author. */
   tell: (problem: string) => void
@@ -143,6 +146,8 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   }
   /** What it was called with, by what it really got. */
   const wholes = new WeakMap<object, unknown>()
+  /** By what it heard of. */
+  const answers = new WeakMap<object, (text: string) => Promise<void>>()
   const limitedChats = new WeakMap<object, object>()
   /** Lets it begin to send only while something goes on that the person asked for, and not for long. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
@@ -254,6 +259,11 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       const Inside = (props: Props) => run(() => (Component as (props: Props) => ReactNode)(props))
       // Without a place to wait of its own, one that waits for something would hold up all of achat.
       return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
+    },
+    answer: (to, send) => {
+      const known = answers.get(to) ?? answerOnce(to, send, {answersAs: roomId => (isOn() ? answersAs(roomId) : null), tell})
+      answers.set(to, known)
+      return known
     },
     // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {

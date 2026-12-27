@@ -6,7 +6,7 @@ import {fewAtOnce, TookTooLong} from './fewAtOnce'
 import {loadBackTo} from './history'
 import {createKeptMarks, type KeptMark} from './keptMarks'
 import {isForNow} from './lockedReplies'
-import {isMessage, repliesTo} from './message'
+import {isByProgram, isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
@@ -72,14 +72,16 @@ export const firstUnread = (items: readonly TimelineItemView[], {eventId, at}: R
 }
 
 /** For each of your messages, who has read it but none of your later ones. Leaves out those who
- *  have written since, because that says it already. Only what `isShown` counts as a message. */
+ *  have written since, because that says it already. Only what `isShown` counts as a message. What's said in passing says nothing of
+ *  its sender, though the engine takes it for read by them. */
 export const seenBy = (items: readonly TimelineItemView[], isShown = isMessage): Map<string, string[]> => {
   const seen = new Map<string, string[]>()
   const [arrived, done] = [new Set<string>(), new Set<string>()]
   for (const item of items.toReversed()) {
-    item.read_by.forEach(reader => arrived.add(reader))
+    const isAside = isByProgram(item)
+    item.read_by.forEach(reader => { if (!isAside || reader !== item.sender) arrived.add(reader) })
     if (!isShown(item)) continue
-    if (!item.is_own) done.add(item.sender!)
+    if (!item.is_own) { if (!isAside) done.add(item.sender!) }
     else if (item.event_id) {
       const readers = [...arrived].filter(reader => reader !== item.sender && !done.has(reader))
       if (readers.length) seen.set(item.event_id, readers)

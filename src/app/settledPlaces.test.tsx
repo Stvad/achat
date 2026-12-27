@@ -1,11 +1,12 @@
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Comparison, Message} from '@/chat/api'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Comparing} from '@/features/devices/Comparing'
 import {Asked} from '@/features/devices/Asked'
+import {Answering} from '@/features/extensions/Answering'
 import {Attach} from '@/features/media/Attach'
 import {Upload} from '@/features/media/Picture'
 import {stagingOf} from '@/features/media/staging'
@@ -14,6 +15,8 @@ import {unsentFeature} from '@/features/unsent'
 import {AppProvider, useChatData} from './context'
 import {Conversation} from './Conversation'
 import {screensFacet} from './extensionPoints'
+import {createLayers} from './extensions/layers'
+import type {Extensions} from './extensions/running'
 import {Settled} from './settled'
 import {startTapping} from './settled.testing'
 
@@ -128,4 +131,36 @@ it('saying no to a device, and then the warning about it', async () => {
   await pass(500)
   await tap('Close')
   expect(page.textContent).toBe('')
+})
+
+describe('an extension that answers by itself', () => {
+  const allow = vi.fn()
+  let rooms: string[]
+  const showIt = async (only: string | null) => {
+    const answers = {rooms: () => rooms, isPossible: () => true, allow, stop: (_: string, roomId: string) => { rooms = rooms.filter(each => each !== roomId); changed() }}
+    const extensions = {subscribe: chatWith({}).subscribe, version: () => version, layers: createLayers(resolveFacetRuntimeSync([])), own: {answers, whole: () => []}} as unknown as Extensions
+    const chat = chatWith({people: {inRoom: async () => []}, roomSettings: {isOpenToAll: () => false}})
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])} extensions={extensions}><Answering id="x" name="Echo" only={only} /></AppProvider>))
+    await pass(1000)
+  }
+
+  it('is stopped in one conversation, not in the next one too', async () => {
+    rooms = ['!a', '!b']
+    await showIt(null)
+    await doubleTap('Stop this')
+    expect(rooms).toEqual(['!b'])
+    await pass(500)
+    await tap('Stop this')
+    expect(rooms).toEqual([])
+  })
+
+  it('isn’t allowed to by the same double tap that asks', async () => {
+    rooms = []
+    await showIt('!a')
+    await doubleTap('Let it answer by itself…', 'Allow')
+    expect(allow).not.toHaveBeenCalled()
+    await pass(500)
+    await tap('Allow')
+    expect(allow).toHaveBeenCalledOnce()
+  })
 })

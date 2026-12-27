@@ -22,10 +22,11 @@ const view = (id: string, {state = 'joined', closed, kind = 'text', said}: Fake)
 
 const start = async (first: Record<string, Fake>, more: Record<string, unknown> = {}) => {
   let rooms = first
-  const [send, react] = [vi.fn(async () => null), vi.fn(async () => null)]
+  const [send, react, sendRawEvent] = [vi.fn(async () => null), vi.fn(async () => null), vi.fn(async () => '$sent')]
   const {engine, emit} = fakeEngine({
     account: {data: async () => null, setReadReceipts: async () => null},
-    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null, events: async () => []},
+    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null, events: async () => [],
+      eventSource: async () => ({source: JSON.stringify({content: {msgtype: 'm.text', body: 'hi?'}}), encrypted: true, encryption: null, original: null})},
     room_state: {
       accountData: async () => null,
       eventsRaw: async ({room_id}: {room_id: string}) => (rooms[room_id].closed === undefined ? [] : [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', content: rooms[room_id].closed}]),
@@ -36,7 +37,7 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
     },
     rooms: {upgradeServers: async () => ['x.org', 'x.org', 'elsewhere.org']},
     members: {member: async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'})},
-    messages: {send, react}, ...more,
+    messages: {send, react, sendRawEvent}, ...more,
   } as never)
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   const now = (next: Record<string, Fake>) => {
@@ -44,7 +45,7 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
     emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: Object.entries(rooms).filter(([, {state}]) => state !== 'left').map(([id, room]) => view(id, room))}]})
   }
   await vi.waitFor(() => { now(first); expect(chat.rooms().length).toBeGreaterThan(0) })
-  return {chat, now, send, react}
+  return {chat, now, send, react, sendRawEvent}
 }
 const goesOnIn = (id: unknown) => ({body: 'This room has been replaced', replacement_room: id})
 const after = (id: string) => ({room_id: id, event_id: '$last'})
@@ -133,10 +134,12 @@ it('doesn’t lead to a space, where nobody could write', async () => {
 })
 
 it('sends nothing into a closed room, also as an admin, whom the server would let', async () => {
-  const {chat, send, react} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
+  const {chat, send, react, sendRawEvent} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
   await expect(chat.sendText(OLD, {body: 'hi'})).rejects.toThrow('This chat is closed')
   await expect(chat.reactions.toggle({roomId: OLD, eventId: '$1'} as Message, '👍')).rejects.toThrow('This chat is closed')
-  expect([send, react].flatMap(({mock}) => mock.calls)).toEqual([])
+  const answered = {roomId: OLD, eventId: '$1', senderId: '@bea:x.org', text: 'hi?', mention: false, trustIssue: null}
+  await expect(chat.answers.send(answered, 'later', 'Away', () => {}), 'nor by an extension').rejects.toThrow('This chat is closed')
+  expect([send, react, sendRawEvent].flatMap(({mock}) => mock.calls)).toEqual([])
   await chat.sendText('!other:x.org', {body: 'hi'})
   expect(send).toHaveBeenCalledTimes(1)
   chat.dispose()
@@ -206,7 +209,7 @@ describe('what this person wrote that got there only once the room was closed', 
   const stored = ({event_id, sender, timestamp}: ReturnType<typeof item>): object => ({event_id, sender, origin_server_ts: timestamp, content: {msgtype: 'm.text'}})
   const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored), closer = '@bea:x'} = {}) => {
     const setAccountData = vi.fn(async () => null)
-    const [read, accountData] = [vi.fn<(params: {event_type: string}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
+    const [read, accountData] = [vi.fn<(params: {event_type: string; limit: number}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
     const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said}}, {
       timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: read},
       room_state: {
@@ -299,8 +302,9 @@ describe('what this person wrote that got there only once the room was closed', 
 
   it('asks nothing of a room that has been quiet for a week, but tells of what came yesterday into one that was closed long ago', async () => {
     const longAgo = Date.now() - 30 * 24 * HOUR
-    const quiet = await open([], {closed: longAgo, said: longAgo + 1})
-    expect(quiet.read.mock.calls.filter(([{event_type}]) => event_type === 'm.room.message')).toEqual([])
+    const quiet = await open([], {closed: longAgo, said: longAgo + 1, events: [stored(mine('late', longAgo + 1))]})
+    // The list of conversations looks at the last one of each room, and at no more if that's what the engine says.
+    expect(quiet.read.mock.calls.filter(([{event_type, limit}]) => event_type === 'm.room.message' && limit !== 1)).toEqual([])
     expect(quiet.accountData).not.toHaveBeenCalled()
     const {chat, late, isTold} = await open([mine('late', closedAt)], {closed: longAgo, said: closedAt})
     expect([late(), isTold()]).toEqual([['late'], true])

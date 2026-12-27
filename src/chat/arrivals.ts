@@ -1,18 +1,42 @@
-import type {ChatApi} from './api'
+import type {ChatApi, TrustIssue} from './api'
 import type {ChatCore} from './core'
+import {inTime} from './people'
+import {trustIssueIn, UNCHECKED} from './trust'
+
+/** The message is on this device already, so it normally takes no time. */
+const LOOK_MS = 3000
 
 /** The list of messages can't say which are new: older ones are loaded into it, and missed ones come late. The engine
  *  tells of those that this person would be notified about. */
-export const createArrivals = ({engine}: ChatCore): ChatApi['arrivals'] => ({
-  watch: listener => engine.onEvent(event => {
-    if (event.type !== 'notification') return
-    const {room_id: roomId, event_id: eventId, sender, body, mention} = event.notification
-    if (eventId === null) return // an invitation
-    try {
-      // All get the same one, so nobody may change it, or an extension could tell the next one something else.
-      listener(Object.freeze({roomId, eventId, senderId: sender, text: body, mention}))
-    } catch (error) {
-      console.warn('Something couldn’t take in a new message', error) // the engine has more to tell
-    }
-  }),
-})
+export const createArrivals = (core: ChatCore): ChatApi['arrivals'] => {
+  const {engine} = core
+  const look = (roomId: string, eventId: string): Promise<TrustIssue | null> => inTime(
+    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}).then(found => trustIssueIn(core, roomId, found)), UNCHECKED, LOOK_MS)
+  return {
+    watch: (listener, isHeard = () => true) => {
+      let isOver = false
+      /** Keeps them in the order they came. */
+      let last = Promise.resolve()
+      const stop = engine.onEvent(event => {
+        if (event.type !== 'notification') return
+        const {room_id: roomId, event_id: eventId, sender, body, mention} = event.notification
+        if (eventId === null || !isHeard(roomId)) return // null is an invitation
+        const looked = look(roomId, eventId)
+        last = last.then(async () => {
+          const issue = await looked
+          if (isOver) return
+          try {
+            // Everyone gets the same one, and where an answer goes mustn't change.
+            listener(Object.freeze({roomId, eventId, senderId: sender, text: body, mention, trustIssue: issue && Object.freeze({...issue})}))
+          } catch (error) {
+            console.warn('Something couldn’t take in a new message', error) // there are more to tell of
+          }
+        })
+      })
+      return () => {
+        isOver = true
+        stop()
+      }
+    },
+  }
+}

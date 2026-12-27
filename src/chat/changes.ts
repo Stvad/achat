@@ -1,5 +1,5 @@
 import type {ChatApi, Message, OutgoingText} from './api'
-import {eventIdOf, isClosed, type ChatCore} from './core'
+import {contentOf, eventIdOf, fields, isClosed, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
@@ -13,11 +13,8 @@ const SENT_WITHIN_MS = 30_000
 export const createChanges = (core: ChatCore, {begin, mayWrite, mayDeleteOthers}: Pick<NewestEdits, 'begin'> & Pick<ChatApi['identities'], 'mayWrite'> & {mayDeleteOthers(roomId: string): boolean}): ChatApi['changes'] => {
   const {engine, item} = core
   const {messages, timeline} = engine.rpc
-  const toldEveryone = async (message: Message): Promise<boolean> => {
-    const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
-    const {content} = JSON.parse(source) as {content?: {'m.mentions'?: {room?: unknown} | null} | null}
-    return content?.['m.mentions']?.room === true
-  }
+  const toldEveryone = async (message: Message): Promise<boolean> =>
+    fields((await contentOf(engine, message.roomId, eventIdOf(message)))['m.mentions']).room === true
   /** What each message was last changed to here, once that's sent. An edit can have to look something up first,
    *  so without waiting for it a later one could be sent before it, and the older text would stay. */
   const last = new Map<string, Promise<string | null>>()

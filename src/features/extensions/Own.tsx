@@ -9,6 +9,7 @@ import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from 
 import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
+import {Answering} from './Answering'
 import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import {Offer} from './Offer'
 import {Send} from './Send'
@@ -108,6 +109,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
       {!isOn && hasRun && <StillRuns />}
       <Whose from={from} isAdded />
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
+      <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
@@ -287,7 +289,7 @@ const OnInRooms = () => {
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="in-rooms">{on.map(one => (
         <li key={`${one.roomId} ${one.id}`} className="where">
-          <a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>
+          <span><a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>{own.answers.rooms(own.ofRooms.idOf(one.roomId, one)).length > 0 && <small className="quiet"> Answers by itself</small>}</span>
           <button className="chip" aria-label={`Turn off the extension of ${nameOf(one.roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(one.roomId, {...one, addedBy: ''}))}>Turn off</button>
         </li>
       ))}</ul>
