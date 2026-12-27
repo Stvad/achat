@@ -339,7 +339,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Null when there's nothing to agree to. */
     asking,
     isPutOff: () => copy.notNow === account()?.id,
-    putOff: () => set({notNow: account()?.id ?? null}),
+    putOff: ({id}: OwnExtensionList) => set({notNow: id}),
     /** The code of one that's asked about. */
     codeAsked: async (extension: OwnExtension) => (extension.carried ? loadCarried(chat!, extension) : chat!.ownExtensions.load(extension)),
     /** `shown` is what the person was shown, and `seen` the ids of those whose code was there. */
@@ -358,9 +358,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const at = crypto.randomUUID()
       await withCopy(source, (hash, address) => decide(id, now => ({name, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address}))
     },
-    /** `shown` is the hash of the code that the person was shown, for one that's `new` here. */
-    turnOn: (id: string, shown?: string) => decide(id, now => {
-      if (now.unseen && now.hash !== shown) throw new Error('This has changed meanwhile. Look at it again.')
+    /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
+     *  the person was shown, for one that's `new` here. */
+    turnOn: ({id, hash, rooms}: Pick<OwnExtension, 'id' | 'hash' | 'rooms'>, read?: string) => decide(id, now => {
+      if (now.hash !== hash || JSON.stringify(now.rooms) !== JSON.stringify(rooms) || (now.unseen && hash !== read)) throw new Error('This has changed meanwhile. Look at it again.')
       return {stuck: false, unseen: false, ...on(now)}
     }),
     turnOff: (id: string) => decide(id, off),

@@ -1,7 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {menuOf, useAction, useActions, usePlaceIn} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept, useStill} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
@@ -201,10 +201,11 @@ const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => vo
 }
 
 const About = ({roomId}: {roomId: string}) => {
-  const room = useChatData(c => c.room(roomId), [roomId])
-  const before = useChatData(c => c.replaced.before(roomId), [roomId])
+  // Below all of this is what leaves the room.
+  const room = useStill(useChatData(c => c.room(roomId), [roomId]))
+  const before = useStill(useChatData(c => c.replaced.before(roomId), [roomId]))
   const panels = useFacet(panelsFacet)
-  const {known, error} = useRoomPeople(roomId)
+  const {known, error} = useStill(useRoomPeople(roomId))
   const [problem, setProblem] = useState('')
   const {editing, edit} = useEditing(roomId)
   if (!room) return null

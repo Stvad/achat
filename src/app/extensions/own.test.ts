@@ -24,6 +24,8 @@ const agree = async ({own}: Awaited<ReturnType<ReturnType<typeof account.createD
   await own.accept(asked, new Set(asked.items.map(({id}) => id)))
   await settle()
 }
+/** As the page about extensions has it on the screen. */
+const shownIn = ({own}: Pick<Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>, 'own'>, id = 'one') => own.list().find(each => each.id === id)!
 /** Two devices that share a list with one extension, `one`. */
 const sharing = async () => {
   const [phone, tablet] = [account.createDevice(), account.createDevice()]
@@ -107,7 +109,7 @@ it('doesn’t tell other devices to run what the person hasn’t decided about',
   const second = await tablet.open()
   expect(second.own.list().map(({id}) => id)).toEqual(['one'])
   const third = await phone.open()
-  third.own.turnOn('zero', unknown.hash)
+  third.own.turnOn(shownIn(third, 'zero'), unknown.hash)
   await settle()
   expect((await tablet.open()).own.list().map(({id}) => id).sort()).toEqual(['one', 'zero'])
 })
@@ -175,10 +177,41 @@ it('leaves off one whose code couldn’t be shown, until it has been', async () 
   own.setRooms('one', null) // anything that makes it look again
   await settle()
   expect([runs(), own.state('one').kind]).toEqual([[], 'new'])
-  expect(() => own.turnOn('one', 'something else')).toThrow('changed meanwhile')
-  own.turnOn('one', await hashOf(source))
+  expect(() => own.turnOn(shownIn({own}), 'something else')).toThrow('changed meanwhile')
+  own.turnOn(shownIn({own}), await hashOf(source))
   await settle()
   expect(runs()).toEqual(['code'])
+})
+
+it.each<[string, (own: Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>['own']) => unknown]>([
+  ['new code', own => own.put(put('better'), 'one')], ['another place', own => own.setRooms('one', [ROOM])], ['an end to it', own => own.remove('one')],
+])('turns on only what was on the screen, though another device brought %s under the finger', async (_, change) => {
+  const {phone, tablet} = await sharing()
+  const before = await phone.open()
+  before.own.turnOff('one')
+  await settle()
+  const shown = shownIn(before)
+  const there = await tablet.open()
+  await settle()
+  await change(there.own)
+  there.own.turnOff('one')
+  await settle()
+  const here = await phone.open()
+  await settle()
+  expect(() => here.own.turnOn(shown, shown.hash)).toThrow('changed meanwhile')
+  expect([here.runs(), here.runs(ROOM)]).toEqual([[], []])
+})
+
+it('puts off only the list that was on the screen', async () => {
+  const {own} = await (async () => {
+    await (await account.createDevice().open()).own.put(put('code'), 'one')
+    await settle()
+    return account.createDevice().open()
+  })()
+  own.putOff({...own.asking()!, id: 'the one before'})
+  expect(own.isPutOff()).toBe(false)
+  own.putOff(own.asking()!)
+  expect(own.isPutOff()).toBe(true)
 })
 
 it('follows what another device decides, and leaves nothing of the old code', async () => {
@@ -285,7 +318,7 @@ it('leaves off one that achat got stuck with, on that device, until the person t
   await settle()
   const {own, runs} = await device.open({stuckIn: 'own one'})
   expect([runs(), own.state('one').kind, isOn(account.server.lists.at(-1)!.items[0])]).toEqual([['fine'], 'stuck', true])
-  own.turnOn('one')
+  own.turnOn(shownIn({own}))
   await settle()
   expect(runs()).toEqual(['code', 'fine'])
 })
@@ -545,7 +578,7 @@ it('keeps one off that was removed while it was off, however late it was turned 
   await settle()
   const off = account.server.lists.at(-1)
   const there = await tablet.open()
-  there.own.turnOn('one')
+  there.own.turnOn(shownIn(there))
   there.own.setRooms('one', [ROOM])
   there.own.setRooms('one', null)
   await settle()
@@ -573,7 +606,7 @@ it('runs nothing that nobody looked at here, whatever older lists the server sho
   const second = lists.at(-1)
   page.own.remove('two')
   page.own.turnOff('one')
-  page.own.turnOn('one')
+  page.own.turnOn(shownIn(page))
   await settle()
   const newest = lists.at(-1)!
   // As if this device had only ever heard of the newest without it.
