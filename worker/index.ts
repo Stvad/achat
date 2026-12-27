@@ -14,7 +14,7 @@ interface Context {
   waitUntil(work: Promise<unknown>): void
 }
 
-/** Where the page for merging is for the Worker that passes on to us what its own address is asked (merge/host.ts). */
+/** Below this is what the page for merging asks. The Worker at that page's address passes it on (merge/host.ts). */
 const MERGE = '/merge/'
 /** Code that runs in achat, such as an extension, can open any address of achat's and act in it. So none may ask for a
  *  passkey (docs/decisions/0015-merging-with-a-passkey.md), as in public/_headers for the files. */

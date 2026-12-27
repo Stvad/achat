@@ -26,12 +26,12 @@ At first it was at achat's address, below `/merge/`, because the owner wanted th
 - **What's there is a second Worker** of a few lines (`merge/host.ts`). It has no key and no database, and passes everything on to achat's Worker over a connection inside Cloudflare. The page, its rules and all keys are still there (`merge/serve.ts`, `merge/door.ts`).
 - **It asks only for what's below `/merge/`,** and achat's Worker answers that only for the page's own address. So none of achat's files is at that address, and the page isn't at achat's.
 - **The browser keeps the passkey from everything else.** From achat's page, from an empty window, from one with a page that it put together, and from frames, asking for it fails, and so does calling the page's server. `scripts/merge-test.mjs` tries that in Chromium.
-- **achat's own address allows no passkeys at all**: neither its files (`public/_headers`), nor any other answer (`withHeaders` in `worker/index.ts`), nor what the service worker hands out. Nothing there needs one.
+- **Nothing that achat's own address answers may ask for a passkey**: neither its files (`public/_headers`), nor any other answer (`withHeaders` in `worker/index.ts`), nor what the service worker hands out. An empty window can still ask, but only for one that's worthless here.
 - **Passkeys are bound to the whole name.** Both addresses end in `vlad-ccc.workers.dev`, and a browser lets either ask for a passkey of that ending. One like that opens nothing here: `merge/passkey.ts` takes only those of the page's own name. A site can also publish a list of others that may use its passkeys (`/.well-known/webauthn`). There's none.
 - **A link in one of Claude's messages opens the page on top of achat**, and closing it leads back to where the owner was.
 - **It isn't put live by itself.** `merge/host.ts` hardly ever changes, and only the owner's Mac deploys it ([how](../asking-claude.md#merging-with-a-fingerprint)). The page itself goes live with achat.
 
-What code in achat can still do is show a page that looks like this one, or open the real one. A fingerprint given to a copy signs nothing that counts here, and the real one shows the real change. **A question for the fingerprint is still only right on that page**, and the page says so.
+What code in achat can still do is show a page that looks like this one, or open the real one. A fingerprint given to a copy signs nothing that counts here, and the real one shows the real change, and when its code last changed. It also says so if there's something new since it was last open on that device, but opening it is enough to use that up. **A question for the fingerprint is still only right on that page**, and the page says so.
 
 ## What it may merge
 

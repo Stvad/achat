@@ -215,8 +215,10 @@ const run = async () => {
   assert.equal(phone.tab.url(), `${achat}/`)
   await phone.tab.goto(`${page}7`)
   await phone.tab.getByRole('link', {name: 'Devices that may merge'}).click()
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = 'something to read' })
   await phone.press('Back to achat')
   await phone.reads('It can’t close itself here')
+  await phone.reads('something to read')
   step('it opens beside achat, and “Back to achat” closes it, or says that it can’t')
 
   // Code in achat's page, such as an extension of a room, has no way to this page's passkey, wherever it asks from.

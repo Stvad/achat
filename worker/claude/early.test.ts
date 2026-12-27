@@ -1,4 +1,5 @@
 // @vitest-environment node
+import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {ADMIN, createWorld, FRIEND, MERGED, OWNER, PAGE, PNG, type World} from './world.testing'
 
@@ -745,8 +746,13 @@ it('goes by no approval that was given on another message', async () => {
 describe('a message from a version that asked for a ✅, or for the fingerprint at another address, is said anew', () => {
   /** As that version noted it. */
   const from = (outcome: string) => {
-    const {sha, changes, words} = (world.rows('SELECT found FROM claude_proposals') as {found: string}[]).map(({found}) => JSON.parse(found).approve)[0]
-    world.rows(`UPDATE claude_proposals SET reported = '${[sha, changes, words, outcome].join('-')}' RETURNING *`)
+    const [{reported}] = world.rows('SELECT reported FROM claude_proposals') as {reported: string}[]
+    world.rows(`UPDATE claude_proposals SET reported = '${reported.replace(/page-\w+$/, outcome)}' RETURNING *`)
+  }
+  /** What the new version's migration does to that one's tables. */
+  const move = async () => {
+    const sql = readFileSync('worker/migrations/0013_merge_page.sql', 'utf8').replaceAll(/^--.*$/gm, '').replace('unixepoch() * 1000', String(Date.now()))
+    for (const statement of sql.split(';').filter(one => one.trim())) await world.env.DB.prepare(statement).run()
   }
 
   it.each(['passed', 'look', 'passkey-passed'])('when the checks had passed (%s)', async outcome => {
@@ -768,15 +774,24 @@ describe('a message from a version that asked for a ✅, or for the fingerprint 
     expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
   })
 
-  it('without the approval, if the device that gave it is no longer in', async () => {
+  it('by itself, within a quarter of an hour of the move', async () => {
+    await offered()
+    from('passkey-running')
+    await move()
+    const edits = world.said.length
+    for (let minute = 0; minute < 15; minute++) await world.nextMinute()
+    expect(world.said.slice(edits)).toHaveLength(1)
+  })
+
+  it.each(['running', 'success'])('in a new message to the owner, if they had approved it with a passkey of the other address (%s)', async checks => {
     const id = await approved()
     from('passkey-approved')
-    world.rows('DELETE FROM merge_passkeys RETURNING *')
-    const edits = world.said.length
-    await look()
-    expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
-    await world.finishChecks('success')
-    expect(world.merges).toEqual([])
+    await move()
+    const said = await since(() => (checks === 'running' ? look() : world.finishChecks('success')))
+    expect(world.shown(id)).toContain('This no longer counts, because the page for merging is at another address now')
+    expect(said.map(({content}) => content['m.mentions'])).toEqual([{user_ids: [OWNER]}])
+    expect(said[0].body).toContain(`${PAGE}12`)
+    expect([world.merges, kept()]).toEqual([[], []])
   })
 })
 

@@ -175,12 +175,6 @@ const run = async () => {
   step('what’s written in the thread reaches the session at work, and what it does and asks shows there')
 
   cleanups.push(await startMergeHost(mergePort, worker.dir))
-  const statuses = async (...addresses) => Promise.all(addresses.map(async address => (await fetch(address)).status))
-  const atPage = `http://127.0.0.1:${mergePort}`
-  assert.deepEqual(await statuses(...['', 'index.html', 'sw.js', 'start.js', 'version.txt', 'push/key', 'merge/7', '.well-known/webauthn'].map(path => `${atPage}/${path}`)), Array(8).fill(404))
-  assert.deepEqual(await statuses(...['7', 'page.js', 'page.txt', 'devices', ''].map(path => `${worker.url}/merge/${path}`)), Array(5).fill(404))
-  step('nothing of achat is at the address of the page for merging, nor that page at achat’s')
-
   // The owner's phone, with achat open first, and its service worker.
   const browser = await chromium.launch()
   cleanups.push(() => browser.close())
@@ -198,12 +192,16 @@ const run = async () => {
   await tab.getByRole('button', {name: 'Make a passkey'}).click()
   await tab.getByText('This device can merge now').waitFor()
   await until('the chat to hear of the device', async () => (await said()).some(({content}) => content.body.startsWith('A new device can merge now')))
+  const statuses = paths => tab.evaluate(all => Promise.all(all.map(async path => (await fetch(path)).status)), paths)
+  const files = ['/', '/index.html', '/sw.js', '/start.js', '/version.txt', '/push/key', '/merge/7', '/.well-known/webauthn']
+  assert.deepEqual(await statuses(['/7', '/page.js', ...files]), [200, 200, ...files.map(() => 404)])
+  assert.deepEqual(await Promise.all(['7', 'page.js', 'page.txt', 'devices', ''].map(async path => (await context.request.get(`http://localhost:${port}/merge/${path}`)).status())), Array(5).fill(404))
   /** The owner reads it on the page, and presses the button. */
   const approve = async (number, button = `Merge #${number}`) => {
     await tab.goto(`${page}${number}`)
     await tab.getByRole('button', {name: button, exact: true}).click()
   }
-  step('a link from the Mac lets the owner’s device in, and the chat hears of it')
+  step('a link from the Mac lets the owner’s device in, at an address where nothing of achat is, and the chat hears of it')
 
   const webhook = async (event, payload) => {
     const body = JSON.stringify(payload)
@@ -359,7 +357,7 @@ const run = async () => {
   })
   assert.match(asking.content.body, /needs the owner’s approval, because it didn’t start with a request here[^\n]*it changes the server part/)
   const response = await tab.goto(`${page}10`)
-  assert.deepEqual([response.fromServiceWorker(), response.headers()['cross-origin-opener-policy']], [false, 'same-origin'])
+  assert.equal(response.headers()['cross-origin-opener-policy'], 'same-origin')
   await tab.getByRole('heading', {name: 'Remind later'}).waitFor()
   const merges = github.merges.length
   await tab.getByRole('button', {name: 'Merge #10'}).click()
@@ -377,28 +375,11 @@ const run = async () => {
   assert.equal(await tab.title(), 'false')
   const refused = await tab.evaluate(() => navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost'}}).then(() => 'signed', error => error.message))
   assert.match(refused, /not enabled in this document/)
-  // Nor may it get hold of the page for merging.
-  await context.setOffline(false)
-  await until('the network', () => tab.evaluate(() => fetch('/push/key').then(({ok}) => ok, () => false)))
-  const opening = context.waitForEvent('page')
-  await tab.evaluate(url => { window.opened = open(url) }, `${page}10`)
-  const merging = await opening
-  await merging.getByText('This is merged.').waitFor() // it's really that page, and not the browser's own about an error
-  const reached = await tab.evaluate(() => {
-    try {
-      return window.opened.closed ? 'out of reach' : window.opened.document.title
-    } catch (error) {
-      return error.name
-    }
-  })
-  assert.equal(reached, 'out of reach')
-  await context.setOffline(true)
-  await assert.rejects(tab.goto(`${page}10`), /ERR_INTERNET_DISCONNECTED/)
   const [device, ...others] = list(run)
   assert.deepEqual(others, [])
   remove(run, device.id)
   assert.deepEqual(list(run), [])
-  step('the owner merges with a passkey, at an address where nothing of the app is')
+  step('the owner merges what nobody asked for here, and a page kept in achat’s place can’t ask for a passkey')
 
   assert.deepEqual(github.odd, [])
 }

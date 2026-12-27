@@ -14,7 +14,7 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
- *  with others, a page of theirs could ask for a passkey, which achat never does
+ *  with others, a page of theirs could ask for the owner's fingerprint, and achat allows no passkeys
  *  (docs/decisions/0015-merging-with-a-passkey.md). So all but one are ours. What that one allows, extensions can do anyway. */
 const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',

@@ -59,7 +59,8 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
-  // Also when the page is opened again, from the chat or after reading on GitHub.
+  // Also when the page is opened again, from the chat or after reading on GitHub. Code in achat can open it too, and so
+  // use this up. That's why the page also says how old the change is.
   const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(localStorage.getItem(`read-${number}`))]
   /** All that there is to read. How far its checks are isn't. */
   const readable = ({state, change}) => JSON.stringify([state, change && {...change, isRunning: null, isApproved: null}])
@@ -71,7 +72,6 @@ const showPull = async number => {
     if (!seen && isNews(view.change?.version)) say(CHANGED)
     seen = {view, challenge}
     if (view.change) localStorage.setItem(note, view.change.version)
-    else if (view.state !== 'open') localStorage.removeItem(note)
     if (isNew) draw(view)
   }
   const merge = async () => {
@@ -168,9 +168,9 @@ const code = location.hash.slice(1)
 if (code) history.replaceState(null, '', location.pathname)
 document.querySelector('#devices').hidden = place === 'devices'
 // It was opened on top of achat, or beside it. A browser may refuse, such as when it has been to another page here.
-document.querySelector('#close').addEventListener('click', () => {
+document.querySelector('#close').addEventListener('click', ({target}) => {
   close()
-  setTimeout(say, 1000, 'It can’t close itself here. Please close it yourself: achat is where you left it.')
+  setTimeout(() => target.replaceWith('It can’t close itself here. Please close it yourself: achat is where you left it.'), 1000)
 })
 const open = /^\d+$/.test(place) ? () => showPull(Number(place)) : place === 'add' ? () => showAdd(code) : showDevices
 Promise.resolve().then(open).catch(error => say(error.message))

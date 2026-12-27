@@ -62,7 +62,7 @@ it.each([['text/javascript', 200, 1, []], ['text/plain', 404, 0, ['part-missing'
 })
 
 // An extension can put anything into the cache, and the browser goes by the headers that come from there. A
-// page without this one could ask for a passkey, which achat never does.
+// page without this one could ask for the owner's fingerprint, and achat allows no passkeys.
 it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}],
   ['those that a page for passkeys has', {'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'set-cookie': 'a=b'}]])('shows the kept page with none of the headers that could give it more, whatever it was kept with: %s', async (_, headers) => {
   const {fire, stored, server} = start()
