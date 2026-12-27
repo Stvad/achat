@@ -13,8 +13,10 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
   - somebody had to change something by hand
   - how messages or keys are stored on a device may have changed
   - the test that opens what the old engine has stored with the new one, the old one and the new one again failed, or doesn't exist yet
-  - a dependency comes from another place than before, or Sable took commits back
+  - a package is new, or comes from another place or another commit, or has another content under the same version
+  - something changed that runs while the engine is built (`build.rs`, `.cargo`), or Sable took commits back
   - the one who reads it finds something odd, or isn't sure
+- **It's read and tested in a cloud session, never on the owner's Mac.** Such a session has no key to `main` and none of the owner's logins, and is thrown away afterwards. On the Mac such an update is only merged, by its exact commit and without running it before: `pnpm merge <number> --yes <commit>`. Not with `pnpm deploy`, which runs all checks right there.
 - **Changes to the engine of our own** wait for the owner, as before. So does everything that changes this rule, the workflow or its scripts.
 
 ## Why
@@ -27,9 +29,10 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
 
 The engine reads every message and has the keys. Sable's repository is run by people whom we don't know, and it uses hundreds of packages by others.
 
-- **Harmful code there could reach our devices within a day.** What stands against it: a session reads the changes in the parts that we use, and is told of packages from a new place. It doesn't read what's in the packages, and well hidden code would get past it. Waiting longer would give others time to notice first. We give that up for getting fixes early.
+- **Harmful code there could reach our devices within a day.** What stands against it: a session reads the changes in the parts that we use, and is told which packages are new or changed. Hidden code in a package, a new one or a new version, may well not be noticed: nobody reads all of them. Waiting longer would give others time to notice first. We give that up for getting fixes early.
 - **A version that stores things differently can't be taken back.** Hence the reasons to ask. They go by files and numbers, so a change of a stored type somewhere else isn't noticed. The test with a stored login is what would find it.
-- **Building runs others' code.** So that job has no secret, no right to write and no cache, and the jobs that do have rights run nothing that it made. What it builds can still be anything: nobody can compare the bundle with the source except by building it again.
+- **Building runs others' code.** So that job has no secret, no right to write and no cache, and the jobs that do have rights run nothing that it made. What it builds can still be anything: nobody can compare the bundle with the source except by building it again. Two builds of one commit on two machines gave the same file, so that's possible.
+- **Some of the bundle also runs outside of the browser.** Our tests use its `protocol.ts` in Node, with the rights of whoever runs them, and after the merge every checkout fetches that engine, the Mac's too. So a bundle is taken only if it has exactly the eight files that it should, when it's offered and each time it's fetched. And it's offered only if its `protocol.ts` is, byte for byte, the one in Sable's source with our patches, where it can be read. The rest runs only in a browser. If Sable's own `protocol.ts` had harmful code in it, only the one who reads it would notice.
 
 ## What else was possible
 

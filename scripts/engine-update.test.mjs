@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
-import {cratesOf, findMoved, findStores, findVersions, movePatches, readPins, TYPES, TYPES_PATCH} from './engine-update.mjs'
+import {comparePackages, findRunning, findStores, findVersions, movePatches, readPackages, readPins, TYPES, TYPES_PATCH} from './engine-update.mjs'
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const [COMMIT, LIBRARY] = ['a'.repeat(40), 'b'.repeat(40)]
@@ -43,15 +43,44 @@ describe('what Sable uses', () => {
 })
 
 describe('what somebody has to know', () => {
-  const lock = (...packages) => packages.map(([name, source, version = '1.0.0']) => `[[package]]\nname = "${name}"\nversion = "${version}"\n${source ? `source = "${source}"\n` : ''}`).join('\n')
-  const [CRATES, GIT] = ['registry+https://github.com/rust-lang/crates.io-index', 'git+https://git.sable.moe/x?rev=1#1']
+  const [CRATES, GIT, SDK] = ['registry+https://github.com/rust-lang/crates.io-index', 'git+https://git.sable.moe/x?rev=1#1', 'https://git.sable.moe/sdk']
+  const lock = (...packages) => `version = 4\n\n${packages.map(({name, version = '1.0.0', source, checksum, needs = []}) => `[[package]]\nname = "${name}"\nversion = "${version}"\n${
+    source ? `source = "${source}"\n` : ''}${checksum ? `checksum = "${checksum}"\n` : ''}${needs.length ? `dependencies = [\n${needs.map(need => ` "${need}",\n`).join('')}]\n` : ''}`).join('\n')}`
+  const root = (...needs) => ({name: 'root', needs})
 
-  it('says which packages come from another place', () => {
-    const old = lock(['core'], ['serde', CRATES], ['sdk', GIT])
-    expect(findMoved(old, lock(['core'], ['serde', CRATES, '1.1.0'], ['new', CRATES], ['sdk', GIT.replaceAll('1', '2')]))).toEqual([])
-    expect(findMoved(old, lock(['core'], ['serde'], ['sdk', GIT.replace('sable.moe', 'example.org')], ['new', 'git+https://example.org/y#1'])).map(({name}) => name)).toEqual(['serde', 'sdk', 'new'])
-    // Two versions of one package, of which only one moved.
-    expect(findMoved(old, lock(['serde', GIT], ['serde', CRATES, '2.0.0']))).toEqual([{name: 'serde', source: 'git+https://git.sable.moe/x'}])
+  it('takes from a lock what the engine is made of, and nothing else', () => {
+    const packages = readPackages(lock(root('a', 'b 2.0.0'), {name: 'a', needs: ['root', 'c']}, {name: 'b'}, {name: 'b', version: '2.0.0', source: CRATES, checksum: 'x'}, {name: 'c'}, {name: 'other'}), ['root'])
+    expect(packages.map(({name, version}) => `${name} ${version}`)).toEqual(['root 1.0.0', 'a 1.0.0', 'c 1.0.0', 'b 2.0.0'])
+    expect(packages[3]).toMatchObject({source: CRATES, checksum: 'x'})
+    expect(() => readPackages(lock(root('gone')), ['root'])).toThrow('has no gone')
+  })
+
+  const serde = {name: 'serde', source: CRATES, checksum: 'x'}
+  it.each([
+    ['nothing', serde, serde, []],
+    ['a new one', undefined, serde, ['new']],
+    ['a new version', serde, {...serde, version: '1.1.0', checksum: 'y'}, ['version']],
+    ['the same version with another content', serde, {...serde, checksum: 'y'}, ['content']],
+    ['another place', serde, {...serde, source: GIT}, ['moved']],
+    ['a copy in Sable’s own repository', serde, {name: 'serde'}, ['moved']],
+    ['another commit', {name: 'x', source: GIT}, {name: 'x', source: GIT.replaceAll('1', '2')}, ['commit']],
+    ['a new one from a repository', undefined, {name: 'x', source: GIT}, ['new']],
+    // These two are compared themselves.
+    ['a crate of Sable’s own', undefined, {name: 'x'}, []],
+    ['another commit of the library', {name: 'x', source: `git+${SDK}?rev=1#1`}, {name: 'x', source: `git+${SDK}?rev=2#2`}, []],
+  ])('tells packages that changed: %s', (_, old, now, hows) => {
+    const read = each => (each ? readPackages(lock(root(each.name), each), [each.name]) : [])
+    expect(comparePackages(read(old), read(now), SDK).map(({how}) => how)).toEqual(hows)
+  })
+
+  it('tells which of two versions moved, and names both commits of one from a repository', () => {
+    const [two, moved] = [{name: 'serde', version: '2.0.0', source: CRATES}, {name: 'serde', version: '1.0.0', source: GIT}]
+    expect(comparePackages([{name: 'serde', version: '1.0.0', source: CRATES}, two], [moved, two], SDK)).toEqual([{name: 'serde', version: '1.0.0', place: 'git+https://git.sable.moe/x', how: 'moved'}])
+    expect(comparePackages([moved], [{...moved, source: GIT.replaceAll('1', '2')}], SDK)[0]).toMatchObject({from: '1', to: '2'})
+  })
+
+  it('knows what runs while it’s built', () => {
+    expect(findRunning(['crates/x/build.rs', 'build.rs', '.cargo/config.toml', 'crates/x/src/rebuild.rs', 'crates/x/src/lib.rs'])).toEqual(['crates/x/build.rs', 'build.rs', '.cargo/config.toml'])
   })
 
   it('knows the files that store something', () => {
@@ -65,11 +94,6 @@ describe('what somebody has to know', () => {
       diff('crates/a/src/moved.rs')}-const SCHEMA: i64 = 2;\n+const SCHEMA: i64 = 2;\n+const PAGE_SIZE: u16 = 50;\n${diff('crates/a/src/tests/x.rs')}+const VERSION: u8 = 1;\n`)).toEqual([
       {path: 'crates/a/src/lib.rs', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}, {path: 'crates/a/src/lib.rs', name: 'VERSION', from: null, to: 'Version::V11'},
     ])
-  })
-
-  it('follows what the engine is made of', () => {
-    const files = {a: 'b = { path = "../b" }\nc = { path = "../c", version = "0.1.0" }', b: 'c = { path = "../c" }', c: 'serde = "1"', d: ''}
-    expect(cratesOf(['a'], name => files[name])).toEqual(['a', 'b', 'c'])
   })
 })
 

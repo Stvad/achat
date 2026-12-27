@@ -5,6 +5,7 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {archiveOf, entriesOf, entry, FILES} from './engine-bundle.testing.mjs'
 
 vi.setConfig({testTimeout: 30_000, hookTimeout: 30_000}) // many small programs, on a busy machine
 const SCRIPTS = resolve('scripts')
@@ -36,6 +37,7 @@ const commit = (where, files) => {
 const lines = (...changed) => `${Array.from({length: 30}, (_, i) => changed.find(([line]) => line === i)?.[1] ?? `line ${i}`).join('\n')}\n`
 const CODE = 'crates/sable-wasm/src/lib.rs'
 const PATCH = 'engine/patches/0001-ours.patch'
+const LOCK = '[[package]]\nname = "sable-search-worker"\nversion = "0.1.0"\n\n[[package]]\nname = "sable-wasm"\nversion = "0.1.0"\ndependencies = [\n "wasm-bindgen",\n]\n\n'
 
 const env = () => ({...process.env, PATH: `${at('bin')}:${process.env.PATH}`, FAKE: at(''), RUNNER_TEMP: at('temp'), GITHUB_RUN_ID: '1', GITHUB_OUTPUT: at('output'), GIT_CONFIG_GLOBAL: '/dev/null'})
 const run = (script, ...args) => {
@@ -50,7 +52,8 @@ const look = () => {
   expect(status, said).toBe(0)
   return JSON.parse(readFileSync(at('work/.local/engine/update/plan.json'), 'utf8'))
 }
-const offer = (built = 'a bundle') => {
+const bundle = (files, ...more) => archiveOf([...entriesOf({...FILES, ...files}), ...more])
+const offer = (built = bundle()) => {
   rmSync(at('built'), {recursive: true, force: true})
   if (built) write('built', {'engine.tar.gz': built})
   return run('engine-offer.mjs', 'offer', at('built'))
@@ -85,8 +88,9 @@ beforeEach(() => {
   const upstream = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
   const library = commit('library', {'crates/x/src/lib.rs': 'x'})
   const from = commit('sable', {
-    [CODE]: lines(), 'crates/sable-wasm/Cargo.toml': '', 'crates/sable-search-worker/Cargo.toml': '', 'rust-toolchain.toml': `channel = "${upstream.rust}"\n`,
-    'Cargo.toml': `matrix-sdk = { git = "${at('library')}", rev = "${library}" }\n`, 'Cargo.lock': `name = "wasm-bindgen"\nversion = "${upstream.tools['wasm-bindgen'].version}"\n`,
+    [CODE]: lines(), 'crates/sable-wasm/Cargo.toml': '[package]\nname = "sable-wasm"\n', 'crates/worker/Cargo.toml': '[package]\nedition = "2024"\nname = "sable-search-worker"\n',
+    'src/generated/protocol.ts': FILES['protocol.ts'], 'rust-toolchain.toml': `channel = "${upstream.rust}"\n`,
+    'Cargo.toml': `matrix-sdk = { git = "${at('library')}", rev = "${library}" }\n`, 'Cargo.lock': LOCK + `[[package]]\nname = "wasm-bindgen"\nversion = "${upstream.tools['wasm-bindgen'].version}"\nsource = "registry"\n`,
     '.mise/mise.lock': `[[tools."github:WebAssembly/binaryen"]]\nversion = "${upstream.tools.binaryen.version}"\n`,
   })
   write('sable', {[CODE]: lines([3, 'ours'])})
@@ -117,7 +121,7 @@ it('does nothing the next night if nothing is new, and makes it anew if somethin
   expect(look().state).toBe('nothing')
   const newer = commit('sable', {[CODE]: lines([26, 'theirs'])})
   expect(look().state).toBe('build')
-  expect(offer('another')).toMatchObject({status: 0})
+  expect(offer(bundle({'sable_wasm.js': 'another'}))).toMatchObject({status: 0})
   expect(did().at(-1)).toMatchObject({args: 'api --silent --method PATCH repos/Stvad/achat/pulls/7 --input -'})
   expect(JSON.parse(inBranch('engine/upstream.json')).commit).toBe(newer)
   expect(git('origin', 'rev-parse', 'engine-update~1')).toBe(git('origin', 'rev-parse', `${first}~1`))
@@ -182,11 +186,28 @@ it('never replaces what somebody pushed while it built', () => {
   expect(branch()).toBe(theirs)
 })
 
-it('refuses a patch for the types that changes something else', () => {
+it('refuses a bundle with something else in it than the sources have', () => {
   look()
-  write('built', {'engine.tar.gz': 'x', 'types.patch': 'diff --git a/build.rs b/build.rs\n--- a/build.rs\n+++ b/build.rs\n@@ -1 +1 @@\n-a\n+b\n'})
-  expect(run('engine-offer.mjs', 'offer', at('built'))).toMatchObject({status: 1, said: expect.stringContaining('changes something else')})
+  const refuses = (built, why) => expect(offer(built)).toMatchObject({status: 1, said: expect.stringContaining(why)})
+  refuses(bundle({'protocol.ts': 'the types, and more'}), 'protocol.ts isn’t the one')
+  refuses(bundle({}, entry('x.test.ts', 'x')), 'it has "x.test.ts"')
   expect(did()).toEqual([])
+})
+
+it('expects the types that our patches make', () => {
+  write('sable', {[CODE]: lines([3, 'ours'], [25, 'theirs']), 'src/generated/protocol.ts': 'with ours'})
+  const patch = `${git('sable', 'diff', before)}\n`
+  git('sable', 'checkout', '--quiet', '.')
+  commit('ours', {[PATCH]: patch})
+  git('ours', 'push', '--quiet', at('origin'), 'main')
+  look()
+  expect(offer().said).toContain('protocol.ts isn’t the one')
+  expect(offer(bundle({'protocol.ts': 'with ours'}))).toMatchObject({status: 0})
+})
+
+it('looks at crates wherever they are', () => {
+  commit('sable', {'crates/worker/build.rs': 'x'})
+  expect(look().core.running).toEqual(['crates/worker/build.rs'])
 })
 
 it('says when Sable went back', () => {

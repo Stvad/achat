@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Makes the pull request for what engine-update.mjs found, for .github/workflows/engine-update.yml. It never merges.
-// What the build hands over was made by a job that ran others' code. So of that this takes a checksum, and a patch that may
-// change one file only, and it runs none of it.
+// The bundle was made by a job that ran others' code. So this runs none of it, and takes it only if it has the files that it
+// should, with the `protocol.ts` that Sable's source and our patches have.
 //
 //   node scripts/engine-offer.mjs offer <folder with what was built, or none>
 //   node scripts/engine-offer.mjs check
 import {execFileSync} from 'node:child_process'
-import {appendFileSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {appendFileSync, copyFileSync, existsSync, mkdirSync, writeFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
-import {assetName, inputsHash, LOCAL, LOCK, main, PATCHES, readJson, RELEASES, sha256, withOlder} from './engine-bundle.mjs'
-import {ALSO, BRANCH, PLAN, ROBOT, TYPES, TYPES_PATCH, UPSTREAM} from './engine-update.mjs'
+import {assetName, inputsHash, LOCAL, LOCK, main, PATCHES, readArchive, readJson, RELEASES, sha256, withOlder} from './engine-bundle.mjs'
+import {BRANCH, PLAN, ROBOT, UPSTREAM} from './engine-update.mjs'
 import {quote} from './quote.mjs'
 
 /** Whether a check signs in with the old engine, and then opens that with the new one, the old one and the new one again. */
@@ -26,13 +27,18 @@ const patchesOf = ({core, library}) => [...core.patches, ...library.patches]
 
 /** Why the owner has to agree before this goes live. Without a reason, a session that has read it is enough. */
 export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {}) => {
-  const {core, library, moved, byHand, isBackwards} = plan
+  const {core, library, packages, byHand, isBackwards} = plan
   const conflicts = patchesOf(plan).filter(({outcome}) => outcome === 'conflict')
   const taken = patchesOf(plan).filter(({outcome}) => outcome === 'taken')
   const merged = patchesOf(plan).filter(patch => patch.outcome === 'merged' && aboutKeys(patch))
   const parts = [core, library]
   const versions = parts.flatMap(part => part.versions)
   const stores = parts.flatMap(part => part.stores)
+  const running = parts.flatMap(part => part.running)
+  const changed = (how, say) => {
+    const those = packages.filter(each => each.how === how)
+    return those.length && `${say}: ${several(those, ({name, version, place, from, to}) => `${quote(`${name} ${version}`)} from ${quote(place)}${to ? `, ${quote(from)} to ${quote(to)}` : ''}`).join(', ')}.`
+  }
   return [
     ...conflicts.map(patch => `Our patch ${quote(basename(patch.path))} no longer fits, and somebody has to decide how it goes on.${aboutKeys(patch)}`),
     ...merged.map(patch => `Git merged our patch ${quote(basename(patch.path))} with what changed around it.${aboutKeys(patch)}`),
@@ -41,7 +47,11 @@ export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {})
     isBackwards && 'Sable’s newest commit doesn’t come after ours. They may have taken something back.',
     versions.length && `A number that says how things are stored changed: ${several(versions, ({name, from, to}) => `${quote(name)} from ${quote(from)} to ${quote(to)}`).join(', ')}.`,
     stores.length && `The code that stores things on a device changed: ${several(stores, path => quote(path)).join(', ')}.`,
-    moved.length && `These come from another place than before: ${several(moved, ({name, source}) => `${quote(name)} from ${quote(source)}`).join(', ')}.`,
+    running.length && `What runs while it’s built changed: ${several(running, path => quote(path)).join(', ')}.`,
+    changed('new', 'New packages'),
+    changed('moved', 'Packages from another place than before'),
+    changed('commit', 'Packages that come from a repository, at another commit'),
+    changed('content', 'Packages with the same version and another content'),
     !testsStoredLogin && 'No test yet opens what the old engine has stored with the new one, then with the old one, and with the new one again.',
   ].filter(Boolean)
 }
@@ -50,25 +60,30 @@ const CHECKS = '**Checks:**'
 export const withChecks = (body, says) => body.replace(new RegExp(`^${CHECKS.replaceAll('*', '\\*')}.*$`, 'm'), () => `${CHECKS} ${says}`)
 
 const web = repository => repository.replace(/\.git$/, '')
-const sayPart = (title, {from, to, files, commits}, repository, paths) => {
+const sayPart = (title, {from, to, files, commits, paths}, repository, name) => {
   if (from === to) return `**${title}** didn’t change.`
-  const compared = `[the whole comparison](${web(repository)}/compare/${from}..${to}), or only these files: \`git diff ${from} ${to} -- ${paths}\``
-  return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')}. ${compared}\n\n${listed(several(commits, line => quote(line), 20))}`
+  return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')} ([on their server](${web(repository)}/compare/${from}..${to}), with all the rest).
+
+\`\`\`bash
+git -C .local/engine/update/${name}.git diff ${from} ${to} -- ${paths.join(' ')}
+\`\`\`
+
+${listed(several(commits, line => quote(line), 20))}`
 }
 
 /** `built`: whether there's a bundle; nothing if there was nothing to build. */
 export const describe = (plan, {built, run, until, ...options}) => {
-  const {pins: {before, after}, core, library} = plan
+  const {pins: {before, after}, core, library, packages} = plan
   const patches = patchesOf(plan)
   const names = outcome => patches.filter(patch => patch.outcome === outcome).map(({path}) => quote(basename(path)))
   const reasons = reasonsToAsk(plan, options)
   const conflict = patches.find(({outcome}) => outcome === 'conflict')
-  const missing = built === false ? `The build failed. [Its log](${run}) says where.`
+  const missing = built === false ? `The build failed. [Its log](${run}) says where. If it’s only that the generated types don’t match, that run has them as \`types\`: read that patch before you add it to \`engine/patches/\`, because the build made it.`
     : built === undefined && conflict ? `Our patch ${quote(basename(conflict.path))} no longer fits ${conflict.files.length ? `in ${several(conflict.files, path => quote(path)).join(', ')}` : 'there'}. The patches after it weren’t tried, and nothing was built.` : null
   const [merged, types] = [names('merged'), names('types')]
   return `${missing ? `**Not ready.** ${missing}\n\n` : ''}${reasons.length
     ? `**The owner has to agree before this goes live:**\n\n${listed(reasons)}`
-    : '**This may go live without asking the owner**, once every check has passed and a Claude session has read what changed. That holds only while every commit in here is by `github-actions`.'}
+    : `**This may go live without asking the owner**, once every check has passed and a Claude session has read what changed. That holds only while the newest commit in here is the one that the log of [this run](${run}) says it pushed.`}
 
 ${CHECKS} ${missing ? 'not started, because there’s no engine to check.' : 'started, without a result yet.'}
 
@@ -82,15 +97,17 @@ ${options.testsStoredLogin ?? TESTS_STORED_LOGIN ? '' : 'Whether somebody stays 
 
 ## To read before this goes live
 
-Only titles are listed here. They were written by others, and say nothing for sure.
+The titles were written by others, and say nothing for sure. Read the changes with the commands, after \`pnpm engine:update\` in a checkout to throw away: what Sable’s server shows as a comparison doesn’t have to be what was built.
 
-${sayPart('Sable, the parts that we use', core, before.repository, ['crates', ...ALSO].join(' '))}
+${sayPart('Sable, the parts that we use', core, before.repository, 'core')}
 
-${sayPart('matrix-rust-sdk', library, before.library.repository, 'crates Cargo.toml')}
+${sayPart('matrix-rust-sdk', library, before.library.repository, 'library')}
+
+**Packages with a new version:** ${several(packages.filter(({how}) => how === 'version'), ({name, version}) => quote(`${name} ${version}`), 40).join(', ') || 'none'}. The comparison doesn’t show what’s in a package, whether it’s listed here or above.
 
 **Our patches:** ${[
     merged.length && `Git merged these with what changed around them, without a conflict, so read them again: ${merged.join(', ')}.`,
-    types.length && `These fit, only the generated types were written anew: ${types.join(', ')}.`,
+    types.length && `These fit but for the generated types, which have to be written anew: ${types.join(', ')}.`,
     names('fits').length === patches.length && 'all fit as they were.',
   ].filter(Boolean).join(' ') || 'see above.'}
 
@@ -115,20 +132,8 @@ const api = path => JSON.parse(gh('api', path))
 const send = (method, path, body) => run('gh', ['api', '--silent', '--method', method, path, '--input', '-'], {input: JSON.stringify(body)})
 const thisRun = () => `https://github.com/${RELEASES}/actions/runs/${process.env.GITHUB_RUN_ID}`
 
-/** What the generated types are beyond our patches: nothing else may be in there. */
-export const isOnlyTypes = path => {
-  const files = run('git', ['apply', '--numstat', '-z', path]).split('\0').filter(Boolean)
-  // Which has a line for whatever is made, deleted, renamed or gets another mode.
-  return files.length === 1 && files[0].split('\t')[2] === TYPES && run('git', ['apply', '--summary', path]) === ''
-}
-
-const takeBundle = (folder, live) => {
-  const [archive, types] = ['engine.tar.gz', 'types.patch'].map(name => join(folder, name))
-  rmSync(TYPES_PATCH, {force: true})
-  if (existsSync(types)) {
-    if (!isOnlyTypes(types)) throw new Error('the patch that the build made for the generated types changes something else as well.')
-    copyFileSync(types, TYPES_PATCH)
-  }
+const takeBundle = (archive, types, live) => {
+  if (!types || createHash('sha256').update(readArchive(archive).get('protocol.ts')).digest('hex') !== types) throw new Error('the bundle’s protocol.ts isn’t the one that Sable’s source and our patches have.')
   const hash = inputsHash()
   const tag = `engine-${hash}`
   const releases = api(`repos/${RELEASES}/releases?per_page=100`)
@@ -169,7 +174,7 @@ const offer = folder => {
   if (pull && !pull.draft) return console.log(`engine: #${pull.number} isn’t a draft any more, so it’s left as it is`)
   const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
   const live = readJson(LOCK)
-  if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(folder, live), null, 2)}\n`)
+  if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(join(folder, 'engine.tar.gz'), plan.types, live), null, 2)}\n`)
   const body = describe(plan, {built, run: thisRun(), until: readJson(LOCK).older?.[live.hash]})
   const title = `The engine moves to Sable’s version of ${new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', timeZone: 'UTC'})}`
   const push = () => pushBranch(plan, `The engine moves to Sable at ${plan.pins.after.commit.slice(0, 10)}`)
@@ -191,10 +196,11 @@ const offer = folder => {
 }
 
 /** What a run of the checks ended with, in words. The names of its jobs are ours. */
-export const sayResult = ({conclusion, html_url: url}, jobs) => {
-  if (conclusion === 'success') return `[all passed](${url}).`
+export const sayResult = ({conclusion, html_url: url, head_sha: commit}, jobs) => {
+  const about = ` for \`${commit.slice(0, 10)}\``
+  if (conclusion === 'success') return `[all passed](${url})${about}.`
   const failed = jobs.filter(job => !['success', 'skipped'].includes(job.conclusion) && job.name !== 'check').map(({name}) => name)
-  return `**[failed](${url})**${failed.length ? `: ${failed.join(', ')}` : ''}.`
+  return `**[failed](${url})**${about}${failed.length ? `: ${failed.join(', ')}` : ''}.`
 }
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))

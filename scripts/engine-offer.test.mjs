@@ -1,16 +1,14 @@
 // @vitest-environment node
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {readFileSync} from 'node:fs'
 import {describe as group, expect, it} from 'vitest'
-import {describe, isOnlyTypes, reasonsToAsk, sayResult, withChecks} from './engine-offer.mjs'
+import {describe, reasonsToAsk, sayResult, withChecks} from './engine-offer.mjs'
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const patch = (name, outcome = 'fits', more = {}) => ({path: `engine/patches/${name}.patch`, outcome, text: 'diff --git a/crates/x/src/rooms.rs b/crates/x/src/rooms.rs\n', ...more})
 const planOf = ({core, library, ...more} = {}) => ({
-  pins: {before, after: {...before, commit: 'a'.repeat(40)}}, moved: [], byHand: null, isBackwards: false, state: 'build',
-  core: {from: before.commit, to: 'a'.repeat(40), files: 3, stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
-  library: {from: before.library.commit, to: before.library.commit, files: 0, stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
+  pins: {before, after: {...before, commit: 'a'.repeat(40)}}, packages: [], byHand: null, isBackwards: false, state: 'build',
+  core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
+  library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
 })
 const options = {testsStoredLogin: true}
 const about = {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', until: '2027-01-06', ...options}
@@ -20,7 +18,7 @@ group('whether the owner has to agree', () => {
 
   it('not for an update in which nothing of that kind changed', () => {
     expect(reasons({core: {patches: [patch('0001-one'), patch('0002-two', 'merged'), patch('0003-three', 'types')]}})).toEqual([])
-    expect(describe(planOf(), about)).toMatch(/^\*\*This may go live without asking the owner\*\*, once every check has passed and a Claude session has read what changed\. That holds only while every commit in here is by `github-actions`\.\n/)
+    expect(describe(planOf(), about)).toMatch(/^\*\*This may go live without asking the owner\*\*, once every check has passed and a Claude session has read what changed\. That holds only while the newest commit in here is the one that the log of \[this run\]\(\S+\) says it pushed\.\n/)
   })
 
   it.each([
@@ -31,7 +29,11 @@ group('whether the owner has to agree', () => {
     ['Sable went back', {isBackwards: true}, 'doesn’t come after ours'],
     ['a number of the stores changed', {library: {versions: [{path: 'x', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}]}}, '`CURRENT_DB_VERSION` from `16` to `17`'],
     ['the code of a store changed', {core: {stores: ['crates/sable-core/src/store.rs']}}, '`crates/sable-core/src/store.rs`'],
-    ['a dependency moved', {moved: [{name: 'serde', source: 'git+https://example.org/serde'}]}, '`serde` from `git+https://example.org/serde`'],
+    ['a package is new', {packages: [{name: 'odd', version: '1.0.0', place: 'registry', how: 'new'}]}, 'New packages: `odd 1.0.0` from `registry`.'],
+    ['a package moved', {packages: [{name: 'serde', version: '1.0.0', place: 'git+https://example.org/serde', how: 'moved'}]}, 'from another place than before: `serde 1.0.0` from `git+https://example.org/serde`.'],
+    ['a package comes from another commit', {packages: [{name: 'ruma', version: '0.1.0', place: 'git+https://example.org/ruma', how: 'commit', from: '1', to: '2'}]}, 'at another commit: `ruma 0.1.0` from `git+https://example.org/ruma`, `1` to `2`.'],
+    ['a package has another content', {packages: [{name: 'serde', version: '1.0.0', place: 'registry', how: 'content'}]}, 'the same version and another content: `serde 1.0.0`'],
+    ['what runs while it’s built changed', {core: {running: ['crates/x/build.rs']}}, '`crates/x/build.rs`'],
   ])('when %s', (_, plan, says) => {
     expect(reasons(plan)).toEqual([expect.stringContaining(says)])
     expect(describe(planOf(plan), about)).toMatch(/^(?:\*\*Not ready\.\*\* .*\n\n)?\*\*The owner has to agree before this goes live:\*\*\n\n- /)
@@ -64,47 +66,35 @@ group('the pull request', () => {
     expect(describe(stuck, about)).not.toContain('Not ready')
   })
 
-  it('links the comparison from commit to commit', () => {
+  it('names packages with a new version, which are no reason to ask', () => {
+    const plan = planOf({packages: [{name: 'serde', version: '1.1.0', place: 'registry', how: 'version'}]})
+    expect(reasonsToAsk(plan, options)).toEqual([])
+    expect(describe(plan, about)).toContain('**Packages with a new version:** `serde 1.1.0`.')
+  })
+
+  it('says how to compare what was built, without their server', () => {
+    expect(describe(planOf(), about)).toContain(`\ngit -C .local/engine/update/core.git diff ${before.commit} ${'a'.repeat(40)} -- crates/x\n`)
     expect(describe(planOf(), about)).toContain(`https://git.sable.moe/SableClient/sable-next/compare/${before.commit}..${'a'.repeat(40)}`)
   })
 
   it('writes what others wrote only as code', () => {
     const odd = '`@stranger` [x](https://example.org)\n# title #12'
     const body = describe(planOf({
-      core: {stores: [odd], versions: [{name: odd, from: odd, to: odd}], commits: [odd], patches: [patch('0001-one', 'conflict', {files: [odd]})]}, moved: [{name: odd, source: odd}],
+      core: {stores: [odd], versions: [{name: odd, from: odd, to: odd}], commits: [odd], patches: [patch('0001-one', 'conflict', {files: [odd]})]}, packages: ['new', 'version'].map(how => ({name: odd, version: odd, place: odd, how})),
     }), {...about, built: undefined})
     expect(body).toContain('stranger')
-    expect(body.replace(/`[^`\n]*`/g, '')).not.toMatch(/stranger|example|#12/)
+    expect(body.replace(/^```bash\n.*\n```$/gm, '').replace(/`[^`\n]*`/g, '')).not.toMatch(/stranger|example|#12/)
   })
 
   it('gets the result of the checks, and keeps the rest', () => {
     const body = describe(planOf(), about)
-    const run = {conclusion: 'failure', html_url: 'https://github.com/x'}
+    const run = {conclusion: 'failure', html_url: 'https://github.com/x', head_sha: 'b'.repeat(40)}
     const says = sayResult(run, [{name: 'rest', conclusion: 'success'}, {name: 'webkit 1/3', conclusion: 'failure'}, {name: 'check', conclusion: 'failure'}])
-    expect(says).toBe('**[failed](https://github.com/x)**: webkit 1/3.')
+    expect(says).toBe('**[failed](https://github.com/x)** for `bbbbbbbbbb`: webkit 1/3.')
     const lines = body.split('\n')
     expect(withChecks(body, says).split('\n')).toEqual(lines.map(line => (line.startsWith('**Checks:**') ? `**Checks:** ${says}` : line)))
-    expect(sayResult({...run, conclusion: 'success'}, [])).toBe('[all passed](https://github.com/x).')
+    expect(sayResult({...run, conclusion: 'success'}, [])).toBe('[all passed](https://github.com/x) for `bbbbbbbbbb`.')
   })
-})
-
-it('takes a patch for the generated types only if it changes nothing else', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'engine-offer-'))
-  try {
-    const change = path => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b\n`
-    const isTaken = text => {
-      writeFileSync(join(folder, 'types.patch'), text)
-      return isOnlyTypes(join(folder, 'types.patch'))
-    }
-    expect(isTaken(change('src/generated/protocol.ts'))).toBe(true)
-    expect(isTaken(change('src/generated/protocol.ts') + change('build.rs'))).toBe(false)
-    expect(isTaken(change('build.rs'))).toBe(false)
-    const rename = 'diff --git a/build.rs b/src/generated/protocol.ts\nsimilarity index 100%\nrename from build.rs\nrename to src/generated/protocol.ts\n'
-    const link = change('src/generated/protocol.ts').replace('\n', '\nold mode 100644\nnew mode 120000\n')
-    expect([rename, link].map(isTaken)).toEqual([false, false])
-  } finally {
-    rmSync(folder, {recursive: true, force: true})
-  }
 })
 
 group('the workflow', () => {

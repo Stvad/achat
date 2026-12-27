@@ -1,9 +1,10 @@
-import {execFileSync, spawnSync} from 'node:child_process'
+import {spawnSync} from 'node:child_process'
 import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, expect, test} from 'vitest'
-import {cachedArchive, currentLock, sha256, withOlder} from './engine-bundle.mjs'
+import {cachedArchive, currentLock, readArchive, sha256, withOlder} from './engine-bundle.mjs'
+import {archiveOf, entriesOf, entry, FILES} from './engine-bundle.testing.mjs'
 
 let root
 const at = (...path) => join(root, ...path)
@@ -26,11 +27,10 @@ esac
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'achat-engine-'))
-  for (const dir of ['bin', 'content', 'engine/patches', 'scripts']) mkdirSync(at(dir), {recursive: true})
+  for (const dir of ['bin', 'engine/patches', 'scripts']) mkdirSync(at(dir), {recursive: true})
   writeFileSync(at('engine/upstream.json'), '{}')
   writeFileSync(at('scripts/engine-build.mjs'), '')
-  writeFileSync(at('content/sable_wasm.js'), 'the engine')
-  execFileSync('tar', ['-czf', at('archive.tar.gz'), '-C', at('content'), 'sable_wasm.js'])
+  writeFileSync(at('archive.tar.gz'), archiveOf(entriesOf(FILES)))
   const hash = /now describe (\w+)/.exec(fetchEngine().stderr)[1]
   writeFileSync(at('hash'), hash)
   writeFileSync(at('engine/lock.json'), JSON.stringify({hash, sha256: sha256(at('archive.tar.gz'))}))
@@ -81,6 +81,40 @@ test('refuses a download that doesn’t match the lock, and leaves nothing behin
 
   publish(at('archive.tar.gz'))
   expect(fetchEngine().status).toBe(0)
+})
+
+test('reads what a bundle has', () => {
+  expect(Object.fromEntries([...readArchive(at('archive.tar.gz'))].map(([name, content]) => [name, content.toString()]))).toEqual(FILES)
+})
+
+const all = entriesOf(FILES)
+test.each([
+  ['a test', [...all, entry('x.test.ts', 'x')], 'it has "x.test.ts"'],
+  ['a file in a folder', [...all.slice(1), entry('LICENSE', 'x', {prefix: '../..'})], 'it has "../../LICENSE"'],
+  ['a file outside', [...all, entry('../protocol.ts', 'x')], 'it has "../protocol.ts"'],
+  ['a file twice', [...all, entry('protocol.ts', 'x')], 'it has "protocol.ts" twice'],
+  ['a link', [...all.slice(1), entry('LICENSE', '', {type: '2'})], 'LICENSE isn’t a plain file'],
+  ['a longer name for the next one', [entry('LICENSE', 'x.test.ts', {type: 'L'}), ...all], 'LICENSE isn’t a plain file'],
+  ['one file less', all.slice(1), 'it has no LICENSE'],
+])('refuses a bundle with %s', (_, entries, why) => {
+  writeFileSync(at('odd.tar.gz'), archiveOf(entries))
+  expect(() => readArchive(at('odd.tar.gz'))).toThrow(why)
+})
+
+test('refuses a bundle that goes on after its end, or stops before it', () => {
+  writeFileSync(at('odd.tar.gz'), archiveOf(all, Buffer.concat([Buffer.alloc(1024), entry('x.test.ts', 'x')])))
+  expect(() => readArchive(at('odd.tar.gz'))).toThrow('after its end')
+  writeFileSync(at('odd.tar.gz'), archiveOf([Buffer.concat(all).subarray(0, -512)], Buffer.alloc(0)))
+  expect(() => readArchive(at('odd.tar.gz'))).toThrow('isn’t all there')
+})
+
+test('puts nothing in place of a bundle that has something else in it, even if it’s the locked one', () => {
+  const [archive, hash] = [at('odd.tar.gz'), readFileSync(at('hash'), 'utf8')]
+  writeFileSync(archive, archiveOf([...all, entry('x.test.ts', 'x')]))
+  writeFileSync(at('engine/lock.json'), JSON.stringify({hash, sha256: sha256(archive)}))
+  publish(archive)
+  expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('it has "x.test.ts"')})
+  expect(existsSync(at('src/engine/generated'))).toBe(false)
 })
 
 test.each(['engine/patches', 'engine/patches/matrix-rust-sdk'])('refuses a lock made before a patch in %s', dir => {
