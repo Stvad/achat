@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {createDrafts} from './drafts'
-import {emptyStorage, failNowAndThen, loadDrafts, storageOf, turn} from './storage.testing'
+import {emptyStorage, endPage, failNowAndThen, LEFT_OVER, loadDrafts, notes, storageOf, stored, turn} from './storage.testing'
 
 // Files that wait to be sent, on a device whose storage fails now and then, as Safari's does.
 
@@ -50,7 +50,18 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
       const waiting = kept.flatMap(({dropped, ...file}) => (dropped ? [] : [file]))
       expect([...files.places()].sort()).toEqual([...new Set(waiting.map(({place}) => place))].sort())
       expect(await createDrafts('@me:x').files.all('files')).toEqual(waiting)
-      expect(warn).not.toHaveBeenCalled()
+      expect(warn.mock.calls.filter(([said]) => said !== LEFT_OVER)).toEqual([])
+      // Then all of it is sent, and achat ends at once.
+      const {files: last} = createDrafts('@me:x')
+      waiting.forEach(({place, id}) => void last.drop('files', place, id))
+      endPage()
+      for (let i = 0; i < 3; i++) {
+        const {files: next} = (await loadDrafts())('@me:x')
+        expect(await next.all('files'), 'nothing that was sent').toEqual([])
+        await vi.waitFor(() => expect([...next.places()]).toEqual([]))
+        for (let j = 0; j < 20; j++) await turn()
+      }
+      expect([await stored(), notes()]).toEqual([0, []])
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()
