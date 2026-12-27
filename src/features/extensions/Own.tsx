@@ -289,7 +289,7 @@ const OnInRooms = () => {
 
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
-  const {readable, asking, list} = useOwn()
+  const {own, readable, asking, list} = useOwn()
   const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
   const inOrder = useOrder(list)
   return (
@@ -301,6 +301,7 @@ export const OwnExtensions = () => {
       {inOrder.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       <OnInRooms />
       <p className="quiet"><SafeStart safe={safe} /></p>
+      {safe && list.some(own.isOn) && <p className="quiet">Notifications still look as your extensions wanted.</p>}
       <Untold />
     </div>
   )
