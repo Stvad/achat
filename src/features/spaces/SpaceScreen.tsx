@@ -103,7 +103,7 @@ const About = ({space}: {space: Space}) => {
   const [details, setDetails] = useKept<Details>('room-details', space.id, isChanged)
   const {busy, error, attempt} = useAttempt()
   const {id} = space
-  const {found: allowed} = useAsked(useCallback(() => chat.spaces.allowed(id), [chat, id]))
+  const {found: allowed, failed, again} = useAsked(useCallback(() => chat.spaces.allowed(id), [chat, id]))
   if (details) return <Edit room={space} isSpace details={details} onChange={setDetails} onDone={() => setDetails(null)} />
   return (
     <div className="room-details">
@@ -115,6 +115,7 @@ const About = ({space}: {space: Space}) => {
           {allowed?.invite && <a className="chip" href={screenHref(INVITE, id)}>Invite</a>}
           {allowed?.change && <button className="chip" onClick={() => setDetails({})}>Edit</button>}
         </div>
+        {failed && <NotLoaded why="What you may change here couldn’t be loaded." again={again} />}
       </div>
       <Rooms space={space} mayChange={!!allowed?.rooms} />
       <People id={id} />

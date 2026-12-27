@@ -1,7 +1,7 @@
 .filters { display: flex; flex: none; gap: .4rem; padding: 0 1rem .6rem; overflow-x: auto; scrollbar-width: none; }
 .filters .chip { min-height: 36px; padding: 0 .85rem; }
 .filters [aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.about-filter { flex: none; padding: .1rem 1rem .7rem; color: var(--accent); font-size: .9rem; font-weight: 600; text-decoration: none; }
+.about-filter { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .1rem 1rem .7rem; color: var(--accent); font-size: .9rem; font-weight: 600; text-decoration: none; }
 
 .rooms-area { position: relative; flex: 1; min-height: 0; }
 .rooms-scroller { height: 100%; overflow-y: auto; padding-bottom: 5rem; }
