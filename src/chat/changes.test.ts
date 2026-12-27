@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createChanges} from './changes'
@@ -95,7 +95,7 @@ describe('edits of one message, one right after the other', () => {
     let answer = () => {}
     const eventSource = vi.fn(() => new Promise(resolve => { answer = () => resolve({source: '{}'}) }))
     const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content: {kind: 'message', body}})} as unknown as ChatCore)
-    return {changes, sent, eventSource, answer: () => answer()}
+    return {changes, sent, edit, eventSource, answer: () => answer()}
   }
 
   it('leaves the last one, also when an earlier one has to look something up', async () => {
@@ -126,5 +126,30 @@ describe('edits of one message, one right after the other', () => {
     await expect(first).rejects.toThrow('offline')
     await second
     expect(sent).toEqual([{body: '@room at 9', mentions_room: true}])
+  })
+
+  describe('when something never ends', () => {
+    afterEach(() => void vi.useRealTimers())
+
+    it('sends an edit without what it wanted to look up', async () => {
+      vi.useFakeTimers()
+      const {changes, sent} = start('@room at 8')
+      void changes.edit(message, {body: '@room at 9'})
+      void changes.edit(message, {body: 'at 10'})
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(sent).toEqual([{body: '@room at 9', mentions_room: false}, {body: 'at 10', mentions_room: false}])
+    })
+
+    it('sends the next edit after a while', async () => {
+      vi.useFakeTimers()
+      const {changes, sent, edit} = start()
+      edit.mockReturnValueOnce(new Promise(() => {}))
+      void changes.edit(message, {body: 'at 9'})
+      void changes.edit(message, {body: 'at 10'})
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(sent, 'a slow one may take its time').toEqual([])
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(sent.map(({body}) => body)).toEqual(['at 10'])
+    })
   })
 })

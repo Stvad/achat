@@ -8,21 +8,31 @@ import './tellsEveryone.css'
 export const TellsEveryone = ({roomId, text, mentions = [], before = ''}: {roomId: string; text: string; mentions?: readonly Mention[]; before?: string}) => {
   const chat = useChat()
   const {mentionsEveryone} = chat.roomSettings
-  const [others, setOthers] = useState(0)
+  /** Null where it tells nobody, or no more than any message does. */
+  const [notice, setNotice] = useState<string | null>(null)
   const isNew = mentionsEveryone({body: text, mentions}) && !mentionsEveryone({body: before})
   useEffect(() => {
     if (!isNew) return
-    let isShown = true
-    Promise.all([chat.people.inRoom(roomId), chat.roomSettings.mayMentionEveryone(roomId)]).then(([people, may]) => {
-      if (isShown) setOthers(may ? people.filter(({me, invited}) => !me && !invited).length : 0)
-    }).catch(error => console.warn('Whom @room tells isn’t known', error))
+    let latest = 0
+    const count = async () => {
+      const mine = ++latest
+      const unknown = (error: unknown) => console.warn('Whom @room tells isn’t known', error)
+      const [people, may] = await Promise.all([chat.people.inRoom(roomId).catch(unknown), chat.roomSettings.mayMentionEveryone(roomId).catch(unknown)])
+      if (mine !== latest) return
+      const others = people?.filter(({me, invited}) => !me && !invited).length
+      // What isn't known is no reason to keep quiet.
+      if (may === false || (others !== undefined && others < 2)) setNotice(null)
+      else setNotice(others === undefined ? '@room notifies everyone here.' : `@room notifies all ${others} others here.`)
+    }
+    void count()
+    const stop = chat.people.watch(roomId, () => void count())
     return () => {
-      isShown = false
-      setOthers(0)
+      latest++
+      stop()
+      setNotice(null)
     }
   }, [chat, roomId, isNew])
-  // With one other person, every message does.
-  return isNew && others > 1 && <p className="tells-everyone" role="status">@room notifies all {others} others here.</p>
+  return isNew && notice && <p className="tells-everyone" role="status">{notice}</p>
 }
 
 export const DraftTellsEveryone = ({roomId}: {roomId: string}) => {

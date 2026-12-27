@@ -24,8 +24,9 @@ const ROOM_MS = 4000
 const MET_PEOPLE = 50
 const REMEMBERED_MS = 60_000
 
-const inTime = <T>(work: Promise<T>, otherwise: T) =>
-  Promise.race([work.catch(() => otherwise), new Promise<T>(resolve => { setTimeout(resolve, ROOM_MS, otherwise) })])
+/** `otherwise` if it fails or takes too long. */
+export const inTime = <T>(work: Promise<T>, otherwise: T | Promise<T>, ms: number): Promise<T> =>
+  Promise.race([work.catch(() => otherwise), new Promise<T>(resolve => { setTimeout(resolve, ms, otherwise) })])
 
 export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): ChatApi['people'] => {
   let met: {at: number; people: Promise<Acquaintance[]>} | null = null
@@ -36,7 +37,7 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     const waiting = latest.map(({room_id: id}) => id)
     await Promise.all(Array.from({length: AT_ONCE}, async () => {
       for (let id = waiting.shift(); id !== undefined; id = waiting.shift())
-        inEach.set(id, await inTime(rpc.members.list({room_id: id, memberships: ['join']}), []))
+        inEach.set(id, await inTime(rpc.members.list({room_id: id, memberships: ['join']}), [], ROOM_MS))
     }))
     const ignored = await rpc.account.ignoredUsers().catch(() => [])
     const people = new Map<string, Acquaintance & {roomIds: string[]}>()
