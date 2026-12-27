@@ -47,6 +47,22 @@ it('runs what the person turned on, everywhere or only in the rooms they named',
   expect(own.isUntold()).toBe(false)
 })
 
+it('knows on all devices whose one was, until there’s code from somebody else', async () => {
+  const {phone, tablet} = await sharing()
+  const ann = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
+  await (await phone.open()).own.put({...put('hers'), from: ann}, 'one')
+  await settle()
+  const {own} = await tablet.open()
+  expect(shownIn({own}).from).toEqual(ann)
+  own.setRooms('one', [ROOM])
+  own.turnOff('one')
+  await settle()
+  expect(shownIn(await phone.open())).toMatchObject({from: ann, rooms: [ROOM]})
+  await (await tablet.open()).own.put(put('typed'), 'one')
+  await settle()
+  expect(shownIn(await phone.open()).from).toBeNull()
+})
+
 it('keeps them in their order, whichever is changed', async () => {
   const {own} = await account.createDevice().open()
   await own.put(put('first'), 'one')

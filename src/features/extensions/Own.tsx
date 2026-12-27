@@ -73,7 +73,15 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
+/** Its id is on a line of its own, where no name can pass for it. */
+const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
+  <>
+    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name.slice(0, MOST_OF_NAME)} /><small><Theirs text={from.id} /></small></Claim>
+    {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
+  </>
+)
+
+const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
   const chat = useWholeChat()
   const [offering, setOffering] = useState(false)
@@ -100,6 +108,7 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
       {!isOn && hasRun && <StillRuns />}
+      <Whose from={from} isAdded />
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -145,10 +154,11 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, rooms, isOn}) => (
+      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
+          <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
@@ -208,6 +218,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
+  const whose = from ? {id: from.id, name: from.name.slice(0, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue} : null
   const before = own.list().find(({id}) => id === replacing)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
@@ -215,7 +226,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     setLooking(true)
   })
   const turnOn = () => attempt(async () => {
-    await own.put({name: name!, source, rooms}, replacing ?? newId)
+    await own.put({name: name!, source, rooms, from: whose}, replacing ?? newId)
     onDone()
   })
   if (looking) return (
@@ -224,7 +235,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
-      {from && <Claim title={from.isEdited ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name.slice(0, MOST_OF_NAME)} /><small><Theirs text={from.id} /></small></Claim>}
+      <Whose from={whose} />
       {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {from?.encrypted && !from.mine && !from.trustIssue && <Unverified id={from.id} name={from.name.slice(0, MOST_OF_NAME)} />}

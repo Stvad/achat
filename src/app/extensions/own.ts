@@ -43,7 +43,7 @@ const read = (key: string): Copy => {
     return none
   }
 }
-const plain = ({id, carried, name, hash, at, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, hash, at, rooms, removed, changes, offs})
+const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, from: from ?? null, hash, at, rooms, removed, changes, offs})
 const isThere = ({removed}: OwnExtension) => !removed
 const isOwn = ({carried}: OwnExtension) => carried === null
 /** Whether they agreed to any code of it, though it may be off now. */
@@ -51,7 +51,7 @@ const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
 const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen
 /** One of a room that's off leaves no copy here. The room has the code. */
 const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
-const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false}
+const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false}
 /** The id of what the person decided about a room's extension. Their own have a random one without a space. */
 const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${id}`
 
@@ -365,11 +365,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Whether the other devices don't know yet of something that was decided here. */
     isUntold: () => copy.extensions.length > 0 && (asking() !== null || account() === undefined || isAhead(account()!)),
     /** `source` is what the person was shown. With `id`, it's a new version of that one. */
-    put: async ({name, source, rooms}: {name: string; source: string; rooms: readonly string[] | null}, id: string = crypto.randomUUID()) => {
+    put: async ({name, source, rooms, from = null}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']}, id: string = crypto.randomUUID()) => {
       checkLength(source)
-      checkLength([...copy.extensions.map(plain), {id, carried: null, name, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
+      checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
       const at = crypto.randomUUID()
-      await withCopy(source, (hash, address) => decide(id, now => ({name, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address}))
+      await withCopy(source, (hash, address) => decide(id, now => ({name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address}))
     },
     /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
      *  the person was shown, for one that's `new` here. */
@@ -379,7 +379,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }),
     turnOff: (id: string) => decide(id, off),
     setRooms: (id: string, rooms: readonly string[] | null) => decide(id, ({changes}) => ({rooms, changes: changes + 1})),
-    remove: (id: string) => decide(id, now => ({name: '', hash: '', at: '', rooms: null, removed: true, changes: now.changes + 1, ...off(now)})),
+    remove: (id: string) => decide(id, now => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, changes: now.changes + 1, ...off(now)})),
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       /** Those that are on, in which room. */

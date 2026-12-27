@@ -308,6 +308,9 @@ export interface OwnExtension {
   carried: {roomId: string; id: string; eventId: string} | null
   /** As its author calls it. */
   name: string
+  /** Who sent the message that this code is from, as they were called then, and whether the person changed the code since. Not
+   *  sure if the server could have made that message. Null if it isn't from one, or that isn't known. */
+  from: {id: string; name: string; isChanged: boolean; isSure: boolean} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
   /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */

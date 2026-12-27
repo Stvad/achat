@@ -80,6 +80,23 @@ it('has the sender’s id on a line of its own, where no name can pass for it', 
   expect([from.querySelector('blockquote')!.firstChild!.textContent, from.querySelector('small')!.textContent]).toEqual(['Claude (@claude:x)', '@evil:x'])
 })
 
+it('goes on saying whose it was once it’s added', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  const ofOne = () => [...button('Send it to somebody')!.closest('section')!.querySelectorAll('figure.claim')].map(({textContent}) => textContent).filter(words => words!.includes('message of'))
+  expect(ofOne()).toEqual(['From a message ofAnn@ann:x'])
+  expect(page.textContent).not.toContain('couldn’t tell whether they really sent it')
+  encrypted = false
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  expect(page.textContent).toContain('couldn’t tell whether they really sent it')
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
+  await settle()
+  expect(ofOne(), 'typed by oneself').toEqual([])
+})
+
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
   expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
 })
