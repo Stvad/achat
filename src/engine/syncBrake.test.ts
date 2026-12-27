@@ -213,6 +213,16 @@ it('doesn’t call the engine stuck when it can use the answers, but the server 
   expect(told, 'but is still found out if it fails').toContain('stuck')
 })
 
+it('says so no more once the engine can use the answers, though the position stays', async () => {
+  const {told, again} = setUp()
+  await again(6)
+  expect(told).toContain('stuck')
+  await again(1, undefined, undefined, true)
+  told.length = 0 // that one still followed a failure
+  await again(5, undefined, undefined, true)
+  expect(told).toEqual([])
+})
+
 it.each(['client/v3/rooms/!r/send/m.room.message/1', 'media/v3/upload'])('doesn’t call the engine stuck while something is being sent (%s)', async path => {
   const {told, server, fetch, again} = setUp()
   server.takes = 3000
