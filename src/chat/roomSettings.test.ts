@@ -18,7 +18,8 @@ it.each(['remove', 'ban'] as const)('offers to %s only people with less say than
 it('takes a room for open to all unless its rule says that somebody has to let them in', () => {
   const isOpen = (join_rule: string | null) => createRoomSettings({engine: {rpc: {}}, rooms: () => [{room_id: '!r:x', join_rule}]} as unknown as ChatCore).isOpenToAll('!r:x')
   expect(['invite', 'private', 'knock'].map(isOpen)).toEqual([false, false, false])
-  expect(['public', 'restricted', 'knock_restricted', null].map(isOpen)).toEqual([true, true, true, true])
+  expect(['public', 'restricted', 'knock_restricted'].map(isOpen)).toEqual([true, true, true])
+  expect(['unknown', null].map(isOpen), 'not loaded yet, or a rule that the engine has no name for').toEqual([null, null])
 })
 
 it('offers to lift a ban only to whoever could have made it', async () => {

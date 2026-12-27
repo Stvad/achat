@@ -96,6 +96,8 @@ it('says so of an answer that an extension sent by itself, one’s own or somebo
   stored.push(answer('back at ten', '@me:x'), said('* are you here?', {'m.relates_to': {rel_type: 'm.replace', event_id: '$are you there?'}}))
   const latest = {...mine, event_id: '$back at ten', body: 'back at ten'}
   expect(await settled(latest), 'with an edit of something else after it').toBe('You (extension): back at ten')
+  stored.push(said('typed, with the mark', {'dev.achat.by_extension': {name: 'Away'}}))
+  expect(await settled(), 'the chat doesn’t say so either').toBe('Bea: typed, with the mark')
   stored.push(said('good'))
   expect([list().preview, shownMessage()], 'what’s said then shows at once').toMatchObject(['Bea: good', {eventId: '$good', own: false}])
   stored.push(said('in the thread', {msgtype: 'm.notice', 'dev.achat.by_extension': {name: 'Away'}, 'm.relates_to': inThread}))

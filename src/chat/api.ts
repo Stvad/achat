@@ -821,8 +821,8 @@ export interface ChatApi {
     mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
-    /** Whether people may be able to come in without an invitation. Also if that isn't known. */
-    isOpenToAll(roomId: string): boolean
+    /** Whether people may be able to come in without an invitation. Null while that isn't known. */
+    isOpenToAll(roomId: string): boolean | null
     rename(roomId: string, name: string): Promise<void>
     setTopic(roomId: string, topic: string): Promise<void>
     /** Null removes it. */

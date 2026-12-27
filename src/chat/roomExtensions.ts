@@ -12,6 +12,8 @@ const FIELD = 'dev.achat.extension'
 /** An event may have 64 KB, and encrypting makes it a third longer. */
 const MOST_BYTES = 45_000
 const TRY_AGAIN_MS = 30_000
+/** The server gives all of a room's state, so not for each message there. */
+const NOW_AND_THEN_MS = 60_000
 
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -43,8 +45,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const known = new Map<string, Carried>()
   let onScreen: string | null = null
   let gaps = 0
-  let trying: ReturnType<typeof setTimeout> | undefined
-  onDispose(() => clearTimeout(trying))
+  const planned = new Map<string, ReturnType<typeof setTimeout>>()
+  onDispose(() => planned.forEach(timer => clearTimeout(timer)))
 
   const carriedIn = (roomId: string) => {
     const carried = known.get(roomId) ?? {list: NONE, behind: false, gapsSeen: 0, asked: 0, newest: Promise.resolve()}
@@ -65,28 +67,38 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     }
     return carried.newest = answer()
   }
+  /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
+  const matters = (roomId: string) => roomId === onScreen || carriedIn(roomId).list.length > 0
   const refresh = (roomId: string) => void read(roomId).catch(error => {
     console.warn('A room’s extensions couldn’t be read', error)
-    if (roomId !== onScreen) return // it's read when it opens
-    clearTimeout(trying)
-    trying = setTimeout(() => roomId === onScreen && refresh(roomId), TRY_AGAIN_MS)
+    plan(roomId, TRY_AGAIN_MS)
   })
+  const plan = (roomId: string, ms: number) => {
+    if (planned.has(roomId) || !matters(roomId)) return
+    planned.set(roomId, setTimeout(() => {
+      planned.delete(roomId)
+      if (matters(roomId)) refresh(roomId)
+    }, ms))
+  }
   const askServer = (roomId: string) => {
     carriedIn(roomId).behind = true
     return read(roomId)
   }
 
   /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of most
-   *  other changes. That list also tells of every message, too often for asking the server. */
-  const toldOf = (event: CoreEvent): Iterable<string> => {
-    if (event.type === 'timeline_diff') return hasState(event.diffs, POINTER) ? known.keys() : []
-    return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id).filter(id => !known.get(id)?.behind) : []
+   *  other changes. That list also tells of every message, too often for asking the server each time. */
+  const hear = (event: CoreEvent) => {
+    if (event.type === 'timeline_diff' && hasState(event.diffs, POINTER)) [...known.keys()].forEach(refresh)
+    if (event.type !== 'room_list_diff') return
+    for (const roomId of new Set(inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id))) {
+      const carried = known.get(roomId)
+      if (carried?.behind) { if (roomId !== onScreen) plan(roomId, NOW_AND_THEN_MS) } else if (carried) refresh(roomId)
+    }
   }
-  /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
   const catchUp = (roomId: string) => {
     const carried = carriedIn(roomId)
     carried.behind = true
-    if (roomId === onScreen || carried.list.length) refresh(roomId)
+    if (matters(roomId)) refresh(roomId)
   }
   let wasGone = false
   onDispose(engine.onEvent(event => {
@@ -98,7 +110,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         known.forEach(({list}, roomId) => { if (list.length && roomId !== onScreen) catchUp(roomId) })
       }
     }
-    for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refresh(roomId)
+    hear(event)
   }))
   core.onGap(roomId => {
     gaps++

@@ -74,7 +74,10 @@ export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['
       const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
       return (member?.power_level ?? usual) >= needed
     },
-    isOpenToAll: roomId => !['invite', 'private', 'knock'].includes(rooms().find(({room_id}) => room_id === roomId)?.join_rule ?? ''),
+    isOpenToAll: roomId => {
+      const rule = rooms().find(({room_id}) => room_id === roomId)?.join_rule
+      return rule && rule !== 'unknown' ? !['invite', 'private', 'knock'].includes(rule) : null
+    },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {
       await rpc.room_state.setName({room_id: roomId, name: name || null})

@@ -16,7 +16,7 @@ const Question = ({id, name, hash, roomId, isOfRoom, onDone}: {id: string; name:
   const chat = useChat()
   const {own} = useExtensions()
   const room = useRoomNames().nameOf(roomId)
-  const isOpen = useChatData(c => c.roomSettings.isOpenToAll(roomId), [roomId])
+  const isOpen = useChatData(c => c.roomSettings.isOpenToAll(roomId) !== false, [roomId])
   /** Undefined until it's known, null if it can't be. */
   const [people, setPeople] = useState<number | null | undefined>()
   useEffect(() => {
@@ -39,7 +39,7 @@ const Question = ({id, name, hash, roomId, isOfRoom, onDone}: {id: string; name:
       <p>It then answers new messages there in your name, and you don’t see an answer before it’s sent. Only on this device, while achat is open{isOfRoom && ' and once you’ve opened this conversation'}.</p>
       <p>In achat, everyone sees that an extension sent it. Other apps may show it like a message of yours. Usually nobody is notified.</p>
       <p>Whoever writes there decides what it answers to{isOpen ? <b>, and people may be able to come in without an invitation</b> : people !== null && people > FEW && <b>, and that’s {people} people</b>}.</p>
-      <p className="quiet">All extensions together send at most ten answers an hour there. Turning this one off ends it, and so does a new version.</p>
+      <p className="quiet">All extensions together send at most ten answers an hour there. Turning this one off ends it, and so does a new version{!isOpen && ', or if people can come in without an invitation at some time'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onDone}>Not now</button>

@@ -58,6 +58,8 @@ it.each([[' '], ['x'.repeat(2001)]])('sends nothing empty, and nothing endless',
 
 it('says which extension sent a message, whatever its sender put there, and looks once', async () => {
   const notice = {kind: 'm.notice', roomId: '!a:x', eventId: '$2'}
+  const {answers: ofText} = start({msgtype: 'm.text', 'dev.achat.by_extension': {name: 'Away'}})
+  expect(await ofText.sentBy(notice), 'only a notice can be one').toBeNull()
   for (const [mark, name] of [[{name: 'Away'}, 'Away'], [undefined, null], [null, null], ['Away', null], [{name: 5}, null], [{name: ' '}, null], [{name: 'x'.repeat(99)}, 'x'.repeat(60)]]) {
     const {answers, eventSource} = start({msgtype: 'm.notice', 'dev.achat.by_extension': mark})
     expect([await answers.sentBy(notice), await answers.sentBy(notice)]).toEqual([name, name])

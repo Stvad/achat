@@ -7,8 +7,9 @@ const MARK = 'dev.achat.by_extension'
 const MOST_LETTERS = 2000
 const LONGEST_NAME = 60
 
-/** The name of the extension that sent a message by itself, or null. */
+/** The name of the extension that sent a message by itself, or null. That's always a notice, so on anything else the mark says nothing. */
 export const nameIn = (content: Record<string, unknown>): string | null => {
+  if (content.msgtype !== 'm.notice') return null
   const {name} = fields(content[MARK])
   return typeof name === 'string' && name.trim() ? [...name].slice(0, LONGEST_NAME).join('') : null
 }
@@ -29,7 +30,7 @@ export const createAnswers = ({engine}: ChatCore, checkBeforeSending: (roomId: s
       const content = await contentOf(engine, roomId, eventId)
       if (typeof content.msgtype !== 'string') throw new Error('This message can’t be read, so it isn’t answered.') // a program may have sent it
       // A notice is how any program answers in Matrix, and none may answer one. Or two would go on for good.
-      if (content.msgtype === 'm.notice' || nameIn(content) !== null) throw new Error('This was sent by a program, and those aren’t answered.')
+      if (content.msgtype === 'm.notice' || MARK in content) throw new Error('This was sent by a program, and those aren’t answered.')
       if (isAboutAnother(content)) throw new Error('This is about another message, so it isn’t answered.')
       const threadId = threadIn(content)
       await checkBeforeSending(roomId)

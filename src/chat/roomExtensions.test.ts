@@ -139,6 +139,35 @@ describe('after a gap in syncing', () => {
     }
   })
 
+  it('goes on asking now and then about one that’s running and isn’t on the screen, also if the server didn’t answer', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {extensions, eventsRaw, events, fullState, gap, listTells, dispose} = start()
+    eventsRaw.mockResolvedValueOnce([pointer('a', '$old')]).mockResolvedValue([])
+    fullState.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([pointer('a', '$new')])
+    extensions.open(ROOM)
+    await vi.advanceTimersByTimeAsync(1)
+    extensions.open('!third:x')
+    gap()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(events()).toEqual(['$old'])
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(events(), 'tried again').toEqual(['$new'])
+    fullState.mockClear().mockResolvedValue([{...pointer('a'), content: {}}])
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(fullState, 'nothing happened there').not.toHaveBeenCalled()
+    for (let i = 0; i < 50; i++) listTells()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(events(), 'removed').toEqual([])
+    expect(fullState, 'not for every message').toHaveBeenCalledOnce()
+    listTells()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fullState, 'nor for one that carries nothing').toHaveBeenCalledOnce()
+    dispose()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
   it('asks for a room when it’s opened, if the gap was in another or nobody can tell', async () => {
     for (const happens of ['gap', 'offline'] as const) {
       const {extensions, events, fullState, gap, offlineAndBack} = await opened()

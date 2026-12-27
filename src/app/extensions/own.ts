@@ -309,6 +309,19 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const {rooms = NOWHERE, open = NOWHERE} = copy.extensions.find(each => each.id === id)?.answers ?? {}
     return rooms.filter(roomId => open.includes(roomId) || chat?.roomSettings.isOpenToAll(roomId) === false)
   }
+  /** For good, though it may be closed again later: whoever came in meanwhile is still there. */
+  const endWhereOpened = () => {
+    const isOpened = ({open}: NonNullable<Kept['answers']>, roomId: string) => !open.includes(roomId) && chat?.roomSettings.isOpenToAll(roomId) === true
+    if (!copy.extensions.some(({answers}) => answers?.rooms.some(roomId => isOpened(answers, roomId)))) return
+    try {
+      set({extensions: copy.extensions.map(each => {
+        const rooms = each.answers?.rooms.filter(roomId => !isOpened(each.answers!, roomId)) ?? []
+        return {...each, answers: each.answers && rooms.length ? {...each.answers, rooms} : null}
+      })})
+    } catch (error) {
+      console.warn('Where an extension may not answer any more couldn’t be kept', error) // it counts until achat is closed
+    }
+  }
 
   const old = oldDecisions(userId).filter(({roomId, id}) => !lastDecision(roomId, {id}))
   try {
@@ -330,6 +343,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       run() // from the copy, before the account's list is there
       let seen: string | undefined = ''
       const follow = () => {
+        endWhereOpened()
         // Not whenever it's read again, or trying to change it would be a reason to try again.
         const list = JSON.stringify(account())
         if (list === seen) return
