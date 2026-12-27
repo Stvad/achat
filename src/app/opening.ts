@@ -149,7 +149,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
-    showing, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
+    showing, searching, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),
     clear: useCallback(() => setOpening(DONE), []),

@@ -124,6 +124,13 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
 })
 
 const touch = () => act(async () => page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})))
+const readUpTo = () => markRead.mock.calls.map(([, upTo]) => upTo?.eventId)
+/** As after reading it on any device. */
+const unmark = () => {
+  markRead.mockClear()
+  markedUnread = false
+  return load(lines(0, 501))
+}
 /** Together with a message, as when a phone that was away hears of both. */
 const mark = () => {
   markRead.mockClear()
@@ -171,5 +178,21 @@ it('counts what’s on the screen at the mark, although all of it was read befor
   await mark()
   expect(markRead).not.toHaveBeenCalled()
   await touch()
-  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
+  expect(readUpTo()).toEqual(['$207'])
+})
+
+it('counts it once more when it’s marked from the same message again', async () => {
+  layOut()
+  firstUnreadId = null
+  await open()
+  firstUnreadId = '$200'
+  await mark()
+  await touch()
+  await unmark()
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  expect(readUpTo()).toEqual([])
+  await mark()
+  expect(readUpTo()).toEqual([])
+  await touch()
+  expect(readUpTo()).toEqual(['$207'])
 })
