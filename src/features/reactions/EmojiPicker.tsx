@@ -3,7 +3,7 @@ import {isComposing} from '@/app/shortcuts'
 import {emojiGroups, findEmoji, type Emoji} from './emoji'
 import {savedSkinTone, saveSkinTone, TONES, withTone} from './skinTone'
 
-const Grid = ({emoji, tone, onPick}: {emoji: readonly Emoji[]; tone: number | null; onPick: (emoji: string) => void}) => (
+const Grid = ({emoji, tone, onPick}: {emoji: readonly Pick<Emoji, 'text' | 'name'>[]; tone: number | null; onPick: (emoji: string) => void}) => (
   <div className="emoji-grid">
     {emoji.map(({text, name}) => {
       const toned = withTone(text, tone)
@@ -29,7 +29,7 @@ export default function EmojiPicker({frequent, byKeyboard, onPick}: {frequent: (
     frequent().then(setUsed, () => {}) // The rest of the picker works without them.
   }, [frequent])
   /** One that was used in several tones comes once. */
-  const yours = [...new Set(used.map(text => withTone(text, tone)))].map(text => ({text, name: text, words: ''}))
+  const yours = [...new Set(used.map(text => withTone(text, tone)))].map(text => ({text, name: text}))
   const found = query.trim() ? findEmoji(query) : null
   return (
     <div className="emoji-picker">

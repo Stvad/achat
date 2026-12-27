@@ -1,16 +1,16 @@
 import {expect, it, vi} from 'vitest'
-import {actionsFacet, noticesFacet, screensFacet} from '@/app/extensionPoints'
+import {actionsFacet, noticesFacet, panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
-import {VERIFY_PERSON} from '@/app/route'
+import {PERSON, VERIFY_PERSON} from '@/app/route'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
 
 const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 
 it.each([
-  [screensFacet, VERIFY_PERSON], [actionsFacet, 'verify'], [noticesFacet, 'asked-to-verify-person'],
-])('lets no extension replace, change or switch off what verifies people: %#', (anyPoint, id) => {
+  [screensFacet, VERIFY_PERSON], [actionsFacet, 'verify'], [noticesFacet, 'asked-to-verify-person'], [panelsFacet, PERSON],
+])('lets no extension replace, change or switch off what verifies people, and the ways there: %#', (anyPoint, id) => {
   const point = anyPoint as unknown as typeof actionsFacet
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const layers = createLayers(resolveFacetRuntimeSync(features))

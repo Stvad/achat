@@ -16,7 +16,7 @@ const LinkedMessages = ({message}: {message: Message}) => {
 
 export const messageLinksFeature = [
   actionsFacet.of({
-    about: 'message', id: 'copy-link', label: 'Copy link', keys: 'l', after: 'copy', applies: ({message}) => message.eventId !== null && message.kind !== 'deleted',
+    about: 'message', id: 'copy-link', label: 'Copy link', keys: 'l', after: 'copy-place', applies: ({message}) => message.eventId !== null && message.kind !== 'deleted',
     run: ({message, chat}) => navigator.clipboard.writeText(chat.joining.linkTo(message)),
   }),
   messageExtrasFacet.of({fixed: true, id: 'linked-messages', place: 'bottom', Component: LinkedMessages}),

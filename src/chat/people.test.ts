@@ -50,3 +50,15 @@ it('doesn’t wait for a room that never answers, nor asks for all at once, nor 
   await mine.met()
   expect(list).toHaveBeenCalledTimes(30)
 })
+
+it('knows somebody who left by the name they had, told apart from somebody who has it now', async () => {
+  const views: Record<string, {membership: string; display_name: string | null}> = {
+    '@left:x': {membership: 'leave', display_name: 'ann'}, '@kim:x': {membership: 'join', display_name: 'kim'}, '@sam:x': {membership: 'leave', display_name: 'sam'},
+  }
+  const member = async ({user_id}: {user_id: string}) => (views[user_id] ? {user_id, avatar_url: null, ...views[user_id]} : null)
+  const {former} = createPeople({engine: fakeEngine({members: {list, member}}).engine, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore)
+  expect(await former('!dinner', '@sam:x')).toEqual({id: '@sam:x', name: 'sam', me: false, picture: null})
+  expect((await former('!dinner', '@left:x'))?.name).toBe('ann (@left:x)')
+  expect(await former('!dinner', '@kim:x'), 'is still there').toBeNull()
+  expect(await former('!dinner', '@never:x')).toBeNull()
+})
