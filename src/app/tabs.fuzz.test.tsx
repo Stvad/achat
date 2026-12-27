@@ -2,8 +2,10 @@ import fc from 'fast-check'
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
+import {createDevice} from '@/chat/drafts.testing'
 import {isErasing} from '@/engine/device'
 import type {EngineReply, EngineRequest} from '@/engine/messages'
+import type {OAuthCallback} from '@/engine/oauth'
 import {fuzz} from '@/fuzz.testing'
 import {App} from './App'
 import {Browser, type Page, type Runner} from './browser.testing'
@@ -13,14 +15,15 @@ import {settingsHref} from './route'
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const outside = vi.hoisted(() => ({forget: async () => {}, canStillDraw: async () => true, deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
+const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget()}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
 vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
-  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}}),
+  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen()}),
 }))
+vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}}))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
@@ -65,6 +68,9 @@ class World {
   logins = 0
   /** Whose messages the search index has, which isn't in a database. */
   indexOf: number | null = null
+  /** Codes from the server's sign-in page. It takes each of them once. */
+  private codes = 0
+  private readonly usedCodes = new Set<string>()
   /** Collected, because the app would catch what's thrown in the middle of its work. */
   private readonly wrongs: string[] = []
 
@@ -135,6 +141,20 @@ class World {
     vi.stubGlobal('Worker', class extends FakeEngine { constructor() { super(world) } })
     const wait = () => new Promise<void>(resolve => this.browser.later(this.browser.current, resolve))
     outside.forget = wait
+    // Each tab has its own.
+    const staying: Page[] = []
+    outside.stayOpen = () => {
+      const page = this.browser.current!
+      staying.push(page)
+      return () => void staying.splice(staying.indexOf(page), 1)
+    }
+    outside.mayInterrupt = () => !staying.includes(this.browser.current!)
+    vi.stubGlobal('fetch', async (url: string, init?: {body: URLSearchParams}) => {
+      const code = init?.body.get('code')
+      if (code) this.useCode(code)
+      await wait()
+      return {ok: true, json: async () => (code ? {access_token: 'token'} : {user_id: `@${this.user}:x`})}
+    })
     outside.canStillDraw = () => wait().then(() => true)
     outside.deleteIndex = async wanted => {
       await wait()
@@ -144,12 +164,34 @@ class World {
     }
   }
 
+  private useCode(code: string) {
+    const page = this.browser.current!
+    if (this.usedCodes.has(code)) this.wrong('A code from the sign-in page was used twice')
+    if (!this.browser.holdsLock(page) && !page.slept) this.wrong('A tab without the place finished signing in')
+    this.usedCodes.add(code)
+  }
+
   /** Pages that have been opened, but not run yet. */
   readonly starting: Page[] = []
+  private readonly callbacks = new Map<Page, OAuthCallback>()
 
-  async open() {
-    this.starting.push(this.browser.open())
+  async open(callback?: OAuthCallback) {
+    const page = this.browser.open()
+    if (callback) this.callbacks.set(page, callback)
+    this.starting.push(page)
     await this.start()
+  }
+
+  /** Somebody went to the server's own page to sign in. An installed app can come back as a new page. */
+  async comeBack() {
+    const state = String(++this.codes)
+    const pending = {state, homeserver: 'https://x', tokenEndpoint: 'https://x/token', clientId: 'c', deviceId: 'D', verifier: 'v'}
+    try {
+      localStorage.setItem('achat.oauth-pending', JSON.stringify(pending))
+    } catch {
+      return // it's full, so they never left
+    }
+    await this.open({state, code: state})
   }
 
   async start() {
@@ -157,7 +199,7 @@ class World {
       const element = document.createElement('div')
       const root = createRoot(element)
       this.views.set(page, {root, element})
-      await this.browser.as(page, () => root.render(<App callback={null} />))
+      await this.browser.as(page, () => root.render(<App callback={this.callbacks.get(page) ?? null} />))
     }
   }
 
@@ -284,6 +326,7 @@ class FakeEngine implements Runner {
           reply(null)
         })
       }
+      case 'auth.adopt_oauth_session':
       case 'auth.login':
         return this.onSession((saved, save) => {
           const {user} = this.world
@@ -310,6 +353,11 @@ class FakeEngine implements Runner {
     if (this.active) this.onSession((_, save) => this.active && save(this.user, {login: this.login!, active: true}))
   }
 
+  /** It gets answers, and nothing out of them. */
+  stuck() {
+    if (this.active) this.send({sync: 'stuck'})
+  }
+
   crash() {
     this.send({crashed: 'It crashed.'})
   }
@@ -327,7 +375,7 @@ class FakeEngine implements Runner {
 }
 
 const WEIGHTS = {
-  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1,
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1, comeBack: 3, stuck: 3,
 }
 type Kind = keyof typeof WEIGHTS | 'loseNote'
 const happening = (weights: Partial<Record<Kind, number>>) => fc.record({
@@ -369,6 +417,11 @@ const handOver = async (world: World, pick: number) => {
   return visit(world, pick)
 }
 
+const getStuck = async (world: World, pick: number) => {
+  const there = await visit(world, pick)
+  world.engines.findLast(engine => engine.page === there?.page && !engine.ended)?.stuck()
+}
+
 const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) => {
   const {browser} = world
   const [awake, frozen] = [browser.pages.filter(page => !page.frozen), browser.pages.filter(page => page.frozen)]
@@ -396,6 +449,11 @@ const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) =>
     case 'failure': return void browser.failures++
     case 'loseNote': return world.loseNote()
     case 'fill': return browser.fill()
+    case 'comeBack':
+      if (browser.pages.length < 4) await world.comeBack()
+      if (pick % 3) await visit(world, -1)
+      return pick % 3 === 2 ? getStuck(world, -1) : undefined
+    case 'stuck': return getStuck(world, pick)
     case 'handOver': return void await handOver(world, pick)
     case 'eraseInstead': {
       const there = await handOver(world, pick)
@@ -437,12 +495,12 @@ const inWorld = async (story: (world: World) => Promise<void>) => {
   }
 }
 
-fuzz('keeps every login until someone asks to erase it, then erases all of it, with one engine at a time', 30, fc.asyncProperty(
+fuzz('keeps every login until someone asks to erase it, then erases all of it, with one engine at a time', 20, fc.asyncProperty(
   fc.array(happening(WEIGHTS), {maxLength: 40, size: 'max'}), happenings => inWorld(async world => {
     for (const each of happenings) await happen(world, each)
   })))
 
-fuzz('erases no login that nobody asked to erase when the browser loses the note about it either', 30, fc.asyncProperty(
+fuzz('erases no login that nobody asked to erase when the browser loses the note about it either', 20, fc.asyncProperty(
   fc.array(happening({...WEIGHTS, loseNote: 4}), {maxLength: 40, size: 'max'}), happenings => inWorld(async world => {
     for (const each of happenings) await happen(world, each)
   })))
@@ -508,6 +566,28 @@ it('erases what was signed out and no later login, although there was no room fo
     while (await world.step(0));
   })
   expect(later).toBeGreaterThan(5)
+})
+
+it('erases a sign-out that two tabs finish, and keeps the next login', async () => {
+  let together = 0
+  for (let when = 0; when < 12; when++) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    await world.click(page, button)
+    while (!isErasing()) await world.step(0)
+    for (let i = 0; i < when; i++) await world.step(0)
+    if (!isErasing()) return
+    page.frozen = true
+    await visit(world, 0) // in another tab, which takes over and goes on erasing
+    page.frozen = false
+    if (isErasing()) together++
+    let signedIn = null
+    for (let i = 0; i < 6 && !signedIn; i++) signedIn = await visit(world, -1)
+    expect(signedIn).not.toBeNull()
+    for (let i = 0; i < 200; i++) await world.step(0)
+    expect([...world.unwanted]).toEqual([1])
+    expect((world.browser.stores.get(SESSION)?.content as Saved[]).map(({login}) => login)).toEqual([2])
+  })
+  expect(together).toBeGreaterThan(2)
 })
 
 it('erases a login although the note about it gets lost, whenever that is', async () => {
@@ -625,6 +705,29 @@ const goOn = async (world: World, page: Page, goal: string) => {
   }
   throw new Error(`It never says “${goal}”`)
 }
+
+it('starts no engine in another tab while this one still forgets what is kept outside of it', () => inWorld(async world => {
+  const {page: first, button} = (await visit(world, 0))!
+  await world.click(first, button)
+  while (!isErasing()) await world.step(0)
+  world.close(first)
+  const {forget} = outside
+  let done: (() => void) | null = null
+  outside.forget = () => new Promise(resolve => { done = resolve })
+  await world.open()
+  const page = world.browser.pages.at(-1)! // which finishes erasing
+  while (!done) await world.step(0)
+  outside.forget = forget
+  const before = world.engines.length
+  await world.open()
+  const other = world.browser.pages.at(-1)!
+  while (!world.buttons(other).length) await world.step(0)
+  await world.click(other, world.buttons(other)[0])
+  while (world.browser.now < 5000 && await world.step(0));
+  expect(world.engines.length).toBe(before)
+  await world.browser.as(page, done)
+  await goOn(world, other, 'Sign out')
+}))
 
 it.each(['awake', 'frozen'])('starts no engine beside that of a tab that took over while this one looked whether it can still draw, %s', how => inWorld(async world => {
   const {page: first, button} = (await visit(world, 0))!

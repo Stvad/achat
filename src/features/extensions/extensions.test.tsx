@@ -33,7 +33,12 @@ const chat = {
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),
   },
 } as unknown as ChatApi
-const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+/** Code is hashed on another thread, which takes as long as the computer lets it. */
+let hashing = 0
+const settle = () => act(async () => {
+  do await new Promise(resolve => setTimeout(resolve, 5))
+  while (hashing > 0)
+})
 const roomHas = async (...next: RoomExtension[]) => {
   list = next
   version++
@@ -54,6 +59,12 @@ beforeEach(async () => {
     put: async (key: string, value: Response) => void kept.set(key, await value.text()),
     match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key),
   })})
+  const digest = crypto.subtle.digest.bind(crypto.subtle)
+  hashing = 0
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...what) => {
+    hashing++
+    try { return await digest(...what) } finally { hashing-- }
+  })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   localStorage.clear()
   version = 0

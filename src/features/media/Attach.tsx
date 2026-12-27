@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {formatSize} from '../format'
+import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
-import {stagingOf, type Staged} from './staging'
+import {stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -53,6 +54,22 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
   )
 }
 
+const UNKEPT: Record<Unkept, string> = {
+  size: 'too large to be kept on this device',
+  device: 'not kept on this device, which may be full',
+}
+/** Everything else is still there after achat closes, so it has to say so where that isn't so. */
+const FilesNotKept = ({items}: {items: readonly Staged[]}) => (Object.keys(UNKEPT) as Unkept[]).map(why => {
+  const names = items.filter(({unkept}) => unkept === why).map(({file}) => file.name)
+  return names.length > 0 && <p key={why} className="error" role="alert">{names.join(', ')} {names.length > 1 ? 'are' : 'is'} {UNKEPT[why]}. Send {names.length > 1 ? 'them' : 'it'} before you close achat.</p>
+})
+
+/** What the shell says about it is behind the dialog. */
+const CaptionNotKept = () => {
+  const {texts} = useChat().drafts
+  return !useSyncExternalStore(texts.subscribe, texts.areKept) && <p className="error" role="alert">What you’re writing isn’t kept on this device, which may be full. Send it before you close achat.</p>
+}
+
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
 const touch = matchMedia('(pointer: coarse)')
@@ -62,7 +79,7 @@ const CONVERSATIONS = '.conversation, .thread'
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items, caption, mentions, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -149,8 +166,11 @@ export const Attach = ({roomId}: {roomId: string}) => {
             </li>
           ))}
         </ul>
+        <FilesNotKept items={items} />
+        {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
         <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>

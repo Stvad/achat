@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: # together with `rest` in check.yml
-      group: rest-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.event.number, '1') || endsWith(github.event.number, '3') || endsWith(github.event.number, '5') || endsWith(github.event.number, '7') || endsWith(github.event.number, '9') }}
+      group: rest-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

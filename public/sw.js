@@ -141,14 +141,15 @@ const asset = async (event, path) => {
 const SHARED = 'achat-shared-v1'
 
 const keepShared = async request => {
+  const screen = `${self.location.origin}/#/screen/share`
   try {
-    // First, or if this one can't be kept, an earlier one would be offered as if it were this.
-    await caches.delete(SHARED)
-    await (await caches.open(SHARED)).put('/share', new Response(await request.formData()))
+    // Beside earlier ones, which may be all there is of something.
+    await (await caches.open(SHARED)).put(`/share/${Date.now()}`, new Response(await request.formData()))
+    return Response.redirect(screen, 303)
   } catch (error) {
     console.warn('What was shared couldn’t be kept', error)
+    return Response.redirect(`${screen}/not-kept`, 303)
   }
-  return Response.redirect(`${self.location.origin}/#/screen/share`, 303)
 }
 
 // Extensions of rooms that the person turned on (src/app/extensions/approvals.ts). The address ends with

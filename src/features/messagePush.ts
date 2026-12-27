@@ -203,32 +203,33 @@ export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promi
 
 /** Leaves nothing about messages on the device or its screen. In this order: the service worker looks at what
  *  it may show once more after showing something. */
-const wipe = async (): Promise<void> => {
+const wipe = async (wanted = () => true): Promise<void> => {
   try {
     await caches.delete(KEPT)
   } finally {
-    await Promise.all([clearReadNotifications([]), showUnreadCount([])])
+    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
   }
 }
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
  *  have heard about it, for example offline, so this ends the subscription from this side. The
  *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
-export const forgetNotifications = async (): Promise<void> => {
+export const forgetNotifications = async (wanted: () => boolean): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
   }
   forget()
   const results = await Promise.allSettled([
-    wipe(),
+    wipe(wanted),
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
+      if (!wanted()) return
       forget()
       try {
-        await wipe()
+        await wipe(wanted)
       } finally {
-        if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+        if (await navigator.serviceWorker?.getRegistration() && wanted()) await releaseSubscription('messages', wanted)
       }
     }),
   ])
