@@ -210,6 +210,19 @@ it('counts two answers that come at once as two', async () => {
   expect(first().body, 'the engine’s word').toBe('A')
 })
 
+it('gives back only the newest of two that are refused at once', async () => {
+  const {chat, first, change, server} = await setUp()
+  const refused = vi.fn()
+  chat.changes.onRefused(refused)
+  await change('B')
+  await change('C')
+  server(false)
+  server(false)
+  await tick()
+  expect(first().body).toBe('A')
+  expect(refused.mock.calls).toEqual([[expect.objectContaining({text: {body: 'C'}})]])
+})
+
 it('doesn’t put words into a deleted message', async () => {
   const {first, change, set} = await setUp()
   await change('B')
