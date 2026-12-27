@@ -167,8 +167,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       const response = await send(new Request(request, {signal: ending.signal}))
       tookMs = performance.now() - began // here, because a large answer takes a while itself
       const parts = response.clone().body?.getReader() // it can still break off, or stall
-      do waitForMore()
-      while (parts && !(await parts.read()).done)
+      while (parts && !(await parts.read()).done) waitForMore()
       asked.accepted = asked.unheard = response.ok
       if (isForRooms && !response.ok) refused()
       return response

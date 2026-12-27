@@ -367,6 +367,16 @@ it('ends a request that gets no answer', async () => {
   await ended
 })
 
+it('isn’t stuck when the answers about keys break off', async () => {
+  const told: SyncState[] = []
+  const fetch = brakeSyncs(async () => new Response(new ReadableStream({pull: body => body.error(new TypeError('it broke off'))})), state => told.push(state))
+  for (let i = 0; i < 9; i++) {
+    void fetch('https://x/sync?pos=1&timeout=30000', {method: 'POST', body: JSON.stringify({conn_id: 'encryption'})}).then(response => response.text()).catch(() => {})
+    await vi.advanceTimersByTimeAsync(20_000)
+  }
+  expect(told).toEqual([])
+})
+
 describe('an answer that comes in parts', () => {
   /** One part after each of these, and then it's complete, or no more comes. */
   const answerIn = async (parts: number[], connection: string, isComplete = true) => {
