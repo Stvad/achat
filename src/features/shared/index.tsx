@@ -3,7 +3,7 @@ import {useChat} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {goInstead, messageHref, panelHref} from '@/app/route'
 import type {Message, SharedItem, SharedKind, TrustIssue} from '@/chat/api'
-import {linksShownIn} from '@/chat/words'
+import {documentName, linksShownIn} from '@/chat/words'
 import {formatSize} from '../format'
 import {Cover} from '../media/Cover'
 import {useCovered} from '../media/covered'
@@ -78,7 +78,7 @@ const Tile = ({item}: {item: SharedItem}) => {
 const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}, message}: {item: SharedItem; message: Message | undefined}) => {
   // The engine lists a link behind a spoiler like any other. Only the message says, if it's loaded.
   const shown = message && linksShownIn(message)
-  const names = attachment ? [body] : [...new Set(links.map(link => linkName(link, !!shown?.has(link))))]
+  const names = attachment ? [documentName(body)] : [...new Set(links.map(link => linkName(link, !!shown?.has(link))))]
   return (
     <li>
       <a href={messageHref(roomId, eventId)}>

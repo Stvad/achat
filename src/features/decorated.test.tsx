@@ -251,6 +251,16 @@ it('names a file also where nobody can save it', async () => {
   expect(document.body.textContent).toBe('plan.pdf')
 })
 
+it('names a file to save so that it can’t pass for another kind of file', async () => {
+  const saving = resolveFacetRuntimeSync(mediaFeature)
+  const label = async (body: string) => {
+    await act(async () => root.render(<AppProvider chat={chat} runtime={saving}><SaveFile message={{...message, kind: 'm.file', body, attachment: {filename: body} as Message['attachment']}} /></AppProvider>))
+    return document.querySelector('button.file')!.textContent
+  }
+  expect(await label('plan\u202Efdp.exe')).toBe('Save planfdp.exe')
+  expect(await label('\u202E')).toBe('Save File')
+})
+
 const enterOn = (element: Element) => act(async () => {
   const event = Object.defineProperty(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}), 'isTrusted', {value: true})
   ;(element as HTMLElement).focus()

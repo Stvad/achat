@@ -53,20 +53,33 @@ export const linksShownIn = remembered(({content: {html}}: Pick<Message, 'conten
 export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
 }
-/** A file's own name isn't here: mostly a camera made it up. */
+/** Of these the name isn't said, because mostly a camera made it up. A person named a document. */
 const FILES: Partial<Record<string, string>> = {'m.image': KIND_NAME.image, 'm.video': KIND_NAME.video, 'm.audio': KIND_NAME.audio, 'm.file': KIND_NAME.file}
 const INSTEAD: Partial<Record<string, string>> = {
   deleted: 'A message that was deleted', undecryptable: 'A message that can’t be decrypted yet', unsupported: 'Something achat can’t show yet',
   'm.sticker': KIND_NAME.sticker, gallery: 'Several files',
 }
 
+/** What a document is called where one can get it. Its sender chose the name, and it mustn't pass for another kind of file. */
+export const documentName = (name: string): string => plainLine(name) ?? KIND_NAME.file
+
 /** What there is to say of a message, from wherever that's known. */
 export interface Said extends Pick<Message, 'kind' | 'body' | 'caption'> {
   voice: boolean
+  /** Whether its sender hid the file. */
+  marked: boolean
   /** Of the text, or of the caption. A loaded message has some for plain text, too. */
   html: unknown
 }
 const onOneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
+/** What looks like a space: some of it isn't one to JavaScript. */
+const GAPS = /[\p{Cc}\s\u2800\u3164\u115F\u1160\uFFA0]+/gu
+const REORDERING = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+/** A name that somebody else chose, without lines, gaps or directions of its own. Null if there's nothing to see. */
+export const plainLine = (name: string): string | null => {
+  const line = name.replace(REORDERING, '').replace(GAPS, ' ').trim()
+  return line.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim() ? line : null
+}
 const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
   if (caption === null || typeof html !== 'string') return caption
   return shownIn(html).trim() && onOneLine(shownIn(html, '…'))
@@ -80,14 +93,19 @@ export const hiddenName = (isVideo: boolean): string => (isVideo ? 'Hidden video
 /** To tell one from others where it isn't shown itself: a text by its words, and a file by its name. */
 export const calledBy = (message: Pick<Message, 'kind' | 'body' | 'attachment'>): string =>
   isMarked(message) && message.body === message.attachment!.filename ? hiddenName(message.kind === 'm.video') : message.body
+/** The same on one line, and empty for nothing. */
+export const captionLine = (of: Pick<Said, 'caption' | 'html'>): string => onOneLine(captionFrom(of) ?? '')
 /** The chat never shows the plain text beside formatted text, so that isn't used here either: it can have what a spoiler hides. */
-export const wordsFor = ({kind, body, caption, voice, html}: Said): string => {
+export const wordsFor = ({kind, body, caption, voice, marked, html}: Said): string => {
   const file = voice ? KIND_NAME.voice : FILES[kind]
-  if (file) return [file, onOneLine(captionFrom({caption, html}) ?? '')].filter(Boolean).join(': ')
+  const written = file ? captionLine({caption, html}) : ''
+  const name = kind === 'm.file' && !marked ? plainLine(body) : null
+  if (name) return plainLine(written) ? `${plainLine(written)} (${name})` : name
+  if (file) return [file, written].filter(Boolean).join(': ')
   if (typeof html !== 'string') return onOneLine(caption || (INSTEAD[kind] ?? body))
   if (shownIn(html).trim()) return onOneLine(shownIn(html, '…'))
   return INSTEAD[kind] ?? (body && 'Hidden words')
 }
 /** A message in a few words, where it isn't shown itself: what was written, or else what it is. */
 export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>
-  wordsFor({kind, body, caption, voice: attachment?.voice ?? false, html}))
+  wordsFor({kind, body, caption, voice: attachment?.voice ?? false, marked: isMarked({attachment}), html}))

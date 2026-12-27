@@ -3,6 +3,7 @@ import type {Happening, HappeningPerson} from './api'
 import {tellApart} from './lookalike'
 import {nameOf} from './names'
 import {possibleTime} from './time'
+import {plainLine} from './words'
 
 const MEMBERSHIPS: Partial<Record<MembershipChangeView, Happening['kind']>> = {
   joined: 'joined', invitation_accepted: 'joined', left: 'left', kicked: 'removed', banned: 'banned', kicked_and_banned: 'banned',
@@ -33,9 +34,6 @@ const whatHappened = ({sender, content}: Loaded, isEncrypted: boolean): What | n
 }
 
 const [LONGEST_PERSON, LONGEST_ROOM] = [40, 60]
-/** What looks like a space: some of it isn't one to JavaScript. */
-const GAPS = /[\p{Cc}\s\u2800\u3164\u115F\u1160\uFFA0]+/gu
-const REORDERING = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 /** What looks like the quotes that names are shown in. More signs do than anybody can list, so `.theirs` also looks different
  *  from achat's words. */
 const [OPENING, CLOSING] = [/[“„«‟❝〝‶˵🙶]/gu, /[”»"❞〞〟＂″‴⁗ʺˮ˝˶״〃⹂🙷🙸]/gu]
@@ -44,8 +42,8 @@ const DOUBLED = /['’‘‛＇`´ʼʻʹˈˊˋ′‵׳](?:\p{Default_Ignorable_C
 /** Others choose names, and here they stand in a sentence of achat's. So they can't bring lines, gaps or directions of
  *  their own, nor end the quotes that they're shown in. Null if there's nothing to see. */
 const shortened = (name: string | null, longest: number): string | null => {
-  const line = (name ?? '').replace(REORDERING, '').replace(GAPS, ' ').replace(OPENING, '‘').replace(CLOSING, '’').replace(DOUBLED, '’').trim()
-  if (!line.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim()) return null
+  const line = plainLine(name ?? '')?.replace(OPENING, '‘').replace(CLOSING, '’').replace(DOUBLED, '’')
+  if (!line) return null
   const chars = [...line]
   return chars.length > longest ? `${chars.slice(0, longest).join('').trimEnd()}…` : line
 }

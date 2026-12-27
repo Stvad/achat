@@ -169,6 +169,8 @@ it('says of an album what the engine would, and nothing that its writer has hidd
     [{kind: 'message', msgtype: 'text', body: 'she says yes', html: 'she says <span data-mx-spoiler>yes</span>', edited: false}, 'Bea: she says …'],
     [{kind: 'image', filename: 'a.jpg', caption: 'it’s a cat', html: 'it’s a <span data-mx-spoiler>cat</span>'}, 'Bea: Photo: it’s a …'],
     [{kind: 'image', filename: 'a.jpg', caption: null, html: null}, 'Bea: Photo'],
+    [{kind: 'file', filename: 'plan.pdf', caption: null, html: null}, 'Bea: File'],
+    [{kind: 'audio', filename: 'a.ogg', caption: null, html: null, voice: true}, 'Bea: Voice message'],
   ] as const) {
     const {settled, eventItems} = world([said('hello'), said('last'), step('reading')])
     eventItems.mockResolvedValue([item('last', {content})])
