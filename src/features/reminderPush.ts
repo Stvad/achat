@@ -111,6 +111,7 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
       return keys.filter(key => key !== ownKey)
     }
     if (!own && localStorage.getItem(LIST_KEY) !== list && !(await others()).length) return
+    if (isOver()) return
     // First, because the server may hear it even if its answer gets lost.
     if (own) localStorage.setItem(STORAGE_KEY, JSON.stringify({list, endpoint: own.endpoint!} satisfies Told))
     localStorage.setItem(LIST_KEY, list)
@@ -126,7 +127,7 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
     const left = await others()
     const gone = devices.filter(key => !left.includes(key) && !(own && key === ownKey))
     await Promise.all(gone.map(key => post('forget', {list, key})))
-    if (!own && !left.length) localStorage.removeItem(LIST_KEY)
+    if (!own && !left.length && !isOver()) localStorage.removeItem(LIST_KEY)
   })
 }
 

@@ -213,6 +213,32 @@ it.each(['nobody', 'someone else'])('a change that was still running when the ta
   expect(frozen).toBeGreaterThan(3)
 })
 
+it('saves and tells nothing more when someone signs out while the homeserver is asked for the other devices', async () => {
+  stored.set('achat.notifications', OFF)
+  const {promise, resolve: answer} = Promise.withResolvers<typeof pushers>()
+  pushers = promise as never
+  const saving = sync(planned(reminder('one')))
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+  await forgetReminderPushes(() => true)
+  answer([achat('phone-key')])
+  await saving
+  expect([[...stored.keys()], told]).toEqual([['achat.notifications'], []])
+})
+
+it('leaves the next login’s list when the last one’s other devices turn out to be gone', async () => {
+  stored.set('achat.notifications', OFF)
+  stored.set('achat.reminder-push-list', LIST)
+  const {promise, resolve: answer} = Promise.withResolvers<typeof pushers>()
+  pushers = promise as never
+  const saving = sync(planned(reminder('one')))
+  await vi.waitFor(() => expect(told).toHaveLength(1))
+  await forgetReminderPushes(() => true)
+  stored.set('achat.reminder-push-list', 'their list') // in another tab
+  answer([])
+  await saving
+  expect(stored.get('achat.reminder-push-list')).toBe('their list')
+})
+
 const paths = () => told.map(({path, body}) => [path.split('/').at(-1), body.key ?? body.subscription ?? null])
 
 it('tells the server what changed where notifications are off, if they are on elsewhere, without a push address', async () => {
