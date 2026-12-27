@@ -28,12 +28,10 @@ interface Asked {
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
-  /** The server kept it open to wait for news. Then asking the same again isn't asking in vain. */
-  waited: boolean
   /** Something asked after this one was given up by the engine. */
   wasLeft: boolean
   accepted: boolean
-  /** How many times in a row the server answered, and it asked for the same again, or began with the first rooms again. */
+  /** The same since the server refused last. */
   repeats: number
   /** Whether there was one that `hear` hasn't been told of. */
   unheard: boolean
@@ -115,14 +113,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const before = last.get(connection)
     const since = before?.ended == null ? Infinity : Math.max(0, Date.now() - before.ended) // a clock can go back
     // The first answer always brings a position, so getting one proves nothing.
-    const isRepeated = !!before && (before.position === position || !before.position || !position) && !before.waited && since < ASKS_AGAIN_MS
+    const isRepeated = !!before && (before.position === position || !before.position || !position) && since < ASKS_AGAIN_MS
     /** Further than what was answered: down the list, or from the position it brought. Neither trouble nor proof that it's over. */
     const isStep = isRepeated && before.accepted && (reach > before.reach || before.position !== position)
     /** After what was given up it has to ask again. */
     const isInVain = isRepeated && !isStep && !before.wasLeft
     const now: Asked = {
-      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain && before.accepted) : 0,
-      ended: null, waited: false, wasLeft: false, accepted: false, unheard: false,
+      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain) : 0,
+      ended: null, wasLeft: false, accepted: false, unheard: false,
     }
     last.set(connection, now)
     if (isInVain && now.repeats >= STUCK_AFTER && !sending) report('stuck')
@@ -146,7 +144,6 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     let isAnswered = false
     const waitedForNews = () => {
       getsOn(connection, now)
-      now.waited = true
       now.tries = now.repeats = 0
     }
     // One for rooms that the server keeps open has been accepted, because it asks to wait only after an answer for all of
@@ -192,10 +189,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
         const repeats = before?.reach === reach ? now.repeats : 0
         if (before) last.set(connection, {...before, tries, repeats, accepted: isRepeated && before.accepted, ended: isRepeated ? now.ended : before.ended, wasLeft: true})
         else last.delete(connection)
-      } else if (!now.accepted) {
-        now.repeats = 0
-        if (connection === ROOMS) unansweredSince ??= began
-      }
+      } else if (!now.accepted) now.repeats = 0
     }
   }
 }
