@@ -41,6 +41,7 @@ import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
+import {createShared} from './shared'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
@@ -87,7 +88,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   const rooms: RoomListItemView[] = []
   let shownRooms: readonly RoomSummary[] | null = null
-  let ready = false
+  /** Whether the engine has said which rooms it had kept, and whether it has been in touch with the server or can't be. */
+  let [isListed, hasSynced] = [false, false]
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
   const roomsChanged = (messagesIn?: string) => {
@@ -102,16 +104,21 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const isLive = event.state === 'live'
     if (isLive && !wasLive) open.forEach(timeline => timeline.catchUp())
     wasLive = isLive
-    ready = true
+    hasSynced = true
     void changed()
   })
 
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
+    isListed = true
     roomsChanged()
   })
-  roomList.started.catch(error => console.error('The room list didn’t load', error))
+  roomList.started.catch(error => {
+    console.error('The room list didn’t load', error)
+    isListed = true
+    void changed()
+  })
 
   const keepOpen = (roomId: string, threadId: string | null): Timeline => {
     const place = placeOf(roomId, threadId)
@@ -189,7 +196,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), isBefore: (eventId, other) => news.isBefore(eventId, other), missedIn: live.missedIn})
   /** What a program says in passing in a thread doesn't change it. */
   const saidLast = (roomId: string): string | null => {
     const room = rooms.find(({room_id}) => room_id === roomId)
@@ -256,7 +263,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     live: live.isLive,
-    ready: () => ready || rooms.length > 0,
+    ready: () => rooms.length > 0 || (isListed && hasSynced),
     rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
@@ -298,6 +305,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
+    shared: createShared(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
   }

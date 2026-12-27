@@ -45,7 +45,7 @@ const chat = {
     if (!found) throw new Error('That message isn’t there any more.')
     return found.id
   }},
-  reading: {firstUnread: async () => null, missed: () => null, markRead: async () => {}},
+  reading: {position: async () => `${Math.random()}`, firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},
   drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},

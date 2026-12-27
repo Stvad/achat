@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, signOut, until} from './fixture.mjs'
+import {chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, signOut, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -133,14 +133,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   const sent = await until('Bob to get the file', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
     .find(e => e.getContent().msgtype === 'm.image'))
   assert.ok(sent.getContent().file?.key && !sent.getContent().url, 'the file must be encrypted')
-  // From Bob, because our own file can come from this device's cache. Encrypted by hand as in
-  // https://spec.matrix.org/latest/client-server-api/#sending-encrypted-attachments
-  const secret = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
-  const iv = new Uint8Array(16)
-  const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, secret, Buffer.from('<script>alert(1)</script>'))
-  const base64 = bytes => Buffer.from(bytes).toString('base64').replace(/=+$/, '')
-  const {content_uri: url} = await bob.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
-  const file = {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+  // From Bob, because our own file can come from this device's cache.
+  const file = await uploadEncrypted(bob, Buffer.from('<script>alert(1)</script>'))
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: 'page.html', filename: 'page.html', file, info: {mimetype: 'text/html'}})
   await page.evaluate(() => {
     // Pictures that are still loading go through here too, so keep only the file with the script.

@@ -39,7 +39,7 @@ h1, h2 { font-size: 1.05rem; font-weight: 650; }
 
 input:not([type=file]), textarea { width: 100%; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .primary { min-height: 44px; padding: 0 1rem; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.primary:disabled { opacity: .5; cursor: default; }
+.primary:disabled, .chip:disabled { opacity: .5; cursor: default; }
 .chip { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); font-size: .85rem; white-space: nowrap; }
 a.chip { text-decoration: none; }
 .chip.mine { border-color: var(--accent); }

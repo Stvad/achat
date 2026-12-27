@@ -52,7 +52,7 @@ export const ACCESS = {
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
-  reading: {firstUnread: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
+  reading: {firstUnread: 'open', position: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
   threads: {here: 'open', in: 'open', of: 'open', unread: 'open', mayBeFewer: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
   drafts: 'closed',
   replies: {canReply: 'open', load: 'message'},
@@ -75,6 +75,7 @@ export const ACCESS = {
   },
   roomExtensions: 'closed', ownExtensions: 'closed',
   search: {messages: 'open', index: 'open'},
+  shared: {list: 'open', trustIssue: 'message'},
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
@@ -130,7 +131,7 @@ export const SCOPE = {
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', send: 'later', preview: 'later', blur: {not: null}},
   places: {of: {not: null}, send: 'later'},
   history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', loadBackTo: 'later'},
-  reading: {firstUnread: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'neverLater'},
+  reading: {firstUnread: 'later', position: 'later', missed: {not: null}, typing: NOTHING, sharing: 'any', markRead: 'later', setTyping: 'later', share: 'neverLater'},
   threads: {here: 'any', in: itsThread, of: 'later', unread: {not: 0}, mayBeFewer: NO, news: NOTHING, settled: 'any', failed: NO, list: 'later', markAllRead: 'later'},
   drafts: 'never',
   replies: {canReply: NO, load: 'later'},
@@ -156,6 +157,7 @@ export const SCOPE = {
   },
   roomExtensions: 'never', ownExtensions: 'never',
   search: {messages: itsSearch, index: {not: null}},
+  shared: {list: 'later', trustIssue: 'later'},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
   notifications: 'never',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: ScopeOf<ChatApi[Part]>}

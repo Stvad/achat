@@ -2,6 +2,12 @@ import type {LatestEventKind} from '@/engine/generated/protocol'
 import {PERSON_ID} from './address'
 import type {Message} from './api'
 import {remembered} from './core'
+import {toOutgoing} from '../../shared/markdown'
+
+/** An event may have 65,536 bytes. Encrypting makes it a third longer, and then there's who sent it and with which keys. */
+const MOST_BYTES = 47_000
+/** Whether a text can be sent as one message. It's in there twice, once as HTML, and some characters take six in that. */
+export const fitsInOne = (body: string): boolean => new TextEncoder().encode(JSON.stringify(toOutgoing({body}))).length <= MOST_BYTES
 
 const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
 
@@ -35,6 +41,13 @@ export const shownIn = (html: string, instead = ''): string => {
   body.querySelectorAll(ON_ITS_OWN).forEach(each => each.after(' ')) // or the last word of a line would run into the next
   return body.textContent ?? ''
 }
+
+/** The addresses that a message shows before anybody taps something in it. None for one that's deleted or can't be read. */
+export const linksShownIn = remembered(({content: {html}}: Pick<Message, 'content'>): ReadonlySet<string> => {
+  if (typeof html !== 'string') return new Set()
+  const links = [...parseFormatted(html).querySelectorAll('a[href]')].filter(link => !link.closest('[data-mx-spoiler]'))
+  return new Set(links.map(link => link.getAttribute('href')!).flatMap(href => (URL.canParse(href) ? [new URL(href).href] : [])))
+})
 
 /** What the list of chats, a quote and a message's menu call it. `public/sw/words.js` has the same for notifications. */
 export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {

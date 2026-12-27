@@ -1,0 +1,126 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import type {ChatApi, RoomSummary} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {startTapping} from '@/app/settled.testing'
+import {Send} from './Send'
+
+const CODE = '/** @name Quiet */\nexport default () => []'
+let page: HTMLElement
+let root: Root
+const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
+const closed = vi.fn()
+let clock: ReturnType<typeof startTapping>
+let rooms: {id: string; name: string; encrypted: boolean | null; replaced?: boolean}[]
+const listeners = new Set<() => void>()
+const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent?.includes(name))
+const tap = (name: string) => clock.tap(button(name))
+const press = async (name: string) => {
+  await clock.pass(1000)
+  await tap(name)
+}
+let version = 0
+const changed = () => act(async () => { version++; listeners.forEach(listener => listener()) })
+const show = async (load: () => Promise<string | null>) => {
+  const all = () => rooms.map(room => ({lastActivity: 1, unread: 0, preview: '', picture: null, ...room})) as unknown as RoomSummary[]
+  let known = {version: -1, rooms: all()}
+  const chat = {
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, ready: () => true, sendText: sent,
+    rooms: () => (known.version === version ? known : known = {version, rooms: all()}).rooms, room: (id: string) => chat.rooms().find(room => room.id === id) ?? null,
+  } as unknown as ChatApi
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" load={load} onClose={closed} /></AppProvider>))
+}
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.clearAllMocks()
+  clock = startTapping()
+  rooms = [{id: '!ann:x', name: 'Ann', encrypted: true}, {id: '!open:x', name: 'Open', encrypted: false}]
+  page = document.body.appendChild(document.createElement('main'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  location.hash = ''
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('sends exactly what it showed, and only once somebody said so', async () => {
+  const load = vi.fn(async () => CODE)
+  await show(load)
+  await press('Ann')
+  const shown = page.querySelector('pre')!.textContent
+  expect(shown).toContain(CODE)
+  expect(page.textContent).toContain('This is sent to “Ann”, and nothing else. Everyone there can read it.')
+  await press('Another conversation')
+  await press('Open')
+  expect(page.textContent).toContain('It isn’t encrypted')
+  expect(sent).not.toHaveBeenCalled()
+  load.mockResolvedValue(`${CODE} // changed on another device`)
+  await press('Send')
+  expect(sent.mock.calls).toEqual([['!open:x', {body: shown}]])
+  expect(closed).toHaveBeenCalledOnce()
+  expect(decodeURIComponent(location.hash)).toContain('!open:x')
+})
+
+it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is too long', `${CODE}\n//${'x'.repeat(25_000)}`, 'too long'], ['is full of what takes more room', `${CODE}\n//${'"'.repeat(8000)}`, 'too long']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+  await show(async () => source)
+  await press('Ann')
+  expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
+  expect(page.querySelector<HTMLButtonElement>('button.primary')!.disabled).toBe(true)
+})
+
+it('sends nothing that nobody has read, for a double tap on a conversation, and picks none for one before', async () => {
+  await show(async () => CODE)
+  await tap('Ann')
+  expect(button('Another conversation'), 'the sheet has only just opened').toBeUndefined()
+  await press('Ann')
+  await clock.pass(150)
+  await tap('Send')
+  expect(sent).not.toHaveBeenCalled()
+  await press('Another conversation')
+  await clock.pass(150)
+  await tap('Open')
+  expect(button('Another conversation')).toBeUndefined()
+})
+
+it('leaves alone what lies under “Send” once it’s done, for the second half of a double tap', async () => {
+  await show(async () => CODE)
+  const under = document.body.appendChild(document.createElement('button'))
+  const pressed = vi.fn()
+  under.addEventListener('click', pressed)
+  await press('Ann')
+  await press('Send')
+  await clock.pass(150)
+  await clock.tap(under)
+  expect([sent.mock.calls.length, pressed.mock.calls.length]).toEqual([1, 0])
+  await clock.pass(500)
+  await clock.tap(under)
+  expect(pressed).toHaveBeenCalledOnce()
+  under.remove()
+})
+
+it('says which of two with the same name it is, that nobody knows whether it’s encrypted, and lets no name change the rest', async () => {
+  rooms = [{id: '!ann:x', name: 'Ann', encrypted: null}, {id: '!other:x', name: 'Ann', encrypted: true}, {id: '!odd:x', name: 'Odd\u202e', encrypted: false}]
+  const caption = () => page.querySelector('figcaption')!.textContent
+  await show(async () => CODE)
+  await press('Ann')
+  expect(caption()).toBe('This is sent to “Ann (!ann:x)”, and nothing else. achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.')
+  await press('Another conversation')
+  await press('Odd')
+  expect(caption()).toContain('“OddU+202E”')
+})
+
+it.each([['left', () => rooms.filter(({id}) => id !== '!ann:x')], ['replaced', () => rooms.map(room => ({...room, replaced: true}))]])('sends nothing to a conversation that was %s meanwhile, and says why', async (_, after) => {
+  await show(async () => CODE)
+  await press('Ann')
+  rooms = after()
+  await changed()
+  expect(page.querySelector('[role=alert]')!.textContent).toContain('any more')
+  await press('Send')
+  expect(sent).not.toHaveBeenCalled()
+})

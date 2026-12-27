@@ -46,7 +46,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
@@ -84,7 +84,7 @@ describe('what others are told', () => {
     const markRead = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
     const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     const read = api.markRead('!r:x')
     void api.share({reading: false}).catch(() => {})
     asked[0].resolve(null)
@@ -113,7 +113,7 @@ describe('telling the server how far threads were read', () => {
     const markRead = vi.fn<(params: {event_id: string}) => Promise<null>>(async () => null)
     const setReadReceipts = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts}, timeline: {markRead}})
-    const reading = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null})
+    const reading = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null})
     /** Somebody reads that many threads at once. */
     const read = async (threads = 1) => {
       const mark = reading.marking()
@@ -198,6 +198,34 @@ describe('telling the server how far threads were read', () => {
     slow.resolve(null)
     await Promise.all(all)
     expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last0', '$last1', '$last2', '$later'])
+  })
+
+  it('gives up its place in line for one that never ends, and tells of that later', async () => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    const {reading, markRead, again} = setUp()
+    markRead.mockImplementation(() => new Promise(() => {}))
+    const mark = reading.marking()
+    const all = Promise.allSettled([0, 1, 2, 3].map(i => mark('!r:x', `$thread${i}`, {eventId: `$last${i}`, at: i})))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(markRead).toHaveBeenCalledTimes(3)
+    markRead.mockReset().mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last3'])
+    expect((await all).map(({status}) => status)).toEqual(['rejected', 'rejected', 'rejected', 'fulfilled'])
+    await again()
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last3', '$last0', '$last1', '$last2'])
+  })
+
+  it('goes on with one that has often taken too long', async () => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    const {reading, markRead, again} = setUp()
+    markRead.mockImplementation(() => new Promise(() => {}))
+    reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1}).catch(() => {})
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(30_000)
+      await again()
+    }
+    expect(markRead).toHaveBeenCalledTimes(11)
   })
 
   it('tries again also after another failure, but not forever', async () => {
