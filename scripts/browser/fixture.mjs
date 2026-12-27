@@ -339,6 +339,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
 /** A message in the open conversation. Its room's row in the list can show the same words. */
 export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
 
+/** The quiet lines between messages. */
+export const happenedIn = async page => (await page.locator('.happened').allInnerTexts()).map(line => line.replace(/\s+/g, ' '))
+
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
@@ -452,4 +455,16 @@ export const pretendPush = async (context, {browserName}) => {
       return current()
     }
   })
+}
+
+/** Adds one of the person's own, as they do, and leads to the list of rooms. */
+export const addExtension = async (page, app, code) => {
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(code)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }

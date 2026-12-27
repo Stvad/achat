@@ -1,7 +1,7 @@
-import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
-import {inDiffs} from './diffs'
+import {hasState, inDiffs} from './diffs'
 import {createPeople} from './people'
 import {trustIssueOfSource} from './trust'
 
@@ -24,9 +24,6 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
   const eventId = (content as {event?: unknown} | null | undefined)?.event
   return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
-
-const hasPointer = (diffs: readonly VectorDiff<TimelineItemView>[]) =>
-  inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === POINTER)
 
 interface Carried {
   list: readonly RoomExtension[]
@@ -82,7 +79,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of most
    *  other changes. That list also tells of every message, too often for asking the server. */
   const toldOf = (event: CoreEvent): Iterable<string> => {
-    if (event.type === 'timeline_diff') return hasPointer(event.diffs) ? known.keys() : []
+    if (event.type === 'timeline_diff') return hasState(event.diffs, POINTER) ? known.keys() : []
     return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id).filter(id => !known.get(id)?.behind) : []
   }
   let wasGone = false

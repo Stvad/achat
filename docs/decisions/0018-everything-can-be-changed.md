@@ -52,7 +52,7 @@ From Knowledge Medium come the single description, the one function that runs al
 | Row in the room list, order of the list, header of a room | What a row says under the name | A few named *parts* of the shell, which `change` can wrap or replace |
 | Colours and sizes | | A theme: values for the variables in `styles.css`, for one room or for all |
 | Something new was said | | A function that hears of each new message |
-| Notifications | | Data the service worker reads, such as a room's icon or words. It can't run extensions |
+| Notifications | What they show of a room, sound, sign and name, as data that the service worker reads. It can't run extensions | A picture of one's own |
 
 Parts are a promise: changing one later breaks whoever replaced it. So few, and only on demand.
 
