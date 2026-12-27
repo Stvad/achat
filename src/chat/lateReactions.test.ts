@@ -115,13 +115,18 @@ it('goes on with a message that failed only after somebody had left and come bac
   expect(asked()).toEqual(['$a', '$b', '$a'])
 })
 
-it('doesn’t wait for ever for an answer', async () => {
+it('doesn’t wait for ever for an answer, and one that comes too late changes nothing', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {follow, calls, asked} = setUp({})
-  calls.roomEventRelations.mockReturnValueOnce(new Promise(() => {}))
+  const {late, follow, calls, asked} = setUp({$a: [group('👍', '@b:x')]})
+  const answer = Promise.withResolvers<{chunk: unknown[]; next_batch: string; prev_batch: null}>()
+  calls.roomEventRelations.mockReturnValueOnce(answer.promise as never)
   follow({items: [item('a'), item('b')]})
   await vi.advanceTimersByTimeAsync(60_000)
   expect(asked()).toEqual(['$a', '$b', '$a'])
+  answer.resolve({chunk: [], next_batch: 'more', prev_batch: null})
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(asked()).toHaveLength(3)
+  expect(late.shown(item('a')).reactions).toEqual([group('👍', '@b:x')])
 })
 
 it('waits longer and longer also when the server says that a moment is enough', async () => {

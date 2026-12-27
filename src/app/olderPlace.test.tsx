@@ -404,6 +404,17 @@ describe('while a jump is still looking', () => {
     expect(location.hash).toBe(old('$2'))
   })
 
+  it('nor does it while achat finds out in which thread the message is, after the tap that asked for it', async () => {
+    await open(roomHref(ROOM))
+    await scrollTo(500)
+    const inThread = Promise.withResolvers<string | null>()
+    threadId = () => inThread.promise as unknown as null
+    await act(async () => void jump(ROOM, '$2'))
+    await scrollTo(400, {byHand: false})
+    await act(async () => inThread.resolve(null))
+    expect(location.hash).toBe(old('$2'))
+  })
+
   it('a room that was opened for it still goes there after scrolling, and nothing unread counts as read before', async () => {
     firstUnread = '$8'
     const found = Promise.withResolvers<{id: string; around: string | null}>()

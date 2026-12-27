@@ -205,6 +205,8 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   step('what happened while offline shows once there’s a connection')
 
   await toNewest.or(back).click()
+  // Back is where the quote was tapped, and the browser may have scrolled for that.
+  await row('said while you were away').scrollIntoViewIfNeeded()
   await isAtNewest('said while you were away')
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'and this?', 'm.relates_to': {'m.in_reply_to': {event_id: ids[10]}}})
   const [asked, answered] = [Promise.withResolvers(), Promise.withResolvers()]

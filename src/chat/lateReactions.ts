@@ -84,7 +84,7 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
     let from: string | null = null
     for (let page = 0; page < MOST_PAGES; page++) {
       const answer: Awaited<ReturnType<typeof timeline.roomEventRelations>> =
-        await timeline.roomEventRelations({room_id: roomId, event_id: eventId, rel_type: 'm.annotation', event_type: 'm.reaction', from, limit: PAGE})
+        await within(ANSWER_MS, timeline.roomEventRelations({room_id: roomId, event_id: eventId, rel_type: 'm.annotation', event_type: 'm.reaction', from, limit: PAGE}), 'The server didn’t answer in time.')
       events.push(...answer.chunk)
       from = answer.next_batch
       if (from === null) break
@@ -120,7 +120,7 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
         }
         const id = ids.shift()!
         try {
-          await within(ANSWER_MS, ask(roomId, id), 'The server didn’t answer in time.')
+          await ask(roomId, id)
           failures = 0
         } catch (error) {
           if (isRefused(error)) continue

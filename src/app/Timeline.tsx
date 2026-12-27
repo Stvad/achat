@@ -306,7 +306,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     vouch()
   }
   const onScroll = () => {
-    if (steady.onScroll() && hasActed.current && !isForJump) callOff()
+    // Before there's a jump, the last thing that was done is the tap that asked for it.
+    if (steady.onScroll() && jump && hasActed.current && !isForJump) callOff()
     forgetReached()
     lookAgain()
     readSoon()
