@@ -64,9 +64,13 @@ export const rowsIn = (conversation: Element | null) => [...conversation?.queryS
 export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[tabindex]`) ? target as HTMLElement : null)
 
 /** Call it once a dialog that keys opened has closed. Chromium gives the focus back to the text box, but loses the cursor when the dialog
- *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. */
+ *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. If what had the focus is gone, such as with
+ *  another conversation, the closed dialog still has it, and then nothing. Not behind a panel, where nobody
+ *  would see what they write. */
 export const wakeTextBox = () => {
-  const box = document.activeElement
+  const had = document.activeElement
+  const isLost = had === document.body || had?.closest('dialog:not([open])')
+  const box = !isLost ? had : readRoute(location.hash).panel === null ? textBoxIn(conversationAt(null)) : null
   if (!(box instanceof HTMLTextAreaElement)) return
   box.blur()
   box.focus()

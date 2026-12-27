@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
@@ -88,6 +88,78 @@ it('takes both of two that somebody wrote before the first was taken, and undo g
   expect(box().value).toBe('a PARTY :party:')
 })
 
+it('also if the browser doesn’t say that the cursor moved, or React has seen it there before', async () => {
+  const keepQuiet = (event: Event) => event.stopImmediatePropagation()
+  addEventListener('selectionchange', keepQuiet, true)
+  // As browsers do it: the cursor is after the words when they say that something was written.
+  document.execCommand = (_, __, words = '') => {
+    const {value, selectionStart: from, selectionEnd: to} = box()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), value.slice(0, from) + words + value.slice(to))
+    box().setSelectionRange(from + words.length, from + words.length)
+    box().dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: words}))
+    return true
+  }
+  onTestFinished(() => {
+    removeEventListener('selectionchange', keepQuiet, true)
+    delete (document as Partial<Document>).execCommand
+  })
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY PARTY')
+})
+
+it('takes two that wait at the same time, for somebody who’s further on by then', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: and :party:')
+  await input('a :party: and :party: b')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY and PARTY b')
+  expect(box().selectionStart).toBe('a PARTY and PARTY b'.length)
+})
+
+it('takes one only once also if what comes in its place begins like it', async () => {
+  answer = async () => [{...PARTY, text: ':party:?', atOnce: true}]
+  const queue: (() => void)[] = []
+  vi.stubGlobal('setTimeout', (act: () => void) => queue.push(act))
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 5; i++) {
+    await act(async () => queue.shift()?.())
+    await act(async () => void document.dispatchEvent(new Event('selectionchange')))
+  }
+  expect(box().value).toBe('a :party:? :party:?')
+})
+
+it('takes one that waits also if a name after it is tapped before', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input(':party:')
+  await input(':party: @')
+  await tap('Bob')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('PARTY @Bob ')
+})
+
+it('leaves one alone, and the cursor, for somebody who went back in the text meanwhile', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('some words :party:')
+  box().setSelectionRange(4, 4)
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect([box().value, box().selectionStart]).toEqual(['some words :party:', 4])
+})
+
+it('takes one only once that was found twice', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('some words :party:')
+  await act(async () => void box().dispatchEvent(new Event('blur')))
+  await input('some words :party: ')
+  await input('some words :party:') // the space is gone again
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('some words PARTY')
+})
+
 it('leaves the second alone if it was pasted by then', async () => {
   vi.useFakeTimers({toFake: ['setTimeout']})
   await input('a :party:')
@@ -140,7 +212,7 @@ it('doesn’t when someone only comes by with the cursor', async () => {
   await change('a :party: z', '', 'insertFromPaste')
   await act(async () => {
     box().setSelectionRange(9, 9)
-    box().dispatchEvent(new Event('select', {bubbles: true}))
+    document.dispatchEvent(new Event('selectionchange')) // which React goes by
   })
   expect(box().value).toBe('a :party: z')
 })

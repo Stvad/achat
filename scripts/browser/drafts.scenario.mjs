@@ -105,7 +105,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
         location.reload()
       }
       ;[...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === how).click()
-    }, how)])
+    }, how).catch(error => { if (!/context was destroyed/.test(error.message)) throw error })]) // the new page can be there before its answer
     await box().waitFor()
     await kept(0)
     // Shown in the order they were picked, so by now the one before would be there too.

@@ -18,7 +18,7 @@ export const Missed = () => {
     const timer = setInterval(() => {
       const isFree = !document.querySelector('dialog[open]')
       setSeen(isFree)
-      if (isFree && (left -= TICK_MS) < 0) sheets.miss(null)
+      if (isFree && (left -= TICK_MS) < 0) sheets.dismiss()
     }, TICK_MS)
     return () => {
       clearInterval(timer)
@@ -34,7 +34,7 @@ export const Missed = () => {
             <span>{missed.words}</span>
             {/* The focus stays in the text box. */}
             {offer && <button className="chip" onMouseDown={e => e.preventDefault()} onClick={() => {
-              sheets.miss(null)
+              sheets.dismiss()
               offer.see()
             }}>{offer.button}</button>}
           </p>

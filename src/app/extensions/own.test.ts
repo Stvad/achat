@@ -288,6 +288,18 @@ it.each(['the answer is lost', 'achat is closed'])('knows the list it made for i
   expect(account.server.lists.at(-1)!.items.map(isOn), 'the others hear of it').toEqual([false])
 })
 
+it('tells the account at once also when the device can’t keep it and has no list yet', async () => {
+  account.server.online = false
+  const {own} = await account.createDevice().open()
+  await own.put(put('code'), 'one')
+  await settle()
+  account.server.online = true
+  vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {}})
+  expect(() => own.turnOff('one')).toThrow('full')
+  await settle()
+  expect(account.server.lists.at(-1)?.items.map(isOn)).toEqual([false])
+})
+
 it('switches off without a connection, and tells the others as soon as there is one', async () => {
   const {phone, tablet} = await sharing()
   account.server.online = false
