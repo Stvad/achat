@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {chooseFiles, hold, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  page.on('dialog', dialog => dialog.accept()) // giving something up asks first
   await page.goto(app)
   await signIn()
   await unlock()
@@ -33,6 +34,12 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
 
   gate.sendsToForbid = 1
   await send('better not')
+  await failed.waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.reload()
+  const row = page.getByRole('link', {name: /Secret plans/})
+  await row.getByText(/^Not sent: .*better not$/).waitFor()
+  await row.click()
   await failed.getByRole('button', {name: 'Not sent'}).click()
   await page.getByRole('dialog').getByRole('button', {name: 'Don’t send'}).click()
   await failed.waitFor({state: 'detached'})

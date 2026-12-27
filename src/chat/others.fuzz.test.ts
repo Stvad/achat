@@ -25,14 +25,16 @@ fuzz('no two people in a room look the same', 400, fc.property(fc.uniqueArray(fc
 
 const ME = '@me:x'
 const readers = fc.uniqueArray(fc.constantFrom('@a:x', '@b:x', '@c:x', ME), {maxLength: 3})
-const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, kind: fc.constantFrom('text', 'text', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
+const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
   .map(all => {
     let at = 0
     return all.map(({from, readBy, kind, sent, at: later}, i) => item(`m${i}`, {
       sender: from, is_own: from === ME, read_by: readBy, event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
+      ...(kind === 'notice' && {content: {kind: 'message', msgtype: 'notice', body: 'x'}}),
       ...(kind === 'redacted' && {content: {kind: 'redacted'}}), ...(kind === 'state' && {row: 'state', content: {kind: 'membership'}}),
     }))
   })
+const isNotice = ({content}: ReturnType<typeof item>) => content.kind === 'message' && content.msgtype === 'notice'
 const shows = ({row, content}: ReturnType<typeof item>) => row === 'message' && content.kind !== 'redacted'
 
 fuzz('says who has seen what, each person once, at the last of your messages they reached', 300, fc.property(timeline, items => {
@@ -40,9 +42,10 @@ fuzz('says who has seen what, each person once, at the last of your messages the
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
     const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.includes(reader))
     // Straight from the rule: the last own message at or before what they read, unless they wrote after it.
-    const reached = items.findLastIndex(({read_by}) => read_by.includes(reader))
+    // A program may have sent a notice, so that says nothing of its sender.
+    const reached = items.findLastIndex(one => one.read_by.includes(reader) && !(isNotice(one) && one.sender === reader))
     const mine = items.slice(0, reached + 1).findLastIndex(one => one.is_own && shows(one) && one.event_id)
-    const wroteSince = items.slice(mine + 1).some(one => shows(one) && one.sender === reader)
+    const wroteSince = items.slice(mine + 1).some(one => shows(one) && !isNotice(one) && one.sender === reader)
     expect(places.map(({id: place}) => place)).toEqual(reader === ME || mine < 0 || wroteSince ? [] : [items[mine].id])
   }
 }))

@@ -41,8 +41,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
-  unsent: boolean
+  /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
+  unsent: 'waits' | 'failed' | null
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -129,8 +129,9 @@ export interface ThreadSummary {
   /** The last message there, its words cut short. Null in the same case. */
   last: ThreadEnd | null
 }
-export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
-  voice: boolean
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'trustIssue'> {
+  /** What it says, or what it is. */
+  words: string
 }
 
 export interface Message {

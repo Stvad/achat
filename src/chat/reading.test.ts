@@ -40,6 +40,12 @@ describe('who has seen a message', () => {
   })
 })
 
+it('takes nobody’s answer by itself for having seen what’s before it', () => {
+  const answer = {sender: '@b:x', read_by: ['@b:x'], content: {kind: 'message', msgtype: 'notice', body: 'Away'}}
+  expect(seenBy([at('1', 1, {...mine, read_by: []}), at('2', 2, answer)])).toEqual(new Map())
+  expect(seenBy([at('1', 1, {...mine, read_by: ['@b:x']}), at('2', 2, {...answer, read_by: []})]), 'who had seen it before').toEqual(new Map([['$1', ['@b:x']]]))
+})
+
 describe('what others are told', () => {
   beforeEach(() => localStorage.clear())
   const setUp = () => {

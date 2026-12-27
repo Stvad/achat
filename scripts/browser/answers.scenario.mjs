@@ -1,6 +1,6 @@
 // An extension that answers by itself: only once that's allowed, marked for everyone, in the same thread, and never a program.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const code = words => `/** @name Away */
 export default ({newMessagesFacet}) => newMessagesFacet.of({id: 'away/answer', hear: ({text}, {answer}) => { if (text.endsWith('?')) answer('${words}').catch(() => {}) }})`
@@ -55,7 +55,9 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await page.getByRole('link', {name: /2 replies/}).click()
   await page.getByRole('region', {name: 'Thread'}).getByText('Sent by your extension “Away”').waitFor()
   await page.getByRole('region', {name: 'Thread'}).getByText('and this?').waitFor()
+  await until('the thread to count as read', async () => Object.values((await receiptsIn(alice, roomId))).some(kinds => Object.values(kinds['m.read']?.[alice.getUserId()] ?? {}).includes(root)))
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
+  await page.getByRole('link', {name: /2 replies/}).filter({hasNotText: 'new'}).waitFor()
   assert.equal(answers().length, 2, 'and nothing else was')
   step('it answers in the thread, and never a program, an edit, or what the server could have made up')
 
@@ -70,10 +72,12 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await until('the fourth answer', () => answers().length === 4)
   await row.getByLabel('3 unread').waitFor()
   await page.reload()
-  await row.getByLabel('3 unread').waitFor()
+  // The engine saves what's new in a thread that nobody has opened only after two seconds. Until the room is open, that one can be missing.
+  await row.getByLabel(/^[23] unread/).waitFor()
   await openRoom(page, /Secret plans/)
   await page.locator('.unread-line').waitFor()
-  await page.getByRole('link', {name: /1 reply/}).click()
+  await page.getByRole('link', {name: /2 replies/}).filter({hasText: '1 new'}).waitFor()
+  await page.getByRole('link', {name: /2 replies/}).last().click()
   await page.getByRole('region', {name: 'Thread'}).getByText('or tomorrow?').waitFor()
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
   await page.getByRole('link', {name: 'Back to rooms'}).click()

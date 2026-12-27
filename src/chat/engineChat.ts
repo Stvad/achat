@@ -175,7 +175,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }})
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
-  const changes = createChanges(core, edits)
+  const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite})
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */

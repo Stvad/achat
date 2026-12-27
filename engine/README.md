@@ -73,6 +73,7 @@ On a device that's full, achat says so and tries again after a day.
 
 - **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because the older one doesn't know it.
 - **What it does to a device:** at its next start with a connection it gets the older version. It stays signed in, and keeps its messages and keys, also those that came while the newer one ran. That holds for engines from the same upstream commit. Tried on 26 December 2026 with `0cfba5a071b32aa0`, `8a61fb866e8892a1`, back and forth again, in Chromium and WebKit, not on a phone.
+- **What waits to be sent goes out.** Since 27 December 2026 the engine holds back messages to somebody whose identity has changed since they were verified ([decision 21](../docs/decisions/0021-verifying-people.md)). An older one knows nothing of that and sends them.
 - **What comes back:** the faults that the newer one repaired. What it has already repaired in the stored messages stays.
 
 ## License
