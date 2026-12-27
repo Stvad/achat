@@ -43,6 +43,75 @@ it('says so when someone who left can’t be asked back, because nobody would re
   await expect(createJoining({engine: {rpc}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).direct(BEA)).rejects.toThrow('doesn’t answer')
 })
 
+describe('after writing to somebody for the first time failed', () => {
+  const [ANN, CLEO] = ['@a:x', '@c:x']
+  type State = Record<string, unknown>[]
+  const byCreator = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: Date.now(), content: {additional_creators: [id]}}]
+  /** As rooms were before version 12. */
+  const byPower = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: Date.now(), content: {}}, {type: 'm.room.power_levels', state_key: '', content: {users: {'@me:x': 100, [id]: 100}}}]
+  const encryption = {type: 'm.room.encryption', state_key: ''}
+  /** The server makes the room, and then can't invite. */
+  const setUp = (made: (id: string) => State = byCreator) => {
+    const known = [{room_id: '!old:x', name: 'Empty Room', state: 'joined', is_direct: false, direct_targets: [] as string[]}]
+    const states = new Map<string, State>()
+    const add = (state: State) => {
+      const room_id = `!${known.length}:x`
+      known.push({room_id, name: 'Empty Room', state: 'joined', is_direct: false, direct_targets: []}) // so the engine calls it
+      states.set(room_id, [...state, encryption, membership('@me:x', 'join')])
+      return room_id
+    }
+    const createDm = vi.fn(async ({user_id: id}: {user_id: string}) => {
+      const old = known.find(({direct_targets}) => direct_targets.includes(id))
+      if (old) return old.room_id
+      add(made(id))
+      throw new Error('their server doesn’t answer')
+    })
+    const invite = vi.fn(async ({room_id, user_id}: {room_id: string; user_id: string}) => void states.get(room_id)!.push(membership(user_id, 'invite')))
+    const setDirect = vi.fn(async ({room_id, user_id}: {room_id: string; user_id: string}) => {
+      if (!states.get(room_id)!.some(({state_key: id}) => id === user_id)) throw new Error('denied')
+      Object.assign(known.find(room => room.room_id === room_id)!, {is_direct: true, direct_targets: [user_id]})
+    })
+    const fullState = vi.fn(async ({room_id}: {room_id: string}) => states.get(room_id))
+    const rpc = {rooms: {createDm, invite}, account: {setDirect}, room_state: {fullState}}
+    const {direct} = createJoining({engine: {rpc}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+    return {direct, invite, setDirect, fullState, known, add, states}
+  }
+
+  it.each([['now', byCreator], ['in older rooms', byPower]])('goes on with the chat that’s there, as it’s made %s, and invites them again', async (_, made) => {
+    const {direct, invite, setDirect, fullState, known} = setUp(made)
+    await expect(direct(BEA)).rejects.toThrow('doesn’t answer')
+    invite.mockRejectedValueOnce(new Error('still doesn’t answer'))
+    await expect(direct(BEA)).rejects.toThrow('still')
+    expect(await direct(BEA)).toBe('!1:x')
+    expect(await direct(BEA), 'as any other chat from then on').toBe('!1:x')
+    expect(invite).toHaveBeenLastCalledWith({room_id: '!1:x', user_id: BEA})
+    expect(setDirect).toHaveBeenCalledExactlyOnceWith({room_id: '!1:x', direct: true, user_id: BEA})
+    expect(known.map(({room_id}) => room_id)).toEqual(['!old:x', '!1:x'])
+    expect(fullState, 'which can be megabytes').not.toHaveBeenCalledWith({room_id: '!old:x'})
+  })
+
+  it('doesn’t invite somebody again who is invited, because only the answer got lost', async () => {
+    const {direct, invite, states} = setUp()
+    await expect(direct(BEA)).rejects.toThrow()
+    states.get('!1:x')!.push(membership(BEA, 'invite'))
+    expect(await direct(BEA)).toBe('!1:x')
+    expect(invite).not.toHaveBeenCalled()
+  })
+
+  it('takes neither what was made for somebody else, nor a group, nor a chat with others in it', async () => {
+    const {direct, setDirect, add} = setUp()
+    await expect(direct(ANN)).rejects.toThrow()
+    add([...byCreator(BEA), {type: 'm.room.name', state_key: '', content: {name: 'Holiday'}}])
+    add([...byCreator(BEA), membership(CLEO, 'join')])
+    add([{...byCreator(BEA)[0], sender: CLEO}])
+    add(byPower(CLEO))
+    await expect(direct(BEA)).rejects.toThrow()
+    expect(await direct(BEA)).toBe('!6:x')
+    expect(await direct(ANN)).toBe('!1:x')
+    expect(setDirect).toHaveBeenCalledTimes(2)
+  })
+})
+
 it('makes no second group after one of them couldn’t be invited, and invites who was left out', async () => {
   const known = [{room_id: '!old:x', name: 'Holiday', state: 'joined'}]
   const create = vi.fn(async () => {
