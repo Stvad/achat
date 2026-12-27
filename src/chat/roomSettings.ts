@@ -9,10 +9,24 @@ const KNOWN_WITHIN_MS = 10_000
 /** Whoever made a room of a newer kind may do everything there, for good. The engine says so with a level that's higher than any real one. */
 const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
 
+const POWER_LEVELS = 'm.room.power_levels'
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+interface Levels extends Record<string, unknown> {
+  users: Record<string, unknown>
+  users_default?: unknown
+}
+
 export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
-  /** The last change of a role in each room. The engine sends everyone's role each time, from what it has, so the next one has to wait until that's back. */
+  /** The last change of a role in each room. */
   const lastRole = new Map<string, Promise<void>>()
+  /** From the server. A change of one role sends everybody's along, so an old copy would undo what others changed since. */
+  const levelsIn = async (roomId: string): Promise<Levels> => {
+    const state = await rpc.room_state.fullState({room_id: roomId})
+    const content = state.filter(isObject).find(({type, state_key}) => type === POWER_LEVELS && state_key === '')?.content
+    if (!isObject(content)) throw new Error('The server didn’t say who has which role.')
+    return {...content, users: isObject(content.users) ? content.users : {}}
+  }
   return {
     allowed: async roomId => {
       const permissions = await rpc.members.permissions({room_id: roomId})
@@ -35,13 +49,16 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
       const levels = await rpc.members.powerLevels({room_id: roomId})
       const toSend = (type: string) => levels.events[type] ?? levels.state_default
       const needed: Record<Power, number> = {
-        remove: levels.kick, ban: levels.ban, delete: levels.redact, change: Math.max(toSend('m.room.name'), toSend('m.room.avatar')), roles: toSend('m.room.power_levels'),
+        remove: levels.kick, ban: levels.ban, delete: levels.redact, change: Math.max(toSend('m.room.name'), toSend('m.room.avatar')), roles: toSend(POWER_LEVELS),
       }
       return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
     },
-    setRole: async (roomId, personId, role) => {
+    setRole: async (roomId, {id: personId, name, level}, role) => {
       const change = (lastRole.get(roomId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-        await rpc.members.setUserPowerLevel({room_id: roomId, user_id: personId, power_level: LEVEL[role]})
+        const now = await levelsIn(roomId)
+        // Old rooms may have numbers as text.
+        if (Number(now.users[personId] ?? now.users_default ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
+        await rpc.room_state.sendEvent({room_id: roomId, event_type: POWER_LEVELS, state_key: '', content: {...now, users: {...now.users, [personId]: LEVEL[role]}}})
         await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
       })
       lastRole.set(roomId, change)

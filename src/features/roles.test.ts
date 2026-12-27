@@ -1,7 +1,9 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import type {PersonPlace} from '@/app/extensionPoints'
+import {personActionsFacet, type PersonPlace} from '@/app/extensionPoints'
 import type {ChatApi, Power, Role, RoomPerson, RoomSummary} from '@/chat/api'
-import {setRole, whatChanges} from './roles'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {peopleFeature} from './people'
+import {rolesFeature, setRole, whatChanges} from './roles'
 
 const ADMIN: Power[] = ['remove', 'ban', 'delete', 'change', 'roles']
 const MODERATOR: Power[] = ['remove', 'ban', 'delete', 'change']
@@ -59,11 +61,21 @@ it('warns when nobody could give your own role back, also if the new one has the
   expect((await give(me, 'member', [{level: 100}])).asked).not.toContain('Nobody')
 })
 
-it('does nothing after a No, or when the role changed while it asked', async () => {
+it('does nothing after a No', async () => {
   expect((await give(bea, 'moderator', [], {answer: () => false})).set).not.toHaveBeenCalled()
-  expect((await give(bea, 'moderator', [])).set).toHaveBeenCalledExactlyOnceWith('!r:x', '@bea:x', 'moderator')
-  const changing = {...bea}
-  const {set, result} = await give(changing, 'moderator', [], {answer: () => { changing.level = 100; return true }})
-  await expect(result).rejects.toThrow('meanwhile')
-  expect(set).not.toHaveBeenCalled()
+  expect((await give(bea, 'moderator', [])).set).toHaveBeenCalledExactlyOnceWith('!r:x', bea, 'moderator')
+})
+
+it.each([['ban', 'ban'], ['unban', 'unban'], ['remove', 'remove']] as const)('asks before it does “%s”, and says whom by their id', async (action, does) => {
+  const act = vi.fn(async () => {})
+  const {run} = resolveFacetRuntimeSync([rolesFeature, peopleFeature]).read(personActionsFacet).find(({id}) => id === action)!
+  const place = {chat: {people: {[does]: act}} as unknown as ChatApi, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as PersonPlace
+  for (const [answer, times] of [[false, 0], [true, 1]] as const) {
+    const confirm = vi.fn<(question: string) => boolean>(() => answer)
+    vi.stubGlobal('confirm', confirm)
+    await run(bea, place)
+    expect(confirm.mock.calls[0][0]).toContain('Bea (@bea:x)')
+    expect(act).toHaveBeenCalledTimes(times)
+  }
+  expect(act).toHaveBeenCalledWith('!r:x', '@bea:x')
 })

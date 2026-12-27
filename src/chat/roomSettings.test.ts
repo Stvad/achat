@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import type {RoomPerson} from './api'
+import type {Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {createRoomSettings} from './roomSettings'
 
@@ -65,42 +65,77 @@ it('says what a role may do by the rules of that room', async () => {
 
 afterEach(() => void vi.useRealTimers())
 
-it('gives a role only once the last one has come back, because the engine sends all of them each time', async () => {
-  vi.useFakeTimers()
-  let known = 0
-  const setUserPowerLevel = vi.fn(async () => null)
-  const {setRole} = settings({setUserPowerLevel, member: async () => ({power_level: known})})
-  const ended = vi.fn()
-  void setRole('!r:x', '@bea:x', 'moderator').then(ended)
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(setUserPowerLevel).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', user_id: '@bea:x', power_level: 50})
-  expect(ended).not.toHaveBeenCalled()
-  known = 50
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(ended).toHaveBeenCalled()
+/** A server that others use too, and what this device has heard from it. */
+const server = (users: Record<string, unknown>, rest: object = {}) => {
+  const content: {users: Record<string, unknown>} & Record<string, unknown> = {users, ...rest}
+  const heard: Record<string, unknown> = {...users}
+  const sendEvent = vi.fn(async ({room_id, content: sent}: {room_id: string; content: typeof content}) => {
+    if (sent.users['@bad:x']) throw new Error('no')
+    if (room_id !== '!r:x') return
+    for (const key of Object.keys(content)) delete content[key]
+    Object.assign(content, sent)
+  })
+  const fullState = vi.fn(async (): Promise<unknown> => [null, {type: 'm.room.power_levels', state_key: 'x', content: {}}, {type: 'm.room.power_levels', state_key: '', content: {...content}}])
+  const members = {member: async ({user_id}: {user_id: string}) => ({power_level: heard[user_id] ?? 0})}
+  const {setRole} = createRoomSettings({engine: {rpc: {members, room_state: {fullState, sendEvent}}}} as unknown as ChatCore)
+  return {content, heard, sendEvent, fullState, give: (id: string, role: Role, level = 0, room = '!r:x') => setRole(room, person(level, {id, name: id.slice(1, 4)}), role)}
+}
+
+it('changes one person’s role and nothing else, also when somebody changed another one meanwhile', async () => {
+  const {content, heard, give} = server({'@me:x': 100, '@ann:x': 100}, {users_default: 0, kick: 75, 'org.example.own': {a: 1}})
+  content.users = {'@me:x': 100, '@dan:x': '50'}
+  heard['@bea:x'] = 50
+  await give('@bea:x', 'moderator')
+  expect(content).toEqual({users: {'@me:x': 100, '@dan:x': '50', '@bea:x': 50}, users_default: 0, kick: 75, 'org.example.own': {a: 1}})
 })
 
-it('doesn’t wait for that forever', async () => {
+it('changes nothing for someone whose role has changed meanwhile, or when it can’t be read', async () => {
+  const {content, sendEvent, fullState, give} = server({'@ann:x': 100, '@old:x': '50'}, {users_default: 10})
+  await expect(give('@ann:x', 'admin', 50)).rejects.toThrow('ann has changed meanwhile')
+  await expect(give('@bea:x', 'moderator', 0)).rejects.toThrow('meanwhile')
+  for (const state of [[], [{type: 'm.room.power_levels', state_key: '', content: []}]]) {
+    fullState.mockResolvedValueOnce(state)
+    await expect(give('@ann:x', 'member', 100)).rejects.toThrow('didn’t say')
+  }
+  fullState.mockRejectedValueOnce(new Error('offline'))
+  await expect(give('@ann:x', 'member', 100)).rejects.toThrow('offline')
+  expect(sendEvent).not.toHaveBeenCalled()
   vi.useFakeTimers()
-  const ended = vi.fn()
-  void settings({setUserPowerLevel: async () => null, member: async () => { throw new Error('gone') }}).setRole('!r:x', '@bea:x', 'admin').then(ended)
-  await vi.advanceTimersByTimeAsync(60_000)
+  void give('@old:x', 'admin', 50)
+  void give('@bea:x', 'moderator', 10)
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(content.users).toEqual({'@ann:x': 100, '@old:x': 100, '@bea:x': 50})
+})
+
+it('ends once the change has come back, but doesn’t wait for that forever', async () => {
+  vi.useFakeTimers()
+  const {heard, sendEvent, give} = server({})
+  const [ended, given] = [vi.fn(), vi.fn()]
+  void give('@bea:x', 'moderator').then(ended)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(sendEvent).toHaveBeenCalledOnce()
+  expect(ended).not.toHaveBeenCalled()
+  heard['@bea:x'] = 50
+  await vi.advanceTimersByTimeAsync(1000)
   expect(ended).toHaveBeenCalled()
+  void give('@ann:x', 'admin').then(given)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(given).toHaveBeenCalled()
 })
 
 it('changes one role at a time in a room, because the second would undo the first', async () => {
   vi.useFakeTimers()
-  const levels: Record<string, number> = {}
-  const setUserPowerLevel = vi.fn(async ({user_id}: {user_id: string}) => { if (user_id === '@bad:x') throw new Error('no') })
-  const {setRole} = settings({setUserPowerLevel, member: async ({user_id}: {user_id: string}) => ({power_level: levels[user_id]})})
-  const sentTo = () => setUserPowerLevel.mock.calls.map(([{user_id}]) => user_id)
-  void setRole('!r:x', '@ann:x', 'admin')
-  void setRole('!r:x', '@bad:x', 'admin').catch(() => {})
-  void setRole('!r:x', '@bea:x', 'admin')
-  void setRole('!other:x', '@cat:x', 'admin')
+  const {heard, sendEvent, give} = server({})
+  const sent = () => sendEvent.mock.calls.map(([{content}]) => Object.keys(content.users).join())
+  void give('@ann:x', 'admin')
+  void give('@bad:x', 'admin').catch(() => {})
+  void give('@bea:x', 'admin')
+  void give('@cat:x', 'admin', 0, '!other:x')
   await vi.advanceTimersByTimeAsync(1000)
-  expect(sentTo()).toEqual(['@ann:x', '@cat:x'])
-  levels['@ann:x'] = 100
+  expect(sent()).toHaveLength(2)
+  heard['@ann:x'] = 100
   await vi.advanceTimersByTimeAsync(1000)
-  expect(sentTo(), 'one that fails holds up nobody').toEqual(['@ann:x', '@cat:x', '@bad:x', '@bea:x'])
+  expect(sent(), 'one that fails holds up nobody').toHaveLength(4)
+  expect(sent().at(-1)).toContain('@ann:x')
+  expect(sent().at(-1)).not.toContain('@bad:x')
 })

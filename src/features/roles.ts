@@ -36,19 +36,15 @@ export const whatChanges = ({person, role, room, now, then, undo}: {
 
 /** Asks about what's true right now: the list on the screen can be from before. */
 export const setRole = async (person: RoomPerson, role: Role, {chat, room}: PersonPlace): Promise<void> => {
-  const look = async () => {
-    const people = await chat.people.inRoom(room.id)
-    return {people, them: people.find(({id}) => id === person.id)}
-  }
-  const [{people, them}, powers, {canTakeBack}] = await Promise.all([look(), chat.roomSettings.powers(room.id), chat.roomSettings.allowed(room.id)])
+  const [people, powers, {canTakeBack}] = await Promise.all([chat.people.inRoom(room.id), chat.roomSettings.powers(room.id), chat.roomSettings.allowed(room.id)])
+  const them = people.find(({id}) => id === person.id)
   if (!them) throw new Error(`${person.name} isn’t in this room any more.`)
   const others = people.filter(other => !other.me && !other.invited && other.id !== them.id && powers(other).includes('roles'))
   // Nobody can give more than they have, or change someone who has as much.
   const canSomeone = others.some(other => (them.me ? other.level >= them.level : canTakeBack(role, other)))
   const undo = !them.me && canTakeBack(role) ? 'you' : canSomeone ? 'someone' : 'nobody'
   if (!confirm(whatChanges({person: them, role, room: room.name, now: powers(them), then: powers(role), undo}))) return
-  if ((await look()).them?.level !== them.level) throw new Error(`The role of ${them.name} has changed meanwhile. Look at it again.`)
-  await chat.roomSettings.setRole(room.id, them.id, role)
+  await chat.roomSettings.setRole(room.id, them, role)
 }
 const giving = (role: Role, label: (person: RoomPerson) => string): PersonAction => ({
   id: `make-${role}`, label, applies: (person, {allowed}) => allowed.roles(person).includes(role), run: (person, place) => setRole(person, role, place),

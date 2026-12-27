@@ -606,8 +606,8 @@ export interface ChatApi {
     }>
     /** What a role, or somebody as they are now, may do there. Each room can have rules of its own. */
     powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
-    /** Ends once the change has come back, or after a while. */
-    setRole(roomId: string, personId: string, role: Role): Promise<void>
+    /** Rejects if they no longer have the level that `person` says. Ends once the change has come back too, or after a while. */
+    setRole(roomId: string, person: RoomPerson, role: Role): Promise<void>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>

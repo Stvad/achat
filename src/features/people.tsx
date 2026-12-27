@@ -182,7 +182,7 @@ export const peopleFeature = [
   personActionsFacet.of({
     id: 'remove', label: ({invited}) => (invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: (person, {allowed}) => allowed.remove(person),
     run: async (person, {chat, room}) => {
-      if (!person.invited && !confirm(`Remove ${person.name} from “${room.name}”?`)) return
+      if (!person.invited && !confirm(`Remove ${person.name} (${person.id}) from “${room.name}”?`)) return
       await chat.people.remove(room.id, person.id)
     },
   }),
