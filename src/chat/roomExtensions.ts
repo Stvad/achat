@@ -15,11 +15,13 @@ const TRY_AGAIN_MS = 30_000
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
+/** achat makes them. Each person's list of what they decided has them, and has only so much room. */
+const isId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value)
 /** Matrix can't delete state, so one that was removed names no message. */
 const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatMap(raw => {
   const {type, state_key: id, sender, content} = (raw ?? {}) as Record<string, unknown>
   const eventId = (content as {event?: unknown} | null | undefined)?.event
-  return type === POINTER && isText(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
+  return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
 
 const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])
@@ -101,6 +103,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     if (roomId === onScreen) refresh(roomId)
   })
 
+  /** Ids of those that were added with an error. It may have worked all the same, so trying again takes the same one. */
+  const unfinished = new Map<string, string>()
+
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
     // The engine hears of it only later, and until then the old version would still be offered here.
@@ -130,7 +135,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
       }
     },
-    put: async (roomId, {name, source}, id = crypto.randomUUID()) => {
+    put: async (roomId, {name, source}, replacing) => {
+      const adding = JSON.stringify([roomId, source])
+      const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
       const content = {
         msgtype: 'm.notice', [FIELD]: {source},
@@ -138,7 +145,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+      if (!replacing) unfinished.set(adding, id)
       await point(roomId, id, await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}))
+      if (!replacing) unfinished.delete(adding)
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

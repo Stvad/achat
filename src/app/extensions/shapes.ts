@@ -40,7 +40,9 @@ export const yes: Check<boolean> = value => {
   return !!value
 }
 /** For the answer of a function that isn't asked for one. */
-export const ignored: Check<void> = () => undefined
+export const ignored: Check<void> = value => {
+  if (value instanceof Promise) value.catch(error => console.warn('An extension couldn’t do that', error))
+}
 
 /** For what only achat itself may say. An extension that changes something can leave it as it is. */
 export const onlyOurs = <Value>(value: unknown, _: Guard, before?: unknown): Value | undefined => {

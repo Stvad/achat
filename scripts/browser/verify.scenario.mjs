@@ -2,12 +2,7 @@
 import assert from 'node:assert/strict'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {isBesideRooms, openRoom, openSettings, until} from './fixture.mjs'
-import {ownDevice, newDevice, seesAsVerified} from './newcomer.mjs'
-
-const emojiOn = async page => {
-  await page.getByRole('heading', {name: 'Do both devices show the same?'}).waitFor()
-  return page.locator('.emoji-to-compare li span').allInnerTexts()
-}
+import {emojiOn, ownDevice, newDevice, seesAsVerified} from './newcomer.mjs'
 
 export const run = async world => {
   const {page, app, alice, homeserver, me, signIn, step, shot} = world

@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useFacet, useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {mainShortcutsFacet, messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -20,22 +20,22 @@ const ofAction = ({id, label, keys = [], applies, run}: MessageAction): Shortcut
   run: ({message, chat, compose}) => run(message!, {chat, compose}),
 })
 
-const split = <Item,>(all: readonly Item[], everywhere: readonly Item[]) => ({own: all.filter(each => everywhere.includes(each)), ofRoom: all.filter(each => !everywhere.includes(each))})
+/** What there is without the room, and what its extensions bring. What they take away is in neither. */
+const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
+  const [usual, here] = [useRoomFacet(point, null) as readonly Item[], useRoomFacet(point, roomId) as readonly Item[]]
+  return useMemo(() => ({usual, own: here.filter(each => usual.includes(each)), ofRoom: here.filter(each => !usual.includes(each))}), [usual, here])
+}
 
 /** Every shortcut there is right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
-  const [actions, allActions] = [useFacet(messageActionsFacet), useRoomFacet(messageActionsFacet, roomId)]
-  const [shortcuts, allShortcuts] = [useFacet(shortcutsFacet), useRoomFacet(shortcutsFacet, roomId)]
-  const [keys, allKeys] = [useFacet(shortcutKeysFacet), useRoomFacet(shortcutKeysFacet, roomId)]
-  return useMemo(() => {
-    // What a room's extension changed counts as the room's. What it switched off is in neither.
-    const [actionsHere, shortcutsHere, keysHere] = [split(allActions, actions), split(allShortcuts, shortcuts), split(allKeys, keys)]
-    return bind(
-      {shortcuts: [...actionsHere.own.map(ofAction), ...shortcutsHere.own], keys: keysHere.own},
-      {shortcuts: [...actionsHere.ofRoom.map(ofAction), ...shortcutsHere.ofRoom], keys: keysHere.ofRoom},
-    )
-  }, [actions, shortcuts, keys, allActions, allShortcuts, allKeys])
+  const main = useRoomFacet(mainShortcutsFacet, null)
+  const [actions, shortcuts, keys] = [useApart(messageActionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
+  return useMemo(() => bind(
+    main,
+    {shortcuts: [...actions.own.map(ofAction), ...shortcuts.own], keys: keys.usual},
+    {shortcuts: [...actions.ofRoom.map(ofAction), ...shortcuts.ofRoom], keys: keys.ofRoom},
+  ), [main, actions, shortcuts, keys])
 }
 
 /** The first keys of a shortcut of achat's own, or of a message action, by its id. */
@@ -46,8 +46,9 @@ export const useKeysOf = () => {
 
 const SAID_MS = 5000
 
-/** `by` is the shortcut that opened it, which closes it too. */
-type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string}
+/** `by` is the shortcut that opened it, which closes it too. `nth` is the press that did, and
+ *  tells it from the one before, which the browser says has closed only a moment after it did. */
+type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string; nth: number}
 
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
@@ -61,6 +62,7 @@ export const Shortcuts = () => {
   const shownRooms = useShownRooms()
   const [shown, setShown] = useState<Shown | null>(null)
   const [said, setSaid] = useState('')
+  const presses = useRef(0)
   const now = useRef({shortcuts, shown})
   useEffect(() => { now.current = {shortcuts, shown} })
   useEffect(() => setShown(null), [route]) // something in it led there
@@ -68,7 +70,10 @@ export const Shortcuts = () => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
-      if (event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      if (!event.isTrusted || event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
+      // first press opened. The space bar presses only when it's let go.
+      if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const {shortcuts, shown} = now.current
       const having = pressed(shortcuts, event)
       if (!having.length) return
@@ -76,9 +81,10 @@ export const Shortcuts = () => {
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
       let by = ''
+      const nth = ++presses.current
       const place = placeAt({
         target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current,
-        show: sheet => setShown({by, ...sheet}),
+        show: sheet => setShown({by, nth, ...sheet}),
       })
       const shortcut = pick(having, place)
       if (!shortcut) return
@@ -129,7 +135,7 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.by} label={shown.label} wide={shown.wide} onClose={() => setShown(null)}>{close => <shown.Component close={close} />}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => setShown(now => (now?.nth === shown.nth ? null : now))}>{close => <shown.Component close={close} />}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

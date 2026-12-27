@@ -20,11 +20,12 @@ export default ({messageExtrasFacet, change, messageActionsFacet, React: {create
 3. **No JSX and no imports.** It gets `React`, `change`, `useChatData`, `panelHref` and the points, and nothing else. Hooks work only inside components.
 4. **Begin your own ids with the extension's name,** or two extensions can take each other's place.
 5. **Use achat's classes and colours** (`var(--accent)`, `var(--quiet)`), so that it fits light and dark. An extension has no stylesheet of its own: use `style`.
-6. **It can send something only when the person asked:** in an action, or in `onClick` and the like, and until the promise that returns is done.
-7. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
-8. **Keep it short and plain.** The person sees all of the code before turning it on.
-9. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way.
+6. **It can send or change something only when the person asked:** in an action, or in `onClick` and key presses, and until the promise that returns is done. Not in `onSubmit`, `onChange` or `onInput`, so put it into the button's `onClick`.
+7. **It can change nothing that it gets from the chat,** and gets files and pictures only for messages, rooms and people that the chat gave it. A copy doesn't count.
+8. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
+9. **Keep it short and plain.** The person sees all of the code before turning it on.
+10. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way.
 
-An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets all of `ChatApi` (`src/chat/api.ts`).
+An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`).
 
 If there's no point for what you need, open an issue with the label "extension point".

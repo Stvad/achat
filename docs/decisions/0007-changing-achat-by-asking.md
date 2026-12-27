@@ -8,7 +8,7 @@ Where you ask decides who the change is for.
 
 | You ask in | The change is for | How it arrives |
 |---|---|---|
-| **The friends' group chat** | Everyone | Into the app's code, tested, deployed after an admin's OK |
+| **The friends' group chat** | Everyone | Into the app's code, tested, deployed after the owner's OK |
 | **Your own chat with Claude** | You | Runs in your app once you accept it, on all your devices |
 | **Any other chat** | You, that chat, or everyone: Claude says which it understood | As above; for a chat, each person accepts it |
 
@@ -58,9 +58,9 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 
 ## Approval
 
-- An admin approves with a ✅ reaction to Claude's result in the group chat. To begin with, every change needs one. Later, the owner's own plain requests may go without ([decision 8](0008-deploying.md)).
+- The owner approves with their fingerprint, on a page that Claude's result in the group chat links to ([decision 15](0015-merging-with-a-passkey.md)). To begin with, every change needs that. At first it was an admin's ✅ on the result.
 - The result says in plain words what changed, shows a screenshot, and says what was not tested.
-- Later, changes that only touch looks may go out by themselves. Anything in `src/engine`, `worker/`, sign-in, encryption, the security headers or dependencies always waits for an admin.
+- Later, changes that only touch looks may go out by themselves. Anything in `src/engine`, `worker/`, sign-in, encryption, the security headers or dependencies always waits for the owner.
 - Every change can be undone by asking.
 - A daily limit on requests bounds the cost.
 
@@ -89,4 +89,4 @@ For personal ones: they're stored encrypted in your account data. Yours beats th
 
 ## Taken from Just Write's first week
 
-Its own review found what to do differently: give the builder a browser and the screenshots people attach, because it worked blind and needed second tries; say why something waits for an admin; and make "just for me" easy, because people pulled shared features in opposite directions.
+Its own review found what to do differently: give the builder a browser and the screenshots people attach, because it worked blind and needed second tries; say why something waits for approval; and make "just for me" easy, because people pulled shared features in opposite directions.

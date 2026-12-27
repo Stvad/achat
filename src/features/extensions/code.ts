@@ -20,6 +20,8 @@ export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/
+/** The language of a block, which Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
+const LANGUAGE = /^[\w+#-]+$/
 /** A message can be cut off on its way without a sign of it. */
 const END = /^\s*\/\/ ?End\.?\s*$/i
 
@@ -33,7 +35,7 @@ export const findExtension = (text: string): string | null => {
     if (!block) {
       if (fence) block = {indent, fence, lines: []}
     } else if (fence?.startsWith(block.fence) && line.trim() === fence) {
-      const code = block.lines.join('\n').trimEnd()
+      const code = block.lines.slice(LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
       if (END.test(code.slice(code.lastIndexOf('\n') + 1)) && readClaims(code).name !== null) return `${code}\n`
       block = null
     } else block.lines.push(line.startsWith(block.indent) ? line.slice(block.indent.length) : line.trimStart())

@@ -23,15 +23,15 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 
 | | |
 |---|---|
-| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything, on seven machines at once |
-| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked for a ✅ before |
+| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything once it's ready for review, on seven machines at once |
+| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks what needs none. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked to approve it before |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
 
 - **Going live before the browser test** was the owner's to decide, and they chose to keep waiting. It would save about a minute, and a broken page here can cost keys, not only a reload.
 - **The review by several agents stays**, for small changes too. In #70 it found that a forwarded photo could give away where it was taken, which no test had noticed.
 - **Leaving small flaws for later**, if they were there before the change, was proposed and turned down by the owner. They're fixed in place, as `AGENTS.md` says, even though a second round takes about five minutes.
-- **A ✅ while the checks still run** was dropped at first, because it saves only the time that somebody takes to approve, about a minute in #156. The owner then chose to have it: whoever asked needn't come back when the checks are done ([decision 8](0008-deploying.md)).
+- **Approving while the checks still run** was dropped at first, because it saves only the time that somebody takes to approve, about a minute in #156. The owner then chose to have it: whoever asked needn't come back when the checks are done ([decision 8](0008-deploying.md)).
 - **A second try for a browser test that failed** was built and dropped (#163). It would have saved 3.5 minutes in #156. But of the failures that came and went until then, those of #73, #115, #124 and #148 were real faults in the app, one of which could leave messages and keys on a device after erasing it. A second try would have hidden them all. Repeating only the failed part would hide nothing, but save nothing either: the three WebKit parts are the slowest and about equally long.
 
 ## Before and after
@@ -55,4 +55,23 @@ It isn't five minutes. Nearly all of the time is now between the pull request an
 - Both needed a second round for what the review had found.
 - #156 needed a third, about 3.5 minutes, because a browser test failed that had nothing to do with the change (#159).
 
-Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about eight minutes. No request has shown either yet.
+Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about ten minutes. No request has shown either yet.
+
+## Many sessions at once
+
+GitHub gives this account twenty machines at a time, and a check takes seven. On the evening of 2026-12-26, about 13 sessions pushed at once: a check took 10 minutes instead of 3, and a deploy 12 instead of 4.
+
+- **A draft gets no browser tests** (`draft.yml`), because those took 37% of all machine time, mostly for commits that the next push replaced. All checks run once it's ready. That costs a request whose review finds nothing up to three minutes, and nothing if the review leads to a new commit.
+- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). With one for runs with an odd number and one for even ones, pull requests get fourteen machines at most. At first it went by the number of the pull request. Then nine odd ones waited, some for more than twenty minutes, while the machines for even ones had nothing to do. Runs that are skipped, for drafts, use up numbers too, so many drafts could still make it uneven. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
+- **An urgent fix goes first** with `gh workflow run check.yml --ref <its branch>`: what's started by hand never waits for a turn, and `pnpm merge` goes by it.
+- **Pull requests that only change documents** get no rule of their own. They took 5%.
+- **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
+- **More machines** would need a paid plan, or a request to GitHub's support. The owner decided against the plan on 2026-12-26, so it stays at twenty. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.
+
+## Seeing when it gets slow again
+
+Every Monday, `numbers.yml` counts the week that has ended and puts it into one comment under #191: how long until a pull request is checked and until a change is live, how much of that is waiting, how many checks failed and passed when repeated, and how the nightly random tests went. It opens an issue only if one of them is at least half as much again as usual in the four weeks before, by more than somebody would shrug at (`WATCHED` in `scripts/numbers.mjs`).
+
+- **It keeps earlier weeks in the comment itself**, and counts only the last one. Counting five each time would take a good part of the 1000 requests an hour that GitHub gives all workflows together.
+- **It counts only what GitHub lists**: times and results, no titles or names.
+- **A check that was repeated doesn't count for the times**, or a repetition the next morning would look like a slow check.

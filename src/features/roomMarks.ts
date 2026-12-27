@@ -1,4 +1,4 @@
-import {roomFiltersFacet, roomMenuFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {roomFiltersFacet, roomMenuFacet, mainShortcutsFacet} from '@/app/extensionPoints'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 
 const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
@@ -9,7 +9,7 @@ const markAllRead = async (roomId: string, {reading, threads}: ChatApi) => {
 const isJoined = (room: RoomSummary) => !room.invited
 
 export const roomMarksFeature = [
-  shortcutsFacet.of({
+  mainShortcutsFacet.of({
     id: 'mark-all-read', label: 'Mark every conversation as read', group: 'Reading', keys: 'Shift+Escape',
     run: async ({wholeChat}) => {
       const unread = wholeChat.rooms().filter(room => isJoined(room) && hasNews(room))

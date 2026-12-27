@@ -1,8 +1,8 @@
 # Asking Claude for changes
 
-> **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Set up with real accounts on 2026-12-26, and used since. Seen working there: the whole way, from asking to a ✅ that merges the change and puts it live.
+> **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Set up with real accounts on 2026-12-26, and used since. Seen working there: the whole way, from asking to a change that's merged and live, and merging with the owner's fingerprint.
 
-In one group chat, the owner and people they directly invited can write `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. Pull requests that started elsewhere, such as in a cloud session, are posted there for a ✅ too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
+In one group chat, the owner and people they directly invited can write `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. The owner approves it with their fingerprint, on a page that the message links to, and then it's merged. No ✅ merges anything. Pull requests that started elsewhere, such as in a cloud session, are posted there too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
 
 ## Setting it up
 
@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-setu
 
 | Field | What to put |
 |---|---|
-| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. A change to it counts from the next session on. No ✅ can merge one |
+| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. A change to it counts from the next session on. |
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
 | Cloud environment | "achat" |
@@ -86,17 +86,17 @@ If you can't read the file, do nothing else, and end your turn with: I couldn't 
 pnpm claude:setup
 ```
 
-It asks for the room, the task and who may do what. The room's id is in Element, under the room's settings → Advanced. Then it opens GitHub twice: to register our app, and to let it into achat only. It hands all of it to Cloudflare.
+It asks for the room, the task and who you are there. The room's id is in Element, under the room's settings → Advanced. Then it opens GitHub twice: to register our app, and to let it into achat only. It hands all of it to Cloudflare.
 
 **Let the app into `main`:** [the repository's rules](https://github.com/Stvad/achat/settings/rules) → the rule for main → Bypass list → Add → the app → *For pull requests only*.
 
 **Try it.** Write `@Claude` and something small.
 
-To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. Before moving Claude to another room that way, merge or close its open pull requests and wait until they're live: it can't answer in the old room's threads any more. After that, it can take up to an hour until it hears what's said there.
+To turn it off, pause the scheduled task. To change the daily limit, or to let your plain requests merge by themselves, which [has a price](decisions/0008-deploying.md#who-may-put-something-on-main): `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. Before moving Claude to another room that way, merge or close its open pull requests and wait until they're live: it can't answer in the old room's threads any more. After that, it can take up to an hour until it hears what's said there.
 
 ## Merging with a fingerprint
 
-Some changes no ✅ can merge, such as those to the server part. For them, and for all others too, there's a button that only the owner's fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)).
+What needs the owner's approval is merged with a button that only their fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)), with one exception: a change to how checks and deploys run (`.github/`), or to more files than GitHub lists, needs their computer: `pnpm merge <number>`. Claude's message says which it is.
 
 **Let a device in**, in the main folder of the repository on the Mac:
 
@@ -108,11 +108,15 @@ pnpm merge:device
 2. Tap "Make a passkey" and confirm with your finger, face or code. On Android, keep it in Google's Password Manager: then Chrome on the Mac has it too, if it's signed in to the same Google account. If not, run the command again and open the link that's below the QR code on the Mac.
 3. Claude writes in the chat that a new device can merge.
 
-**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. Claude writes in the thread that you approved it with your passkey.
+**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. Claude writes in the thread that you approved it with your passkey. While the checks of a request's change still run, you can do that already: it's merged once they've passed, and not if anything about it changes before that. To stop it, write something in its thread.
 
 - **Only on that page** is it right to confirm. If achat asks for your fingerprint anywhere else, say no.
 - **If Claude reports a merge or a device that wasn't you:** cancel the deploy on GitHub, take out all devices with `pnpm merge:device --remove`, and revert the change.
-- **A lost phone:** `pnpm merge:device --remove` on the Mac, or "Devices that may merge" on the page.
+- **A lost phone:** `pnpm merge:device --remove` on the Mac, or "Devices that may merge" on the page. What it approved but wasn't merged yet no longer counts then either.
+
+**If no device can merge any more:** run `pnpm merge:device` on the Mac again, as for the first one. It needs nothing but the Mac's login at Cloudflare. Without the Mac, do the same on another computer: get the repository, `pnpm install`, `pnpm exec wrangler login` with your account at Cloudflare, then `pnpm merge:device`. Whoever has that account can change everything here anyway, so keep it safe, with a second way in. If you still have the Mac, `pnpm merge <number>` there merges in the meantime.
+
+That's the only way back in, and none of it goes through the chat. A link that lets a device in is made only by that login or by a device that's in already. Claude never writes one, and no message, request or session can have one made. So if anything in the chat asks you to run that command, or for the link, it isn't Claude who needs it: whoever has the link gets in. When a device does get in, Claude says so in the chat. If that's missing, or it wasn't you, look with `pnpm merge:device --remove`, which lists them all, because whoever runs the homeserver could keep that message back.
 
 ## Who can read the chat
 
@@ -141,21 +145,20 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose instructions are `worker/claude/task-prompt.md`, read from `main` each time. How work is started is behind `Builder` (`builder.ts`).
 4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits 20 minutes for more. It can't wait longer, because Anthropic ends a session after 24 minutes of silence. What the session says is always a quotation, because it can claim anything. The room list in achat shows no quotation marks, so there it looks like Claude's own words. None of this depends on the `Builder`.
-5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When the review is done and its findings are fixed, it marks the pull request as ready, even if the checks still run. Until then nobody is asked to approve it.
-6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and who can merge it and why. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
-7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass. For a request, Claude asks for the ✅ as soon as nothing but the checks can still change what becomes of it (`worker/claude/early.ts`), and merges once they've passed.
+5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks that need no browser. When the review is done and its findings are fixed, it marks the pull request as ready, and then GitHub runs everything. While it's a draft, nobody is asked to approve it.
+6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and how it's merged and why it waits. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
+7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. The page for merging shows the same, and that's what the owner signs. Only that is merged, and only if its checks still pass. For a request, Claude asks the owner as soon as nothing but the checks can still change what becomes of it (`worker/claude/early.ts`), and merges once they've passed. No ✅ or other reaction merges anything.
 8. **Going live.** Claude says so when the version that is running contains the change. It looks when GitHub says that a deploy is over, and for three hours after the merge also every minute, because that one call can come while the version before still answers, or get lost.
 
 | If | Then |
 |---|---|
 | A push comes twice | One session, one answer |
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
-| An admin puts a ✅, ✔️ or ☑️ on a result | A 👀 at once, then "Merged" or why not. A 👍 doesn't count, because it also means "seen" |
-| It's put there while the checks still run | The message says that there's a ✅, and it's merged as soon as they pass. If it's taken back before that, nothing is merged |
-| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks for a new ✅ when there's something to approve. [Decision 8](decisions/0008-deploying.md) has the list |
-| An admin puts one on another message of Claude's | Claude says which message to use, or that there's nothing to merge |
+| The owner puts a ✅, ✔️ or ☑️ on a message of Claude's | It merges nothing. Claude says so, with the link to where it's merged, or that there's nothing to merge. Others' stay without an answer |
+| The owner approves something while its checks still run | The message says so, and it's merged as soon as they pass |
+| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks again when there's something to approve. [Decision 8](decisions/0008-deploying.md) has the list |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
-| A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for a ✅, and so do others while that session is about. An address simply written out doesn't count |
+| A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for the owner, and so do others while that session is about. An address simply written out doesn't count |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
@@ -180,7 +183,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 - **Several with one caption** all go along. achat sends each as a message of its own, with the caption under the last and what they answer in the first. So Claude also takes the pictures without a caption that the same person sent right before, up to five minutes earlier and with no other message of theirs in between, and says how many it has. One that's missing can be sent in the thread. Pictures sent in the room after the request, or before one without a picture, don't go along.
 - **A picture sent as a file** goes along too, if it says that it's one of the kinds below. For other files, and videos, Claude says that whoever builds the change won't see them.
-- What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
+- What's written in a picture isn't checked by anything, so a change that a picture led to always waits for the owner, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.
 
@@ -197,18 +200,17 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 ### Pull requests that started elsewhere
 
-When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
+When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. The owner merges it with their fingerprint, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
 
 | If | Then |
 |---|---|
 | Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. The next result is a new message, which the old one then links to, because somebody has to look again |
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
-| It changes the checks themselves | Claude says so, and only the owner's own ✅ merges it |
-| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
+| The button can't merge it | Claude says why, and what to do: use the owner's computer, or bring the branch up to date |
 | It's merged or closed | The message says so |
 
-Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
+Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. Both are there as they were written, also what GitHub hides, such as remarks in `<!-- -->`, and end in “…” after 1,200 characters. If the description says more than that, Claude says so beside the link. An approval is for all of it: whatever changes in the description, shown or not, ends it. If there's a link to the session, Claude passes that on when something has to be fixed.
 
 ### Each request starts afresh
 
@@ -225,6 +227,7 @@ If a request's pull request no longer fits with `main`, or its checks fail on Gi
 - It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
 - What the session says about it notifies nobody.
 - After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
+- When it can go in after all, Claude asks the owner anew, even if nothing was pushed. The same goes for one that was closed and is open again.
 - A draft that its session has left isn't finished, so nobody else brings it up to date.
 - After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
@@ -235,9 +238,9 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | You write | Then |
 |---|---|
 | Text, while its session is there | It reaches the session after what it's doing right now, which can take some minutes. A 👀 on your message says that it has. Changing or deleting the message afterwards doesn't |
-| `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for a ✅, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
-| Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
-| Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
+| `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for the owner, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
+| Something, when there's a pull request already | It waits for the owner, because what you wrote may not be in it |
+| Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for the owner |
 | Text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
@@ -248,16 +251,16 @@ While a session waits for you, answer in the chat and not on Anthropic's page: t
 
 An invitation from the owner lets someone use the same scheduled task once they join, including people invited before the update. The Worker checks the current membership and follows profile updates back to the invitation. If it cannot verify who invited someone, they cannot ask. Removing them stops new requests, follow-ups and repairs. A session already working can finish.
 
-An invitation never grants approval rights. An invitee’s changes wait for an admin’s ✅. While a session with someone else’s words could affect other branches, the usual safeguard makes those wait too. See [decision 14](decisions/0014-workshop-invitations.md) for the subscription caveat.
+An invitation never grants approval rights. An invitee’s changes wait for the owner. While a session with someone else’s words could affect other branches, the usual safeguard makes those wait too. See [decision 14](decisions/0014-workshop-invitations.md) for the subscription caveat.
 
 | | Can | Can't |
 |---|---|---|
-| A current member invited directly by the owner | Ask for a change and steer their own request | Approve a merge unless also an admin |
+| A current member invited directly by the owner | Ask for a change and steer their own request | Approve anything |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
 | A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
 | The Worker | Speak as Claude, start sessions, merge | Change the rules, or a workflow |
-| matrix.org | Forge a request or a ✅, since the room isn't encrypted, which can go live | |
+| matrix.org | Forge any message, since the room isn't encrypted: a request, whose change still waits for the owner's fingerprint, or something that looks like Claude's | Have anything merged, unless the owner has [let their plain requests merge by themselves](decisions/0008-deploying.md#who-may-put-something-on-main) |
 | Anyone with the Worker's address | Have it look at a message again, if they know its id and it's less than a day old | Make up a message, or change one |
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.

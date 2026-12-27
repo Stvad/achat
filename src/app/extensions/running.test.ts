@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {shortcutKeysFacet, shortcutsFacet, textLinksFacet, type ShortcutPlace} from '../extensionPoints'
-import {forgetExtensions} from './approvals'
+import {shortcutsFacet, textLinksFacet, type ShortcutPlace} from '../extensionPoints'
+import {forgetExtensions} from './code'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER, ME] = ['!a:x', '!b:x', '@ann:x']
@@ -177,6 +177,16 @@ it('keeps decisions apart by account, and signing out forgets them all', async (
   vi.stubGlobal('caches', {delete: async () => { throw new Error('broken') }})
   await expect(forgetExtensions()).rejects.toThrow('broken')
   expect(start().state(), 'whatever fails').toBe('new')
+})
+
+it('keeps what the next login approves, although the tab in which someone signed out was frozen meanwhile', async () => {
+  let goOn = () => {}
+  const deleted = new Promise<boolean>(resolve => { goOn = () => resolve(true) })
+  const forgotten = (vi.spyOn(caches, 'delete').mockReturnValue(deleted), forgetExtensions())
+  await running() // in another tab, but this device's storage is the same
+  goOn()
+  await forgotten
+  expect(start().state()).not.toBe('new')
 })
 
 it('says when one can’t be started', async () => {
@@ -375,52 +385,9 @@ it('knows when the server has other code for the same message, also after it was
   expect(await swapped('better', one('$2')), 'never turned on').toBe(false)
 })
 
-type Points = {shortcutsFacet: typeof shortcutsFacet; shortcutKeysFacet: typeof shortcutKeysFacet}
+type Points = {shortcutsFacet: typeof shortcutsFacet}
 const wave = {id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {}}
-const placeWith = (sendText: () => Promise<void>) => ({chat: {sendText, messages: () => [], reactions: {}, people: {}}, wholeChat: {}, open: () => {}, show: () => {}, write: () => {}, compose: () => {}, rooms: [OTHER], roomId: ROOM, threadId: null, message: null, writing: null}) as unknown as ShortcutPlace
-
-it('gives a room’s shortcuts their room and nothing more', async () => {
-  const [run, sendText] = [vi.fn(), vi.fn(async () => {})]
-  programs.good = (points: Points) => points.shortcutsFacet.of({...wave, applies: () => 1 as never, run})
-  const {extensions: {layers: runtime}, state} = await running()
-  expect(state()).toBe('on')
-  const [given] = runtime.read(shortcutsFacet, ROOM)
-  expect(given).toEqual({id: 'wave', label: 'Wave', keys: ['Mod+Y'], where: 'conversation', applies: expect.any(Function), run: expect.any(Function)})
-  expect(runtime.read(shortcutsFacet, OTHER)).toEqual([])
-  expect(given.applies!(placeWith(sendText))).toBe(true)
-
-  await given.run(placeWith(sendText))
-  const [place] = run.mock.lastCall as [Record<string, unknown>]
-  expect(Object.keys(place).sort()).toEqual(['chat', 'compose', 'message', 'roomId', 'threadId', 'write', 'writing'])
-})
-
-it.each([
-  ['its id', {id: 5}], ['its label', {label: undefined}], ['what it does', {run: 'wave'}], ['where', {where: 'everywhere'}], ['its keys', {keys: 5}], ['one of its keys', {keys: ['Mod+Y', 5]}],
-  ['being there always', {always: true}], ['hiding it', {listed: false}],
-])('refuses a shortcut that’s wrong about %s', async (_, wrong) => {
-  programs.good = (points: Points) => points.shortcutsFacet.of({...wave, ...wrong} as never)
-  expect((await running()).state()).toBe('failed')
-})
-
-it('takes other keys for a shortcut, in its room and while it’s on', async () => {
-  programs.good = (points: Points) => points.shortcutKeysFacet.of({id: 'bold', keys: ['Mod+M']})
-  const {extensions} = await running()
-  const runtime = extensions.layers
-  expect(runtime.read(shortcutKeysFacet, ROOM)).toEqual([{id: 'bold', keys: ['Mod+M']}])
-  expect(runtime.read(shortcutKeysFacet, OTHER)).toEqual([])
-  extensions.turnOff(ROOM, one())
-  expect(runtime.read(shortcutKeysFacet, ROOM)).toEqual([])
-})
-
-it('goes by the keys it was given at the start, whatever becomes of them', async () => {
-  const keys: unknown[] = ['Mod+Y']
-  let asked = 0
-  programs.good = (points: Points) => [points.shortcutsFacet.of({...wave, keys} as never), points.shortcutKeysFacet.of({id: 'bold', get keys() { return (asked++ ? 5 : 'Mod+M') as string }})]
-  const {extensions: {layers: runtime}} = await running()
-  keys.push(5)
-  expect(runtime.read(shortcutsFacet, ROOM)[0].keys).toEqual(['Mod+Y'])
-  expect(runtime.read(shortcutKeysFacet, ROOM)).toEqual([{id: 'bold', keys: ['Mod+M']}])
-})
+const placeWith = (sendText: () => Promise<void>) => ({chat: {sendText, messages: () => [], reactions: {}, people: {}}, open: () => {}, show: () => {}, write: () => {}, compose: () => {}, roomId: ROOM, threadId: null, message: null, writing: null}) as unknown as ShortcutPlace
 
 it('sends only words, only while it’s on, and says so when that fails even if the extension doesn’t wait', async () => {
   const said: unknown[] = ['hello', undefined, ' ']
@@ -439,7 +406,7 @@ it('sends only words, only while it’s on, and says so when that fails even if 
 
 it('says whose shortcut it was that failed, and knows at the next start which one never came back', async () => {
   let seen: string[] = []
-  programs.good = (points: {shortcutsFacet: typeof shortcutsFacet}) => points.shortcutsFacet.of({id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {
+  programs.good = (points: Points) => points.shortcutsFacet.of({id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {
     seen = noted()
     return Promise.reject(new Error('oops'))
   }})
@@ -448,13 +415,4 @@ it('says whose shortcut it was that failed, and knows at the next start which on
   expect(seen).toHaveLength(1)
   await settle()
   expect(noted()).toEqual([])
-})
-
-it('takes its shortcuts away when it’s turned off', async () => {
-  programs.good = (points: {shortcutsFacet: typeof shortcutsFacet}) => points.shortcutsFacet.of({id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {}})
-  const {extensions} = await running()
-  const runtime = extensions.layers
-  expect(runtime.read(shortcutsFacet, ROOM)).toHaveLength(1)
-  extensions.turnOff(ROOM, one())
-  expect(runtime.read(shortcutsFacet, ROOM)).toEqual([])
 })

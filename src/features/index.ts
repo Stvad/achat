@@ -8,6 +8,7 @@ import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
 import {messageNotificationsFeature} from './messageNotifications'
+import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {placesFeature} from './places'
 import {pushTestFeature} from './pushTest'
@@ -15,6 +16,7 @@ import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
 import {remindersFeature} from './reminders'
 import {repliesFeature} from './replies'
+import {rolesFeature} from './roles'
 import {roomMarksFeature} from './roomMarks'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
@@ -24,7 +26,9 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
+import {verifyPersonFeature} from './verifyPerson'
 import {voiceFeature} from './voice'
 
 /** One per line, by name, so that two added at once don't collide. When two renderers match the
@@ -41,12 +45,14 @@ export const features: AppExtension[] = [
   repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,
+  ownProfileFeature,
   peopleFeature,
   placesFeature,
   pushTestFeature,
   reactionsFeature,
   readingFeature,
   remindersFeature,
+  rolesFeature,
   roomMarksFeature,
   searchPeopleFeature,
   searchMessagesFeature,
@@ -55,6 +61,8 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadInTitleFeature,
   unsentFeature,
+  verifyPersonFeature,
   voiceFeature,
 ]

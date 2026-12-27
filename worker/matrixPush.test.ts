@@ -52,9 +52,9 @@ describe('the Matrix push gateway', () => {
   })
 
   it('passes on who wrote, where, and what', async () => {
-    const content = {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
+    const content = {msgtype: 'm.image', body: 'At the lake', format: 'org.matrix.custom.html', formatted_body: '<b>At</b> the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
     expect(await passedOn({...from, type: 'm.room.message', content})).toEqual({...base, threadId, sender, room,
-      event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
+      event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', format: 'org.matrix.custom.html', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
   })
 
   it('passes on an encrypted message as it is, for the device to read', async () => {
@@ -80,6 +80,12 @@ describe('the Matrix push gateway', () => {
     const body = JSON.stringify({notification: notification({...from, type: 'm.room.message', content: {body: 'TEXT'}})}).replace('TEXT', escaped.repeat(largest))
     expect((await callWith(body)).status).toBe(200)
     expect(pushes).toHaveLength(1)
+  })
+
+  it('takes the longest ids there are, too', async () => {
+    const long = (sign: string) => sign + '\u0001'.repeat(254) // six bytes each in a push
+    const ids = {event_id: long('$'), room_id: long('!'), type: 'm.room.message', content: {'m.relates_to': {rel_type: 'm.thread', event_id: long('$')}}}
+    expect(await passedOn(ids)).toEqual({...base, roomId: long('!'), eventId: long('$')})
   })
 
   it('hurries every message, also one that the homeserver gives a low priority', async () => {

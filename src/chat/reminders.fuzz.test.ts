@@ -6,8 +6,8 @@ import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createReminders} from './reminders'
 
-// One person with two devices, using one after the other. Changes come back from the server late and
-// some can't be saved. In the end both devices show exactly what the person was told is saved.
+// One person with two devices, using one after the other, also before it has heard of what they did on the
+// other. The server's answers and its news of changes come late, and some changes can't be saved. In the end both devices show exactly what the person was told is saved.
 
 const step = fc.record({
   act: fc.constantFrom('set', 'set', 'set', 'remove', 'remove', 'sync', 'sync', 'wait', 'other device'),
@@ -19,12 +19,18 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
   const versions: unknown[] = [null]
   const endings: (() => void)[] = []
   let ok = true
+  /** How long the server's answers take. */
+  let late = 0
   const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
   const createDevice = () => {
-    let has = 0
     const {engine, emit} = fakeEngine({
       account: {
-        sealedData: async () => ({content: versions[has], state: versions[has] ? 'sealed' : 'plain', can_seal: true}),
+        // As the engine does: from the server, each time it's asked.
+        sealedData: async () => {
+          const content = versions.at(-1)
+          for (let i = 0; i < late; i++) await Promise.resolve()
+          return {content, state: content ? 'sealed' : 'plain', can_seal: true}
+        },
         setSealedData: async ({content}: {content: unknown}) => {
           if (!ok) throw new Error('no')
           versions.push(structuredClone(content))
@@ -38,22 +44,25 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
     reminders.list()
     return {
       reminders,
-      sync: async (count = versions.length) => {
+      sync: async (turns = 0) => {
         await settle()
-        has = Math.min(versions.length - 1, has + count)
+        late = turns
         emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
         await settle()
       },
     }
   }
   const devices = [createDevice(), createDevice()]
-  const saved = new Map<string, number>()
-  let open: Promise<unknown>[] = []
-  const shownBy = ({reminders}: typeof devices[number]) => reminders.list()?.map(({eventId, at}) => [eventId, at] as const) ?? []
+  /** What the person was told is saved. */
+  const saved = new Map<string, {id: string; at: number}>()
+  /** Each gives whether it was saved. */
+  let open: Promise<boolean>[] = []
+  const shownBy = ({reminders}: typeof devices[number]) => reminders.list()?.map(({eventId, id, at}) => [eventId, {id, at}] as const) ?? []
   const wait = async () => {
-    await Promise.all(open)
+    const done = await Promise.all(open)
     open = []
-    expect(new Map(shownBy(devices[0])), 'at once, on the device in use').toEqual(saved)
+    // A device that couldn't save may not have heard yet of the other's changes.
+    if (done.includes(true)) expect(new Map(shownBy(devices[0])), 'at once, on the device in use').toEqual(saved)
   }
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   for (const {act, message, at, ok: works} of steps) {
@@ -62,17 +71,18 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
     if (act === 'set' || act === 'remove') {
       if (ok !== works) await wait()
       ok = works
-      if (act === 'set') open.push(reminders.set({roomId: '!r', eventId, senderName: 'Bea', body: 'x'} as Message, at).then(() => saved.set(eventId, at), () => {}))
+      const save = (saving: Promise<void>, then: () => void) => open.push(saving.then(() => { then(); return true }, () => false))
+      if (act === 'set') save(reminders.set({roomId: '!r', eventId, senderName: 'Bea', body: 'x'} as Message, at),
+        () => saved.set(eventId, {id: reminders.list()!.find(reminder => reminder.eventId === eventId)!.id, at}))
       else {
-        await wait() // someone removes only what they see
+        await wait() // someone removes only what they see, which can be gone already
         const shown = reminders.list()?.find(reminder => reminder.eventId === eventId)
-        if (shown) open.push(reminders.remove(shown.id).then(() => saved.delete(eventId), () => {}))
+        if (shown) save(reminders.remove(shown.id), () => saved.get(eventId)?.id === shown.id && saved.delete(eventId))
       }
-    } else if (act === 'sync') await sync(at % 3)
+    } else if (act === 'sync') await sync(at)
     else {
       await wait()
       if (act === 'wait') continue
-      for (const device of devices) await device.sync()
       devices.reverse()
     }
   }

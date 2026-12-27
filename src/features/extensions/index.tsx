@@ -5,11 +5,10 @@ import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {readClaims} from './code'
-import {InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN} from './Own'
-import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
-const PANEL = 'extensions'
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
 
 /** What the person is looking at. It stays that, whatever happens to the room meanwhile, until they ask for the newer one. */
@@ -42,7 +41,9 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
   const state = extensions.state(roomId, hasNewer ? shown.extension : extension)
   const isOn = !hasNewer && !OFF.includes(state.kind)
-  const source = shown && (isOn && shown.approved !== null ? shown.approved : shown.code.source)
+  /** Otherwise it's what the server has. */
+  const isCopy = isOn && !!shown && shown.approved !== null
+  const source = shown && (isCopy ? shown.approved : shown.code.source)
   const {name, description} = readClaims(source ?? '')
   const turnOn = () => attempt(async () => {
     await extensions.turnOn(roomId, extension, source!)
@@ -66,7 +67,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         {encrypted === false && ' This conversation isn’t encrypted, so its server could have changed this, and the code.'}
       </p>}
       {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {shown?.swapped && <p className="error">{isOn ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
+      {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : <Code source={source} />}
@@ -76,10 +77,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           <button className="secondary" onClick={() => { setShown(null); void load() }}>Show the new version</button>
         </div>
       ) : <>
-        {source !== null && !isOn && <p>If you turn it on, this code runs inside achat on this device. It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it. It runs only as you see it here. A new version asks again.</p>}
+        {source !== null && !isOn && <><Danger /><p>It runs only as you see it here. A new version asks again.</p></>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
-          {isOn || state.kind === 'new' || state.kind === 'changed' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
+          {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off on all devices' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
           {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
         </div>
       </>}
@@ -141,7 +142,8 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (
     <div className="extensions">
-      <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!carried.length && ' This one has none.'}</p>
+      <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
+      <Untold />
       {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}

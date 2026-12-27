@@ -34,8 +34,9 @@ const reactFor = (guard: ExtensionGuard) => {
   const parts = Object.entries({...React, ...elements, ...effects} as Record<string, unknown>)
   return Object.fromEntries(parts.map(([name, part]) => [name, /^use/.test(name) ? hookFor(guard, part as (...given: unknown[]) => unknown) : part])) as Omit<typeof React, keyof typeof effects> & typeof effects
 }
-/** What a person does, unlike `onLoad` or `onScroll`. */
-const BY_PERSON = /^on(Click|DoubleClick|ContextMenu|Key\w+|Submit|Change|Input|Paste|Drop|Pointer(Down|Up)|Mouse(Down|Up)|Touch(Start|End))(Capture)?$/
+/** What a person does, unlike `onLoad` or `onScroll`. Not `onSubmit`, `onChange` or `onInput`: the browser takes these for
+ *  real also when code caused them, such as with `requestSubmit()`. A click on the form's button is one. */
+const BY_PERSON = /^on(Click|DoubleClick|ContextMenu|Key\w+|Paste|Drop|Pointer(Down|Up)|Mouse(Down|Up)|Touch(Start|End))(Capture)?$/
 const withHandlers = (guard: ExtensionGuard, props: Record<string, unknown> | null | undefined) => props && Object.fromEntries(Object.entries(props).map(([name, value]) =>
   [name, typeof value === 'function' && BY_PERSON.test(name) ? (...given: unknown[]) => guard.handle(() => (value as (...given: unknown[]) => unknown)(...given)) : value]))
 /** React would take it for a hook of achat's component that is asking, and that one would never draw again. */

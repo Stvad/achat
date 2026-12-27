@@ -38,6 +38,9 @@ export const didFail = (item: TimelineItemView) => statusOf(item) === 'failed'
 /** The thread a message is a reply in. The one a thread is about can name itself as its root, but isn't. */
 export const repliesTo = ({thread_root, event_id}: TimelineItemView) => (thread_root !== event_id && thread_root) || null
 
+/** It can't be decrypted, and the engine doesn't say whether it's in a thread. */
+export const isLocked = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
+
 /** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
@@ -53,7 +56,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, transactionId: item.transaction_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
@@ -62,6 +65,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
     threadId: shownIn ?? repliesTo(item),
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
+    highlighted: item.mention === 'loud',
     trustIssue: toTrustIssue(item.shield),
     attachment: toAttachment(item.content, item.send_state),
     content: item.content,

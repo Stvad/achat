@@ -3,7 +3,8 @@
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
 //   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
-// has to change the browser before the page opens. Each gets its own people, room and page.
+// has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
+// it gets another kind of Chromium: the usual one refuses all notifications, for example.
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -58,9 +59,9 @@ const withHomeserver = async use => {
 // WebKit gets a profile on disk, as the installed app has. Without one it's a private window, which has
 // no file storage, so that nobody would see whether the search index gets erased.
 const contexts = new Set()
-const openBrowser = (browserName, profile) => async options => {
+const openBrowser = (browserName, profile, channel) => async options => {
   const context = browserName === 'webkit' ? await playwright.webkit.launchPersistentContext(profile, options)
-    : await (await playwright[browserName].launch(process.env.REAL_SPEECH ? {channel: browserName} : {})).newContext(options) // the usual one has no graphics chip
+    : await (await playwright[browserName].launch({channel: process.env.REAL_SPEECH ? browserName : channel})).newContext(options) // the usual one has no graphics chip
   contexts.add(context)
   return context
 }
@@ -80,9 +81,9 @@ const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 
 
 const attempt = async ({browserName, scenario}, homeserver) => {
   const started = performance.now()
-  const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
+  const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
-  const world = await setUp({openBrowser: openBrowser(browserName, profile), browserName, scenario, homeserver: homeserver.url, shots,
+  const world = await setUp({openBrowser: openBrowser(browserName, profile, channel), browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})
   try {
     await inTime(run(world))

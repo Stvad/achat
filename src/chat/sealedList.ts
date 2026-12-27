@@ -2,6 +2,14 @@ import type {ChatCore} from './core'
 
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
+const ANSWER_MS = 15_000
+
+/** For reading: the engine can wait for minutes, as after sleep, and every later change waits for this one. Not for
+ *  saving, because nobody could say then whether it worked. */
+const inTime = <T,>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+  const limit = setTimeout(() => reject(new Error('The server doesn’t answer. Try again in a moment.')), ANSWER_MS)
+  answer.finally(() => clearTimeout(limit)).then(resolve, reject)
+})
 
 export interface ListVersion {
   /** Random, and stays the same. */
@@ -19,8 +27,9 @@ export interface SealedList<Item> extends ListVersion {
  * One list in the account's data, encrypted with the key that the recovery key unlocks. The server
  * can't read it, and nothing is ever saved without that key.
  *
- * The engine answers with what the last sync brought. So what was saved here counts until that has
- * caught up: a change made to the old list would undo the one before it.
+ * The engine asks the server each time, so a change starts from what another device saved last. An
+ * answer can be on its way for a while. So what was saved here counts until one has that or something
+ * later: a change made to the old list would undo the one before it.
  */
 export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parseItem, inOrder, merges = false, locked}: {
   type: string
@@ -44,6 +53,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   let before: string | undefined
   const written = new Set<string | undefined>()
   let asked = false
+  let failed = false
   let reads = 0
   let last: Promise<unknown> = Promise.resolve()
 
@@ -65,10 +75,10 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   })
 
   const fromServer = async (): Promise<SealedList<Item> | null | undefined> => {
-    const {state, content, can_seal} = await account.sealedData({event_type: TYPE})
+    const {state, content, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
     if (state === 'sealed') return parse(content)
     // One that isn't encrypted didn't come from achat. The server may have made it up.
-    // And none at all can also mean that the engine hasn't heard of them yet.
+    // And none at all counts only with a connection that works.
     return state === 'plain' && can_seal && await isLive() ? null : undefined
   }
   const read = async (): Promise<SealedList<Item> | null | undefined> => {
@@ -85,7 +95,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     return now
   }
   const refresh = () => read().catch(error => {
-    asked = false // so that the next look tries again
+    failed = true
     console.warn(`What’s kept as ${TYPE} couldn’t be read`, error)
   })
 
@@ -117,15 +127,17 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
         written.add(next.write)
       }
       await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}})
-      own = next
-      await read()
+      own = known = next
+      void core.changed()
+      void refresh()
     })
   const next = (now: SealedList<Item> | null, items: readonly Item[]) => ({id: now?.id ?? crypto.randomUUID(), revision: (now?.revision ?? 0) + 1, items})
   const change = (make: (now: readonly Item[]) => Item[]) => update(now => next(now, make(now?.items ?? NONE)))
 
   const look = () => {
-    if (asked) return
+    if (asked && !failed) return
     asked = true
+    failed = false
     void refresh()
   }
 
@@ -144,7 +156,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     change,
     update,
     dropUnreadable: () => inTurn(async () => {
-      const {state, can_seal} = await account.sealedData({event_type: TYPE})
+      const {state, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
       if (state !== 'locked' || !can_seal) return
       await account.setData({event_type: TYPE, content: {}}) // which counts as no list
       await read()

@@ -9,7 +9,7 @@ const CODE = `/**
 export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'reactions', () => null)
 // End`
 /** As worker/claude/words.ts quotes what a session says. */
-const quoted = text => text.replace(/^/gm, '│ ')
+const quoted = text => text.replace(/^```(\w+)$/gm, '```\n$1').replace(/^/gm, '│ ')
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   const [{room_id: workshop}, {room_id: requests}] = await Promise.all(['Workshop', 'Requests'].map(name => bob.createRoom({name, invite: [alice.getUserId()]})))
@@ -47,12 +47,20 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.locator('.message.mine', {hasText: '@Claude Please'}).waitFor()
   step('pointing at something and asking sends exactly what was shown, and nothing that was said')
 
-  await bob.sendTextMessage(requests, `Here it is. I didn’t try it on a phone.\n\n${quoted(`It hides them.\n\n\`\`\`\n${CODE}\n\`\`\``)}`)
+  await bob.sendTextMessage(requests, `Here it is. I didn’t try it on a phone.\n\n${quoted(`It hides them.\n\n\`\`\`js\n${CODE}\n\`\`\``)}`)
   await page.getByRole('button', {name: 'Look at this extension'}).click()
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Next'}).click()
   assert.equal((await mine.locator('pre').innerText()).trim(), CODE)
-  await mine.getByText('That conversation isn’t encrypted').waitFor()
+  await mine.getByText('achat can’t tell who wrote this').waitFor()
+  await mine.getByText('This code can do everything that you can do in achat').waitFor()
+  await mine.getByText('achat can’t tell who wrote this').scrollIntoViewIfNeeded()
+  await shot('answer')
+  await mine.getByRole('button', {name: 'Back'}).click()
+  await mine.getByLabel('Its code').fill(`${CODE}\n// and read by me`)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByText('You changed what was in a message of').waitFor()
+  await mine.getByText('achat can’t tell who wrote this').waitFor()
   await mine.getByRole('button', {name: 'Turn on'}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await mine.getByRole('link', {name: 'Back to rooms'}).click()

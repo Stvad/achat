@@ -1,5 +1,5 @@
-import type {MemberView} from '@/engine/generated/protocol'
-import type {Acquaintance, ChatApi, Person, RoomPerson} from './api'
+import type {MembershipView, MemberView} from '@/engine/generated/protocol'
+import type {Acquaintance, ChatApi, Person, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
 import {tellApart} from './lookalike'
@@ -10,9 +10,8 @@ type Profile = Pick<MemberView, 'user_id'> & Partial<Pick<MemberView, 'display_n
 export const toPerson = ({user_id: id, display_name, avatar_url}: Profile, me: string): Person =>
   ({id, name: display_name || id, me: id === me, picture: avatar_url ?? null})
 
-const MODERATOR = 50
-const ADMIN = 100
-const roleOf = (level: number): RoomPerson['role'] => (level >= ADMIN ? 'admin' : level >= MODERATOR ? 'moderator' : null)
+export const LEVEL: Record<Role, number> = {admin: 100, moderator: 50, member: 0}
+const roleOf = (level: number): RoomPerson['role'] => (level >= LEVEL.admin ? 'admin' : level >= LEVEL.moderator ? 'moderator' : null)
 
 const FOUND = 20
 /** A room's members may have to come from the server, all of them. So only the latest rooms, none that's open to
@@ -24,10 +23,21 @@ const ROOM_MS = 4000
 const MET_PEOPLE = 50
 const REMEMBERED_MS = 60_000
 
-const inTime = <T>(work: Promise<T>, otherwise: T) =>
-  Promise.race([work.catch(() => otherwise), new Promise<T>(resolve => { setTimeout(resolve, ROOM_MS, otherwise) })])
+/** `otherwise` if it fails or takes too long. */
+export const inTime = <T>(work: Promise<T>, otherwise: T | Promise<T>, ms: number): Promise<T> =>
+  Promise.race([work.catch(() => otherwise), new Promise<T>(resolve => { setTimeout(resolve, ms, otherwise) })])
 
 export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): ChatApi['people'] => {
+  const membersOf = async (roomId: string, memberships: MembershipView[]): Promise<RoomPerson[]> => {
+    const members = await rpc.members.list({room_id: roomId, memberships})
+    const names = tellApart(members.map(({user_id: id, display_name}) => ({id, name: display_name})))
+    return members
+      .map(member => ({
+        ...toPerson(member, userId), name: names.get(member.user_id)!, role: roleOf(member.power_level), level: member.power_level,
+        invited: member.membership === 'invite', banned: member.membership === 'ban',
+      }))
+      .sort((a, b) => Number(a.invited) - Number(b.invited) || b.level - a.level || a.name.localeCompare(b.name))
+  }
   let met: {at: number; people: Promise<Acquaintance[]>} | null = null
   const meet = async (): Promise<Acquaintance[]> => {
     const latest = rooms().filter(room => room.state === 'joined' && room.room_kind !== 'space' && room.join_rule !== 'public')
@@ -36,7 +46,7 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     const waiting = latest.map(({room_id: id}) => id)
     await Promise.all(Array.from({length: AT_ONCE}, async () => {
       for (let id = waiting.shift(); id !== undefined; id = waiting.shift())
-        inEach.set(id, await inTime(rpc.members.list({room_id: id, memberships: ['join']}), []))
+        inEach.set(id, await inTime(rpc.members.list({room_id: id, memberships: ['join']}), [], ROOM_MS))
     }))
     const ignored = await rpc.account.ignoredUsers().catch(() => [])
     const people = new Map<string, Acquaintance & {roomIds: string[]}>()
@@ -55,13 +65,8 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
   }
   return {
     me: userId,
-    inRoom: async roomId => {
-      const members = await rpc.members.list({room_id: roomId, memberships: ['join', 'invite']})
-      const names = tellApart(members.map(({user_id: id, display_name}) => ({id, name: display_name})))
-      return members
-        .map(member => ({...toPerson(member, userId), name: names.get(member.user_id)!, role: roleOf(member.power_level), level: member.power_level, invited: member.membership === 'invite'}))
-        .sort((a, b) => Number(a.invited) - Number(b.invited) || b.level - a.level || a.name.localeCompare(b.name))
-    },
+    inRoom: roomId => membersOf(roomId, ['join', 'invite']),
+    banned: roomId => membersOf(roomId, ['ban']),
     watch: (roomId, changed) => {
       const members = follow(engine, () => rpc.members.subscribe({room_id: roomId}), () => {}, changed)
       members.started.catch(error => console.warn('Changes to who is in the room aren’t followed', error))
@@ -94,6 +99,12 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     },
     remove: async (roomId, personId) => {
       await rpc.members.kick({room_id: roomId, user_id: personId})
+    },
+    ban: async (roomId, personId) => {
+      await rpc.members.ban({room_id: roomId, user_id: personId})
+    },
+    unban: async (roomId, personId) => {
+      await rpc.members.unban({room_id: roomId, user_id: personId})
     },
 }
 }

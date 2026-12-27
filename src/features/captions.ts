@@ -11,5 +11,5 @@ export const captionsFeature = [
     run: (message, app) => rewrite(EDIT_CAPTION, message, app),
   }),
   composerModesFacet.of({id: 'edit-caption', send: (text, message, chat) => chat.changes.setCaption(message, text)}),
-  messageActionsFacet.of({id: 'remove-caption', label: 'Remove text', applies, run: (message, {chat}) => chat.changes.setCaption(message, null)}),
+  messageActionsFacet.of({id: 'remove-caption', label: 'Remove text', destructive: true, applies, run: (message, {chat}) => chat.changes.setCaption(message, null)}),
 ]

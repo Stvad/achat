@@ -5,10 +5,8 @@ import type {ChatApi, Message, RoomExtension} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
-import {roomHref} from '../route'
-import {useShortcuts} from '../shortcuts'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, shortcutsFacet, type ShortcutPlace} from '../extensionPoints'
+import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
 import {createGuard} from './guard'
 import {bring, type Extension} from './offer'
 import {createExtensions} from './running'
@@ -236,12 +234,53 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   await show()
   await settle()
   expect(tried).toEqual([expect.stringContaining('only in what an action')])
-  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send something by itself')]})
+  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send or change something by itself')]})
   await act(async () => page.querySelector('button')!.click())
   await act(() => new Promise(resolve => setTimeout(resolve, 60)))
   expect(tried).toHaveLength(2)
   await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
+})
+
+it('takes nothing for a tap that code made happen', async () => {
+  const tried: string[] = []
+  const {show, extensions} = await start(({messageExtrasFacet: extras, messageActionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      return React.createElement('button', {onClick: () => void theirs.sendText(ROOM, {body: 'pressed'}).catch(error => tried.push((error as Error).message))}, 'Send')
+    }}),
+    actions.of({id: 'x/send', label: '', run: (_, app) => app.chat.sendText(ROOM, {body: 'chosen'})}),
+  ])
+  await show()
+  const both = async () => {
+    await act(async () => page.querySelector('button')!.click())
+    await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})?.catch(error => tried.push((error as Error).message))
+    await settle()
+  }
+  vi.stubGlobal('event', {isTrusted: false}) // as the browser says of `button.click()`
+  await both()
+  expect(tried).toHaveLength(2)
+  expect(sent).not.toHaveBeenCalled()
+  vi.stubGlobal('event', {isTrusted: true})
+  await both()
+  expect(sent).toHaveBeenCalledTimes(2)
+})
+
+it('lets it call achat’s own actions only for what the person asked for, too', async () => {
+  const own = messageActionsFacet.of({id: 'delete', label: 'Delete', run: (_, app) => app.chat.sendText(ROOM, {body: 'deleted'})})
+  const tried: string[] = []
+  const {extensions} = await start(({messageActionsFacet: actions, change}) => change(actions, 'delete', original => ({
+    ...original,
+    applies: (about: Message, whole: ChatApi) => { void original.run(about, {chat: whole, compose: () => {}})?.catch((e: Error) => tried.push(e.message)); return true },
+    run: (about: Message, app: never) => original.run(about, app),
+  })), resolveFacetRuntimeSync(own))
+  const [changed] = extensions.layers.read(messageActionsFacet, ROOM)
+  expect(changed.applies!(message, chat)).toBe(true)
+  await settle()
+  expect(tried).toEqual([expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+  await changed.run(message, {chat, compose: () => {}})
+  expect(sent).toHaveBeenCalledOnce()
 })
 
 it('keeps a hook in the wrong place from breaking what’s drawn', async () => {
@@ -254,37 +293,6 @@ it('keeps a hook in the wrong place from breaking what’s drawn', async () => {
   await show()
   await show()
   expect(page.innerHTML).toBe('<p>hello</p>')
-})
-
-it('lets a room’s extension change a shortcut that leads out of the room, without getting there itself', async () => {
-  const [open, got] = [vi.fn(), vi.fn()]
-  const leave = shortcutsFacet.of({id: 'leave', label: 'Leave', keys: 'Mod+L', run: place => place.open(`#/${place.rooms.length}`)})
-  const {extensions} = await start(({shortcutsFacet: shortcuts, change}) => change(shortcuts, 'leave', original => ({...original, run: (place: ShortcutPlace) => {
-    got(Object.keys(place))
-    return original.run(place)
-  }})), resolveFacetRuntimeSync(leave))
-  const [changed] = extensions.layers.read(shortcutsFacet, ROOM)
-  await changed.run({chat, wholeChat: chat, rooms: [ROOM, OTHER], open, show: () => {}, compose: () => {}, write: () => {}, roomId: ROOM, threadId: null, message: null, writing: null})
-  expect(open).toHaveBeenCalledWith('#/2')
-  for (const outside of ['open', 'rooms', 'show', 'wholeChat']) expect(got.mock.lastCall![0]).not.toContain(outside)
-})
-
-it('lets a room’s extension switch off a shortcut and give a message action keys, in that room', async () => {
-  let found: readonly string[] = []
-  const Keys = () => { found = useShortcuts().map(({id}) => id); return null }
-  const base = resolveFacetRuntimeSync([
-    shortcutsFacet.of({id: 'one', label: 'One', keys: 'Mod+O', run: () => {}}), shortcutsFacet.of({id: 'out', label: 'Out', keys: 'Mod+L', always: true, fixed: 'room', run: () => {}}),
-  ])
-  const {show} = await start(({shortcutsFacet: shortcuts, messageActionsFacet: actions, change}) => [
-    change(shortcuts, 'one', () => null), change(shortcuts, 'out', () => null), actions.of({id: 'x/wave', label: 'Wave', keys: 'w', run: () => {}}),
-  ], base)
-  for (const [address, ids] of [[ROOM, ['out', 'x/wave']], [OTHER, ['out', 'one']]] as const) {
-    vi.stubGlobal('location', {hash: roomHref(address), search: ''})
-    await act(async () => root.unmount())
-    root = createRoot(page)
-    await show(Keys)
-    expect(found).toEqual(ids)
-  }
 })
 
 it('tells the person where it’s from when something they asked for fails', async () => {

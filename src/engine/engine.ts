@@ -1,15 +1,14 @@
+import type {EditAnswer} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {SyncState} from './syncBrake'
 
-/** How the engine words it for a page of messages, without saying how long to wait. Can go once it reports
- *  `rate_limited` there too (#186). */
-const ASKED_TOO_MUCH = '[429 / M_LIMIT_EXCEEDED]'
-
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
   readonly code: string
+  /** What the server calls it, such as `M_FORBIDDEN`. Null if it isn't the Matrix server that refused. */
+  readonly errcode: string | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
 
@@ -21,9 +20,13 @@ export class EngineError extends Error {
       // Not one of its own errors, for example a failed download.
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
-    super(`${method}: ${frames || detail.code || reason}`)
-    const code = detail.code ?? 'failed'
-    this.code = code === 'failed' && frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : code
+    const http = detail.report?.http // none if it isn't about a request
+    const isUnreachable = detail.code === 'unavailable' && http?.status === null
+    /** The engine goes by the status alone. A firewall, a proxy or a hotel's network says 403 too, and knows nothing about Matrix. */
+    const isFromElsewhere = !!http && http.errcode === null && (detail.code === 'denied' || detail.code === 'not_found')
+    super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
+    this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
+    this.errcode = http?.errcode ?? null
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }
@@ -46,6 +49,11 @@ export interface Engine {
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back when syncing gets into trouble, and out of it. */
   onSyncState(listener: (state: SyncState) => void): () => void
+  /** Calls back when the engine has worked through an answer of the server about rooms, which the messages in it
+   *  follow a moment later, and with false when there was none. At once if the last one was an answer. */
+  onRoomsAnswered(listener: (answered: boolean) => void): () => void
+  /** Calls back when the server has taken an edit of a message, or won't ever. */
+  onEditAnswered(listener: (answer: EditAnswer) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -53,7 +61,9 @@ export interface Engine {
   stop(atOnce?: boolean): Promise<void>
 }
 
-const STOP_MS = 5000
+/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
+ *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
  *  width and height (4 bytes each) before the files themselves. */
@@ -75,6 +85,9 @@ export const startEngine = (): Engine => {
   const eventListeners = new Set<(event: CoreEvent) => void>()
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
+  const answerListeners = new Set<(answered: boolean) => void>()
+  const editListeners = new Set<(answer: EditAnswer) => void>()
+  let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
 
@@ -97,6 +110,11 @@ export const startEngine = (): Engine => {
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
+    if ('editAnswered' in data) return editListeners.forEach(listener => listener(data.editAnswered))
+    if ('roomsAnswered' in data) {
+      roomsAnswered = data.roomsAnswered
+      return answerListeners.forEach(listener => listener(roomsAnswered))
+    }
     const call = waiting.get(data.id)
     waiting.delete(data.id)
     if ('error' in data) call?.reject(new EngineError(call.method, data.error))
@@ -129,6 +147,11 @@ export const startEngine = (): Engine => {
     },
     onEvent: listener => listen(eventListeners, listener),
     onSyncState: listener => listen(syncListeners, listener),
+    onRoomsAnswered: listener => {
+      if (roomsAnswered) listener(true)
+      return listen(answerListeners, listener)
+    },
+    onEditAnswered: listener => listen(editListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

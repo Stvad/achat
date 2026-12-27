@@ -1,9 +1,12 @@
-// A person's own extension: added on one device, asked about once on the other, and off on both at once.
+// A person's own extension: added on one device, asked about once on the other, and off on both at once. And one yes or no
+// to a conversation's extension, which counts on both.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {encryption, openRoom, PASSWORD, until} from './fixture.mjs'
 
 const CODE = readFileSync('extensions/github-issues.js', 'utf8')
+const partyCode = link => `/** @name Party */
+export default ({textLinksFacet}) => textLinksFacet.of({id: 'party/cake', find: text => text.includes('cake') ? [{start: text.indexOf('cake'), end: text.indexOf('cake') + 4, href: '${link}'}] : []})`
 
 /** Another device of the same person. */
 const openTablet = async ({context, app, gate, alice, unlock}) => {
@@ -41,6 +44,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   assert.equal(await mine(page).getByLabel('Its code').inputValue(), CODE, 'what was pasted is still there')
   await mine(page).getByRole('button', {name: 'Next'}).click()
   assert.equal(await mine(page).locator('pre').innerText(), CODE)
+  await mine(page).getByRole('button', {name: 'Turn on'}).scrollIntoViewIfNeeded()
   await shot('agreeing')
   await mine(page).getByRole('button', {name: 'Turn on'}).click()
   await mine(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
@@ -83,6 +87,46 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await where.getByRole('button', {name: 'In all of achat'}).click()
   await until('it to be everywhere again', async () => await linksOn(tablet) === 1)
   step('it can be limited to one conversation, which the other device follows')
+
+  const {room_id: party} = await alice.createRoom({name: 'Party'})
+  await alice.sendTextMessage(party, 'bring cake')
+  const cakeOn = on => on.locator('.message', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())
+  const panelOn = on => on.getByRole('region', {name: 'Extensions'})
+  const openPanel = on => on.goto(`${app}/#/room/${encodeURIComponent(party)}/extensions`)
+  await openPanel(page)
+  await panelOn(page).getByRole('button', {name: 'Add an extension'}).click()
+  await panelOn(page).getByLabel('Its code').fill(partyCode('https://cake.example/1'))
+  await panelOn(page).getByRole('button', {name: 'Add', exact: true}).click()
+  await panelOn(page).getByRole('button', {name: 'Turn on'}).click()
+  await panelOn(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await tablet.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(tablet, /Party/)
+  await until('the conversation’s extension on the other device', async () => await cakeOn(tablet) === 'https://cake.example/1')
+  assert.equal(await tablet.getByText('This conversation has an extension').count(), 0)
+  await openPanel(tablet)
+  await shot('of-a-conversation', tablet)
+  await panelOn(tablet).getByRole('button', {name: 'Turn off'}).click()
+  await panelOn(page).getByRole('status').getByText('Off.', {exact: true}).waitFor()
+  step('a conversation’s extension is turned on or off once, for both devices')
+  await panelOn(page).getByRole('button', {name: 'Turn on'}).click()
+  await panelOn(tablet).getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await panelOn(page).getByRole('button', {name: 'New version'}).click()
+  await panelOn(page).getByLabel('Its code').fill(partyCode('https://cake.example/2'))
+  await panelOn(page).getByRole('button', {name: 'Add', exact: true}).click()
+  await tablet.getByRole('button', {name: 'Back to the conversation'}).click()
+  await tablet.getByText('An extension of this conversation has changed').waitFor()
+  assert.equal(await cakeOn(tablet), '')
+  await panelOn(page).getByRole('button', {name: 'Turn on'}).click()
+  await until('the new version on the other device', async () => await cakeOn(tablet) === 'https://cake.example/2')
+  await tablet.goto(`${app}/#/screen/extensions`)
+  await mine(tablet).getByRole('link', {name: 'Party'}).waitFor()
+  await shot('from-conversations', tablet)
+  step('new code asks again, on either of them')
+  await alice.leave(party)
+  await mine(tablet).getByRole('button', {name: /^Turn off the extension of/}).click()
+  await mine(tablet).getByRole('heading', {name: 'From conversations'}).waitFor({state: 'detached'})
+  step('one can be turned off without its conversation')
+
   await page.goto(`${app}/?safe#/screen/extensions`)
   await mine(page).getByRole('status').getByText('started without extensions').waitFor()
   await openWorkshop(page)

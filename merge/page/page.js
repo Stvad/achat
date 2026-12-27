@@ -62,11 +62,13 @@ const showPull = async number => {
   // Also when the page is loaded anew, as after reading on GitHub and going back. Code in achat could change this
   // note, so the page also says how old the change is.
   const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(sessionStorage.getItem(`read-${number}`))]
-  const isShown = view => JSON.stringify(view) === JSON.stringify(seen?.view)
+  /** All that there is to read. How far its checks are isn't. */
+  const readable = ({state, change}) => JSON.stringify([state, change && {...change, isRunning: null, isApproved: null}])
+  const isShown = view => seen !== null && readable(view) === readable(seen.view)
   const load = async () => {
     const {challenge, ...view} = await call('open', {pull: number})
     openedAt = Date.now()
-    const isNew = !isShown(view)
+    const isNew = JSON.stringify(view) !== JSON.stringify(seen?.view)
     if (!seen && isNews(view.change?.version)) say(CHANGED)
     seen = {view, challenge}
     if (view.change) sessionStorage.setItem(note, view.change.version)
@@ -80,15 +82,16 @@ const showPull = async number => {
     if (!isShown(read)) return say(CHANGED)
     const problem = await sign(seen.challenge).then(() => null, error => error.message)
     await load().catch(() => {})
-    say(problem === null ? 'Merged. The chat says when it’s live.' : isShown(read) ? problem : `${problem} ${CHANGED}`)
+    say(problem === null ? done(seen.view) : isShown(read) ? problem : `${problem} ${CHANGED}`)
   }
+  const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat says when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
   const draw = ({state, change}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
     const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, files, parts, problem, since} = change
+    const {title, what, notTested, hasMore, files, parts, problem, since, isRunning, isApproved} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
@@ -96,10 +99,12 @@ const showPull = async number => {
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
+      hasMore ? make('p', {}, make('a', {href: `${GITHUB}${number}`, rel: 'noreferrer', target: '_blank'}, 'Its description says more than this')) : null,
       make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,
-      problem ? make('p', {}, problem) : button(`Merge #${number}`, merge),
+      isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
+      problem ? make('p', {}, problem) : isApproved ? null : button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
     )
   }
   await load()

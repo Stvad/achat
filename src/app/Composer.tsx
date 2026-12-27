@@ -13,7 +13,7 @@ const touch = matchMedia('(pointer: coarse)')
 const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
-export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) => {
+export const Composer = ({roomId, covered = false}: {roomId: string; covered?: boolean}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
@@ -21,7 +21,8 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
-  const sent = useRef<{time: number; spot?: DOMRect}>({time: 0})
+  /** `typed` is whether anything was written since. */
+  const sent = useRef<{time: number; spot?: DOMRect; typed?: boolean}>({time: -Infinity})
   const inThread = chat.threads.here !== null
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
   /** Then the focus is for what lies over it. */
@@ -50,14 +51,19 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
       ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(error => setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text is back in the box.`))
+      : chat.sendText(roomId, outgoing))).catch(error => {
+        const isBack = composers.read(roomId).text.includes(text.trim())
+        setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
+      })
   }
-  /** Once the text is gone, another control stands where Send was, such as the microphone. A finger that taps
-   *  twice must not use that. */
+  /** Once the text is gone, another control stands where Send was, such as the microphone, or another text has
+   *  come into the box. A finger that taps twice must not use the one or send the other. What was typed
+   *  since is meant to go, and a dialog is there only if it was opened since. */
   const dropSecondTap = (event: MouseEvent) => {
-    const {time, spot} = sent.current
+    const {time, spot, typed} = sent.current
+    if ((text && typed) || (event.target as Element).closest('dialog')) return
     const isThere = !!spot && event.clientX >= spot.left && event.clientX <= spot.right && event.clientY >= spot.top && event.clientY <= spot.bottom
-    if (!text && isThere && event.timeStamp - time < SECOND_TAP_MS) event.stopPropagation()
+    if (isThere && event.timeStamp - time < SECOND_TAP_MS) event.stopPropagation()
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
@@ -68,17 +74,21 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
     // On phones Enter makes a new line, as in every other phone chat app.
     if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()
+    const {time, typed} = sent.current
+    // The same with a key that is held down or pressed twice.
+    if (event.repeat || (!typed && event.timeStamp - time < SECOND_TAP_MS)) return
+    sent.current = {time: event.timeStamp}
     send()
   }
   return (
-    <footer className="composer" onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
+    <footer className="composer" data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
-      {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
-        onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
+        onChange={e => { sent.current.typed = true; composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
       <button className="primary" onMouseDown={event => event.preventDefault()} onClick={({timeStamp: time, currentTarget}) => {

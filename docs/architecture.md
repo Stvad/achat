@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `Boundary`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet`, `When` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When` and `useLasting` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -64,16 +64,19 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
-| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
+| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
+| `personActionsFacet` | An entry in the menu that someone opens in the list of a room's people |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
+| `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
-| `shortcutsFacet` | Something that keys do, in one place or everywhere ([below](#the-keyboard)) |
+| `shortcutsFacet` | Something that keys do in a conversation ([below](#the-keyboard)) |
+| `mainShortcutsFacet` | The same for getting around, and for all conversations. No extension can add, change or outdo one |
 | `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
 
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
@@ -85,7 +88,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it c
 An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that returns contributions, as a feature does. `extensions/example.js` shows each way. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
 
 1. **In the room** (`src/chat/roomExtensions.ts`). Someone who may change the room's settings pastes the code on the page "Extensions", which the room's own page links to. The code goes into the room as a message, encrypted where the room is, of at most 45 KB. A state event `dev.achat.room.extension` names that message. A new version is another message.
-2. **The decision** (`src/app/extensions/approvals.ts`). Each person sees the code and turns it on, on each device. That keeps their own copy, and only the copy ever runs. When the room names another message, the old code stops and the new one asks.
+2. **The decision** (`src/app/extensions/own.ts`). Each person sees the code and turns it on, once for all of their devices. Their yes or no is kept with their own extensions (see below), with the message and the hash of the code. Each device keeps its own copy of the code, and only the copy ever runs. One that gets it from the room later takes it only if it has that hash. When the room names another message, the old code stops and the new one asks.
 3. **Running** (`src/app/extensions/running.ts`). The copy is in the browser's cache storage. The service worker answers `/extension/<random>/<hash>.js` from there and nowhere else, if the code matches the hash. So the Content-Security-Policy stays as it is. `pnpm dev` has no service worker, so there they don't run.
 4. **Only there.** One starts when its room opens, never before. What it contributes counts in its room (`src/app/extensions/layers.ts`), and the chat it's given has only that room (`src/chat/oneRoom.ts`).
 
@@ -96,7 +99,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
-| `useChatData`, `panelHref` | As in our own features |
+| `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
 It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
 
@@ -113,18 +116,18 @@ When one doesn't work, messages show as if it weren't there:
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
 | takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
-| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, adding `?safe` to achat's address starts without any |
+| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 
 ### A person's own
 
 The same kind of file, for one person on all of their devices ("Your extensions", in Settings). Only the way it travels differs:
 
-1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, by its hash. The server can't read or add any, so agreeing on one device counts for all.
+1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, under a random name, because the server would recognize the hash of code that's public. It can't read or add any, so agreeing on one device counts for all.
 2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
-3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. The one that switched more often counts, and after as many on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
+3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and the one with more counts. Apart from those, each device marks its offs. Turning it on takes back the marks that are known there, and it's on when none is left. So an off holds until someone who knew of it turns it on, however late it arrives. A removed one stays in the list as removed, so that nobody brings it back.
 4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
-5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even an empty one.
-6. **It can use more points** than one of a room, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
+5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
+6. **It can use more points** than one of a room, and reads all conversations. What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. Nor are `onSubmit`, `onChange` and `onInput`, because the browser says that of them also when code caused them (measured in Chromium and WebKit). What's new in `ChatApi` is closed until somebody decides, and a type error says so. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.
 
@@ -134,9 +137,9 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 ## The keyboard
 
-`src/app/shortcuts` has one listener for all keys. It puts achat's shortcuts and the room's in order (`bind.ts`), finds the first that has the keys and applies there, and tells it where it is (`ShortcutPlace`): the conversation, the message with the focus, and what's in the text box. If none applies, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
+`src/app/shortcuts` has one listener for all keys. It puts achat's shortcuts and those of the room's extensions in order (`bind.ts`), finds the first that has the keys and applies there, and tells it where it is (`ShortcutPlace`): the conversation, the message with the focus, and what's in the text box. If none applies, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
 
-Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
+`extensions/shortcuts.js` shows what an extension can do. Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
 
 `focus.ts` says where the focus goes after something was opened or closed, but only if it was done with keys: on a phone, a focus in the text box would open the keyboard. Messages can have the focus only since they were reached by keys, one at a time.
 
@@ -146,13 +149,17 @@ Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewher
 
 `chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
+The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
+
 ## Reading a conversation
 
 `chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but not those from there to the newest, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
-The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured on a phone.
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
+
+So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
 ### Threads
 
@@ -160,7 +167,9 @@ As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread 
 
 Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, what's sent goes into it, and what isn't sent yet is kept apart from the room's (`drafts`). So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
-The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them. When the message a thread is about is deleted, the engine tells the room, but not always the thread, so the thread goes by the room.
+The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them. As long as one can't be decrypted, the engine doesn't say that it's in a thread. So achat asks the server before such a message counts as read (`src/chat/lockedReplies.ts`). Until then, or if the server can't say, it's treated as one in the room. When the message a thread is about is deleted, the engine tells the room, but not always the thread, so the thread goes by the room.
+
+**Replies that a sync leaves out.** After a while away, a sync brings only a room's newest messages. A thread hears of the replies among those, and of no others, so it could lack one without a sign. That's why achat asks the server for a thread's newest replies when it opens one, after a gap in syncing, and once there's a connection again (`catchUp` in `src/chat/timeline.ts`), and goes on until it has an answer. Our engine has a call for that, `timeline.refresh_thread`. What's saved shows meanwhile. Until then the thread is "behind" (`isBehind`): the saved replies and the newest can stand next to each other with others missing in between, so nothing there counts as read. Somebody who joined later may not see what a thread is about; then the server says nothing about it, and that's an answer too (`isCutOff`). The last five rooms and threads stay up to date, so going back to one asks for nothing. A thread keeps its room with it, because only the room hears of a gap.
 
 **What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came after what you'd last read in the room, by the time this device began to show threads apart, or signed in. It hears of replies from the engine's list of notifications, from what a room has loaded, and from the server's list of threads, which it asks for when a room opens and after a gap in syncing. The cost: in a room you don't open, a reply that doesn't notify you isn't marked. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
 
@@ -170,13 +179,17 @@ Reading a room tells the server that you've read everything up to there, threads
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
 
-**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, and the shell's notices about syncing, recovery and new versions. Other notices still move the room list when they appear.
+**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, the shell's notices about syncing, recovery and new versions, and the sections of Settings that appear or change once something is known. Browsers can scroll along when something grows above, but not at the top of a page. Other notices still move the room list when they appear.
 
 ## Notifications
 
 1. The app subscribes to Web Push and registers a pusher on the homeserver (`src/features/messagePush.ts`). The subscription travels in the pusher's own `data`.
 2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service.
-3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to three messages before it. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
+3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to five messages before it, as long as they fit in about ten lines. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
+
+A phone shows a notification's text as it is, without bold names, so where a line begins says who wrote it (`public/sw/words.js`): a name stands at the margin, once for several messages in a row, and everything else that people wrote is indented. Each line of a quotation begins with a quotation mark. Line breaks stay, and the marks of Markdown go.
+
+The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 
@@ -224,6 +237,13 @@ Picking doesn't send, for two reasons: the wrong conversation is one slip away, 
 
 A share opens achat anew. What was half written is still there afterwards ([decision 12](decisions/0012-keeping-what-isnt-sent.md)). Only the newest share waits.
 
+## Without a connection
+
+achat opens, and shows what's on the device: messages, photos that were seen, and search. What's written goes out later, if achat is open by then. Files can't be sent, but stay in their dialog.
+
+- **Opening.** The service worker opens the last version that's complete on the device. A new one takes its place only with every part that a start needs, which the page names (`startParts` in `vite.config.ts`, `keepWhole` in `public/sw.js`). On the very first visit the service worker isn't there yet when achat is loaded, so achat tells it once it runs. Then it also deletes what only older versions used (`settle`). If the version that runs has another engine than the one that's kept, that one goes first: its engine might not get along with what the new one has stored. Until the new version is kept, achat then doesn't open without a connection. What's loaded only when somebody needs it, such as the emoji, works without a connection only if that has happened with this version.
+- **Saying so.** A line over the app says when there has been no connection for five seconds, by the word of the browser and the engine (`src/app/connection.ts`). When syncing fails although the browser has a connection, there's another line instead, after five seconds too (see "When syncing fails again and again").
+
 ## Searching messages
 
 The engine keeps an index of message text on the device, because no server can search encrypted messages.
@@ -249,11 +269,13 @@ The engine keeps an index of message text on the device, because no server can s
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
 - **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute, and the chat they're given, is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
+- **A login is saved until it's on disk** (`src/engine/savedSession.ts`). Safari's storage now and then fails or never answers. After 10 seconds the engine is told that its login isn't saved, so that it can go on, but the worker goes on trying until it works or there's a newer one. Stopping the engine waits for that, up to 20 seconds.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it. Reminders go on ringing there until achat is opened on another of the person's devices.
 
 - **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 17](decisions/0017-your-devices.md)).
 - **A device with the account's keys never accepts a request to compare emoji.** Whoever is verified gets the keys, and the engine doesn't say which device asks. So it only starts a comparison itself, with one picked from the list (`src/chat/verification.ts`).
+- **Only the engine's word makes someone look verified** (`src/chat/identities.ts`), never a finished comparison or anything a server sends. Names lose characters that look like the sign where one can stand beside them. When a verified person's identity changes, the text box makes way for a question. The engine itself would go on sending, so `guardSending.ts` looks right before each thing that goes out ([decision 21](decisions/0021-verifying-people.md)).
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link says where it goes if its words, with all up to the next spaces, name another address.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
@@ -265,7 +287,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
-- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. The engine has two syncs, one for rooms and one for keys. When the network was gone, one that gets on is enough: the other is kept open by the server and couldn't prove it for five seconds. When the server refuses, each has to get on by itself.
 
 The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 

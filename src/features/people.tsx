@@ -1,20 +1,33 @@
-import {useCallback, useEffect, useState} from 'react'
-import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
+import {useEffect, useState, useSyncExternalStore} from 'react'
+import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {panelsFacet, roomMenuFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, shortcutsFacet, type PersonPlace} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
+import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
+import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
 import './people.css'
 
-type Allowed = Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
+type Allowed = PersonPlace['allowed']
+
+/** Whether others stay behind in a group where nobody could change roles any more, or give anyone the right to. */
+const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<boolean> => {
+  if (room.direct) return false
+  const [people, powers] = await Promise.all([chat.people.inRoom(room.id), chat.roomSettings.powers(room.id)])
+  const others = people.filter(({me, invited}) => !me && !invited)
+  const isAdmin = (person: RoomPerson) => powers(person).includes('roles')
+  return others.length > 0 && people.some(person => person.me && isAdmin(person)) && !others.some(isAdmin)
+}
 
 /** Leaving can't be undone in a private room, so it says what's lost. */
-const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
-  if (!confirm(`Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
+export const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
+  const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
+    ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
+  if (!confirm(`${warning}Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
   await chat.joining.leave(room.id)
   if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
@@ -50,15 +63,44 @@ interface Details {
 }
 const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
-const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+interface Editing {
+  details: Details
+  onChange: (details: Details) => void
+  chosen: Chosen | null
+  onChoose: (picture: File | null) => void
+  onDone: () => void
+}
+/** What isn't saved yet about a room or a space, or null while its form is closed. */
+export const useEditing = (roomId: string): {editing: Editing | null; edit: () => void} => {
+  const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
+  const pictures = roomPicturesOf(useChat())
+  const chosen = useSyncExternalStore(pictures.subscribe, () => pictures.of(roomId))
+  return {
+    edit: () => setDetails({}),
+    editing: details || chosen ? {
+      details: details ?? {}, onChange: setDetails, chosen,
+      onChoose: picture => {
+        setDetails(details ?? {}) // or the form closes with the picture that opened it
+        pictures.choose(roomId, picture)
+      },
+      onDone: () => {
+        setDetails(null)
+        pictures.choose(roomId, null)
+      },
+    } : null,
+  }
+}
+
+/** For a space too, which is a room to the server. */
+export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose, onDone}: Editing & {isSpace?: boolean; room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
-  const [picture, setPicture] = useState<File | null | 'remove'>(null)
+  const [removes, setRemoves] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const save = () => attempt(async () => {
     if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
     if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
-    if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
+    if (chosen || removes) await chat.roomSettings.setPicture(room.id, chosen?.file ?? null)
     onDone()
   })
   return (
@@ -66,11 +108,19 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
       event.preventDefault()
       void save()
     }}>
-      <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
+      <label>Name<input required={isSpace} pattern={isSpace ? '.*\\S.*' : undefined} value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
-      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
-      {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
-      <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
+      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy} onChange={e => {
+        setRemoves(false)
+        onChoose(e.target.files?.[0] ?? null)
+      }} /></label>
+      {chosen && <p className="quiet">Chosen: {chosen.file.name}</p>}
+      {chosen?.unkept && <p className="error" role="alert">This picture isn’t kept on this device, which may be full. Save it before you close achat.</p>}
+      {room.picture && <label className="switch"><input type="checkbox" checked={removes} disabled={busy} onChange={e => {
+        setRemoves(e.target.checked)
+        onChoose(null)
+      }} />Remove the picture</label>}
+      <p className="quiet">The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="secondary" onClick={onDone}>Cancel</button>
@@ -82,30 +132,30 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
 
 const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
-const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people: readonly RoomPerson[]; allowed: Allowed; refresh: () => Promise<void>}) => {
+const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
+  const actions = useFacet(personActionsFacet)
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
-  const actionsFor = (person: RoomPerson): SheetAction[] => [
-    ...(person.me ? [] : [{id: 'message', label: 'Send a message', run: () => openDirect(chat, person.id)}]),
-    {id: 'copy', label: 'Copy Matrix id', run: () => navigator.clipboard.writeText(person.id)},
-    ...(allowed.remove(person) ? [{id: 'remove', label: person.invited ? 'Take back the invitation' : 'Remove from this room', destructive: true, run: async () => {
-      if (!person.invited && !confirm(`Remove ${person.name} from “${room.name}”?`)) return
-      await chat.people.remove(room.id, person.id)
-      await refresh()
-    }}] : []),
-  ]
+  const place: PersonPlace = {chat, room, allowed}
+  const actionsFor = (person: RoomPerson) => pickActions(actions, person, place).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive)).map(({id, label, destructive, run}) => ({
+    id, destructive, label: label(person, place), run: () => run(person, place),
+  }))
+  const rowOf = (person: RoomPerson) => (
+    <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
+      <span className="role"><TrustSign personId={person.id} />{person.banned ? 'Banned' : person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
+    </PersonRow>
+  )
+  // Of no use to whoever can't let them back in.
+  const canReturn = banned.filter(allowed.unban)
   return (
     <section aria-label="People">
       <h3>{people.filter(({invited}) => !invited).length} in this room</h3>
       <ul className="people">
         {allowed.invite && <li><a className="person-row" href={panelHref(room.id, 'invite')}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
-        {people.map(person => (
-          <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
-            <span className="role">{person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
-          </PersonRow>
-        ))}
+        {people.map(rowOf)}
       </ul>
-      {chosen && <ActionSheet label="Person options" heading={chosen.name} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
+      {canReturn.length > 0 && <><h3>Banned</h3><ul className="people" aria-label="Banned">{canReturn.map(rowOf)}</ul></>}
+      {chosen && <ActionSheet label="Person options" heading={plainName(chosen.name)} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
     </section>
   )
 }
@@ -114,23 +164,19 @@ const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
-  const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; allowed: Allowed} | null>(null)
+  const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
-  /** Null while the form is closed. */
-  const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
-  const refresh = useCallback(async () => {
-    const [people, allowed] = await Promise.all([chat.people.inRoom(roomId), chat.roomSettings.allowed(roomId)])
-    setLoaded({people, allowed})
-  }, [chat, roomId])
+  const {editing, edit} = useEditing(roomId)
   useEffect(() => {
-    const load = () => void refresh().catch((e: Error) => setError(e.message))
+    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
+      .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
     load()
     return chat.people.watch(roomId, load)
-  }, [chat, roomId, refresh])
+  }, [chat, roomId])
   if (!room) return null
   return (
     <div className="room-details">
-      {details ? <Edit room={room} details={details} onChange={setDetails} onDone={() => setDetails(null)} /> : (
+      {editing ? <Edit room={room} {...editing} /> : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
@@ -138,19 +184,20 @@ const About = ({roomId}: {roomId: string}) => {
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
-            {loaded?.allowed.change && <button className="chip" onClick={() => setDetails({})}>Edit</button>}
+            {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>
       )}
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      {loaded ? <RoomPeople room={room} {...loaded} refresh={refresh} /> : !error && <p className="quiet pad">Loading…</p>}
+      {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
       <button className="leave" onClick={() => void leave(room, {chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>
     </div>
   )
 }
 
-const Invite = ({roomId}: {roomId: string}) => {
+/** Nothing is written in a space, so there `isSpace` leaves out what newcomers can read. */
+export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boolean}) => {
   const chat = useChat()
   const [there, setThere] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)
@@ -159,7 +206,7 @@ const Invite = ({roomId}: {roomId: string}) => {
   }, [chat, roomId])
   const invite = async (person: Person) => {
     // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
-    const readsHistory = await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
+    const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
     if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
     setSaid({text: `Inviting ${person.name}…`})
     await chat.people.invite(roomId, person.id)
@@ -176,7 +223,18 @@ const Invite = ({roomId}: {roomId: string}) => {
 
 export const peopleFeature = [
   shortcutsFacet.of({id: 'about', label: 'About the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'about', undefined, threadId))}),
-  panelsFacet.of({id: 'about', title: 'About', aboutRoom: true, Component: About}),
+  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
+  personActionsFacet.of({
+    id: 'message', label: () => 'Send a message', applies: person => !person.me, run: (person, {chat}) => openDirect(chat, person.id),
+  }),
+  personActionsFacet.of({id: 'copy', label: () => 'Copy Matrix id', run: person => navigator.clipboard.writeText(person.id)}),
+  personActionsFacet.of({
+    id: 'remove', label: ({invited}) => (invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: (person, {allowed}) => allowed.remove(person),
+    run: async (person, {chat, room}) => {
+      if (!person.invited && !confirm(`Remove ${person.name} (${person.id}) from “${room.name}”?`)) return
+      await chat.people.remove(room.id, person.id)
+    },
+  }),
   roomMenuFacet.of({id: 'leave', label: () => 'Leave', destructive: true, applies: room => !room.invited, run: leave}),
 ]
