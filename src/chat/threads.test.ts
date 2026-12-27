@@ -1293,3 +1293,16 @@ it('finds a message that a sync left out, however long the server takes', async 
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: late}]})
   expect(await found).toBe(`${ROOT} 3`)
 })
+
+it('says that more was read, in the room and in each thread by itself', async () => {
+  const receipts: Given['receipts'] = {main: '$aside'}
+  const {chat, only} = await setUp({...both, receipts})
+  const positions = async () => [await chat.reading.position(ROOM), await only.reading.position(ROOM)]
+  const [inRoom, inIt] = await positions()
+  expect(await positions(), 'the same as long as nothing was').toEqual([inRoom, inIt])
+  receipts.thread = '$one'
+  const later = await positions()
+  expect([later[0] === inRoom, later[1] === inIt]).toEqual([true, false])
+  receipts.main = '$two'
+  expect((await positions())[0]).not.toBe(inRoom)
+})
