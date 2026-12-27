@@ -295,7 +295,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('it to play', () => page.locator('video.frame').evaluate(element => element.currentTime > 0.1).catch(() => false))
   step('a video shows its first frame, and plays')
 
-  // As on a computer whose browser can show PDFs. The one of the tests can't, and downloads what it's given.
+  // As on a computer whose browser can show PDFs. Most of those in the tests can't, and download what they're given. WebKit on a Mac shows it.
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})
     const real = window.matchMedia
@@ -315,11 +315,11 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const open = await sendFile('plan.pdf', plan, 'text/html')
   await open.waitFor()
   await shot('file-to-open')
-  const download = page.waitForEvent('popup').then(tab => tab.waitForEvent('download'))
-  await open.click()
-  const given = await download
+  const [tab] = await Promise.all([page.waitForEvent('popup'), open.click()])
+  const given = await tab.waitForEvent('download', {timeout: 5000}).catch(() => null)
   assert.equal(await page.evaluate(() => window.lastType), 'application/pdf', 'it’s a PDF to the browser, whatever its sender said')
-  assert.equal(readFileSync(await given.path(), 'utf8'), plan)
+  if (given) assert.equal(readFileSync(await given.path(), 'utf8'), plan)
+  else assert.match(tab.url(), /^blob:/)
   const fake = await sendFile('page.pdf', '<script>alert(1)</script>', 'application/pdf')
   const [closing] = await Promise.all([page.waitForEvent('popup'), fake.click()])
   await page.getByRole('alert').getByText('This isn’t a PDF').waitFor()

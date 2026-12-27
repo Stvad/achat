@@ -82,7 +82,7 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await openAbout()
   await about.waitFor()
   await page.setViewportSize({width: 1000, height: 800})
-  assert.deepEqual(await place(about), await place(conversation), 'without the space it covers the conversation')
+  await until('it to cover the conversation, without the space', async () => JSON.stringify(await place(about)) === JSON.stringify(await place(conversation)))
   await page.setViewportSize({width: 390, height: 844})
   assert.equal((await place(about)).width, 390)
   await about.getByRole('button', {name: 'Back to the conversation'}).click()
