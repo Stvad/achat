@@ -125,7 +125,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await row('and a lamp').getByText('Pinned', {exact: true}).waitFor({state: now.length > 1 ? 'visible' : 'detached'})
   }
   await page.goto(`${app}/#/room/${encodeURIComponent(hut)}/pinned`)
-  await panel.getByRole('button', {name: 'Unpin'}).click()
+  // The echo of the change before can come late, and then the lamp is there once more for a moment.
+  await panel.getByRole('listitem').filter({hasText: 'bring towels'}).getByRole('button', {name: 'Unpin'}).click()
   await panel.getByText('Nothing is pinned here').waitFor()
   assert.deepEqual(await pinned(), [])
   await shot('nothing')
