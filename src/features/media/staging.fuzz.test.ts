@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import type {ChatApi, OutgoingAttachment, PlaceIn} from '@/chat/api'
-import {emptyStorage, failNowAndThen, loadDrafts, turn, watchFiles} from '@/chat/storage.testing'
+import {emptyStorage, failNowAndThen, LEFT_OVER, loadDrafts, notes, stored, turn, watchFiles} from '@/chat/storage.testing'
 import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
 import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
@@ -26,7 +26,6 @@ interface Thing {
 interface Picked extends Thing {
   /** On the device for sure. */
   isKept: boolean
-  forgetting: 'no' | 'asked' | 'done'
 }
 
 const TOO_BIG = 200_000_000
@@ -63,8 +62,8 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         // From here on the page before can't write any more.
         for (const file of files) {
           file.isOld = true
-          // achat closed just when it was being kept, or had been sent or thrown away.
-          if (file.forgetting === 'asked' || (file.is === 'here' && !file.isKept)) file.is = 'maybe'
+          // achat closed just when it was being kept.
+          if (file.is === 'here' && !file.isKept) file.is = 'maybe'
         }
         words.forEach(word => { word.isOld = true })
         vi.clearAllTimers()
@@ -76,9 +75,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           dropping: id => {
             const picked = byId.get(id)!
             expecting(() => expect(['sent', 'thrown away'], 'the device forgets nothing before that').toContain(picked.is))
-            picked.forgetting = 'asked'
           },
-          dropped: id => { byId.get(id)!.forgetting = 'done' },
         })
         const {later, answer, answerAll} = createAnswers()
         const located = new Set<File>()
@@ -136,7 +133,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             for (const {id, file} of stage.items) {
               const picked = files[Number(file.name)]
               byId.set(id, picked)
-              if (picked.is === 'maybe') Object.assign(picked, {is: 'here', isKept: true, forgetting: 'no'})
+              if (picked.is === 'maybe') Object.assign(picked, {is: 'here', isKept: true})
             }
             expect(new Set(shown).size, 'each once').toBe(shown.length)
             const [itsFiles, itsWords] = [here(files, place), here(words, place)]
@@ -174,7 +171,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             const {items, caption} = staging.of(room)
             if (act === 'add') {
               const added = Array.from({length: 1 + (pick >> 3)}, () => {
-                const picked: Picked = {no: files.length, place: place.name, is: 'here', isOld: false, isKept: false, forgetting: 'no'}
+                const picked: Picked = {no: files.length, place: place.name, is: 'here', isOld: false, isKept: false}
                 files.push(picked)
                 return picked
               })
@@ -221,12 +218,12 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
       }
 
       let achat = await open(fails[0])
-      const reopen = async (slowly = false) => {
-        achat.close()
+      const reopen = async (slowly = false, abruptly = false) => {
+        achat.close(abruptly)
         achat = await open(slowly)
       }
       for (const each of steps) {
-        if (each.act === 'close') await reopen(each.pick < 6)
+        if (each.act === 'close') await reopen(each.pick < 6, each.ok)
         else await achat.act(each)
       }
       await achat.settle()
@@ -236,8 +233,13 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
       for (const place of PLACES) if (achat.stageAt(place)!.items.length) await achat.act({act: 'clear', pick: 0, ok: true})
       for (const place of PLACES) if (achat.stageAt(place)!.caption) await achat.act({act: 'visit', pick: 0, ok: true})
       await achat.settle()
-      expect(await achat.isEmpty(), 'nothing stays behind on the device').toBe(true)
-      expect(warn).not.toHaveBeenCalled()
+      // What couldn't be deleted goes later.
+      for (let i = 0; i < 2; i++) {
+        await reopen()
+        await achat.settle()
+      }
+      expect([await achat.isEmpty(), await stored(), notes()], 'nothing stays behind on the device').toEqual([true, 0, []])
+      expect(warn.mock.calls.filter(([said]) => said !== LEFT_OVER)).toEqual([])
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()

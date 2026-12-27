@@ -32,6 +32,8 @@ export interface Drafts {
     /** `piece` counts from 0. False if it isn't on the device, but can still be sent: then whoever holds it has
      *  to say so. Never rejects. */
     keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<boolean>
+    /** For what was sent or thrown away. It's never there again from when this returns, also if achat closes right then.
+     *  Resolves once it's deleted, or can't be for now. */
     drop(part: string, place: string, id: number): Promise<void>
     /** Everywhere that something waits, whatever part it belongs to. The same object until it changes. */
     places(): ReadonlySet<string>
@@ -41,6 +43,11 @@ export interface Drafts {
 
 /** Signing out makes room by it (src/engine/device.ts). */
 const TEXT = 'achat.draft '
+/** Files that were sent or thrown away and may still be in the database. Deleting there takes a moment, and never
+ *  happens if the page ends just then. */
+const DROPPED = 'achat.dropped '
+type FileKey = [userId: string, part: string, place: string, id: number]
+const noteOf = (...file: FileKey) => DROPPED + JSON.stringify(file)
 /** Signing out deletes every database named `achat…`. */
 const DATABASE = 'achat-drafts'
 const STORE = 'pieces'
@@ -50,11 +57,19 @@ const STORE = 'pieces'
 const OWNER = 'achat.drafts-owner'
 
 const keysWith = (start: string) => Object.keys(localStorage).filter(key => key.startsWith(start))
+const droppedFiles = (userId: string) => keysWith(DROPPED).flatMap(key => {
+  try {
+    const [owner, part, place, id] = JSON.parse(key.slice(DROPPED.length)) as Partial<FileKey>
+    return owner === userId && typeof id === 'number' ? [{part: part!, place: place!, id}] : []
+  } catch {
+    return []
+  }
+})
 
 /** For signing out. The files go with the other databases. */
 export const forgetDrafts = async (): Promise<void> => {
   localStorage.removeItem(OWNER)
-  keysWith(TEXT).forEach(key => localStorage.removeItem(key))
+  ;[TEXT, DROPPED].flatMap(keysWith).forEach(key => localStorage.removeItem(key))
 }
 
 const COUNT_MS = 2000
@@ -104,7 +119,7 @@ const twice = <T,>(act: () => Promise<T>): Promise<T> => act().catch(() => {
   return act()
 })
 
-type PieceKey = [userId: string, part: string, place: string, id: number, piece: number]
+type PieceKey = [...file: FileKey, piece: number]
 /** Every key that starts like this: a list comes after all numbers and words. */
 const startingWith = (...start: IDBValidKey[]) => IDBKeyRange.bound(start, [...start, []])
 
@@ -137,7 +152,7 @@ export const createDrafts = (userId: string): Drafts => {
       unkept.set(key, text!)
     }
   }
-  const change = async (act: (store: IDBObjectStore) => void): Promise<boolean> => {
+  const change = async (act: (store: IDBObjectStore) => void, otherwise = 'What isn’t sent yet couldn’t be kept'): Promise<boolean> => {
     try {
       return await twice(async () => {
         const opened = mayWrite() && await open()
@@ -148,7 +163,7 @@ export const createDrafts = (userId: string): Drafts => {
         return true
       })
     } catch (error) {
-      console.warn('What isn’t sent yet couldn’t be kept', error)
+      if (mayWrite()) console.warn(otherwise, error)
       return false
     }
   }
@@ -173,8 +188,15 @@ export const createDrafts = (userId: string): Drafts => {
   const drop: Drafts['files']['drop'] = async (part, place, id) => {
     dropped.add(`${part} ${id}`)
     note(part, place, id, false)
-    await change(store => store.delete(startingWith(userId, part, place, id)))
+    const itsNote = noteOf(userId, part, place, id)
+    try {
+      if (mayWrite()) localStorage.setItem(itsNote, '')
+    } catch {
+      // There's no room. Then deleting it has to work.
+    }
+    if (await change(store => store.delete(startingWith(userId, part, place, id)), 'What was sent or thrown away couldn’t be deleted yet')) localStorage.removeItem(itsNote)
   }
+  droppedFiles(userId).forEach(({part, place, id}) => void drop(part, place, id))
   let lastId = 0
   const made = new Set<number>()
   return {
@@ -213,7 +235,7 @@ export const createDrafts = (userId: string): Drafts => {
         const files: {place: string; id: number; pieces: unknown[]}[] = []
         // In the order of their keys, so a file's pieces follow each other.
         keys.forEach(([, , place, id, piece], i) => {
-          if (made.has(id)) return
+          if (made.has(id) || dropped.has(`${part} ${id}`)) return
           if (piece === 0) files.push({place, id, pieces: []})
           const last = files.at(-1)
           if (last?.id === id && last.place === place) last.pieces[piece] = values[i]
@@ -222,7 +244,8 @@ export const createDrafts = (userId: string): Drafts => {
         return files.sort((a, b) => a.id - b.id)
       },
       newId: () => {
-        lastId = Math.max(lastId + 1, Date.now())
+        // With a fraction by chance: after the clock went back, a new file must not take the place of one that waits.
+        lastId = Math.max(lastId + 1, Date.now() + Math.random())
         made.add(lastId)
         return lastId
       },
