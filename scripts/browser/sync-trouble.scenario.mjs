@@ -77,6 +77,24 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(restarts, 0, 'the engine got stuck')
   step('a key that comes late doesn’t get the engine stuck over a thread')
 
+  // As Synapse does with news about one's own keys, such as after verifying a friend, for as long as it writes somebody else's (#398).
+  const ends = Date.now() + 4000 * PATIENCE
+  let same = 0
+  gate.meddle = ({path, body}) => {
+    if (!isSync(path) || !body.includes('"conn_id":"encryption"') || Date.now() > ends) return
+    const pos = new URL(path, app).searchParams.get('pos')
+    if (!pos) return
+    same++
+    return {status: 200, json: {pos, lists: {}, rooms: {}, extensions: {e2ee: {device_lists: {changed: [alice.getUserId()], left: []}, device_one_time_keys_count: {signed_curve25519: 50}}}}}
+  }
+  await bob.sendToDevice('org.example.wake', new Map([[alice.getUserId(), new Map([['*', {}]])]])) // ends the sync that waits for news
+  await until('the same news about keys, again and again', () => same > 6, 20_000)
+  assert.equal(restarts, 0, 'a fresh engine doesn’t help against a server that needs a moment')
+  gate.meddle = null
+  await sendInThread(bob, roomId, root, 'an answer after that')
+  await thread.getByText('an answer after that').waitFor()
+  step('waits for a server that says the same about keys for a while')
+
   // Whatever else may get it stuck: here it can't read the answers, until it starts again.
   await page.getByLabel('Reply in the thread', {exact: true}).fill('half a thought')
   let syncs = 0

@@ -25,7 +25,7 @@ interface Asked {
   reach: number
   /** How many before it, in a row, didn't get the engine any further. */
   tries: number
-  /** The same since the server refused last. */
+  /** The same since the server refused last, and only those whose answer the engine failed over. */
   repeats: number
   /** Null as long as there's no answer. By `performance.now()`, which setting the clock doesn't change. */
   ended: number | null
@@ -138,12 +138,15 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const isStep = isRepeated && isFurther
     /** After what was given up it has to ask again. */
     const isInVain = isRepeated && !isStep && !before.wasLeft
+    /** Otherwise the server stays at this position by itself, as Synapse does while it writes somebody else's keys. Then waiting
+     *  helps, and a fresh engine wouldn't. */
+    const hasFailedOver = isInVain && before.hasFailed
     const asked: Asked = {
-      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain) : 0,
+      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(hasFailedOver) : 0,
       ended: null, accepted: false, wasLeft: false, hasFailed: false, unheard: false,
     }
     last.set(connection, asked)
-    if (isInVain && asked.repeats >= STUCK_AFTER && !sending) report('stuck')
+    if (hasFailedOver && asked.repeats >= STUCK_AFTER && !sending) report('stuck')
     if (before?.position && before.accepted && before.position !== position) getsOn(before)
     if (isForRooms) {
       rooms.asked()

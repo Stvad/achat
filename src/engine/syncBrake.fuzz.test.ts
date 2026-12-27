@@ -109,7 +109,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const closedFor = () => Math.max(wasClosedFor, closedAt === null ? 0 : performance.now() - closedAt)
   let heard: boolean | null = null
   let toldStuckAt = -Infinity
-  /** Which sync got nonsense for its last answer. */
+  /** Which sync got a last answer that the engine can't read. A fresh one helps only against that. */
   const nonsense = {[ROOMS]: false, [KEYS]: false}
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
@@ -163,7 +163,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     await wait(now.kind === 'slow' ? now.after : 20)
     if (now.kind === 'unreadable' || (now.kind === 'useless' && waits)) {
-      nonsense[name] = true
+      nonsense[name] = now.kind === 'unreadable'
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
@@ -205,7 +205,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     toldStuckAt = performance.now()
     // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
-    if (!nonsense[ROOMS] && !nonsense[KEYS] && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
+    if (!nonsense[ROOMS] && !nonsense[KEYS]) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
   }, answered => { heard = answered })
 
   let isOver = false
