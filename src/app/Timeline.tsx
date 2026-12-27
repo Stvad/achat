@@ -223,8 +223,9 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
 
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, drawBackTo)
-  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
-  useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, drawBackTo])
+  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
+  // Again whenever the view is to go there, because the list may have started anew since it was found first.
+  useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt})
   const settled = showing && !lost
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
