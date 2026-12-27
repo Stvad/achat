@@ -27,8 +27,9 @@ const INVITATIONS: Partial<Record<RecoveryState, [text: string, action: string]>
 }
 
 export const RecoveryBanner = ({me}: {me: Me}) => {
-  const [held, hold] = useHeld(useRecovery(me))
-  const state = useStill(held) // around the other, because letting go moves the list below too
+  // Still on both sides: what's held is what the person saw when they pressed, and letting go of it moves the list below.
+  const [held, hold] = useHeld(useStill(useRecovery(me)))
+  const state = useStill(held)
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
   if (state === 'locked') return <Unlock me={me} onHold={hold} />
