@@ -34,8 +34,8 @@ export interface RoomSummary {
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
-  /** Replies in threads that are new, including what `notify` keeps quiet. */
-  newInThreads: number
+  /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. */
+  newOnlyInThreads: number
   /** By hand, to come back to. */
   markedUnread: boolean
   notify: NotifyMode
@@ -43,8 +43,6 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is new to this person, as far as that's known. */
-  previewIsNew: boolean
   /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
   unsent: boolean
 }

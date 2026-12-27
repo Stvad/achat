@@ -111,7 +111,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => sayInPassing(`step ${sent + i}`)))
   const {event_id: lastStepId} = await sayInPassing('the last step')
   await page.context().setOffline(false)
-  await page.getByRole('link', {name: /Secret plans/}).getByText('the last step').waitFor()
+  await page.getByRole('link', {name: /Secret plans/}).getByText('1 new in threads').waitFor() // rather than the last step
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'said while you were away').waitFor()

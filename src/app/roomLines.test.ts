@@ -4,19 +4,17 @@ import {lineOf, type RowAt} from './roomLines'
 
 const line = ({room, ...at}: Partial<Omit<RowAt, 'room'>> & {room?: Partial<RoomSummary>} = {}) => {
   const {mark, text} = lineOf({draft: '', filesWait: false, draftInThread: undefined, failed: undefined, waits: false, selected: false, ...at,
-    room: {invited: false, preview: 'Bea: hi', previewIsNew: false, newInThreads: 0, ...room} as RoomSummary})
+    room: {invited: false, preview: 'Bea: hi', newOnlyInThreads: 0, ...room} as RoomSummary})
   return mark === undefined ? text : [mark, text]
 }
 
-it('says what’s new in threads, unless the newest message says it itself', () => {
+it('shows the newest message, or what’s new when that is only in threads', () => {
   expect(line()).toBe('Bea: hi')
-  expect(line({room: {newInThreads: 2}})).toBe('2 new in threads')
-  expect(line({room: {newInThreads: 1}})).toBe('1 new in threads')
-  expect(line({room: {newInThreads: 2, previewIsNew: true}})).toBe('Bea: hi')
+  expect(line({room: {newOnlyInThreads: 2}})).toBe('2 new in threads')
 })
 
 it('says first what waits for this person', () => {
-  const room = {newInThreads: 2}
+  const room = {newOnlyInThreads: 2}
   expect(line({room, draft: 'and so'})).toEqual(['Draft', 'and so'])
   expect(line({room, filesWait: true})).toEqual(['Draft', ''])
   expect(line({room, draftInThread: ''})).toEqual(['Draft in a thread', ''])

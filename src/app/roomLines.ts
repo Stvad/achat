@@ -5,7 +5,7 @@ export interface RowAt {
   room: RoomSummary
   /** What's half written there. */
   draft: string
-  /** So do files, picked and not sent. */
+  /** Files are picked there and not sent. */
   filesWait: boolean
   /** The same in one of its threads. It can have no words. */
   draftInThread: string | undefined
@@ -29,7 +29,7 @@ const LINES: readonly {id: string; line: (at: RowAt) => Line | null}[] = [
   {id: 'draft', line: ({draft, filesWait, selected}) => ((draft || filesWait) && !selected ? {mark: 'Draft', text: draft} : null)},
   {id: 'draft-in-thread', line: ({draftInThread, selected}) => (draftInThread !== undefined && !selected ? {mark: 'Draft in a thread', text: draftInThread} : null)},
   {id: 'not-sent-yet', line: ({room, waits}) => (waits ? {mark: 'Not sent yet', text: room.preview} : null)},
-  {id: 'new-in-threads', line: ({room}) => (room.newInThreads > 0 && !room.previewIsNew ? {text: `${room.newInThreads} new in threads`} : null)},
+  {id: 'new-in-threads', line: ({room}) => (room.newOnlyInThreads > 0 ? {text: `${room.newOnlyInThreads} new in threads`} : null)},
 ]
 
 export const lineOf = (at: RowAt): Line => {

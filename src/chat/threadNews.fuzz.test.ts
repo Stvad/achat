@@ -411,17 +411,17 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
 
     /** What a room's preview shows: the newest that the engine has, in a thread or not. */
     const newestIn = (room: Room) => world.all.findLast(one => one.room === room && world.engineHas.has(one.id) && !world.deleted.has(one.id))
-    const listNewest = () => world.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: ROOMS.map(room => {
+    const list = (unreadInRoom: number) => world.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: ROOMS.map(room => {
       const newest = newestIn(room)
-      return {...summary(room), latest_event: newest ? {event_id: newest.id, own: newest.mine, kind: 'text', body: newest.id, timestamp: newest.at} : null}
+      return {...summary(room), unread: unreadInRoom, latest_event: newest ? {event_id: newest.id, own: newest.mine, kind: 'text', body: newest.id, timestamp: newest.at} : null}
     })}]})
     const check = (listWasOpened: boolean) => {
-      listNewest()
+      list(1)
+      for (const room of ROOMS) expect(chat.room(room)!.newOnlyInThreads, `something in ${room} itself is new`).toBe(0)
+      list(0)
       for (const room of ROOMS) {
-        const {newInThreads, previewIsNew} = chat.room(room)!
-        expect(newInThreads, `new in the threads of ${room}`).toBe(chat.threads.unread(room))
         const newest = newestIn(room)
-        if (!newest || newest.threadId === null || newest.mine) expect(previewIsNew, `nothing in ${room} itself is new, nor what this person wrote`).toBe(false)
+        if (!newest || newest.threadId === null || newest.mine) expect(chat.room(room)!.newOnlyInThreads, `the preview of ${room} isn’t new`).toBe(chat.threads.unread(room))
       }
       for (const room of ROOMS) for (const threadId of THREADS[room]) {
         const said = world.inThread(threadId)
@@ -469,10 +469,10 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         expect(news?.notifying ?? 0, why).toBe(fresh.filter(notifies).length)
         const newest = newestIn(room)
         if (newest?.threadId !== threadId) continue
-        const {previewIsNew} = chat.room(room)!
+        const {newOnlyInThreads} = chat.room(room)!
         // Nothing comes after it, so if anything in its thread is new, it is too, whatever its time says.
-        if (previewIsNew) expect(fresh.length, `the preview isn’t new in ${why}`).toBeGreaterThan(0)
-        if (known.includes(newest) && newest.kind === 'answer' && notifies(newest)) expect(previewIsNew, `the preview is new in ${why}`).toBe(true)
+        if (!fresh.length) expect(newOnlyInThreads, `the preview isn’t new in ${why}`).toBe(chat.threads.unread(room))
+        if (known.includes(newest) && newest.kind === 'answer' && notifies(newest)) expect(newOnlyInThreads, `the preview is new in ${why}`).toBe(0)
       }
     }
     expect(world.readInRoom, 'reading a room reads nothing in its threads').toEqual([])

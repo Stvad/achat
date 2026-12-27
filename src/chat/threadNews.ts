@@ -124,6 +124,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const unsure = new Set<string>()
   /** Rooms where counting failed. */
   const uncounted = new Set<string>()
+  /** Rooms whose newest message was taken for new before it was counted. */
+  const guessed = new Set<string>()
   /** Up to where threads were read at some time, here or elsewhere. */
   const wereRead = new Set<string>()
   let stopped = false
@@ -207,7 +209,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     busy.set(roomId, mine)
     void count(roomId).then(counted => {
       uncounted.delete(roomId)
-      if (stopped || JSON.stringify([...counted]) === JSON.stringify([...(news.get(roomId) ?? [])])) return
+      const isSame = JSON.stringify([...counted]) === JSON.stringify([...(news.get(roomId) ?? [])])
+      if (stopped || (!guessed.delete(roomId) && isSame)) return
       news.set(roomId, counted)
       changed(roomId)
     }).catch(error => {
@@ -326,9 +329,11 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   /** For the newest message of a room. Nothing comes after it, so in a thread with something new it's the last of that. */
   const isNewReply = (roomId: string, newest: string | null | undefined): boolean => {
     const counted = repliesIn(roomId).find(({eventId}) => eventId === newest)
-    if (counted) return !counted.inPassing && news.get(roomId)!.has(counted.threadId)
-    // The room can have it a moment before it's counted.
-    return itemsIn(roomId).filter(({event_id}) => event_id === newest).flatMap(fromItem).some(({inPassing}) => !inPassing)
+    if (counted) return !counted.inPassing && of(roomId, counted.threadId).unread > 0
+    // The room can have it a moment before it's counted. It may turn out to be read.
+    const isUncounted = itemsIn(roomId).filter(({event_id}) => event_id === newest).flatMap(fromItem).some(({inPassing}) => !inPassing)
+    if (isUncounted) guessed.add(roomId)
+    return isUncounted
   }
   const summaries = new WeakMap<RoomSummary, {news: ReadonlyMap<string, News>; summary: RoomSummary}>()
   return {
@@ -356,7 +361,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const before = summaries.get(room)
       if (before?.news === threads) return before.summary
       const {unread, notifying, mentions} = inRoom(room.id)
-      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0, newInThreads: unread, previewIsNew: room.previewIsNew || isNewReply(room.id, newest)}
+      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0, newOnlyInThreads: room.quietNews || isNewReply(room.id, newest) ? 0 : unread}
       summaries.set(room, {news: threads, summary})
       return summary
     },

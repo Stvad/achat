@@ -244,42 +244,58 @@ it('adds what’s new in threads to the room’s own count, also in a room that 
   expect(chat.room(ROOM)).toBe(chat.rooms()[0])
 })
 
-describe('whether the room list’s preview shows something new', () => {
+describe('what the room list says of threads instead of its newest message', () => {
   const newest = (event_id: string, over: object = {}) => ({event_id, own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 9, ...over})
-  const nothingInRoom = {counts: {unread: 0, notifying: 0, highlight: 0, marked: false}}
-  const about = async (given: Given) => {
-    const {chat} = await setUp(given, false)
-    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
-    const {newInThreads, previewIsNew} = chat.room(ROOM)!
-    return [newInThreads, previewIsNew]
-  }
   const inbox = [notified('$one', 3), notified('$two', 4)]
+  const about = async (listed: object, given: Given = {inbox}) => {
+    const {chat} = await setUp({...given, listed}, false)
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    return chat.room(ROOM)!.newOnlyInThreads
+  }
 
-  it('knows a new reply from what was read already', async () => {
-    expect(await about({inbox, listed: {...nothingInRoom, latest_event: newest('$two')}})).toEqual([2, true])
-    expect(await about({inbox, listed: {...nothingInRoom, latest_event: newest('$aside')}})).toEqual([2, false])
-    expect(await about({inbox, listed: {...nothingInRoom, latest_event: newest('$mine', {own: true})}})).toEqual([2, false])
-    expect(await about({listed: {...nothingInRoom, latest_event: newest('$aside')}})).toEqual([0, false])
+  it('is how many replies are new, unless it shows the newest of them', async () => {
+    expect(await about({latest_event: newest('$aside')})).toBe(2)
+    expect(await about({latest_event: newest('$mine', {own: true})})).toBe(2)
+    expect(await about({latest_event: newest('$two')})).toBe(0)
+    expect(await about({latest_event: newest('$aside')}, {})).toBe(0)
   })
 
-  it('takes what’s newest in the room itself for new while something there is', async () => {
-    expect(await about({inbox, listed: {unread: 1, latest_event: newest('$aside')}})).toEqual([2, true])
-    expect(await about({listed: {unread: 1, latest_event: newest('$aside')}})).toEqual([0, true])
-    expect(await about({listed: {unread: 1, latest_event: newest('$mine', {own: true})}})).toEqual([0, false])
+  it('is nothing while something is new in the room itself, also before what this person wrote last', async () => {
+    expect(await about({unread: 1, latest_event: newest('$aside')})).toBe(0)
+    expect(await about({unread: 1, latest_event: newest('$mine', {own: true})})).toBe(0)
   })
+
+  /** The room and its newest message change at once, before anything is counted. */
+  const comes = async (given: Given, reply: TimelineItemView) => {
+    const list = () => all.emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{...summary, latest_event: newest(reply.event_id!)}]}]})
+    const all = await setUp({...given, listed: {latest_event: newest('$aside')}})
+    await vi.waitFor(() => expect(all.chat.room(ROOM)!.newOnlyInThreads).toBe(1))
+    all.emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: reply}]})
+    list()
+    return {chat: all.chat, listAgain: list}
+  }
 
   it('knows a reply that the room has and that isn’t counted yet, so the row doesn’t change twice', async () => {
-    const {chat, emit} = await setUp({...both, listed: {...nothingInRoom, latest_event: newest('$two')}})
-    await vi.waitFor(() => expect(chat.room(ROOM)).toMatchObject({newInThreads: 1, previewIsNew: true}))
-    emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: item('3', {event_id: '$three', timestamp: 6, ...inThread})}]})
-    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{...summary, ...nothingInRoom, latest_event: newest('$three')}]}]})
-    expect(chat.room(ROOM)).toMatchObject({newInThreads: 1, previewIsNew: true})
+    const {chat} = await comes(both, item('3', {event_id: '$three', timestamp: 6, ...inThread}))
+    expect(chat.room(ROOM)!.newOnlyInThreads).toBe(0)
   })
 
-  it('doesn’t take what a program says in passing for new', async () => {
+  it('takes that back when it turns out to be read, although no count changes', async () => {
+    const elsewhere = notified('$other', 5, {thread_root: '$aside'})
+    const {chat} = await comes({...both, inbox: [elsewhere], receipts: {thread: '$three'}}, item('3', {event_id: '$three', timestamp: 6, ...inThread}))
+    expect(chat.room(ROOM)!.newOnlyInThreads).toBe(0)
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect(chat.room(ROOM)!.newOnlyInThreads).toBe(1))
+  })
+
+  it('doesn’t take what a program says in passing for new, counted or not', async () => {
     const step = item('3', {event_id: '$step', timestamp: 5, ...inThread, content: {kind: 'message', msgtype: 'notice', body: 'x', html: null, edited: false}})
-    const {chat} = await setUp({room: [root, two, step], thread: [root, two, step], listed: {...nothingInRoom, latest_event: newest('$step')}})
-    await vi.waitFor(() => expect(chat.room(ROOM)).toMatchObject({newInThreads: 1, previewIsNew: false}))
+    const {chat, listAgain} = await comes(both, step)
+    expect(chat.room(ROOM)!.newOnlyInThreads).toBe(1)
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    listAgain()
+    expect(chat.room(ROOM)!.newOnlyInThreads).toBe(1)
   })
 })
 
