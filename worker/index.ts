@@ -14,9 +14,10 @@ interface Context {
   waitUntil(work: Promise<unknown>): void
 }
 
+/** Where the page for merging is for the Worker that passes on to us what its own address is asked (merge/host.ts). */
 const MERGE = '/merge/'
-/** Code that runs in achat, such as an extension, can open any address of ours and act in it. So none may ask for the
- *  passkey that merges (docs/decisions/0015-merging-with-a-passkey.md), as in public/_headers for the files. */
+/** Code that runs in achat, such as an extension, can open any address of achat's and act in it. So none may ask for a
+ *  passkey (docs/decisions/0015-merging-with-a-passkey.md), as in public/_headers for the files. */
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; sandbox",
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -90,7 +91,7 @@ const respond = async (request: Request, env: Env, context: Context): Promise<Re
   const url = new URL(request.url)
   if (url.pathname.startsWith(MERGE)) {
     const door = openDoor(env)
-    return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
+    return door && url.host === new URL(door.page).host ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
   }
   if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
     const file = await env.ASSETS.fetch(request)

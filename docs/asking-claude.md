@@ -98,6 +98,12 @@ To turn it off, pause the scheduled task. To change the daily limit, or to let y
 
 What needs the owner's approval is merged with a button that only their fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)), with one exception: a change to how checks and deploys run (`.github/`), or to more files than GitHub lists, needs their computer: `pnpm merge <number>`. Claude's message says which it is.
 
+The page is at an address of its own, which a second small Worker has. That one is put live by hand, from the main folder on the Mac: once, after achat itself, and again only if `merge/host.ts` or `merge/wrangler.jsonc` changes.
+
+```bash
+pnpm exec wrangler deploy --config merge/wrangler.jsonc
+```
+
 **Let a device in**, in the main folder of the repository on the Mac:
 
 ```bash

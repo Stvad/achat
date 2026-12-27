@@ -742,11 +742,14 @@ it('goes by no approval that was given on another message', async () => {
   expect(world.merges).toEqual([])
 })
 
-describe('a message from the version that asked for a ✅ is said anew', () => {
+describe('a message from a version that asked for a ✅, or for the fingerprint at another address, is said anew', () => {
   /** As that version noted it. */
-  const from = (outcome: string) => void world.rows(`UPDATE claude_proposals SET reported = replace(replace(reported, '-passkey-passed', '-${outcome}'), '-passkey-running', '-${outcome}') RETURNING *`)
+  const from = (outcome: string) => {
+    const {sha, changes, words} = (world.rows('SELECT found FROM claude_proposals') as {found: string}[]).map(({found}) => JSON.parse(found).approve)[0]
+    world.rows(`UPDATE claude_proposals SET reported = '${[sha, changes, words, outcome].join('-')}' RETURNING *`)
+  }
 
-  it.each(['passed', 'look'])('when the checks had passed (%s)', async outcome => {
+  it.each(['passed', 'look', 'passkey-passed'])('when the checks had passed (%s)', async outcome => {
     world.checks = 'success'
     await world.openPull()
     const {id} = world.last()
@@ -757,12 +760,23 @@ describe('a message from the version that asked for a ✅ is said anew', () => {
     expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER]})
   })
 
-  it('in its place while they run', async () => {
+  it.each(['running', 'passkey-running'])('in its place while they run (%s)', async outcome => {
     const id = await offered()
-    from('running')
+    from(outcome)
     const edits = world.said.length
     expect(await since(look)).toEqual([])
     expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
+  })
+
+  it('without the approval, if the device that gave it is no longer in', async () => {
+    const id = await approved()
+    from('passkey-approved')
+    world.rows('DELETE FROM merge_passkeys RETURNING *')
+    const edits = world.said.length
+    await look()
+    expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
   })
 })
 

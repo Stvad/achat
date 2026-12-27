@@ -59,9 +59,8 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
-  // Also when the page is loaded anew, as after reading on GitHub and going back. Code in achat could change this
-  // note, so the page also says how old the change is.
-  const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(sessionStorage.getItem(`read-${number}`))]
+  // Also when the page is opened again, from the chat or after reading on GitHub.
+  const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(localStorage.getItem(`read-${number}`))]
   /** All that there is to read. How far its checks are isn't. */
   const readable = ({state, change}) => JSON.stringify([state, change && {...change, isRunning: null, isApproved: null}])
   const isShown = view => seen !== null && readable(view) === readable(seen.view)
@@ -71,7 +70,8 @@ const showPull = async number => {
     const isNew = JSON.stringify(view) !== JSON.stringify(seen?.view)
     if (!seen && isNews(view.change?.version)) say(CHANGED)
     seen = {view, challenge}
-    if (view.change) sessionStorage.setItem(note, view.change.version)
+    if (view.change) localStorage.setItem(note, view.change.version)
+    else if (view.state !== 'open') localStorage.removeItem(note)
     if (isNew) draw(view)
   }
   const merge = async () => {
@@ -167,7 +167,10 @@ const code = location.hash.slice(1)
 // So that it's neither in the history nor in a screenshot.
 if (code) history.replaceState(null, '', location.pathname)
 document.querySelector('#devices').hidden = place === 'devices'
-// The conversation that led here (src/features/text/Formatted.tsx). None if it was opened from elsewhere.
-document.querySelector('#back').href = `/${/^#\/.*/.exec(sessionStorage.getItem('merge-from') ?? '')?.[0] ?? ''}`
+// It was opened on top of achat, or beside it. A browser may refuse, such as when it has been to another page here.
+document.querySelector('#close').addEventListener('click', () => {
+  close()
+  setTimeout(say, 1000, 'It can’t close itself here. Please close it yourself: achat is where you left it.')
+})
 const open = /^\d+$/.test(place) ? () => showPull(Number(place)) : place === 'add' ? () => showAdd(code) : showDevices
 Promise.resolve().then(open).catch(error => say(error.message))

@@ -61,20 +61,10 @@ it.each([['text/javascript', 200, 1, []], ['text/plain', 404, 0, ['part-missing'
   expect(postMessage.mock.calls.flat()).toEqual(told)
 })
 
-it('takes the page for merging for no open conversation: a message there still notifies, and a tap opens the app', async () => {
-  const merging = {url: 'https://achat.example/merge/7', visibilityState: 'visible', postMessage: vi.fn(), focus: vi.fn()}
-  const {fire, showNotification, openWindow} = start({windows: [merging]})
-  await fire('push', {data: {json: () => ({type: 'message', roomId: '!a:x', eventId: '$e'})}})
-  expect(showNotification).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({silent: false}))
-  await fire('notificationclick', {notification: {close: vi.fn(), data: {roomId: '!a:x'}}})
-  expect(openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax')
-  expect([merging.postMessage, merging.focus].flatMap(({mock}) => mock.calls)).toEqual([])
-})
-
 // An extension can put anything into the cache, and the browser goes by the headers that come from there. A
-// page without this one could ask for the owner's passkey, and look like the page for merging.
+// page without this one could ask for a passkey, which achat never does.
 it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}],
-  ['those of the page for merging', {'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'set-cookie': 'a=b'}]])('shows the kept page with none of the headers that could give it more, whatever it was kept with: %s', async (_, headers) => {
+  ['those that a page for passkeys has', {'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'set-cookie': 'a=b'}]])('shows the kept page with none of the headers that could give it more, whatever it was kept with: %s', async (_, headers) => {
   const {fire, stored, server} = start()
   const [, permissions] = /^ {2}Permissions-Policy: (.*)$/m.exec(readFileSync('public/_headers', 'utf8'))
   stored.set('/', new Response('kept', {headers: {'content-type': 'text/html', 'content-security-policy': 'the usual', ...headers}}))
@@ -85,19 +75,6 @@ it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-
   expect([await response.text(), Object.fromEntries(response.headers)]).toEqual(['kept', {
     'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'the usual', 'permissions-policy': permissions, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
   }])
-})
-
-// The owner merges with a passkey there, so nothing kept on the device may stand in for it.
-it('leaves the page for merging to the server', async () => {
-  const {fire, stored, server} = start()
-  stored.set('/', new Response('the app'))
-  for (const [path, mode] of [['/merge/7', 'navigate'], ['/merge/page.js', 'no-cors'], ['/merge/', 'navigate']]) {
-    const respondWith = vi.fn()
-    await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith})
-    expect(respondWith).not.toHaveBeenCalled()
-  }
-  expect(server.fetch).not.toHaveBeenCalled()
-  expect(stored.size).toBe(1)
 })
 
 describe('an extension', () => {
