@@ -46,6 +46,8 @@ const beginOf = (messages: readonly Message[], {from, upTo}: ReadTo): number | n
   if (oldest.sentAt > known.sentAt) return null
   return messages.findLastIndex(({sentAt}) => (from ? sentAt < from.sentAt : sentAt <= known.sentAt)) + 1
 }
+/** Whether what's unread can be told of messages that came or were loaded since. Not if there were none before. */
+export const isKnownIn = (messages: readonly Message[], {read}: Seen) => read !== null && (read.from ?? read.upTo) !== null && beginOf(messages, read) !== null
 export const isTooFarBack = (messages: readonly Message[], {read}: Seen) => read !== null && beginOf(messages, read) === null
 
 /** When the last message was sent that's known to be read, for who goes on reading from there. Null for somebody who may have
