@@ -3,7 +3,7 @@ import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} f
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
-import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, orNothing, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
@@ -17,6 +17,8 @@ export type OpenTo = 'room' | 'person' | 'none'
  */
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
+  /** Also for a person's own extension that's only for some rooms, though it isn't drawn inside them. */
+  isReadPerRoom?: true
   check: Check<Item>
   /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
   byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
@@ -315,6 +317,15 @@ export interface HeaderControl {
 }
 export const roomActionsFacet = listFacet<HeaderControl>('room-actions', 'room', {Component: component})
 
+/** Something short on the way back from a chat to the list, where the list isn't in sight, such as how much waits there. Of several
+ *  that have something to say, the last one shows. It's for what's outside of the chat, so a chat's own extensions can't use it. */
+export interface BackSign {
+  id: string
+  /** Asked again after every change. `text` has room for three characters, and is cut off after that, and `label` says it to a screen reader. */
+  sign(roomId: string, chat: ChatApi): {text: string; label: string} | null
+}
+export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
+
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
   id: string
@@ -366,6 +377,8 @@ export interface ComposerSuggestion {
   text: string
   /** Whom it stands for. `mention.text` must be part of `text`. */
   mention?: Mention
+  /** Taken by itself once someone has typed what it's for, instead of being offered. Undo gives back what they typed. */
+  atOnce?: boolean
 }
 export interface ComposerSuggester {
   id: string
@@ -374,7 +387,7 @@ export interface ComposerSuggester {
   suggest(match: RegExpExecArray, roomId: string, chat: ChatApi): Promise<readonly ComposerSuggestion[]>
 }
 const suggestion = shape<ComposerSuggestion>({
-  id: text, label: text, detail: maybe(text), text, mention: maybe(mention),
+  id: text, label: text, detail: maybe(text), text, mention: maybe(mention), atOnce: maybe(flag),
 })
 export const composerSuggestersFacet = listFacet<ComposerSuggester>('composer-suggesters', 'room', {trigger: pattern, suggest: finds(list(suggestion))})
 
@@ -394,11 +407,13 @@ export interface RoomFilter {
   id: string
   label: string
   matches(room: RoomSummary): boolean
+  /** Of those, the ones that come after the others. Low priority stays apart. */
+  isLast?(room: RoomSummary): boolean
   /** Where to read and change more about it. Leads there from the list while it's on. */
   about?: {label: string; href: string}
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person', {
-  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
+  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), isLast: maybe(asks(yes, false)), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
 })
 
 /** More results under the rooms that match, while someone types in the search box above the list, or in ⌘K. While they're
@@ -416,6 +431,21 @@ export interface Screen {
   Component: ComponentType<{argument: string | null}>
 }
 export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, Component: component})
+
+/** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
+export interface RoomWords {
+  label?: string
+  text: string
+}
+/** Something it can say there, or null. Of those that say something, the last one counts. Not asked where somebody was invited, or
+ *  hasn't sent something, such as a draft: they have to see that. It's asked when the row is drawn, which is when something about the
+ *  room changes. */
+export interface RoomWordsSource {
+  id: string
+  words(at: {room: RoomSummary; isOpen: boolean}): RoomWords | null
+}
+const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
+export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
 
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {

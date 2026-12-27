@@ -5,7 +5,7 @@ import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects
 import {readRoute, type Route} from '../route'
 import type {Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
-import {isWrittenIn, sinceNow} from './typing'
+import {isWrittenIn, quietly, sinceNow} from './typing'
 
 const setValue = (box: HTMLTextAreaElement, text: string) => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
@@ -13,9 +13,19 @@ const setValue = (box: HTMLTextAreaElement, text: string) => {
 }
 const isBusyElsewhere = (box: HTMLTextAreaElement | null) => document.activeElement !== box && isWrittenIn(document.activeElement)
 
+/** Puts words in the place of some others as typing would, so that undo takes it back. */
+export const replace = (box: HTMLTextAreaElement, from: number, to: number, words: string) => {
+  const text = box.value.slice(0, from) + words + box.value.slice(to)
+  box.focus()
+  box.setSelectionRange(from, to)
+  // Deprecated, and still the only thing that undo knows about.
+  const done = document.activeElement === box && (words ? document.execCommand?.('insertText', false, words) : document.execCommand?.('delete'))
+  if (!done || box.value !== text) setValue(box, text)
+}
+
 /** Changes the text box as typing would, so that undo takes it back. Undo doesn't know of it if somebody writes elsewhere by
  *  now, because then the focus stays there. */
-const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
+const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => quietly(() => {
   const before = box.value
   if (isBusyElsewhere(box)) {
     setValue(box, text)
@@ -26,16 +36,10 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
   while (same < most && before[same] === text[same]) same++
   let sameAtEnd = 0
   while (sameAtEnd < most - same && before.at(-1 - sameAtEnd) === text.at(-1 - sameAtEnd)) sameAtEnd++
-  const added = text.slice(same, text.length - sameAtEnd)
-  box.focus()
-  if (text !== before) {
-    box.setSelectionRange(same, before.length - sameAtEnd)
-    // Deprecated, and still the only thing that undo knows about.
-    const done = document.activeElement === box && (added ? document.execCommand?.('insertText', false, added) : document.execCommand?.('delete'))
-    if (!done || box.value !== text) setValue(box, text)
-  }
+  if (text !== before) replace(box, same, before.length - sameAtEnd, text.slice(same, text.length - sameAtEnd))
+  else box.focus()
   box.setSelectionRange(start, end)
-}
+})
 
 /** Puts words where the cursor is in a text box. Someone can have gone elsewhere since: then they wait in the draft of its conversation. */
 export const writeIn = (box: HTMLTextAreaElement | null, words: string, composers: Composers | null, roomId: string | null) => {

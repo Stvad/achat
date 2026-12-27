@@ -4,7 +4,8 @@ import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFace
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
-import {useNames} from '../names'
+import {loadEarly} from '../loadEarly'
+import {useKnownNames, useNames} from '../names'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
@@ -13,12 +14,6 @@ const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded.
 // The list of all emoji is most of this feature's size, so it has a file of its own.
 const loadPicker = () => import('./EmojiPicker')
 const EmojiPicker = lazy(() => loadPicker().catch(() => ({default: NotLoaded})))
-/** A deploy takes the files of the version before off the server, so an achat that is open has to have it by then. */
-const LOAD_AFTER_MS = 5000
-const loadEarly = () => {
-  const timer = setTimeout(() => void loadPicker().catch(() => {}), LOAD_AFTER_MS)
-  return () => clearTimeout(timer)
-}
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
@@ -32,11 +27,30 @@ const WhoReacted = ({message}: {message: Message}) => {
   )
 }
 
-const Chip = ({message, reaction: {key, count, mine}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
+const GAP_PX = 4
+/** Over everything, because the conversation cuts off what goes beyond its edge. */
+const WhoTip = ({roomId, by, chip}: {roomId: string; by: readonly string[]; chip: DOMRect}) => {
+  const names = useKnownNames(roomId)
+  if (!names) return null
+  // Towards the middle of the window, where there's room for many names.
+  const [isLow, isRight] = [chip.top > innerHeight / 2, chip.left > innerWidth / 2]
+  return (
+    <span className="who-tip" role="tooltip" popover="manual" ref={tip => tip?.showPopover()}
+      style={{...(isLow ? {bottom: innerHeight - chip.top + GAP_PX} : {top: chip.bottom + GAP_PX}), ...(isRight ? {right: innerWidth - chip.right} : {left: chip.left})}}>{names(by)}</span>
+  )
+}
+
+const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
   const chat = useChat()
   const hold = useHold(onHold)
+  const [under, setUnder] = useState<DOMRect | null>(null)
   return (
-    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+    <>
+      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}
+        onPointerEnter={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
+        onPointerLeave={() => setUnder(null)}>{key} {count}</button>
+      {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}
+    </>
   )
 }
 
@@ -102,7 +116,7 @@ export const reactionsFeature = [
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
     }),
   }),
-  backgroundFacet.of({id: 'load-emoji', start: loadEarly}),
+  backgroundFacet.of({id: 'load-emoji', start: loadEarly(loadPicker)}),
   messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
   messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),
 ]

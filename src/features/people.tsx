@@ -187,6 +187,13 @@ export const useRoomPeople = (roomId: string): {known: Known | null; error: stri
   return {known, error}
 }
 
+/** The header only warns, so this is the one place that says it of every chat. */
+const whoCanRead = ({encrypted}: RoomSummary) => {
+  if (encrypted === null) return 'It isn’t known yet whether this chat is encrypted.'
+  return encrypted ? 'Encrypted: only the people in this chat can read what’s written here, not whoever runs the servers. A message that wasn’t encrypted says so.'
+    : 'Not encrypted: whoever runs the servers can read what’s written here.'
+}
+
 const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => void}) => {
   const at = {room, chat: useChat()}
   const leaveRoom = useAction('room', LEAVE, {at, start: () => at})
@@ -207,7 +214,7 @@ const About = ({roomId}: {roomId: string}) => {
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
           {room.topic && <p>{room.topic}</p>}
-          {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
+          <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
             {known?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
@@ -247,6 +254,9 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   )
 }
 
+/** Also for somebody who isn't in the room any more. */
+export const COPY_ID = 'copy-person-id'
+
 export const peopleFeature = [
   actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
@@ -261,7 +271,7 @@ export const peopleFeature = [
   actionsFacet.of({
     about: 'person', id: 'message', label: 'Send a message', applies: ({person}) => !person.me, run: ({person, chat}) => openDirect(chat, person.id),
   }),
-  actionsFacet.of({about: 'person', id: 'copy-person-id', label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
+  actionsFacet.of({about: 'person', id: COPY_ID, label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
   actionsFacet.of({
     about: 'person', id: 'remove', label: ({person}) => (person.invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
     run: async ({person, chat, room}) => {

@@ -2,11 +2,12 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf, RoomProvider} from '@/app/context'
-import {actionsFacet, change, panelsFacet, roomStatusFacet, screensFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {actionsFacet, change, panelsFacet, plusMenuFacet, roomStatusFacet, screensFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import type {Extensions} from '@/app/extensions/running'
 import {MessageList} from '@/app/MessageList'
+import {PlusMenu} from '@/app/PlusMenu'
 import {RoomList} from '@/app/RoomList'
 import {roomHref} from '@/app/route'
 import {Shortcuts} from '@/app/shortcuts'
@@ -24,7 +25,7 @@ import {unsentFeature} from './unsent'
 // Whoever changes an action changes it wherever it's reached. So nothing may hold on to the one from before.
 
 const ROOM = '!a:x'
-const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderName: 'B', sentAt: 1, body: 'hello', status: 'sent'} as Message
+const message = {id: '1', eventId: '$1', roomId: ROOM, senderId: '@b:x', senderName: 'B', sentAt: 1, body: 'hello', status: 'sent', content: {}} as Message
 const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, preview: '', topic: ''} as unknown as RoomSummary
 const done = vi.fn<(what: string) => void>()
 const nobody = () => false
@@ -52,6 +53,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  vi.restoreAllMocks()
   document.body.replaceChildren()
   extensions = null
   vi.unstubAllGlobals()
@@ -240,4 +242,51 @@ it('names a file also where nobody can save it', async () => {
   const off = resolveFacetRuntimeSync([mediaFeature, change(actionsFacet, 'save-file', () => null)])
   await act(async () => root.render(<AppProvider chat={chat} runtime={off}><SaveFile message={{...message, body: 'plan.pdf'}} /></AppProvider>))
   expect(document.body.textContent).toBe('plan.pdf')
+})
+
+const enterOn = (element: Element) => act(async () => {
+  const event = Object.defineProperty(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}), 'isTrusted', {value: true})
+  ;(element as HTMLElement).focus()
+  if (element.dispatchEvent(event)) (element as HTMLElement).click() // as a browser does
+})
+const tapOn = (element: Element) => act(async () => (element as HTMLElement).click())
+const named = (name: string) => [...document.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === name)!
+const open = () => [...document.querySelectorAll('dialog')].filter(sheet => sheet.open).map(sheet => sheet.getAttribute('aria-label'))
+const shows = [
+  ...['First', 'Second'].map(id => actionsFacet.of({about: 'openRoom', id, label: id, run: ({show: sheet}) => sheet({label: `${id} opened`, Component: () => null})})),
+  ...['First', 'Second'].map(id => plusMenuFacet.of({id, label: id, Icon: () => null, does: id})),
+  ...['One', 'Two'].map(id => actionsFacet.of({about: 'message', id, label: id, run: ({show: sheet}) => sheet({label: `${id} opened`, Component: () => null})})),
+]
+/** As browsers do, and happy-dom doesn't. */
+const focusFirst = () => {
+  const {showModal} = HTMLDialogElement.prototype
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) {
+    showModal.call(this)
+    this.querySelector('button')?.focus()
+  })
+}
+it.each([
+  ['the plus', 'Photos, files and more', 'Second'], ['a message', 'Message options', 'Two'],
+])('opens a sheet right after the menu of %s has closed, by a tap and with Enter', async (_, menu, entry) => {
+  focusFirst()
+  const chosen = resolveFacetRuntimeSync(shows)
+  for (const choose of [tapOn, enterOn]) {
+    await act(async () => root.render(<AppProvider key={choose.name} chat={chat} runtime={chosen}>
+      <section className="conversation"><ol><MessageList roomId={ROOM} messages={[message]} /></ol><footer className="composer"><textarea /><PlusMenu roomId={ROOM} onError={() => {}} /></footer></section><Shortcuts />
+    </AppProvider>))
+    document.querySelector('textarea')!.focus()
+    await choose(named(menu))
+    await choose(named(entry))
+    expect(open(), choose.name).toEqual([`${entry} opened`])
+  }
+})
+
+it('takes no second Enter for the entry that a menu begins with', async () => {
+  focusFirst()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(shows)}><PlusMenu roomId={ROOM} onError={() => {}} /><Shortcuts /></AppProvider>))
+  await enterOn(named('Photos, files and more'))
+  const first = document.activeElement!
+  expect(first.textContent).toBe('First')
+  await enterOn(first)
+  expect(open()).toEqual(['Send'])
 })

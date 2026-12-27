@@ -33,6 +33,20 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
+/** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
+ *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
+export const untilHeard = (client, what, check) => {
+  let wakeAt = Date.now() + 2000
+  return until(what, async () => {
+    const value = await check()
+    if (value || Date.now() < wakeAt) return value
+    wakeAt = Date.now() + 2000
+    await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
+      method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
+    }).catch(() => {}) // the wait goes on, and says what it waited for
+  })
+}
+
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
@@ -114,7 +128,8 @@ export const startGate = async homeserver => {
     const gone = Symbol('the page closed meanwhile')
     const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    const ended = new Promise(resolve => response.on('close', resolve))
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
@@ -291,11 +306,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
     const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
-    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+    await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
       const inTime = AbortSignal.timeout(5000)
       const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
         .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-40).join('\n')}`)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-100).join('\n')}`)
     })
   }
   const unlock = async (on = page) => {
@@ -370,6 +385,26 @@ export const onScreen = row => until(`${row} to be on screen`, async () => await
   const {top, bottom} = element.getBoundingClientRect()
   return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
 }))
+
+const isAllSent = async () => {
+  const STORES = ['room_send_queue', 'room_dependent_send_queue']
+  const done = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  for (const {name} of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name))
+    try {
+      if (!STORES.every(store => db.objectStoreNames.contains(store))) continue
+      const queue = db.transaction(STORES)
+      return (await Promise.all(STORES.map(store => done(queue.objectStore(store).count())))).every(count => count === 0)
+    } finally { db.close() }
+  }
+  throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
+}
+/** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
+ *  server's answer, and then it's there twice for a moment after a start (#442). */
+export const untilAllSent = page => until('everything to be sent', () => page.evaluate(isAllSent))
 
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
 export const hold = (gate, name) => {

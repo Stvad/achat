@@ -49,7 +49,7 @@ From Knowledge Medium come the single description, the one function that runs al
 | What people can do: menus, swiping, shortcuts, ⌘K | Yes | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |
-| Row in the room list, order of the list, header of a room | | A few named *parts* of the shell, which `change` can wrap or replace |
+| Row in the room list, order of the list, header of a room | What a row says under the name | A few named *parts* of the shell, which `change` can wrap or replace |
 | Colours and sizes | | A theme: values for the variables in `styles.css`, for one room or for all |
 | Something new was said | | A function that hears of each new message |
 | Notifications | | Data the service worker reads, such as a room's icon or words. It can't run extensions |
@@ -70,6 +70,8 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | Gets | That room's messages and people | What's on a list of `ChatApi`: reading, and with a tap most changes. Never other extensions, notifications, verifying or devices | Everything |
 | Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
 | On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
+
+With `atOnce` in `composerSuggestersFacet`, a conversation's extension can change what somebody types without a tap: it's visible, and undo takes it back.
 
 What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
 
