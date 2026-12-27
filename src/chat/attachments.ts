@@ -99,10 +99,10 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
 export const createAttachments = (core: ChatCore): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
-  // Not kept after a failure. The server refuses files that are too large anyway.
-  const uploadLimit = () => (limit ??= engine.rpc.messages.mediaConfig().then(({upload_size}) => upload_size, () => {
-    limit = undefined
-    return null
+  // Asked again while it isn't known. The server refuses files that are too large anyway.
+  const uploadLimit = () => (limit ??= engine.rpc.messages.mediaConfig().then(({upload_size}) => upload_size, () => null).then(max => {
+    if (max === null) limit = undefined
+    return max
   }))
   const tooLarge = ({name, size}: File, max: number | null) =>
     max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null

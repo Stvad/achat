@@ -53,7 +53,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
+| `actionsFacet` | Something people can do with a message ([below](#actions)): an entry in the menu it opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
@@ -73,6 +73,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
+| `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
+| `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `newMessagesFacet` | Hears of messages as they come in, except those that the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutsFacet` | Something that keys do in a conversation ([below](#the-keyboard)) |
@@ -80,6 +82,10 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
 
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+
+### Actions
+
+What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). Menus, swiping and keys are ways to reach it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -96,7 +102,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 
 | | |
 |---|---|
-| The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
+| The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |

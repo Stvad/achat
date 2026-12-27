@@ -17,6 +17,32 @@ export const seen = (text: string): (string | {unseen: string})[] => {
 }
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
 
+/** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
+const QUOTED = /^(?:│|>) ?/
+const FENCE = /^([ \t]*)(`{3,}|~{3,})/
+/** The language of a block, which Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
+const LANGUAGE = /^[\w+#-]+$/
+/** A message can be cut off on its way without a sign of it. */
+const END = /^\s*\/\/ ?End\.?\s*$/i
+
+/** The code of an extension in the text of a message: in a block of code, from its name to a last line “// End”. */
+export const findExtension = (text: string): string | null => {
+  if (!text.includes('@name')) return null
+  let block: {indent: string; fence: string; lines: string[]} | null = null
+  for (const quoted of text.split(/\r?\n/)) {
+    const line = quoted.replace(QUOTED, '')
+    const [, indent, fence] = FENCE.exec(line) ?? []
+    if (!block) {
+      if (fence) block = {indent, fence, lines: []}
+    } else if (fence?.startsWith(block.fence) && line.trim() === fence) {
+      const code = block.lines.slice(LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
+      if (END.test(code.slice(code.lastIndexOf('\n') + 1)) && readClaims(code).name !== null) return `${code}\n`
+      block = null
+    } else block.lines.push(line.startsWith(block.indent) ? line.slice(block.indent.length) : line.trimStart())
+  }
+  return null
+}
+
 const LONGEST = {name: 60, description: 300}
 
 /** What an extension says about itself in the comment it begins with, as in extensions/github-issues.js. Written by its author, who can claim anything. */

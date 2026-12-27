@@ -1,19 +1,22 @@
-import {useEffect, useState} from 'react'
-import {useChatData, useExtensions, useKept} from '@/app/context'
+import {useEffect, useMemo, useState} from 'react'
+import {useChatData, useExtensions, useKept, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
-import type {OwnExtension, OwnExtensionList} from '@/chat/api'
+import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
-import {readClaims} from './code'
+import {findExtension, readClaims} from './code'
 import {useRoomNames} from './roomNames'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
 /** Of a room, for those that it carries. */
 export const PANEL = 'extensions'
+const MOST_OF_NAME = 60
+/** Where code waits that isn't added yet. */
+const [PART, PLACE] = ['extension', 'own']
 
 /** Again whenever the account's list changes, too. */
 const useOwn = () => {
@@ -63,8 +66,11 @@ const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} /
 
 const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
+  const chat = useWholeChat()
+  const [offering, setOffering] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const [shown, setShown] = useState<{hash: string; source: string} | null>(null)
+  const {nameOf} = useRoomNames()
   const state = own.state(id)
   const isNew = state.kind === 'new'
   const isOn = !OFF.includes(state.kind)
@@ -92,8 +98,21 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
+        <button className="chip" disabled={busy} onClick={() => setOffering(true)}>Offer it to a conversation</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
+      {offering && <Sheet label="Offer it to a conversation" wide onClose={() => setOffering(false)}>{close => (
+        <RoomPicker onPick={roomId => {
+          if (!confirm(`Send the code of “${name}” to “${nameOf(roomId)}”? Everyone there can look at it and turn it on for themselves.`)) return
+          close()
+          void attempt(async () => {
+            const source = await own.code(hash)
+            if (source === null) throw new Error('Its code hasn’t arrived on this device yet.')
+            if (!(await chat.roomSettings.allowed(roomId)).change) throw new Error(`Only someone who may change “${nameOf(roomId)}” for everyone can offer it there.`)
+            await chat.roomExtensions.put(roomId, {name, source})
+          })
+        }} />
+      )}</Sheet>}
     </section>
   )
 }
@@ -131,23 +150,45 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   )
 }
 
+/** Opens the page with the code from a message filled in, and who it's from. */
+const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue}: Message, source: string) => {
+  const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
+  if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
+  const from = {name: senderName, id: senderId, encrypted: room(roomId)?.encrypted === true, trustIssue}
+  const sameName = own.filter(({name}) => name === readClaims(source).name)
+  const [before] = sameName.length === 1 ? sameName : []
+  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
+  location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
+}
+/** In a message that has the code of an extension, such as Claude's answer to a request. */
+export const InMessage = ({message}: {message: Message}) => {
+  const chat = useWholeChat()
+  const {own} = useExtensions()
+  const source = useMemo(() => findExtension(message.body), [message.body])
+  return source && <p><button className="chip" onClick={() => look(chat, own.list(), message, source)}>Look at this extension</button></p>
+}
+
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
 interface Unsent {
   source: string
   replacing: string | null
   rooms: readonly string[] | null
+  /** Who sent the message that this code is from. Stays until all of it is gone. */
+  from?: {name: string; id: string; encrypted: boolean; trustIssue: TrustIssue | null; isEdited?: boolean}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
-  const {source, replacing, rooms} = unsent
+  const {source, replacing, rooms, from} = unsent
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
+  const before = own.list().find(({id}) => id === replacing)
+  const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
     setLooking(true)
@@ -161,7 +202,11 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Named name={name!} />
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
+      {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
+      {from && <Claim title={from.isEdited ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={`${from.name.slice(0, MOST_OF_NAME)} (${from.id})`} /></Claim>}
+      {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
       <Code source={source} />
+      {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
       <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -173,7 +218,13 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return (
     <section>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed})} />
+      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: from && changed.trim() ? {...from, isEdited: true} : undefined})} />
+      {sameName.length > 0 && <fieldset>
+        <legend>You have one with this name.</legend>
+        {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
+          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: sameName.find(each => each.id === id)?.rooms ?? rooms})} />{label}</label>
+        ))}
+      </fieldset>}
       <ChooseWhere rooms={rooms} onChange={chosen => onChange({...unsent, rooms: chosen})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -209,7 +260,7 @@ const OnInRooms = () => {
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
   const {own, readable, asking} = useOwn()
-  const [unsent, setUnsent] = useKept<Unsent>('extension', 'own', isWritten)
+  const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
   const list = own.list()
   return (
     <div className="extensions">

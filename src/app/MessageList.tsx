@@ -1,9 +1,11 @@
 import {memo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
+import {applicable, runAction} from './actions'
 import {Boundary, Contributions} from './Boundary'
+import type {ComposerMode} from './composers'
 import {useChat, useChatData, useComposers, useFacet} from './context'
 import {formatTime} from './dates'
-import {messageActionsFacet, messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, pickActions, pickRenderer, type MessageExtra} from './extensionPoints'
+import {actionsFacet, messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, pickActions, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
 import {MessageMenu} from './MessageMenu'
 import {TrustNote} from './TrustNote'
@@ -19,13 +21,14 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
   const chat = useChat()
   const composers = useComposers()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const actions = pickActions(useFacet(messageActionsFacet), message, chat)
+  const at = {message, chat, compose: (mode: ComposerMode) => composers.start(message.roomId, mode)}
+  const actions = applicable(useFacet(actionsFacet), at)
   const tops = pickActions(useFacet(messageMenuTopFacet), message, chat)
   const hasMenu = actions.length > 0 || tops.length > 0
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
-  const swipe = useSwipe(swiped ? () => void swiped.run(message, {chat, compose: mode => composers.start(message.roomId, mode)}) : null)
+  const swipe = useSwipe(swiped ? () => void runAction(swiped, at) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className={isNamed ? 'sender' : 'sender unseen'}>{message.senderName}</span>}
@@ -43,7 +46,7 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
         </span>
         {hasMenu && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>
-      {menu && <MessageMenu message={message} tops={tops} actions={actions} onClose={() => setMenu(false)} />}
+      {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
       <Extras message={message} place="below" />
     </li>
   )

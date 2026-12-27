@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {useChat, useChatData, useStill} from '@/app/context'
-import {backgroundFacet, messageActionsFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {actionsFacet, backgroundFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
@@ -109,9 +109,9 @@ const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
 }
 
 export const remindersFeature = [
-  messageActionsFacet.of({
-    id: 'remind', label: 'Remind me', keys: 'm', applies: (message, chat) => chat.reminders.canRemind(message),
-    run: ({roomId, eventId, threadId}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
+  actionsFacet.of({
+    about: 'message', id: 'remind', label: 'Remind me', keys: 'm', applies: ({message, chat}) => chat.reminders.canRemind(message),
+    run: ({message: {roomId, eventId, threadId}}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),

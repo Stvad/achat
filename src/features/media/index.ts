@@ -1,4 +1,4 @@
-import {composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, shortcutsFacet, type PlusItem} from '@/app/extensionPoints'
+import {actionsFacet, composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, shortcutsFacet, type PlusItem} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
 import {FileIcon, PhotoIcon} from './icons'
@@ -19,11 +19,11 @@ export const mediaFeature = [
   messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
-  messageActionsFacet.of({
-    id: 'save-file', label: 'Save', applies: ({attachment}) => !!attachment,
-    run: async (message, {chat}) => void await save(await chat.media(message), message.attachment!.filename),
+  actionsFacet.of({
+    about: 'message', id: 'save-file', label: 'Save', applies: ({message}) => !!message.attachment,
+    run: async ({message, chat}) => void await save(await chat.media(message), message.attachment!.filename),
   }),
-  messageActionsFacet.of({id: 'forward', label: 'Forward', keys: 'f', applies: canForward, run: openForward}),
+  actionsFacet.of({about: 'message', id: 'forward', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
   panelsFacet.of({fixed: true, id: 'photo', title: 'Photo', Component: Viewer}),
   // Android may show its own pictures at once for these, and then leave out where they were taken.
