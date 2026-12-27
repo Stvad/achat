@@ -48,6 +48,8 @@ const button = (label, work) => {
   const element = make('button', {type: 'button', hold: held => {
     isHeld = held
     update()
+  }, onkeydown: event => {
+    if (event.repeat) event.preventDefault() // held down since before it worked
   }, onclick: async () => {
     if (isBusy || isHeld) return
     isBusy = true
@@ -69,11 +71,13 @@ const LOOK = 1000
 let look = () => {}
 for (const change of ['focus', 'blur', 'resize']) addEventListener(change, () => look())
 /** What a button does and the button, which waits until all of that has been in view for a second, in the window that
- *  has the focus. A tap before that brings it into view. Without the button where the window is too small. */
-const seenFirst = (action, ...words) => {
+ *  has the focus. A tap before that brings it into view. `warnings`: the longest first, of which it shows the first
+ *  that fits. Without the button where none does. */
+const seenFirst = (action, title, warnings) => {
   const tooSmall = make('p', {}, 'This window is too small to show what you’d merge. Please make it larger, or its text smaller.')
+  const warning = make('p', {className: 'warning', hidden: !warnings.length})
   const why = make('p', {id: 'why', hidden: true}, 'It works once all of this has been in view for a second.')
-  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, ...words, action, tooSmall, why)
+  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, title, warning, action, tooSmall, why)
   let [isInView, wait] = [false, 0]
   const hold = isHeld => {
     action.hold(isHeld)
@@ -84,7 +88,11 @@ const seenFirst = (action, ...words) => {
     clearTimeout(wait)
     hold(true)
     ;[action.hidden, tooSmall.hidden] = [false, true]
-    if (all.offsetHeight > innerHeight) [action.hidden, tooSmall.hidden] = [true, false]
+    const fits = words => {
+      warning.textContent = words
+      return all.offsetHeight <= innerHeight
+    }
+    if (!(warnings.length ? warnings : ['']).some(fits)) [action.hidden, tooSmall.hidden] = [true, false]
     else if (isInView) wait = setTimeout(() => hold(!document.hasFocus()), LOOK)
   }
   // Almost, because a part of a pixel can be missing.
@@ -133,7 +141,6 @@ const showPull = async number => {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
     const {title, what, notTested, hasMore, files, parts, problem, since, isRunning, isApproved} = change
-    const named = parts.join('; ')
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
@@ -147,8 +154,9 @@ const showPull = async number => {
       link,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
-        // Short, so that it fits also with large text. All of it is at the top.
-        make('h2', {}, `#${number}: ${title}`), parts.length ? make('p', {className: 'warning'}, `Look closely: it changes ${named.length > 120 ? `${parts.length} sensitive parts, which are listed at the top` : named}.`) : null),
+        // As it is at the top, but without gaps that could push the words out of sight.
+        make('h2', {}, `#${number}: ${title.replace(/\s+/g, ' ')}`),
+        parts.length ? [parts.join('; '), `${plural(parts.length, 'sensitive part')}, listed at the top`].map(what => `Look closely: it changes ${what}.`) : []),
     )
   }
   await load()

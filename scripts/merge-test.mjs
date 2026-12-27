@@ -293,6 +293,12 @@ const run = async () => {
   await seen.tab.locator('#said').evaluate(element => { element.textContent = 'said before' })
   await seen.tab.keyboard.press('Enter')
   await merge.evaluate(element => element.click())
+  // Nor does a key that's held down until it works.
+  await seen.tab.keyboard.down('Enter')
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  await seen.tab.keyboard.down('Enter')
+  await seen.tab.keyboard.up('Enter')
   assert.equal(await seen.tab.locator('#said').textContent(), 'said before')
   await focus(false)
   await wait(5000)
@@ -333,16 +339,20 @@ const run = async () => {
     element.click()
     return said.textContent
   })), ['', 'second'], 'one press at a time')
+  assert.ok(await merge.evaluate(element => element === document.activeElement), 'nor does its work take the focus')
   // A phone with the largest text, the longest title that GitHub allows, and every sensitive part that there is.
   const parts = Array.from({length: 19}, (_, i) => `the part number ${i + 1}, which has a rather long name`)
   await seen.tab.setViewportSize({width: 360, height: 640})
-  for (const [title, few] of [['Word '.repeat(51), parts.slice(0, 2)], ['W'.repeat(256), parts]]) {
-    world.change = {...CHANGE, title, parts: few}
+  // The names of the parts, if they fit, and else how many there are.
+  const NAMED = /it changes the part number 1, [^]*; the part number 2, /
+  for (const [title, some, size, said] of [['Word '.repeat(51), parts.slice(0, 2), '34px', NAMED], ['W'.repeat(256), parts, '34px', /it changes 19 sensitive parts/], ['Few words', parts.slice(0, 8), '17px', NAMED],
+    [`Few words${'\u00a0'.repeat(200)}and more`, [], '17px', /^#7: Few words and more\n/]]) {
+    world.change = {...CHANGE, title, parts: some}
     await seen.tab.reload()
-    await seen.tab.evaluate(() => { document.documentElement.style.fontSize = '34px' })
+    await seen.tab.evaluate(given => { document.documentElement.style.fontSize = given }, size)
     await seen.tab.evaluate(() => dispatchEvent(new Event('resize')))
     await merge.waitFor()
-    assert.match(await atButton.innerText(), few === parts ? /it changes 19 sensitive parts/ : /it changes the part number 1, [^]*; the part number 2, /)
+    assert.match(await atButton.innerText(), said)
   }
   await shoot(seen, 'large')
   world.change = CHANGE
