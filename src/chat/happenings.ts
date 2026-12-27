@@ -9,11 +9,15 @@ const MEMBERSHIPS: Partial<Record<MembershipChangeView, Happening['kind']>> = {
 }
 const ENCRYPTS = 'm.megolm.v1.aes-sha2'
 
+/** What's read of an item in the engine's list. */
+export type Loaded = Pick<TimelineItemView, 'id' | 'row' | 'event_id' | 'sender' | 'sender_name' | 'sender_name_ambiguous' | 'timestamp' | 'content'>
+
 type What = Pick<Happening, 'kind' | 'name'> & {personId: string}
 
 /** Null for what isn't worth a line, such as an invitation, somebody's new picture, or the topic. */
-const whatHappened = ({sender, content}: TimelineItemView, isEncrypted: boolean): What | null => {
+const whatHappened = ({sender, content}: Loaded, isEncrypted: boolean): What | null => {
   if (!sender) return null
+  if (content.kind === 'call_invite') return {kind: 'called', personId: sender, name: null}
   if (content.kind === 'membership') {
     // Everybody may delete what they did themselves, also that they joined. The engine then knows only whom it was about.
     const isDeleted = content.change === 'other' && content.display_name === null
@@ -47,7 +51,7 @@ const shortened = (name: string | null, longest: number): string | null => {
 }
 
 /** Everybody in these, by what they're called now. */
-const namesIn = (items: readonly TimelineItemView[]): (id: string) => string => {
+const namesIn = (items: readonly Loaded[]): (id: string) => string => {
   const people = new Map<string, {name: string | null; ambiguous: boolean}>()
   for (const {sender, sender_name: name, sender_name_ambiguous: ambiguous} of items.toReversed())
     if (sender && !people.has(sender)) people.set(sender, {name: shortened(name, LONGEST_PERSON), ambiguous})
@@ -69,8 +73,8 @@ const namesIn = (items: readonly TimelineItemView[]): (id: string) => string => 
 export const createHappenings = (me: string) => {
   let previous: readonly Happening[] = []
   let known = '[]'
-  return (items: readonly TimelineItemView[], shown: ReadonlySet<string>, isEncrypted: boolean): readonly Happening[] => {
-    const found: {item: TimelineItemView; what: What; after: string | null}[] = []
+  return (items: readonly Loaded[], shown: ReadonlySet<string>, isEncrypted: boolean): readonly Happening[] => {
+    const found: {item: Loaded; what: What; after: string | null}[] = []
     let after: string | null = null
     /** Whoever made the chat, for as long as they're alone in setting it up: then nothing has changed for anybody. */
     let founder: string | null = null
@@ -78,8 +82,8 @@ export const createHappenings = (me: string) => {
       if (item.content.kind === 'state_event' && item.content.event_type === 'm.room.create') founder = item.sender
       if (item.sender && (item.sender !== founder || item.row === 'message')) founder = null
       if (shown.has(item.id)) after = item.id
-      const what = founder ? null : whatHappened(item, isEncrypted)
-      if (what) found.push({item, what, after})
+      const what = whatHappened(item, isEncrypted)
+      if (what && (!founder || what.kind === 'called')) found.push({item, what, after})
     }
     if (!found.length && !previous.length) return previous
     const nameFor = namesIn(items)

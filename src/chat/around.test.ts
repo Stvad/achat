@@ -27,12 +27,14 @@ const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item(
     }),
     markRead: vi.fn(async () => {}),
     listThreads: vi.fn(async () => ({roots: [], next_batch: null})),
+    events: vi.fn<(about: {event_type: string}) => Promise<unknown[]>>(async () => []),
     eventReactions: vi.fn<(about: {event_id: string}) => Promise<{key: string; senders: string[]}[]>>(async () => []),
   }
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => {}, data: async () => null},
     timeline: {subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => {}, unreadDiagnostics: async () => ({main: {}, threads: []}), ...calls},
     messages: calls,
+    widgets: {setWidgetFeed: async () => {}},
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   const tell = (at: string | null, ...diffs: object[]) => {
@@ -135,6 +137,18 @@ describe('an older place', () => {
     calls.eventReactions.mockImplementation(async ({event_id}) => (event_id === '$2' ? [{key: '🎉', senders: ['@b:x']}] : []))
     await chat.history.find(ROOM, '$2')
     await vi.waitFor(() => expect(chat.around.in(ROOM, '$2').messages(ROOM).map(({reactions}) => reactions.map(({key}) => key))).toEqual([[], ['🎉'], []]))
+  })
+
+  it('has the calls from its time, with who called, and not those that came later', async () => {
+    const by = {sender: '@bea:x', sender_name: 'Bea'}
+    const {chat, calls} = setUp({$2: () => [item('1', {timestamp: 10}), item('2', {timestamp: 20}), item('3', {timestamp: 30})]}, {usual: [item('new', {timestamp: 100, ...by})]})
+    const ring = (id: string, at: number) => ({event_id: id, sender: '@bea:x', origin_server_ts: at, content: {notification_type: 'ring'}})
+    calls.events.mockImplementation(async ({event_type}) => (event_type === 'm.rtc.notification' ? [ring('$then', 25), ring('$later', 90), ring('$before', 5)] : []))
+    await chat.history.find(ROOM, '$2')
+    chat.messages(ROOM)
+    const there = chat.around.in(ROOM, '$2')
+    await vi.waitFor(() => expect(there.happenings(ROOM)).toMatchObject([{after: there.messages(ROOM)[1].id}]))
+    expect(JSON.stringify(there.happenings(ROOM))).toContain('Bea')
   })
 
   it('shows changes as they come', async () => {

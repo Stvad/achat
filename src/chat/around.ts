@@ -1,10 +1,11 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {EngineError} from '@/engine/engine'
 import type {ChatApi, ThreadSummary} from './api'
+import {isRefused} from './core'
 import {isLocked, isMessage, messageId, repliesTo} from './message'
 import type {ThreadIn} from './threads'
 import {possibleTime} from './time'
-import {placeOf, REFUSALS, type Timeline} from './timeline'
+import {placeOf, type Timeline} from './timeline'
 
 /** Which old message a room's list is around. Null for the usual one, which goes up to the newest. */
 export type AroundIn = (roomId: string) => string | null
@@ -65,7 +66,7 @@ class Gone extends Error {
     super(GONE, options)
   }
 }
-const isRefusal = (error: unknown) => error instanceof EngineError && (REFUSALS.includes(error.errcode ?? '') || (error.code === 'failed' && /could not be found/.test(error.message)))
+const isMissing = (error: unknown) => isRefused(error) || (error instanceof EngineError && error.code === 'failed' && /could not be found/.test(error.message))
 
 interface Where {
   threadIn: ThreadIn
@@ -115,7 +116,7 @@ export const createFinding = ({usual, around}: Lists, {threadIn, aroundIn}: Wher
         return inUsual(roomId, eventId) ?? found
       } catch (error) {
         if (error instanceof Gone) throw error
-        if (isRefusal(error)) throw new Gone({cause: error})
+        if (isMissing(error)) throw new Gone({cause: error})
         if (error instanceof EngineError && error.code === 'rate_limited') throw error // loading all in between would ask far more
         console.warn('The messages around that one didn’t load', error)
       }

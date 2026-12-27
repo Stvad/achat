@@ -135,7 +135,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat)]
+    const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat)]
     return () => {
       endings.forEach(end => end())
       chat.dispose()

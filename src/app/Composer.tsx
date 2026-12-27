@@ -126,6 +126,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       }} />}
       {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => {
         settleConversation()
+        settle(controls.current!) // what was typed before comes back, and with it a button to send it, right here
         composers.finish(roomId)
       }}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
