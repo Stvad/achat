@@ -13,6 +13,8 @@ export interface Bound {
   ofRoom: boolean
   /** Its keys do, though it may be one of achat's. */
   hasRoomsKeys: boolean
+  /** Where it came among the others, whatever keys it has. */
+  nth: number
 }
 
 interface Contributed {
@@ -56,17 +58,20 @@ const combinationsOf = ({id, about}: KeyAction, keys: Wanted, byRoom: boolean, m
 export const bind = (own: Contributed, room: Contributed, mac = isMac()): readonly Bound[] => {
   const isRoomsToChange = (action: KeyAction) => !action.fixed && openToOf(actionsFacet, action) === 'room'
   const roomsKeys = (action: KeyAction) => (isRoomsToChange(action) ? room.keys.findLast(({id}) => id === action.id) : undefined)
-  const chosenKeys = (action: KeyAction) => (roomsKeys(action) ?? own.keys.findLast(({id}) => id === action.id))?.keys
-  const inOrder = (actions: readonly (Action & Fixed)[], ofRoom: boolean): Bound[] => actions.filter(hasNoPerson).toReversed()
-    .sort((a, b) => Number(!!chosenKeys(b)) - Number(!!chosenKeys(a)))
-    .map(action => {
+  /** A person chose keys for what they knew, not for something of the room's that has the same id beside it. */
+  const ownKeys = (action: KeyAction, ofRoom: boolean) => (ofRoom && own.actions.some(({id}) => id === action.id) ? undefined : own.keys.findLast(({id}) => id === action.id))
+  const chosenKeys = (action: KeyAction, ofRoom: boolean) => (roomsKeys(action) ?? ownKeys(action, ofRoom))?.keys
+  const inOrder = (actions: readonly (Action & Fixed)[], ofRoom: boolean): Bound[] => actions.filter(hasNoPerson).map((action, nth) => ({action, nth})).toReversed()
+    .sort((a, b) => Number(!!chosenKeys(b.action, ofRoom)) - Number(!!chosenKeys(a.action, ofRoom)))
+    .map(({action, nth}) => {
       const hasRoomsKeys = ofRoom || !!roomsKeys(action)
-      return {action, ofRoom, hasRoomsKeys, combinations: combinationsOf(action, chosenKeys(action) ?? action.keys ?? [], hasRoomsKeys, mac)}
+      return {action, nth, ofRoom, hasRoomsKeys, combinations: combinationsOf(action, chosenKeys(action, ofRoom) ?? action.keys ?? [], hasRoomsKeys, mac)}
     })
-  const first = inOrder(own.actions.filter(({fixed}) => fixed), false)
+  const ours = inOrder(own.actions, false)
+  const first = ours.filter(({action}) => action.fixed)
   // Those can never do anything.
   const taken = new Set(first.flatMap(({action: {about, applies}, combinations}) => (about !== 'app' || applies ? [] : combinations.map(nameOf))))
-  return [...first, ...[...inOrder(room.actions, true), ...inOrder(own.actions.filter(({fixed}) => !fixed), false)]
+  return [...first, ...[...inOrder(room.actions, true), ...ours.filter(({action}) => !action.fixed)]
     .map(bound => ({...bound, combinations: bound.combinations.filter(combination => !taken.has(nameOf(combination)))}))]
 }
 

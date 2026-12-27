@@ -19,18 +19,18 @@ export const mediaFeature = [
   messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
+  actionsFacet.of({about: 'message', id: 'forward', before: 'copy-link', after: 'copy-place', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
   actionsFacet.of({
-    about: 'message', id: 'save-file', label: 'Save', applies: ({message}) => !!message.attachment,
+    about: 'message', id: 'save-file', before: 'copy-link', after: 'forward', label: 'Save', applies: ({message}) => !!message.attachment,
     run: async ({message, chat}) => void await save(await chat.media(message), message.attachment!.filename),
   }),
-  actionsFacet.of({about: 'message', id: 'forward', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
   panelsFacet.of({fixed: true, id: 'photo', title: 'Photo', Component: Viewer}),
   // Android may show its own pictures at once for these, and then leave out where they were taken.
   attach('photos', 'Photos and videos', PhotoIcon, 'image/*,video/*'),
   attach('files', 'File', FileIcon, ''),
   actionsFacet.of({
-    about: 'openRoom', id: 'attach', label: 'Send files', group: 'Writing', keys: 'Mod+O',
+    about: 'openRoom', id: 'attach', searchWords: 'attach upload photos', label: 'Send files', group: 'Writing', keys: 'Mod+O',
     run: ({chat, roomId}) => {
       if (chat.room(roomId)?.replaced) throw new Error('This chat is closed, so nothing can be sent here.')
       if (!chat.identities.mayWrite(roomId)) throw new Error('Files can’t be sent from here until you answer that warning.')

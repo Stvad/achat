@@ -13,8 +13,9 @@ export interface SheetAction {
 
 /** Things to do with something, at the bottom of a phone's screen where a thumb reaches. The destructive
  *  ones come last, away from what's used every day. */
-export const ActionSheet = ({label, heading, top, actions, onClose}: {
+export const ActionSheet = ({label, describedBy, heading, top, actions, onClose}: {
   label: string
+  describedBy?: string
   heading?: ReactNode
   /** Shown above the actions. */
   top?: (close: () => void) => ReactNode
@@ -33,7 +34,7 @@ export const ActionSheet = ({label, heading, top, actions, onClose}: {
     }
   }
   return (
-    <Sheet label={label} onClose={onClose}>{close => (
+    <Sheet label={label} describedBy={describedBy} onClose={onClose}>{close => (
       <>
         {heading && <div className="sheet-heading">{heading}</div>}
         {top?.(close)}

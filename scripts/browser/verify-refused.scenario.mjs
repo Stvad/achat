@@ -1,7 +1,7 @@
 // Comparing emoji that doesn't end well: whoever asked gets no key and no signature.
 import assert from 'node:assert/strict'
 import {CryptoEvent, VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {openSettings, until} from './fixture.mjs'
+import {openSettings, until, untilHeard} from './fixture.mjs'
 import {newDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
 
 export const run = async world => {
@@ -33,7 +33,7 @@ export const run = async world => {
     await other.getByRole('link', {name: 'Use another device'}).click()
     await other.getByRole('button', {name: 'Ask my other devices'}).click()
     await other.getByText('Waiting for your other device').waitFor()
-    return until('the request', () => atElement[before])
+    return untilHeard(alice, 'the request', () => atElement[before])
   }
 
   const heard = []

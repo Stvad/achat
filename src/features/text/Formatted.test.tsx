@@ -77,6 +77,23 @@ it('shows people as people, and me differently', () => {
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })
 
+it('draws no mention in a link, where it would look like a button', () => {
+  const [outer, inner] = [document.createElement('a'), document.createElement('a')]
+  outer.href = 'https://x.org/a'
+  inner.href = 'https://matrix.to/#/@me:x.org'
+  inner.append('Me')
+  outer.append(inner)
+  // As browsers read it with a table between them. The parser here takes the links apart.
+  vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementationOnce(() => {
+    const page = document.implementation.createHTMLDocument('')
+    page.body.append(outer)
+    return page
+  })
+  const link = (inside: string) => `<a href="https://x.org/a" title="https://x.org/a" target="_blank" rel="noreferrer noopener">${inside}</a>`
+  expect(shown('nested')).toBe(link('Me'))
+  expect(renderToStaticMarkup(<Formatted html={'<a href="https://x.org/a"><span data-mx-room-mention>@room</span></a>'} isLoud />)).toBe(link('@room'))
+})
+
 it('shows @room as a mention to those it told', () => {
   const marked = '<span data-mx-room-mention>@room</span>'
   const told = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)

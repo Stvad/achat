@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {chooseFiles, hold, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  page.on('dialog', dialog => dialog.accept()) // giving something up asks first
   await page.goto(app)
   await signIn()
   await unlock()
