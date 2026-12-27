@@ -90,6 +90,36 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   assert.deepEqual(events().map(event => event.getContent()).filter(({msgtype}) => msgtype === 'm.file').map(({body}) => body), ['a.txt', 'the list'])
   step('files that were picked are still there, with their caption')
 
+  for (const [how, name] of [['Cancel', 'cancelled.txt'], ['Send', 'sent.txt']]) {
+    await chooseFiles(page, {...files[0], name})
+    await kept(1)
+    // achat ends as soon as the file is gone from the screen, while the storage is still busy with something else.
+    await Promise.all([page.waitForEvent('load'), page.evaluate(async how => {
+      const {result: database} = await new Promise(resolve => { indexedDB.open('achat-drafts').onsuccess = ({target}) => resolve(target) })
+      const store = database.transaction('pieces', 'readwrite').objectStore('pieces')
+      const goOn = () => { store.count().onsuccess = goOn }
+      goOn()
+      const {close} = HTMLDialogElement.prototype
+      HTMLDialogElement.prototype.close = function () {
+        close.call(this)
+        location.reload()
+      }
+      ;[...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === how).click()
+    }, how)])
+    await box().waitFor()
+    await kept(0)
+    // Shown in the order they were picked, so by now the one before would be there too.
+    await chooseFiles(page, files[1])
+    await staging().getByText('b.txt').waitFor()
+    assert.equal(await staging().getByText(name).count(), 0, `${name} must not come back`)
+    await staging().getByRole('button', {name: 'Cancel'}).click()
+    await staging().waitFor({state: 'hidden'})
+  }
+  await until('the one that was sent', () => events().some(event => event.getContent().body === 'sent.txt'))
+  assert.ok(!events().some(event => event.getContent().body === 'cancelled.txt'))
+  await until('nothing to be left to delete', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.dropped'))))
+  step('a file that was cancelled or sent never comes back, even when achat ends before it’s deleted')
+
   if (await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
     await box().fill('')
     const bar = page.getByRole('group', {name: 'Voice message'})
@@ -179,6 +209,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const answer = await until('the answer', () => eventsIn(bob, roomId).find(event => event.getContent().body === 'I can bring plates'))
   assert.equal(answer.getWireContent()['m.relates_to'].rel_type, 'm.thread')
   assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
+  await kept(0)
   await chooseFiles(page, files[0])
   await staging().waitFor()
   await kept(1)
@@ -285,6 +316,6 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   assert.match(await signOut(page), /haven’t sent is deleted too/)
-  assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => key.startsWith('achat.draft')), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])
+  assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => /^achat\.dr(aft|opped)/.test(key)), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])
   step('signing out says that it deletes drafts, and does')
 }

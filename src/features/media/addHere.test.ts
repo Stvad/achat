@@ -6,7 +6,7 @@ import {addHere} from './addHere'
 import {stagingOf} from './staging'
 
 const setUp = () => {
-  const chat = {attachments: {location: {look: async () => 'none' as const}}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: createDevice().reopen()} as unknown as ChatApi
   return {composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
 }
 const mode = {id: 'x', label: 'x', message: {id: '1'} as Message}

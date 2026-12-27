@@ -24,6 +24,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 const runtime = resolveFacetRuntimeSync(textFeature)
 const chatWith = ({there = people as readonly object[], may = [ME] as readonly string[]} = {}) => ({
@@ -48,16 +50,20 @@ it('says nothing where it notifies nobody, or no more than any message', async (
   expect(await line('@room', {there: people.slice(0, 2)})).toBeNull()
 })
 
-it('says so without a number when the people can’t be counted, or it isn’t known whether you may', async () => {
+it.each([
+  ['fails', async () => { throw new Error('offline') }],
+  ['never ends', () => new Promise<never>(() => {})],
+])('says so without a number when counting people %s, and also when asking whether you may does', async (_, unknown) => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const offline = async () => { throw new Error('offline') }
   const shown = async (chat: ChatApi) => {
     await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><TellsEveryone roomId="!r" text="@room" /></AppProvider>))
+    await act(() => vi.advanceTimersByTimeAsync(3000))
     return page.textContent
   }
   const [uncounted, unsure] = [chatWith(), chatWith()]
-  uncounted.people.inRoom = offline
-  unsure.roomSettings.mayMentionEveryone = offline
+  uncounted.people.inRoom = unknown
+  unsure.roomSettings.mayMentionEveryone = unknown
   expect(await shown(uncounted)).toBe('@room notifies everyone here.')
   expect(await shown(unsure)).toBe('@room notifies all 2 others here.')
 })
@@ -79,7 +85,7 @@ it('counts again when somebody comes or goes, and goes by the last count', async
 })
 
 it('says it about a caption too', async () => {
-  const chat = {...chatWith(), attachments: {location: {look: async () => 'none'}}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {...chatWith(), attachments: {refusal: async () => null, location: {look: async () => 'none'}}, drafts: createDevice().reopen()} as unknown as ChatApi
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Attach roomId="!r" /></AppProvider>))
   await act(async () => stagingOf(chat).add('!r', [new File(['x'], 'notes.txt')], {body: 'read this, @room'}))
   expect(page.querySelector('dialog [role=status]')?.textContent).toBe('@room notifies all 2 others here.')

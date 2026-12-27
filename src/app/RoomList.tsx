@@ -48,7 +48,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
 /** Not inside its row: the browser closes a dialog that moves, and rows move whenever a message arrives. */
 const RoomMenu = ({room, onClose}: {room: RoomSummary; onClose: () => void}) => {
   const chat = useChat()
-  const items = pickActions(useFacet(roomMenuFacet), room, chat).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
+  const items = pickActions(useFacet(roomMenuFacet), room, chat)
   return (
     <ActionSheet label="Room options" heading={room.name} onClose={onClose}
       actions={items.map(item => ({id: item.id, label: item.label(room), destructive: item.destructive, run: () => item.run(room, {chat})}))} />
