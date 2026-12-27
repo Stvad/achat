@@ -7,7 +7,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus} from './focus'
 import {isComposing, isMac} from './keys'
-import {hereAt, runHere, type Here} from './place'
+import {GONE, hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 
 export type {Bound, KeyAction} from './bind'
@@ -33,11 +33,12 @@ const SAID_MS = 5000
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
 
-/** Where the person was when keys opened the sheet this is in, and what runs an action there, exactly as keys do. `event` is what
- *  they did for it, because code can press a button, too. */
+/** Where the person was when keys opened the sheet this is in, and what runs an action there, exactly as keys do. */
 interface Reached {
   here: Here
-  run(action: KeyAction, event: Event): void
+  /** `label` is what they picked it by, which can mean something else by now. `event` is what they did for it, because code
+   *  can press a button, too. */
+  run(action: KeyAction, label: string, event: Event): void
 }
 const ReachedContext = createContext<Reached | null>(null)
 export const useReached = (): Reached | null => useContext(ReachedContext)
@@ -65,7 +66,15 @@ export const Shortcuts = () => {
     })
     if (action.about === 'message' && location.hash === from) takeFocus()
   }, [sheets])
-  const reached = useMemo((): Reached | null => (shown?.here ? {here: shown.here, run: (action, event) => { if (event.isTrusted) run(action, shown.here!) }} : null), [shown, run])
+  const reached = useMemo((): Reached | null => {
+    const here = shown?.here
+    return here ? {here, run: (action, label, event) => {
+      if (!event.isTrusted) return
+      const isStillThere = now.current.some(bound => bound.action === action) && labelHere(action, here) === label
+      if (isStillThere) run(action, here)
+      else setSaid(GONE)
+    }} : null
+  }, [shown, run])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

@@ -52,15 +52,16 @@ const useOffered = (): readonly Offered[] => {
   const shortcuts = useShortcuts()
   const [offered] = useState(() => (reached ? shortcuts.toReversed().flatMap(({action, combinations: [first], ofRoom}): Offered[] => {
     const label = action.notIn?.includes('jump') ? null : labelHere(action, reached.here)
-    return label === null ? [] : [{action, label, words: action.searchWords, destructive: action.destructive, keys: first && showCombination(first), ofRoom}]
+    return !label?.trim() ? [] : [{action, label, words: action.searchWords, destructive: action.destructive, keys: first && showCombination(first), ofRoom}]
   }) : []))
   return offered
 }
 
 const ABOUT: Partial<Record<KeyAction['about'], string>> = {message: 'The message', room: 'This conversation', openRoom: 'This conversation'}
-const Actions = ({offered, onPick}: {offered: readonly Offered[]; onPick: (action: KeyAction, event: Event) => void}) => offered.map(({action, label, destructive, keys}) => (
-  <li key={`action-${action.id}`}><button className={destructive ? 'jump-to destructive' : 'jump-to'} data-action={action.id} data-asks={destructive || undefined} onClick={({nativeEvent}) => onPick(action, nativeEvent)}>
-    <span className="room-name">{label}</span><small className="quiet">{ABOUT[action.about]}</small>{keys && <kbd aria-hidden>{keys}</kbd>}
+/** `asks` keeps Enter in the text box from taking them: they have to be gone to first. */
+const Actions = ({offered, asks, onPick}: {offered: readonly Offered[]; asks?: boolean; onPick: (one: Offered, event: Event) => void}) => offered.map(one => (
+  <li key={`action-${one.action.id}`}><button className={one.destructive ? 'jump-to destructive' : 'jump-to'} data-action={one.action.id} data-asks={asks} onClick={({nativeEvent}) => onPick(one, nativeEvent)}>
+    <span className="room-name">{one.label}</span><small className="quiet">{ABOUT[one.action.about]}</small>{one.keys && <kbd aria-hidden>{one.keys}</kbd>}
   </button></li>
 ))
 
@@ -82,9 +83,10 @@ export const Jump = ({close}: {close: () => void}) => {
   const actions = useOffered()
   // Those of a room's extension can call themselves anything, so they don't stand among achat's own.
   const [ours, theirs] = [findActions(actions.filter(({ofRoom}) => !ofRoom), query), findActions(actions.filter(({ofRoom}) => ofRoom), query)]
-  const pick = (action: KeyAction, event: Event) => {
+  const [usual, forGood] = [ours.filter(({destructive}) => !destructive), ours.filter(({destructive}) => destructive)]
+  const pick = ({action, label}: Offered, event: Event) => {
     close() // first, because nothing outside can take the focus while it's open
-    reached!.run(action, event)
+    reached!.run(action, label, event)
   }
   const box = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
@@ -96,7 +98,7 @@ export const Jump = ({close}: {close: () => void}) => {
     const all = choices()
     const at = all.indexOf(document.activeElement as HTMLElement)
     const move = {ArrowDown: 1, ArrowUp: -1}[event.key]
-    /** What Enter takes from the text box. Never what can't be undone: that has to be gone to first. */
+    /** What Enter takes from the text box. */
     const first = all[0]?.dataset.asks ? undefined : all[0]
     if (move) {
       event.preventDefault()
@@ -105,7 +107,7 @@ export const Jump = ({close}: {close: () => void}) => {
       else all[next].focus()
     } else if (event.key === 'Enter' && at < 0) {
       event.preventDefault()
-      const action = [...ours, ...theirs].find(({action: {id}}) => first?.dataset.action === id)?.action
+      const action = usual.find(({action: {id}}) => first?.dataset.action === id)
       // A click that code makes isn't the person's, and an extension could send nothing.
       if (action) pick(action, event.nativeEvent)
       else first?.click()
@@ -130,15 +132,16 @@ export const Jump = ({close}: {close: () => void}) => {
             </a></li>
           ))}
           {address && <li><a className="jump-to" href={screenHref('join', query)}><span className="room-name">Open {query}</span></a></li>}
-          <Actions offered={ours} onPick={pick} />
+          <Actions offered={usual} onPick={pick} />
           {others.map(person => (
             <li key={person.id}><a className="jump-to" href={screenHref('join', person.id)}>
               <Picture id={person.id} name={person.name} picture={person.picture} shape="person" /><span className="room-name">{person.name}</span><small className="quiet">{person.id}</small>
             </a></li>
           ))}
         </ul>
-        {theirs.length > 0 && <section aria-label="From extensions of this conversation"><h3>From extensions of this conversation</h3><ul><Actions offered={theirs} onPick={pick} /></ul></section>}
         {query && <Contributions items={sections} props={{query}} />}
+        {forGood.length > 0 && <ul><Actions offered={forGood} asks onPick={pick} /></ul>}
+        {theirs.length > 0 && <section aria-label="From extensions of this conversation"><h3>From extensions of this conversation</h3><ul><Actions offered={theirs} asks onPick={pick} /></ul></section>}
       </div>
     </div>
   )

@@ -233,8 +233,12 @@ const isAbout = word(...Object.keys(ACTIONS) as About[])
 
 export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, guard, before) => {
   const {about} = shape<{about: About}>({about: isAbout})(value, guard)
+  // What achat says about its keys goes with achat's words.
+  const {label, listedAs} = (before ?? {}) as Partial<AppAction>
+  const now = value as Partial<AppAction>
+  const own = listedAs !== undefined && now.label !== label && now.listedAs === listedAs ? {...now, listedAs: undefined} : value
   // Without `applies` it always did, so that's what counts if the changed one can't answer.
-  return ACTIONS[about].check(value, guard, before && {applies: () => true, ...before})
+  return ACTIONS[about].check(own, guard, before && {applies: () => true, ...before})
 }, ACTIONS)
 
 const isMessage: Check<Message> = value => {

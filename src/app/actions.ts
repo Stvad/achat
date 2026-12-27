@@ -19,10 +19,11 @@ export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of
 
 export const isInMenu = <Of extends About>({notIn}: ActionOn<Of>): boolean => !notIn?.includes('menu')
 
+export const GONE = 'That isn’t possible any more.'
 /** The one way to run an action, from a menu, a swipe, keys or a button. Rejects with the reason if it doesn't work. What it
  *  was offered for can have changed meanwhile. */
 export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Place<Of>): Promise<void> => {
-  if (!doesApply(action, at)) throw new Error('That isn’t possible any more.')
+  if (!doesApply(action, at)) throw new Error(GONE)
   await action.run(at)
 }
 

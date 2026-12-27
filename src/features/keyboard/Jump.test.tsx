@@ -3,6 +3,10 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, searchSectionsFacet, type Action} from '@/app/extensionPoints'
+import {createGuard} from '@/app/extensions/guard'
+import {createLayers} from '@/app/extensions/layers'
+import {bring} from '@/app/extensions/offer'
+import type {Extensions} from '@/app/extensions/running'
 import {roomHref} from '@/app/route'
 import {Shortcuts} from '@/app/shortcuts'
 import {focusRow} from '@/app/shortcuts/focus'
@@ -57,17 +61,20 @@ it('Enter doesn’t go to a result for the words before', async () => {
 const ROOM = '!a:x'
 const done = vi.fn<(what: string) => void>()
 let messages = [{id: 'one', roomId: ROOM, body: 'hello'}]
+let notify = 'all'
 const room = {id: ROOM, name: 'Lake', invited: false, unread: 0, notify: 'all', lastActivity: 1}
 const wholeChat = {
-  ...chat, rooms: () => [room], room: () => room, messages: () => messages, people: {find: async () => []}, drafts: createDevice().reopen(),
+  ...chat, rooms: () => [room], room: () => ({...room, notify}), messages: () => messages, people: {find: async () => []}, drafts: createDevice().reopen(),
 } as unknown as ChatApi
 const asked = vi.fn(() => true)
 const onMessage = (id: string, more: object = {}) => actionsFacet.of({about: 'message', id, label: id, applies: asked, run: ({message}: {message: {id: string}}) => done(`${id} ${message.id}`), ...more} as Action)
-const runtime = () => resolveFacetRuntimeSync([
+const base = resolveFacetRuntimeSync([
+  searchSectionsFacet.of({id: 'found', Component: ({query}) => (query.startsWith('hello') ? <section><ul><li><a href="#/room/found">Found</a></li></ul></section> : null)}),
   keyboardFeature,
   onMessage('Quote it', {keys: 'q'}),
   onMessage('Remove text', {destructive: true}),
-  actionsFacet.of({about: 'room', id: 'mute', searchWords: 'mute', label: ({room: {name}}) => `Turn notifications off in ${name}`, run: ({room: {name}}) => done(`mute ${name}`)}),
+  onMessage('hello, all gone', {destructive: true}),
+  actionsFacet.of({about: 'room', id: 'mute', searchWords: 'mute', label: ({room: {name, notify: now}}) => `Turn notifications ${now === 'none' ? 'on' : 'off'} in ${name}`, run: ({room: {name}}) => done(`mute ${name}`)}),
   actionsFacet.of({about: 'person', id: 'ban', label: 'Ban', run: () => done('ban')}),
 ])
 const real = (event: Event) => {
@@ -85,18 +92,21 @@ const type = async (words: string) => act(async () => {
 })
 const offered = () => [...document.querySelectorAll('button.jump-to .room-name')].map(({textContent}) => textContent)
 /** ⌘K while the message has the focus. */
-const openOnMessage = async () => {
+const openOnMessage = async (extensions: Extensions | null = null) => {
   done.mockClear()
   asked.mockClear()
   location.hash = roomHref(ROOM)
-  await act(async () => root.render(<AppProvider chat={wholeChat} runtime={runtime()}>
+  await act(async () => root.render(<AppProvider chat={wholeChat} runtime={base} extensions={extensions}>
     <section className="conversation"><div className="timeline"><ol><li className="message" data-id="one"><div className="bubble">hello</div></li></ol></div></section><Shortcuts />
   </AppProvider>))
   focusRow(document.querySelector('.message')!)
   await press('k', {ctrlKey: true})
   document.querySelector('input')!.focus()
 }
-afterEach(() => { messages = [{id: 'one', roomId: ROOM, body: 'hello'}] })
+afterEach(() => {
+  messages = [{id: 'one', roomId: ROOM, body: 'hello'}]
+  notify = 'all'
+})
 
 it('finds what can be done where someone was, shows its keys, and does it with Enter', async () => {
   await openOnMessage()
@@ -156,6 +166,58 @@ it('does nothing about a message that’s gone meanwhile, and says so', async ()
   await type('quot')
   messages = []
   await press('Enter')
+  expect(done).not.toHaveBeenCalled()
+  expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
+})
+
+it('doesn’t do the opposite of what it says if that changed meanwhile', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await openOnMessage()
+  await type('mute')
+  notify = 'none'
+  await press('Enter')
+  expect(done).not.toHaveBeenCalled()
+  expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
+})
+
+it('leaves Enter to a message that was found where what can’t be undone has the same word', async () => {
+  await openOnMessage()
+  await type('hello')
+  expect([...document.querySelectorAll('.jump-results :is(a, button)')].map(({textContent}) => textContent)).toEqual(['Found', 'hello, all goneThe message'])
+  await press('Enter')
+  expect(location.hash).toBe('#/room/found')
+})
+
+const withExtension = () => {
+  const layers = createLayers(base)
+  const guard = createGuard({onlyIn: ROOM, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => [
+    actions.of({about: 'openRoom', id: 'x/greet', label: 'Greet', searchWords: 'hello turn', run: () => done('greeted')}),
+    actions.of({about: 'openRoom', id: 'x/blank', label: ' ', searchWords: 'hello', run: () => done('blank')}),
+  ], 'room', guard, () => {}))
+  return {layers, extensions: {layers} as unknown as Extensions}
+}
+it('puts what a room’s extension adds last, under a heading of its own, and leaves Enter to the rest', async () => {
+  await openOnMessage(withExtension().extensions)
+  await type('hello')
+  const theirs = document.querySelector('[aria-label="From extensions of this conversation"]')!
+  expect([...theirs.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['GreetThis conversation'])
+  expect(document.querySelector('.jump-results')!.lastElementChild).toBe(theirs)
+  await type('greet')
+  await press('Enter')
+  expect(done).not.toHaveBeenCalled()
+  await press('ArrowDown')
+  await act(async () => void document.activeElement!.dispatchEvent(real(new MouseEvent('click', {bubbles: true}))))
+  expect(done.mock.calls.flat()).toEqual(['greeted'])
+})
+
+it('does nothing of an extension that was switched off meanwhile', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {layers, extensions} = withExtension()
+  await openOnMessage(extensions)
+  await type('greet')
+  await act(async () => layers.drop('theirs'))
+  await act(async () => void document.querySelector('button.jump-to')!.dispatchEvent(real(new MouseEvent('click', {bubbles: true}))))
   expect(done).not.toHaveBeenCalled()
   expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
 })
