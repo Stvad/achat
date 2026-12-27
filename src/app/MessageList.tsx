@@ -1,6 +1,6 @@
 import {memo, useMemo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
-import {doesApply, isInMenu, runAction, useActions, useMeans} from './actions'
+import {doesApply, isInMenu, runAction, useActions, usePlaceOf} from './actions'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
@@ -24,15 +24,14 @@ const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'e
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const at = {message, chat}
-  const meansNow = useMeans(message.roomId)
+  const {at, start} = usePlaceOf(message)
   const actions = useActions('message').filter(action => doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
-  const swipe = useSwipe(swiped ? () => void runAction(swiped, {...at, ...meansNow()}) : null)
+  const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}

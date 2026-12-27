@@ -2,6 +2,8 @@ import emoji from 'emojibase-data/en/compact.json'
 
 export interface Emoji {
   text: string
+  /** By which Emojibase lists its other names. */
+  code: string
   name: string
   /** Everything it can be found by. */
   words: string
@@ -14,7 +16,7 @@ const GROUPS: readonly [number, string][] = [
 
 export const emojiGroups: readonly {name: string; emoji: readonly Emoji[]}[] = GROUPS.map(([number, name]) => ({
   name,
-  emoji: emoji.filter(({group}) => group === number).map(({unicode, label, tags = []}) => ({text: unicode, name: label, words: [label, ...tags].join(' ').toLowerCase()})),
+  emoji: emoji.filter(({group}) => group === number).map(({unicode, hexcode, label, tags = []}) => ({text: unicode, code: hexcode, name: label, words: [label, ...tags].join(' ').toLowerCase()})),
 }))
 
 /** Every word has to start one of the emoji's words. Names win over tags. */
