@@ -60,7 +60,7 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
   return {
     ...Object.fromEntries(Object.entries(MOVED).map(([name, instead]) => [name, moved(name, instead)])),
     ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isFor(point.openTo, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
-    /** Changes what's there under this id, or with `'*'` all of it, or with `{about: 'message'}` all of a kind. `how` gets one
+    /** Changes what's there under this id, whatever it's about, as far as it may. Or with `'*'` all of it, or with `{about: 'message'}` all of a kind. `how` gets one
      *  and returns what should be there instead, or null for nothing. */
     change: <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => unknown) => {
       const found = Object.entries(POINTS).find(([, each]) => each.id === point?.id)

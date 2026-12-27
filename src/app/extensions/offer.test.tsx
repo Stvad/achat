@@ -372,6 +372,87 @@ it('lets each extension ask what the one before made of an action', () => {
   expect(asked).toEqual(['b', 'a'])
 })
 
+it('takes nothing for a tap while the extension in between is still busy with one', async () => {
+  const make = (extension: Extension) => bring(extension, 'person', createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), () => {})
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'greet', label: 'Greet', run: theirs => theirs.chat.sendText(ROOM, {body: 'hi'})})))
+  const mine = {kind: 'person', rooms: null} as const
+  let finish = () => {}
+  layers.set('a', mine, make(({actionsFacet: actions, change}) => [
+    actions.of({about: 'message', id: 'slow', label: 'Slow', run: () => new Promise<void>(resolve => { finish = resolve })}),
+    change(actions, 'greet', (original: MessageAction) => ({...original, run: (theirs: Place<'message'>) => original.run(theirs)})),
+  ]))
+  let attempt: Promise<void> | undefined
+  layers.set('b', mine, make(({actionsFacet: actions, change}) => change(actions, 'greet', (original: MessageAction) => ({
+    ...original, applies: (theirs: Subjects['message']) => { attempt = Promise.resolve(original.run({...at, ...theirs})); attempt.catch(() => {}); return true },
+  }))))
+  const [greet, slow] = actionsAbout(layers.read(actionsFacet), 'message')
+  const going = slow.run(at)
+  greet.applies!(at)
+  await expect(attempt).rejects.toThrow('only in what an action')
+  finish()
+  await going
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('stays by code however many are in between, also if one of them is busy', async () => {
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'greet', label: 'Greet', run: () => {}})))
+  const add = (name: string, extension: Extension) => layers.set(name, {kind: 'person', rooms: null}, bring(extension, 'person', createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), () => {}))
+  const find = (id: string) => actionsAbout(layers.read(actionsFacet), 'message').find(action => action.id === id)!
+  // The first one kept a chat of its own, so nobody else's limits are on that.
+  let kept: ChatApi
+  add('a', ({actionsFacet: actions, change}) => [
+    actions.of({about: 'message', id: 'keep', label: 'Keep', applies: theirs => { kept = theirs.chat; return true }, run: () => {}}),
+    change(actions, 'greet', (original: MessageAction) => ({...original, run: () => kept.sendText(ROOM, {body: 'hi'})})),
+  ])
+  let finish = () => {}
+  add('b', ({actionsFacet: actions, change}) => [
+    actions.of({about: 'message', id: 'slow', label: 'Slow', run: () => new Promise<void>(resolve => { finish = resolve })}),
+    change(actions, 'greet', (original: MessageAction) => ({...original, run: (theirs: Place<'message'>) => original.run(theirs)})),
+  ])
+  let attempt: Promise<void> | undefined
+  add('c', ({actionsFacet: actions, change}) => change(actions, 'greet', (original: MessageAction) => ({
+    ...original, applies: (theirs: Subjects['message']) => { attempt = Promise.resolve(original.run({...at, ...theirs})); attempt.catch(() => {}); return true },
+  })))
+  find('keep').applies!(at)
+  const going = find('slow').run(at)
+  find('greet').applies!(at)
+  await expect(attempt).rejects.toThrow('only in what an action')
+  finish()
+  await going
+  expect(sent).not.toHaveBeenCalled()
+  await find('greet').run(at)
+  expect(sent, 'and does it when it’s asked for').toHaveBeenCalledOnce()
+})
+
+it('says once that it was an extension, however many are in between', async () => {
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'fails', label: 'Fails', run: () => { throw new Error('oops') }})))
+  for (const name of ['a', 'b']) {
+    layers.set(name, {kind: 'person', rooms: null}, bring(({actionsFacet: actions, change}) => change(actions, 'fails', (original: MessageAction) => ({...original, run: (theirs: Place<'message'>) => original.run(theirs)})), 'person',
+      createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), () => {}))
+  }
+  await expect(actionsAbout(layers.read(actionsFacet), 'message')[0].run(at)).rejects.toThrow(/^That comes from an extension, and it didn’t work\. It says: “oops”$/)
+})
+
+it('hands the words of an action as a function, whatever it’s about, that also reads as words where they’re always the same', () => {
+  const layers = createLayers(resolveFacetRuntimeSync([
+    actionsFacet.of({about: 'message', id: 'copy', label: 'Copy', run: () => {}}), actionsFacet.of({about: 'room', id: 'leave', label: 'Leave', run: () => {}}),
+    actionsFacet.of({about: 'room', id: 'mute', label: ({room}) => `Mute ${room.name}`, run: () => {}}),
+  ]))
+  const lake = {room: {name: 'Lake'} as RoomSummary, chat}
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const told: string[] = []
+  const after = (label: (words: (theirs: object) => string) => unknown) => {
+    layers.set('mine', {kind: 'person', rooms: null}, bring(({actionsFacet: actions, change}) => change(actions, '*', original => ({...original, label: label(original.label as never)})), 'person', guard, problem => told.push(problem)))
+    const all = layers.read(actionsFacet)
+    return [...actionsAbout(all, 'message').map(({label: words}) => words), ...actionsAbout(all, 'room').map(action => labelOf(action, lake))]
+  }
+  expect(after(words => (theirs: object) => `${words(theirs)}!`)).toEqual(['Copy!', 'Leave!', 'Mute Lake!'])
+  expect(told).toEqual([])
+  expect(after(words => `${words}!`)).toEqual(['Copy!', 'Leave!', 'Mute Lake'])
+  expect(told).toEqual([expect.stringContaining('“mute”: Its words depend on what it’s about')])
+  expect(after(words => words)).toEqual(['Copy', 'Leave', 'Mute Lake'])
+})
+
 it('goes on offering an action whose changed answer to that fails, also if it had none', () => {
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'copy', label: 'Copy', run: () => {}})))

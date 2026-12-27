@@ -45,3 +45,12 @@ it('runs one only while it still applies, however it was reached', async () => {
   await expect(runAction(one, at)).rejects.toThrow('isn’t possible any more')
   expect(run).toHaveBeenCalledTimes(1)
 })
+
+it('runs one from a menu only while it still applies, too', async () => {
+  const run = vi.fn()
+  let isThere = true
+  const [entry] = menuOf([action('a', {applies: () => isThere, run})], at, () => at)
+  isThere = false
+  await expect(entry.run(() => {})).rejects.toThrow('isn’t possible any more')
+  expect(run).not.toHaveBeenCalled()
+})
