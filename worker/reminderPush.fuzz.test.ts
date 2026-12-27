@@ -58,8 +58,9 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
     pushers.set(device.keys.p256dh, device.session)
     device.registered = {key: device.keys.p256dh, session: device.session}
   }
-  /** Those that know of a device to wake. The others don't tell our server when the last one is gone. */
-  const aware = new Set<Device>()
+  /** The list that each device told our server of last, if it knows of a device to wake for it. About any other list it
+   *  says nothing once the last such device is gone. */
+  const aware = new Map<Device, string>()
   const registration = {
     getNotifications: async () => [],
     pushManager: {getSubscription: async () => (device.on ? {toJSON: () => ({endpoint: device.endpoint, keys: device.keys})} : null)},
@@ -95,7 +96,8 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
       return [...pushers.keys()]
     }}
     await app!.syncReminderPushes(planned, homeserver, () => NOW).catch(() => {})
-    if (ok) aware[pushers.size ? 'add' : 'delete'](device)
+    if (ok && pushers.size) aware.set(device, planned.id)
+    else if (ok) aware.delete(device)
   }
   try {
     await start()
@@ -133,7 +135,7 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
     }
     ok = true
     const signedIn = devices.filter(({session}) => session)
-    const willTell = signedIn.some(device => device.on || aware.has(device))
+    const willTell = signedIn.some(device => device.on || aware.get(device) === newest.id)
     for (device of [...signedIn, ...signedIn]) {
       await start()
       register()
