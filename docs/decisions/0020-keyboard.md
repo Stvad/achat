@@ -13,7 +13,7 @@ Compared with [Slack's own list](https://slack.com/intl/en-gb/help/articles/2013
 | ⌘1 to ⌘9 | Another workspace | The conversation in that place of the list | The owner's words. achat has no workspaces. Holding ⌘ shows the numbers, because the list is in the order of the last message. In Safari it's ⌃ (see below) |
 | Q on a message | Nothing | Answers it, with a quote | Slack has no such answers. T opens a thread in both |
 | Enter on a message | Nothing in the list | Opens its menu | The way to everything that has no key |
-| U on a message | Unread from there on | Nothing | Matrix can mark a conversation as unread, but not from a message on |
+| U on a message | Unread from there on | The same, and leads back to the list | In a conversation that stays open, the next message would mark all of it as read. Not in a thread, which can't be marked |
 | P, A on a message | Pin, save | Nothing | achat has neither. M sets a reminder |
 | ⌘⇧T | Threads of all conversations | Those of the one that's open | There's no list for all of them ([decision 13](0013-threads.md)) |
 | ⌘⇧A | All unread messages | Nothing | There's no such view. ⌥⇧↑ and ⌥⇧↓ go through them |

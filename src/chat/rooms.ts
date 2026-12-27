@@ -3,6 +3,7 @@ import type {ChatApi, NotifyMode, RoomSummary} from './api'
 import type {ChatCore} from './core'
 import {placeWords} from './places'
 import {possibleTime} from './time'
+import {markUnreadFrom} from './unreadFrom'
 import {KIND_NAME} from './words'
 
 const NOTIFY: Record<NotificationModeView, NotifyMode> = {all: 'all', mentions: 'mentions', mute: 'none'}
@@ -49,9 +50,10 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   unsent: room.latest_event?.sending === true,
 })
 
-export const createMarks = ({engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({
-  unread: async roomId => {
-    await rpc.timeline.markUnread({room_id: roomId})
+export const createMarks = ({engine, engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({
+  unread: async (roomId, from) => {
+    if (from === undefined) await rpc.timeline.markUnread({room_id: roomId})
+    else await markUnreadFrom(engine, roomId, from)
   },
   favourite: async (roomId, on) => {
     // One room can't be both at the top and at the bottom.

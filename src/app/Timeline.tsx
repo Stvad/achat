@@ -63,6 +63,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   /** When the last message was sent that is known to be read. Null until that's known: then only
    *  reaching the bottom says something, because there may be unread ones above what's on screen. */
   const readTo = useRef<number | null>(null)
+  /** The first unread message that was reckoned with there. */
+  const begun = useRef<string | null>(null)
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
 
@@ -75,7 +77,10 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
     const firstUnread = unreadFrom === null ? undefined : all.find(({eventId}) => eventId === unreadFrom)
-    if (firstUnread) readTo.current ??= firstUnread.sentAt - 1
+    if (firstUnread && begun.current !== unreadFrom) { // also behind what was read, after somebody marked it as unread
+      begun.current = unreadFrom
+      readTo.current = firstUnread.sentAt - 1
+    }
     const before = readTo.current
     if (before === null) return
     const edge = scroller.current!.getBoundingClientRect().bottom
@@ -185,7 +190,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
 
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, drawBackTo)
-  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
+  const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
+  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})

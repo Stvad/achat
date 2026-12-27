@@ -426,7 +426,7 @@ export interface ChatApi {
   }
   /** src/chat/reading.ts */
   reading: {
-    /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
+    /** Loads back to the first message you haven't read, or from which the room was marked as unread, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
@@ -538,7 +538,8 @@ export interface ChatApi {
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {
-    unread(roomId: string): Promise<void>
+    /** It opens there again if `from` has the server's id of a message, on this person's other devices too. */
+    unread(roomId: string, from?: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
     /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */

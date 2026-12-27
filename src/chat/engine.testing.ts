@@ -22,6 +22,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
       encryption: {status: () => new Promise(() => {})}, // still finding out
+      room_state: {accountData: async () => null},
       ...rpc,
     },
     onEvent: vi.fn((listener: (event: CoreEvent) => void) => {

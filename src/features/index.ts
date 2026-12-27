@@ -34,6 +34,7 @@ import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unreadElsewhereFeature} from './unreadElsewhere'
+import {unreadFromFeature} from './unreadFrom'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -77,6 +78,7 @@ export const features: AppExtension[] = [
   threadsFeature,
   transcriptionFeature,
   unreadElsewhereFeature,
+  unreadFromFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,
