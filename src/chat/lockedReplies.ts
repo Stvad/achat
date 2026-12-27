@@ -50,7 +50,12 @@ export const createLockedReplies = (engine: Engine, roomId: string, shownIn: str
       if (!isLocked(item) || eventId === null) return repliesTo(item)
       if (!known.has(eventId)) await Promise.race([
         ask(eventId).catch(error => { if (isForNow(error)) throw error }),
-        new Promise((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t say in time which thread a message is in.')) }),
+        new Promise((_, reject) => {
+          setTimeout(() => {
+            asking.delete(eventId) // the engine sets no limit, so it may never end
+            reject(new Error('The server didn’t say in time which thread a message is in.'))
+          }, ANSWER_MS)
+        }),
       ])
       // Its key can have come meanwhile.
       return known.get(eventId) ?? repliesTo(items.find(({event_id}) => event_id === eventId) ?? item)

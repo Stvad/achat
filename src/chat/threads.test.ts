@@ -847,6 +847,18 @@ describe('a message that can’t be decrypted', () => {
     expect(eventSource).toHaveBeenCalledOnce()
   })
 
+  it('is asked about anew when a request hangs for good', async () => {
+    vi.useFakeTimers({shouldAdvanceTime: true})
+    onTestFinished(() => void vi.useRealTimers())
+    const {chat, markRead, eventSource} = await setUp({room: [root, aside, locked], source: inIt})
+    eventSource.mockReturnValueOnce(new Promise(() => {}))
+    const reading = expect(chat.reading.markRead(ROOM)).rejects.toThrow('in time')
+    await vi.advanceTimersByTimeAsync(3000)
+    await reading
+    await chat.reading.markRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$aside', fully_read: true}]])
+  })
+
   it('isn’t where reading begins in the room, but leads to its thread', async () => {
     const after = item('10', {event_id: '$after', timestamp: 6})
     const {chat} = await setUp({room: [root, aside, locked, after], source: inIt, receipts: {main: '$aside'}})
