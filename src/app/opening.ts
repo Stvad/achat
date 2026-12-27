@@ -53,6 +53,7 @@ const isAtLine = (scroller: Element) => {
  *
  * `sure` is false until that's settled, after giving up a lost place (`doubt`), and after such a mark: nothing counts as read
  * then until the person does something in the conversation (`vouch`).
+ * While `searching`, `unreadFrom` is still where it began before, and what was missed can be above that.
  * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
  * `jumping` skips the search, unless the message can't be found.
  */
@@ -149,7 +150,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
-    showing, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
+    showing, searching, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),
     clear: useCallback(() => setOpening(DONE), []),

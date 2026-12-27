@@ -309,6 +309,22 @@ it.each([[[], true], [[60], '$59']])('goes by it also before there’s an answer
   expect(told.at(-1)).toBe(upTo)
 })
 
+it('doesn’t go by it while it searches again, because what was missed can be above it', async () => {
+  const [missed, late] = [Promise.withResolvers<boolean>(), Promise.withResolvers<string>()]
+  vi.spyOn(chat.reading, 'missed').mockReturnValueOnce(missed.promise)
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$40').mockReturnValue(late.promise)
+  const all = lines(100, [30])
+  await open([...all.slice(0, 11), ...all.slice(40)])
+  await load(all)
+  await act(async () => missed.resolve(true))
+  await act(async () => void dispatchEvent(new Event('pointerdown'))) // or the view would go to where it's found
+  await press('↓')
+  expect(told).toEqual([])
+  await act(async () => late.resolve('$11'))
+  await pause()
+  expect([shown()[0], told.at(-1)]).toEqual(['@', '$29'])
+})
+
 it('asks again before it gives up on what a list that started over lacks', async () => {
   await open(lines(20))
   isOffline = true

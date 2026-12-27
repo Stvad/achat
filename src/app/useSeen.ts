@@ -47,8 +47,8 @@ export const GIVE_UP_MS = 10_000
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
  *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
- *  `unreadFrom` the first unread one that the conversation opened at. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+ *  `unreadFrom` the first unread one that the conversation opened at, which may not be right while it's `searching` again. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom, searching}: {ready: boolean; unreadFrom: string | null; searching: boolean}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -121,12 +121,12 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
     }
     // Where it opened is known already. Somebody can go to the end and leave before there's an answer.
-    if (!tracker.get().read && unreadFrom !== null) learn(readBefore(chat.messages(roomId), unreadFrom))
+    if (!tracker.get().read && unreadFrom !== null && !searching) learn(readBefore(chat.messages(roomId), unreadFrom))
     void ask()
     return () => {
       stale = true
       clearTimeout(timer)
     }
-  }, [chat, roomId, tracker, ready, unreadFrom, unread, newest, isLost, turn])
+  }, [chat, roomId, tracker, ready, unreadFrom, searching, unread, newest, isLost, turn])
   return {tracker, update, heldAt}
 }
