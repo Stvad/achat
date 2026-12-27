@@ -36,6 +36,17 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
+/** Someone can go elsewhere while an action goes on. Then it doesn't lead them away from there, and opens nothing over it. */
+export const whileHere = <Some extends Means['app']>(means: Some): Some => {
+  let at = location.hash
+  const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
+    if (location.hash !== at) return
+    act(given)
+    at = location.hash // it can have led there itself
+  }
+  return {...means, open: whileThere(means.open), show: whileThere(means.show)}
+}
+
 interface Around {
   target: Element | null
   route: Route
@@ -114,5 +125,5 @@ export const labelHere = (action: Action, here: Here): string | null => {
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = SUBJECTS[action.about](here)
   if (!subject) throw new Error(GONE)
-  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor({id: keyOf(action), here})})
+  await runAction(asAny(action), {...subject, ...whileHere({...here.means, show: sheets.openerFor({id: keyOf(action), here})})})
 }

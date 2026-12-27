@@ -21,7 +21,7 @@ export const MessageMenu = ({message, tops, onClose}: {
   onClose: () => void
 }) => {
   const chat = useChat()
-  const means = useMeans(message.roomId)
+  const meansNow = useMeans(message.roomId)
   const actions = useActions('message')
   const keysOf = useKeysOf()
   const shownKeysOf = (id: string) => {
@@ -30,6 +30,6 @@ export const MessageMenu = ({message, tops, onClose}: {
   }
   return (
     <ActionSheet label="Message options" onClose={onClose} top={close => <Contributions items={tops} props={{message, close}} />}
-      actions={menuOf(actions, {message, chat}, close => ({message, chat, ...afterClosing(means, close)})).map(action => ({...action, keys: shownKeysOf(action.id)}))} />
+      actions={menuOf(actions, {message, chat}, close => ({message, chat, ...afterClosing(meansNow(), close)})).map(action => ({...action, keys: shownKeysOf(action.id)}))} />
   )
 }

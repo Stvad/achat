@@ -19,14 +19,15 @@ const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'e
 const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; startsGroup: boolean; isNamed: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const at = {message, chat, ...useMeans(message.roomId)}
+  const at = {message, chat}
+  const meansNow = useMeans(message.roomId)
   const actions = useActions('message').filter(action => doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
-  const swipe = useSwipe(swiped ? () => void runAction(swiped, at) : null)
+  const swipe = useSwipe(swiped ? () => void runAction(swiped, {...at, ...meansNow()}) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className={isNamed ? 'sender' : 'sender unseen'}>{message.senderName}</span>}
