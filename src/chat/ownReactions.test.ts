@@ -200,13 +200,14 @@ it('fails like the engine does after a single click, and leaves nothing behind',
 })
 
 it('takes back one that came long after an old message without telling the engine, which would send it again', async () => {
-  const {own, react, takeBack} = start({isInUsual: false})
+  const {own, react, takeBack, shown} = start({isInUsual: false})
   takeBack.mockResolvedValueOnce(true)
   const old = {...message, reactions: [{key: '👍', count: 1, mine: true, by: ['@me:x']}]}
   await own.toggle(old, '👍')
   await vi.advanceTimersByTimeAsync(1000)
   expect([takeBack.mock.calls, react.mock.calls.length]).toEqual([[[old, '👍']], 0])
   void own.toggle(old, '👍')
+  expect(shown()).toBe(true)
   await vi.advanceTimersByTimeAsync(20_000)
   expect(react, 'and puts it there again').toHaveBeenCalledTimes(1)
 })
