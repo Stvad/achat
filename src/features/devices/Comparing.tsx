@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react'
 import {useChat, useStayOpen} from '@/app/context'
+import {useSettled} from '@/app/settled'
 import type {ChatApi, Comparison} from '@/chat/api'
 import './devices.css'
 
@@ -36,12 +37,14 @@ export const Comparing = ({now, waiting, done, again, close, answers, words = DE
   const {verification} = useChat()
   const {match, differ} = answers ?? verification
   useStayOpen(now.step !== 'done' && now.step !== 'ended')
+  // The next step can come at any moment, and would put “They match” under a finger that meant “Cancel”.
+  const settled = useSettled<HTMLDivElement>()
   switch (now.step) {
     case 'waiting':
-      return <div className="comparing">{waiting}{!now.asked && <button className="secondary" onClick={again}>Ask again</button>}<button className="secondary" onClick={close}>Cancel</button></div>
+      return <div className="comparing" {...settled}>{waiting}{!now.asked && <button className="secondary" onClick={again}>Ask again</button>}<button className="secondary" onClick={close}>Cancel</button></div>
     case 'compare':
       return (
-        <div className="comparing">
+        <div className="comparing" {...settled}>
           <h3>{words.question}</h3>
           <p>{words.look}</p>
           {now.emoji.length
@@ -52,12 +55,12 @@ export const Comparing = ({now, waiting, done, again, close, answers, words = DE
         </div>
       )
     case 'matched':
-      return <div className="comparing"><h3>Almost done</h3><p role="status">{words.almost}</p><button className="secondary" onClick={close}>Cancel</button></div>
+      return <div className="comparing" {...settled}><h3>Almost done</h3><p role="status">{words.almost}</p><button className="secondary" onClick={close}>Cancel</button></div>
     case 'done':
-      return <div className="comparing"><h3>Verified</h3><p role="status">{done}</p><button className="primary" onClick={close}>Done</button></div>
+      return <div className="comparing" {...settled}><h3>Verified</h3><p role="status">{done}</p><button className="primary" onClick={close}>Done</button></div>
     case 'ended':
       return (
-        <div className="comparing">
+        <div className="comparing" {...settled}>
           <h3>Not verified</h3>
           <p role="alert">{words.why[now.why]}</p>
           <button className="secondary" onClick={again}>Try again</button>

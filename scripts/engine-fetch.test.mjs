@@ -3,7 +3,7 @@ import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, expect, test} from 'vitest'
-import {cachedArchive, sha256} from './engine-bundle.mjs'
+import {cachedArchive, currentLock, sha256, withOlder} from './engine-bundle.mjs'
 
 let root
 const at = (...path) => join(root, ...path)
@@ -87,4 +87,21 @@ test.each(['engine/patches', 'engine/patches/matrix-rust-sdk'])('refuses a lock 
   mkdirSync(at(dir), {recursive: true})
   writeFileSync(at(dir, '0001-change.patch'), 'a change')
   expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('pnpm engine:build')})
+})
+
+// Here, not only when it's fetched: that does nothing where the engine is in place already.
+test('a new engine lists the live one with a day of its own, once, and the ones before with theirs', () => {
+  const now = Date.parse('2027-01-01T12:00Z')
+  const live = {hash: 'b', older: {a: '2026-12-31'}}
+  const next = withOlder({hash: 'c', sha256: 's'}, live, now)
+  expect(next).toEqual({hash: 'c', sha256: 's', older: {a: '2026-12-31', b: '2027-01-11'}})
+  expect(withOlder(next, live, now + 1e9), 'published again').toBe(next)
+  expect(withOlder(live, live, now)).toBe(live)
+})
+
+test('the locked engine is the one that this checkout describes, and it knows the ones before', () => {
+  const {hash, older} = currentLock()
+  expect(older, 'run `pnpm engine:publish`, which notes them, and commit engine/lock.json').toBeTypeOf('object')
+  expect(Object.keys(older)).not.toContain(hash)
+  for (const [name, until] of Object.entries(older)) expect([name, until]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), expect.stringMatching(/^\d{4}-\d\d-\d\d$/)])
 })

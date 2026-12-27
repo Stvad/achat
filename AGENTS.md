@@ -28,6 +28,7 @@ code:
 - `worker/` and `src/features/pushTestDevice.ts` import nothing from the rest of the app or from React.
 - new behaviour goes in as a feature through a facet unless it's part of the shell. If there's no extension point for it, adding one is part of the work.
 - somebody can change what you build without your help ([decision 18](docs/decisions/0018-everything-can-be-changed.md)): each contribution has an `id` that stays and does one thing. What it does is a function outside of the component, so that a shortcut or another button can do it too. What people clearly will want differently is a contribution or a setting, not a constant. A point asks for data where data is enough, and for a component only where it isn't. For a point you can't add yourself, open an issue with the label "extension point".
+- where the next thing to answer can take the place of the one just answered, a second tap must not answer it too: put `useSettled` (`src/app/settled.tsx`) on what holds the buttons. Notices, a room's banners and the lines above the text box have it already.
 - everything in `message.content` was written by the sender. Validate types before use, and never render it as HTML.
 - what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `scripts/browser/drafts.scenario.mjs` and decision 12.
 - `src/facets` is copied from Knowledge Medium. Don't edit it here (`docs/architecture.md`).

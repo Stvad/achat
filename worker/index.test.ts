@@ -48,6 +48,50 @@ describe('requests', () => {
     expect(await (await worker.fetch(new Request(`${APP}/anything`), env())).text()).toBe('the app')
   })
 
+  it('says of a file that isn’t there that it isn’t, and has nobody keep that', async () => {
+    // As Cloudflare does: also what isn't there gets the headers for its address (public/_headers).
+    const forGood = {'cache-control': 'public, max-age=31536000, immutable'}
+    const ask = (status: number) => worker.fetch(new Request(`${APP}/assets/index-1.js`), {...env(), ASSETS: {fetch: async () => new Response(status === 200 ? 'code' : null, {status, headers: forGood})}})
+    const [there, missing] = [await ask(200), await ask(404)]
+    expect([there.status, there.headers.get('cache-control')]).toEqual([200, forGood['cache-control']])
+    expect([missing.status, missing.headers.get('cache-control'), missing.headers.get('content-type')]).toEqual([404, 'no-store', 'text/plain; charset=utf-8'])
+  })
+
+  it.each<[string, Request, object?]>([
+    ['nothing there', new Request(`${APP}/none`), {ASSETS: {fetch: async () => new Response(null, {status: 404})}}],
+    ['a file without headers', new Request(`${APP}/file`)],
+    ['a redirect', new Request(`${APP}/index.html`), {ASSETS: {fetch: async () => Response.redirect(`${APP}/`, 307)}}],
+    ['files that can’t be read', new Request(`${APP}/file`), {ASSETS: {fetch: async () => { throw new Error('broken') }}}],
+    ['JSON', new Request(`${APP}/push/key`)],
+    ['no key for that', new Request(`${APP}/push/key`), {VAPID_PRIVATE_KEY: undefined}],
+    ['a call there isn’t', new Request(`${APP}/push/none`)],
+    ['another site', new Request(`${APP}/push/test/lost`, {method: 'POST', body: '{}', headers: {origin: 'https://evil.example'}})],
+    ['a bad body', new Request(`${APP}/push/test/lost`, {method: 'POST', body: 'x', headers: {origin: APP}})],
+    ['nothing to say', new Request(`${APP}/push/test/lost`, {method: 'POST', body: JSON.stringify({deviceId: DEVICE}), headers: {origin: APP}})],
+    ['a homeserver', new Request(`${APP}/_matrix/push/v1/notify`, {method: 'POST', body: '{"notification":{"devices":[]}}'})],
+    ['Claude’s part', new Request(`${APP}/claude/room`)],
+    ['merging while it isn’t set up', new Request(`${APP}/merge/7`)],
+  ])('has the same headers on every answer: %s', async (_, request, over = {}) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const {headers} = await worker.fetch(request, {...env(), ...over})
+    expect(Object.fromEntries(headers)).toMatchObject({
+      'permissions-policy': expect.stringContaining('publickey-credentials-get=(), publickey-credentials-create=()'),
+      'content-security-policy': expect.stringMatching(/default-src 'none'.*frame-ancestors 'none'.*sandbox/),
+      'cross-origin-opener-policy': 'same-origin', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
+    })
+  })
+
+  it('leaves files the headers they have', async () => {
+    const own = {'permissions-policy': 'geolocation=(self)', 'content-security-policy': "script-src 'self'", 'cache-control': 'immutable'}
+    const {headers} = await worker.fetch(new Request(`${APP}/assets/index-1.js`), {...env(), ASSETS: {fetch: async () => new Response('code', {headers: own})}})
+    expect(Object.fromEntries(headers)).toEqual({...own, 'content-type': 'text/plain;charset=UTF-8'})
+  })
+
+  it('tells somebody who shares something that achat has to be opened first, when no service worker takes it', async () => {
+    const shared = await worker.fetch(new Request(`${APP}/share`, {method: 'POST', body: new FormData()}), {...env(), ASSETS: {fetch: async () => new Response(null, {status: 404})}})
+    expect([shared.status, await shared.text()]).toEqual([404, 'Open achat once, and share it again.'])
+  })
+
   it('hands out the public key only', async () => {
     const text = await (await worker.fetch(new Request(`${APP}/push/key`), env())).text()
     expect(JSON.parse(text)).toEqual({publicKey: vapidPublicKey(vapid)})

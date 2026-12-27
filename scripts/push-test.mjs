@@ -135,10 +135,13 @@ const run = async () => {
     return service.pushes.slice(before)
   }
 
-  const [home, unknown] = await Promise.all([fetch(url), fetch(`${url}/no/such/page`, {headers: {'sec-fetch-mode': 'navigate'}})])
-  for (const response of [home, unknown]) {
-    assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'none'/)
-    assert.match(await response.text(), /<div id="root">/)
+  const home = await fetch(url)
+  assert.match(home.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+  assert.match(await home.text(), /<div id="root">/)
+  // What public/_headers says about files that never change must not have a browser keep that there is none.
+  for (const path of ['/assets/index-gone1234.js', '/assets/sable_wasm_bg-gone1234.wasm', '/sw/gone.js', '/gone.png', '/no/such/page', '/merge']) {
+    const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
+    assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
   const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
   assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
@@ -188,6 +191,40 @@ const run = async () => {
   const page = await context.newPage()
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  // As code in an extension could. Whether a window gets loose or refuses, it must never come to asking the person.
+  // An empty window and one of a `blob:` can ask (decision 15).
+  const asked = await page.evaluate(async paths => {
+    const ask = place => {
+      const answer = Promise.resolve(place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(8), rpId: location.hostname, timeout: 1000}}))
+        .then(() => 'asked', ({message}) => (/not enabled in this document/.test(message) ? 'forbidden' : `asked: ${message}`))
+      return Promise.race([answer, new Promise(resolve => setTimeout(resolve, 3000, 'asked'))])
+    }
+    const isLoose = place => { try { return place.closed || place.origin !== origin } catch { return true } }
+    const ready = async (place, path) => {
+      const limit = Date.now() + 5000
+      while (!isLoose(place) && !(place.location.pathname === path && place.document.readyState === 'complete') && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 20))
+      return isLoose(place) ? 'loose' : ask(place)
+    }
+    const code = 'export default 1'
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    await (await caches.open('achat-extensions-v1')).put(`/extension/any/${hash}.js`, new Response(code))
+    const frame = src => new Promise(resolve => {
+      const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
+      document.body.append(element)
+      setTimeout(resolve, 2000, element.contentWindow)
+    })
+    const blob = URL.createObjectURL(new Blob(['<p>'], {type: 'text/html'}))
+    const found = {}
+    for (const path of [...paths, `/extension/any/${hash}.js`, '/extension/none']) found[path] = await ready(open(path), path)
+    for (const [name, src] of [['an empty frame'], ['a blob in a frame', blob], ['a frame of an extension', `/extension/any/${hash}.js`], ['a frame of an answer', '/push/key']]) {
+      const place = await frame(src)
+      found[name] = isLoose(place) ? 'loose' : await ask(place)
+    }
+    return found
+  }, ['/none', '/assets/none.js', '/merge', '/push/none', '/push/key', '/claude/none', '/version.txt'])
+  for (const [place, came] of Object.entries(asked)) assert.match(came, /^(loose|forbidden)$/, place)
+  await Promise.all(context.pages().filter(open => open !== page).map(open => open.close()))
+  step('neither a window at any address of ours nor a frame can be made to ask for a passkey')
   const devtools = await context.newCDPSession(page)
   // Chromium silently drops a push for a service worker that is still activating.
   const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {

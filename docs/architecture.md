@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When` and `useLasting` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -287,7 +287,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, has a new recovery key on the screen, or is being asked about their backup.
-- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. The engine has two syncs, one for rooms and one for keys. When the network was gone, one that gets on is enough: the other is kept open by the server and couldn't prove it for five seconds. When the server refuses, each has to get on by itself.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do. It goes by one number (`src/engine/arrival.ts`): how long there was no answer about rooms that the engine could use, while the device was awake. It's said after 30 seconds when the server refuses, and after 65 when it's silent, because with no news a server holds the request for 30 itself, and a slow connection adds to that. How and how often something failed doesn't count, nor whether the server can be reached at all. Going from room to room ends the held request each time, so the server is asked not to hold the next one.
 
 The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 

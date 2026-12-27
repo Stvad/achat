@@ -1,4 +1,4 @@
-import type {EditAnswer} from './editWatch'
+import type {EditNews} from './editWatch'
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 import type {SyncState} from './syncBrake'
 
@@ -19,5 +19,6 @@ export type EngineReply =
   | {log: string}
   | {sync: SyncState}
   | {roomsAnswered: boolean}
-  | {editAnswered: EditAnswer}
+  | {editNews: EditNews}
+  | {loaded: number}
   | {crashed: string}
