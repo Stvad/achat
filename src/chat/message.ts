@@ -59,6 +59,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
     ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, transactionId: item.transaction_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
+    senderPicture: item.sender_avatar ?? null,
     mine: item.is_own,
     sentAt: possibleTime(item.timestamp),
     reactions: toReactions(item, me),

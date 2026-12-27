@@ -1,0 +1,11 @@
+// The Worker at the address of the page for merging (host.ts). What goes live by itself is only achat's own. This one
+// is put live by hand, from the main folder: pnpm exec wrangler deploy --config merge/wrangler.jsonc
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "achat-merge",
+  "main": "host.ts",
+  "compatibility_date": "2026-12-01",
+  "services": [{"binding": "ACHAT", "service": "achat"}],
+  "workers_dev": true,
+  "preview_urls": false
+}

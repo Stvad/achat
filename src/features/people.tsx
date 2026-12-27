@@ -2,7 +2,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react'
 import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {actionsFacet, panelsFacet, shortcutsFacet, type Subjects} from '@/app/extensionPoints'
+import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
@@ -225,7 +225,7 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
 }
 
 export const peopleFeature = [
-  shortcutsFacet.of({id: 'about', label: 'About the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'about', undefined, threadId))}),
+  actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
   actionsFacet.of({

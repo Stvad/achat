@@ -27,9 +27,9 @@ export type State = 'passed' | 'failed' | 'conflict' | null
 /** Stands for all that somebody approves. */
 export const keyOf = ({sha, changes, words}: Approved) => [sha, changes, words].join('-')
 
-/** How we note what a message that asks for approval says. The messages of the version that asked for a ✅ are noted
- *  without the word in the middle, so each is said anew at the next look. */
-export const askedOf = (now: Approved, outcome: 'running' | 'approved' | 'passed') => `${keyOf(now)}-passkey-${outcome}`
+/** How we note what a message that asks for approval says. Those of versions that asked for a ✅, or for the fingerprint
+ *  at another address, are noted without the word in the middle, so each is said anew at the next look. */
+export const askedOf = (now: Approved, outcome: 'running' | 'approved' | 'passed') => `${keyOf(now)}-page-${outcome}`
 
 /** The owner's approval of exactly this, as long as the message that asked for it counts. That is compared, because
  *  an older version, if we go back to it for a while, ends messages and leaves this. */

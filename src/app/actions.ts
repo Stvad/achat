@@ -1,7 +1,9 @@
 import type {SheetAction} from './ActionSheet'
-import {useFacet, useRoomFacet} from './context'
-import {actionsFacet, judge, type About, type Action, type ActionOn, type Place, type Subjects} from './extensionPoints'
+import {useComposers, useFacet, useRoomFacet, useSheets} from './context'
+import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
+import {conversationAt, textBoxIn} from './shortcuts/focus'
+import {whileHere, writeIn} from './shortcuts/place'
 
 export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
@@ -15,6 +17,8 @@ export const useActionsIn = <Of extends About>(roomId: string, about: Of): reado
 export const doesApply = <Of extends About>(action: ActionOn<Of>, at: Subjects[Of]): boolean => judge(() => action.applies?.(at) ?? true)
 export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of]): string => (typeof label === 'function' ? label(at) : label)
 
+export const isInMenu = <Of extends About>({notIn}: ActionOn<Of>): boolean => !notIn?.includes('menu')
+
 /** The one way to run an action, from a menu, a swipe, keys or a button. Rejects with the reason if it doesn't work. What it
  *  was offered for can have changed meanwhile. */
 export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Place<Of>): Promise<void> => {
@@ -22,8 +26,23 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
   await action.run(at)
 }
 
+/** What an action on a message can use that isn't reached with keys. Call what it gives when the action starts: what that does later
+ *  is for where the person was then. After a tap, nothing takes the focus that nobody is about to write in, or a phone would show its keyboard. */
+export const useMeans = (roomId: string): (() => Means['message']) => {
+  const [composers, sheets] = [useComposers(), useSheets()]
+  return () => {
+    const box = textBoxIn(conversationAt(null))
+    return whileHere({
+      open: href => { location.hash = href },
+      show: sheets.openerFor(null),
+      compose: mode => composers.start(roomId, mode),
+      write: words => writeIn(box, words, composers, roomId),
+    })
+  }
+}
+
 /** For an `ActionSheet`: those that apply, in their order. `placeOf` gives what they can use, which can include closing it. */
 export const menuOf = <Of extends About>(actions: readonly ActionOn<Of>[], at: Subjects[Of], placeOf: (close: () => void) => Place<Of>): readonly SheetAction[] =>
-  inOrder(actions).filter(action => doesApply(action, at)).map(action => ({
+  inOrder(actions).filter(action => isInMenu(action) && doesApply(action, at)).map(action => ({
     id: action.id, label: labelOf(action, at), destructive: action.destructive, run: close => runAction(action, placeOf(close)),
   }))

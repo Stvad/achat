@@ -15,7 +15,7 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
- *  with others, a page of theirs could ask for the passkey that merges, or take hold of the window that may
+ *  with others, a page of theirs could ask for the owner's fingerprint, and achat allows no passkeys
  *  (docs/decisions/0015-merging-with-a-passkey.md). So all but one are ours. What that one allows, extensions can do anyway. */
 const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
@@ -296,8 +296,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url)
   if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
-  // Not part of the app: the owner merges there with a passkey (merge/). Only the server may say what it is.
-  if (url.pathname.startsWith('/merge/')) return
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
@@ -378,9 +376,7 @@ const handleReminder = async ({id}) => {
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-/** Those that show the app. The page for merging is at the same address, but it shows no messages and opens no conversation. */
-const openWindows = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => []))
-  .filter(({url}) => !new URL(url).pathname.startsWith('/merge/'))
+const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
 
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {

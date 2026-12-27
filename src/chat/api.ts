@@ -143,6 +143,8 @@ export interface Message {
   roomId: string
   senderId: string
   senderName: string
+  /** Like `Person.picture`. */
+  senderPicture: string | null
   mine: boolean
   sentAt: number
   /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`,
