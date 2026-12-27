@@ -81,6 +81,30 @@ it('keeps a photo that its sender hid hidden: it’s neither named nor shown, an
   expect(chat.attachments.send).toHaveBeenCalledWith('b', expect.objectContaining({spoiler: true}))
 })
 
+it('doesn’t name a hidden photo either when something is wrong with it', async () => {
+  const [refusal, look] = [vi.fn(async ({name}: File) => `${name} is too large.`), async () => 'unclear' as const]
+  Object.assign(chat.attachments, {refusal, location: {look, isKept: async () => false}})
+  chat.drafts.files.keep = async () => false
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  const said = async () => {
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    await act(async () => stagingOf(chat).send('b'))
+    expect(page.innerHTML).not.toContain('they-marry')
+    return page.textContent
+  }
+  expect(await said()).toMatch(/Hidden photo is too large.*Nothing was sent. First take out Hidden photo/)
+  refusal.mockResolvedValue(null as never)
+  stagingOf(chat).clear('b')
+  location.hash = FROM
+  media = Promise.withResolvers()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Forward roomId="a" argument="$1" /></AppProvider>))
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  expect(await said()).toMatch(/Hidden photo is not kept on this device.*First decide about Hidden photo.*Hidden photo may say where it was taken/)
+})
+
 it('puts a text in the text box of the conversation picked, as a quote, and sends nothing', async () => {
   await change([text])
   await pickB()

@@ -10,6 +10,8 @@ export const hide = (file: File): File => {
   return file
 }
 export const isHidden = (file: File): boolean => hidden.has(file)
+/** What to call it on the screen: its name can give away what's in it. */
+export const shownName = (file: File): string => !isHidden(file) ? file.name : file.type.startsWith('video/') ? 'Hidden video' : 'Hidden photo'
 
 /** Answers as `files.keep` does. */
 export const keepFile = async (files: Drafts['files'], part: string, place: string, id: number, file: File): Promise<boolean> => {
