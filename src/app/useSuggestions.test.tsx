@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
@@ -15,7 +15,7 @@ const Tap = () => {
 }
 let page: HTMLElement
 let answer: () => Promise<readonly ComposerSuggestion[]>
-let findPeople: () => Promise<readonly ComposerSuggestion[]>
+let find: typeof answer
 const PARTY: ComposerSuggestion = {id: 'party', label: 'Party', text: 'PARTY'}
 const box = () => page.querySelector('textarea')!
 const options = () => [...page.querySelectorAll('[role=option]')].map(({textContent}) => textContent!.trim())
@@ -23,10 +23,10 @@ const options = () => [...page.querySelectorAll('[role=option]')].map(({textCont
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   answer = async () => [{...PARTY, atOnce: true}]
-  findPeople = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
   const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
   const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
-  const people = composerSuggestersFacet.of({id: 'people', trigger: /@(\w*)$/, suggest: () => findPeople()})
+  find = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
+  const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: () => find()})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([party, people])}><Tap /><Composer roomId="a" /></AppProvider>))
@@ -52,6 +52,7 @@ const change = async (...written: Parameters<typeof input>) => {
   await input(...written)
   await act(later)
 }
+const tap = (name: string) => act(async () => [...page.querySelectorAll<HTMLElement>('[role=option]')].find(option => option.textContent!.trim() === name)!.click())
 /** Whether something was done with it, so that the browser and the shortcuts leave it alone. */
 const press = async (key: string, held: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...held})
@@ -117,6 +118,14 @@ it('takes two that wait at the same time, for somebody who’s further on by the
   for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
   expect(box().value).toBe('a PARTY and PARTY b')
   expect(box().selectionStart).toBe('a PARTY and PARTY b'.length)
+})
+
+it('leaves one alone, and the cursor, for somebody who went back in the text meanwhile', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('some words :party:')
+  box().setSelectionRange(4, 4)
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect([box().value, box().selectionStart]).toEqual(['some words :party:', 4])
 })
 
 it('takes one only once that was found twice', async () => {
@@ -238,34 +247,24 @@ it('leaves Shift and Enter to a new line also while it looks for others', async 
   expect(await press('Enter')).toBe(true)
 })
 
-describe('while the list is still for the letters before', () => {
-  const tap = (name: string) => act(async () => [...page.querySelectorAll<HTMLElement>('[role=option]')].find(({textContent}) => textContent!.trim() === name)!.click())
-  /** The list is for “@”, and what's written now is still being looked up. */
-  const writeOn = async (before: string) => {
-    await change('hey @', '!')
-    findPeople = () => new Promise(() => {})
-    await change(before, '!')
-    expect(options()).toEqual(['Ann', 'Bob', 'Cat'])
-  }
+it.each([
+  ['more letters', 'hey @b', 'hey @bo'], ['fewer', 'hey @bo', 'hey @b'], ['one that doesn’t fit', 'hey @b', 'hey @bx'],
+])('puts in the one that was tapped also while it looks for others, after %s', async (_, before, now) => {
+  await change(before, ' z')
+  find = () => new Promise(() => {})
+  await input(now, ' z')
+  await tap('Bob')
+  expect(box().value).toBe('hey @Bob  z')
+  expect(box().selectionStart).toBe('hey @Bob '.length)
+  expect(options()).toEqual([])
+})
 
-  it('takes the one that’s tapped all the same, in the place of all that’s written by now', async () => {
-    await writeOn('hey @bo')
-    await tap('Bob')
-    expect(box().value).toBe('hey @Bob !')
-    expect(box().selectionStart).toBe('hey @Bob '.length)
-  })
-
-  it('takes none by a key, because another can be the first of the next list', async () => {
-    await writeOn('hey @bo')
-    expect(await press('Enter')).toBe(true)
-    expect(box().value).toBe('hey @bo!')
-  })
-
-  it('takes none once it’s about another word', async () => {
-    await writeOn('hey @ and @')
-    await tap('Bob')
-    expect(box().value).toBe('hey @ and @!')
-  })
+it('puts in nothing that was tapped once somebody has begun another name', async () => {
+  await change('hey @b')
+  find = () => new Promise(() => {})
+  await input('hey @b @x')
+  await tap('Bob')
+  expect(box().value).toBe('hey @b @x')
 })
 
 it('keeps the marked one in sight', async () => {

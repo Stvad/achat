@@ -18,18 +18,18 @@ const write = (box: HTMLTextAreaElement, words: string, data = words) => {
   box.setSelectionRange(from + words.length, from + words.length)
   box.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data}))
 }
-const newChat = () => ({subscribe: () => () => {}, version: () => 0, threads: {here: null}}) as unknown as ChatApi
-const NAMES = {':a:': 'A', ':bb:': 'a longer one', ':ccc:': '\u{1F525}'}
-const names = composerSuggestersFacet.of({id: 'names', trigger: /(?<=^| ):[abc]+:$/, suggest: async ([name]) => {
-  const text = NAMES[name as keyof typeof NAMES]
-  return text ? [{id: name, label: name, text, atOnce: true}] : []
-}})
-const runtime = resolveFacetRuntimeSync([names])
-/** How many of the waiting timers get their turn after each letter. */
-const turns = fc.array(fc.oneof({weight: 5, arbitrary: fc.constant(0)}, fc.nat(3)), {minLength: 1, maxLength: 60})
-const words = fc.array(fc.constantFrom(...Object.keys(NAMES), 'so', 'x', ':d:'), {minLength: 1, maxLength: 7})
+const NAMES: Partial<Record<string, string>> = {':a:': 'A', ':bb:': 'a longer one', ':ccc:': '\u{1F525}'}
+/** The same place in the text, whether a name before it has been taken or not. */
+const replaced = (text: string) => text.replace(/(?<=^| ):[abc]+:(?= |$)/g, name => NAMES[name] ?? name)
+const token = fc.record({
+  word: fc.constantFrom(...Object.keys(NAMES), 'so', 'x', ':d:'),
+  /** The answer to it takes longer than the next letter. */
+  isLate: fc.integer({min: 0, max: 5}).map(n => n === 0),
+})
+/** What happens after a letter: how many of the timers that wait get their turn, and whether somebody goes elsewhere with the cursor before that. */
+const pause = fc.record({turns: fc.oneof({weight: 5, arbitrary: fc.constant(0)}, fc.nat(3)), goesTo: fc.option(fc.nat(100), {freq: 12})})
 
-fuzz('takes every name once, in its place, however far somebody is by then', 60, fc.asyncProperty(words, turns, async (words, turns) => {
+fuzz('takes every name that was written whole, once and in its place, unless somebody went elsewhere, and leaves the cursor and all else alone', 80, fc.asyncProperty(fc.array(token, {minLength: 1, maxLength: 7}), fc.array(pause, {minLength: 1, maxLength: 60}), async (tokens, pauses) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({toFake: ['setTimeout']})
   // React doesn't always say that the cursor moved.
@@ -37,21 +37,57 @@ fuzz('takes every name once, in its place, however far somebody is by then', 60,
   addEventListener('selectionchange', keepQuiet, true)
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
+  let isLate = false
+  let late: (() => void)[] = []
+  const names = composerSuggestersFacet.of({id: 'names', trigger: /(?<=^| ):[abc]+:$/, suggest: async ([name]) => {
+    if (isLate) await new Promise<void>(resolve => { late.push(resolve) })
+    const text = NAMES[name]
+    return text ? [{id: name, label: name, text, atOnce: true}] : []
+  }})
+  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
   try {
-    await act(async () => root.render(<AppProvider chat={newChat()} runtime={runtime}><Composer roomId="a" /></AppProvider>))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([names])}><Composer roomId="a" /></AppProvider>))
     const box = page.querySelector('textarea')!
     document.execCommand = (_, __, text = '') => {
       write(box, text)
       return true
     }
     box.focus()
-    for (const [i, letter] of [...words.join(' ')].entries()) {
-      await act(async () => write(box, letter))
-      for (let turn = 0; turn < turns[i % turns.length]; turn++) await act(async () => void vi.advanceTimersToNextTimer())
+    const turn = () => act(async () => void vi.advanceTimersToNextTimer())
+    let hasLeft = false
+    let nth = 0
+    for (const [i, each] of tokens.entries()) {
+      for (const letter of `${i ? ' ' : ''}${each.word}`) {
+        await act(async () => {
+          write(box, letter)
+          late.splice(0).forEach(answer => answer())
+          isLate = each.isLate
+        })
+        const {turns, goesTo} = pauses[nth++ % pauses.length]
+        const at = goesTo !== null && goesTo < box.value.length ? goesTo : null
+        if (at !== null) {
+          hasLeft = true
+          box.setSelectionRange(at, at)
+        }
+        const left = box.value.slice(0, box.selectionStart)
+        for (let n = 0; n < turns; n++) {
+          await turn()
+          if (at !== null) expect(replaced(box.value.slice(0, box.selectionStart)), 'the cursor stays where they went').toBe(replaced(left))
+        }
+        if (at !== null) box.setSelectionRange(box.value.length, box.value.length)
+      }
     }
+    isLate = false
+    await act(async () => late.splice(0).forEach(answer => answer()))
     // One by one, because the page looks again after each.
-    for (let i = 0; i < 40; i++) await act(async () => void vi.advanceTimersToNextTimer())
-    expect(box.value).toBe(words.map(word => NAMES[word as keyof typeof NAMES] ?? word).join(' '))
+    for (let i = 0; i < 40; i++) await turn()
+    const all = tokens.map(({word}) => word)
+    const ways = tokens.map(({word, isLate}) => (NAMES[word] === undefined ? [word] : isLate || hasLeft ? [word, NAMES[word]] : [NAMES[word]]))
+    const isRight = (rest: string, from = 0): boolean => (from === ways.length ? rest === '' : ways[from].some(way => {
+      const next = `${from ? ' ' : ''}${way}`
+      return rest.startsWith(next) && isRight(rest.slice(next.length), from + 1)
+    }))
+    expect(isRight(box.value), `“${box.value}” of “${all.join(' ')}”`).toBe(true)
     expect(box.selectionStart).toBe(box.value.length)
   } finally {
     await act(async () => root.unmount())

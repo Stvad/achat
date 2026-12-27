@@ -2,6 +2,7 @@ import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchOrder}
 import type {ChatApi, SearchPage, SearchReach} from './api'
 import type {ChatCore} from './core'
 import {tellApart} from './lookalike'
+import {personIn} from './rooms'
 import {possibleTime} from './time'
 
 const PAGE = 30
@@ -16,7 +17,7 @@ const EVERYWHERE: SearchFilter = {
 const wordsOf = (text: string): string[] =>
   [...new Intl.Segmenter(undefined, {granularity: 'word'}).segment(text)].flatMap(({segment, isWordLike}) => (isWordLike ? segment : []))
 
-export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
+export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
   const {rpc} = engine
   let index: ReturnType<ChatApi['search']['index']> = null
   let asked = false
@@ -40,13 +41,18 @@ export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): Cha
         const {hits} = await rpc.search.messages({
           query: last, words: [last], filter: {...EVERYWHERE, rooms: roomId ? [roomId] : [], phrases: earlier}, order, limit: PAGE, offset,
         })
-        const roomNames = new Map(rooms().map(room => [room.room_id, room.display_name]))
+        const roomsById = new Map(rooms().map(room => [room.room_id, room]))
         const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(id)] as const)))
         return {
-          found: hits.map(hit => ({
-            id: hit.event_id, roomId: hit.room_id, roomName: roomNames.get(hit.room_id) ?? '', senderName: senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender,
-            body: hit.body, sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
-          })),
+          found: hits.map(hit => {
+            const room = roomsById.get(hit.room_id)
+            const senderName = senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender
+            return {
+              id: hit.event_id, roomId: hit.room_id, roomName: room?.display_name ?? '',
+              from: hit.sender === userId ? 'You' : room && hit.sender === personIn(room) && senderName === room.display_name ? null : senderName,
+              body: hit.body, sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
+            }
+          }),
           more: hits.length === PAGE ? () => read(order, offset + PAGE) : null,
         }
       }

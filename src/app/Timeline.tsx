@@ -1,15 +1,19 @@
-import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject} from 'react'
+import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import {useDrawnPart} from './drawnPart'
+import type {TimelineWays} from './extensionPoints'
 import type {Jump} from './jumps'
 import {rowOf, useKeepPlace, type Scroller} from './keepPlace'
 import {MessageList} from './MessageList'
 import {roomHref} from './route'
 import {LANDING_MS, useOpening} from './opening'
-import {SECOND_TAP_MS} from './settled'
 import {Undrawn} from './Undrawn'
 import {rowsAt, useSteadyScroll} from './steadyScroll'
+import {GO_TO_NEWEST} from './shortcuts/focus'
+import {TimelineButtons} from './TimelineButtons'
+import {readable, readingFrom} from './seen'
+import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
 const RETRY_MS = 5000
@@ -57,15 +61,20 @@ export const useOlderPages = (scroller: RefObject<Element | null>, marker: RefOb
 type Steady = ReturnType<typeof useSteadyScroll>
 
 const READ_PAUSE_MS = 500
+const isSent = ({status}: Message) => status === 'sent'
 
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
- *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+ *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. And not past a mention
+ *  of them that they jumped over (`seen`), or no device would tell of it any more. */
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
    *  reaching the bottom says something, because there may be unread ones above what's on screen. */
   const readTo = useRef<number | null>(null)
+  /** The first unread message that was reckoned with there. */
+  const begun = useRef<string | null>(null)
+  useLayoutEffect(() => { if (isMarked) begun.current = null }, [isMarked]) // it can be the same one again
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
 
@@ -73,22 +82,30 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   const read = useCallback(() => {
     if (!ready || isLost() || document.visibilityState !== 'visible') return
     const all = latest.current
-    if (atBottom.current) {
-      readTo.current = all.at(-1)?.sentAt ?? null
+    const most = readable(all, seen.get())
+    if (atBottom.current && most === all.length) {
+      readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
     const firstUnread = unreadFrom === null ? undefined : all.find(({eventId}) => eventId === unreadFrom)
-    if (firstUnread) readTo.current ??= firstUnread.sentAt - 1
+    if (firstUnread && begun.current !== unreadFrom) { // also behind what was read, after somebody marked it as unread
+      begun.current = unreadFrom
+      readTo.current = firstUnread.sentAt - 1
+    }
+    readTo.current ??= readingFrom(seen.get())
     const before = readTo.current
     if (before === null) return
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status}) => status === 'sent')
+    const message = all.slice(0, Math.min(most, all.findIndex(({id}) => id === shown) + 1)).findLast(isSent)
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
-    chat.reading.markRead(roomId, message).catch(() => { readTo.current = before })
-  }, [chat, roomId, scroller, atBottom, isLost, ready, unreadFrom])
+    chat.reading.markRead(roomId, message).catch(() => {
+      readTo.current = before
+      setFailures(n => n + 1)
+    })
+  }, [chat, roomId, scroller, atBottom, isLost, ready, unreadFrom, seen])
 
   const lastId = messages.at(-1)?.id
   // The count can come after the message, and be what shows that something is still unread.
@@ -102,7 +119,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     read()
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
-  }, [read, lastId, unread])
+  }, [read, lastId, unread, heldAt]) // a mention that held it can have been deleted
   // At once, because someone may leave as soon as they've reached the end.
   useEffect(() => { if (!away) read() }, [read, away])
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -113,6 +130,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     clearTimeout(timer.current)
     timer.current = setTimeout(() => now.current(), READ_PAUSE_MS)
   }, [])
+  // Also when it turns out what was read elsewhere, without anybody scrolling.
+  useEffect(() => seen.subscribe(readSoon), [seen, readSoon])
   return readSoon
 }
 
@@ -191,32 +210,43 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, leaveFor, drawBackTo)
-  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
+  const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
+  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
+  const ready = settled && sure && !jump && !failed && !covered
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom})
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   const onScroll = () => {
     steady.onScroll()
     forgetReached()
+    lookAgain()
     readSoon()
   }
-  const wentBack = useRef(-Infinity)
-  /** `useSettled` would also drop a tap right after somebody scrolled up, when the button has just come. */
-  const isSecondTap = ({timeStamp}: MouseEvent) => timeStamp - wentBack.current < SECOND_TAP_MS
-  const showPlaceBefore = (tap: MouseEvent) => {
-    if (isSecondTap(tap)) return
-    wentBack.current = tap.timeStamp
-    vouch()
-    goBack()
-  }
-  const showNewest = (tap: MouseEvent) => {
-    if (isSecondTap(tap)) return
+  // Each says that the person has done something here.
+  const goToNewest = useCallback(() => {
     vouch()
     goToBottom()
+  }, [vouch, goToBottom])
+  const ways: TimelineWays = {
+    goToNewest,
+    goBack: () => {
+      vouch()
+      goBack()
+    },
+    goTo: ({eventId}) => {
+      vouch()
+      if (eventId !== null && messages.some(known => known.eventId === eventId)) goToFound(eventId)
+    },
   }
+  useEffect(() => {
+    const el = scroller.current!
+    el.addEventListener(GO_TO_NEWEST, goToNewest)
+    return () => el.removeEventListener(GO_TO_NEWEST, goToNewest)
+  }, [goToNewest])
 
   const last = messages.at(-1)
   const justSent = last?.mine && last.status === 'sending' ? last.id : null
@@ -229,7 +259,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   return (
     <div className="timeline-frame">
-      <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
+      <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
         <ol>
           <li ref={top} className="edge">
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
@@ -238,9 +268,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
         </ol>
       </div>
-      {settled && away && canGoBack && <button className="way-back" aria-label="Back to where you were" onClick={showPlaceBefore}>↓ Back</button>}
-      {/* There also while it's hidden, because `mark-read` presses it. */}
-      {settled && away && <button className="to-newest" hidden={canGoBack} aria-label="Go to the newest message" onClick={showNewest}>↓</button>}
+      {settled && <TimelineButtons roomId={roomId} messages={messages} seen={seen} away={away} canGoBack={canGoBack} ways={ways} />}
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
     </div>
   )

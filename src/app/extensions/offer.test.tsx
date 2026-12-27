@@ -197,6 +197,17 @@ it('opens to a person’s own what’s open to a room’s, and more, but not wha
   expect(() => bringing(({unlockWaysFacet}) => unlockWaysFacet.of({id: 'x', label: '', href: '', applies: () => true}))).toThrow('No extension can use')
 })
 
+it('lets only a person’s own change what they send', () => {
+  const guard = createGuard({onlyIn: ROOM, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const one = {id: 'one', words: (typed: string) => typed}
+  const adding: Extension = ({beforeSendingFacet: changes}) => changes.of(one)
+  const changing: Extension = ({beforeSendingFacet: changes, change}) => change(changes, 'one', () => one)
+  for (const extension of [adding, changing]) {
+    expect(() => bring(extension, 'room', guard, () => {})).toThrow('Only your own extensions')
+    expect(() => bring(extension, 'person', guard, () => {})).not.toThrow()
+  }
+})
+
 it('tells a person when what they limited to a conversation works only everywhere', () => {
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const tell = vi.fn()

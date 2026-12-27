@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
 import {useChat, useComposers, useDraft, useFacet} from './context'
-import {composerSuggestersFacet, type ComposerSuggester, type ComposerSuggestion} from './extensionPoints'
+import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
 import {replace} from './shortcuts/place'
 
 interface Place {
@@ -10,7 +10,8 @@ interface Place {
   from: number
 }
 interface Offer extends Place {
-  trigger: ComposerSuggester['trigger']
+  /** What found the word that these are for. */
+  trigger: Pick<RegExp, 'exec'>
   suggestions: readonly ComposerSuggestion[]
 }
 
@@ -82,23 +83,25 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       waiting.current.add(place)
       setTimeout(() => {
         waiting.current.delete(place)
-        if (document.activeElement === box.current) take(place, whole)
+        const isAfterIt = document.activeElement === box.current && box.current!.selectionStart >= place.before.length
+        if (isAfterIt) take(place, whole)
       })
     })
     return () => { stale = true }
   }, [chat, roomId, suggesters, before, box, take])
 
-  // The ones for what was there before would replace the wrong text.
+  // The keys wait for the ones that fit what's there now: which one is marked changes with them.
   const current = offer?.before === before ? offer : null
-  /** Whether the list is still about the word before the cursor. While somebody writes on, it can be for fewer letters of that. */
-  const isAboutThis = offer?.trigger.exec(before)?.index === offer?.from
-  const pick = ({from}: Offer, suggestion: ComposerSuggestion) => { if (isAboutThis) take({before, from}, suggestion) }
+  /** Also while it looks for others: whoever taps one means that one, and it takes the place of the word as it is now. */
+  const pick = (suggestion: ComposerSuggestion) => {
+    if (offer && offer.trigger.exec(before)?.index === offer.from) take({...offer, before}, suggestion)
+  }
   return {
     list: offer && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">
         {offer.suggestions.map((suggestion, i) => (
           // Pressing must not take the focus from the text box, or a phone's keyboard closes.
-          <li key={suggestion.id} ref={i === marked ? showWhole : undefined} role="option" aria-selected={i === marked} onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => pick(offer, suggestion)}>
+          <li key={suggestion.id} ref={i === marked ? showWhole : undefined} role="option" aria-selected={i === marked} onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => pick(suggestion)}>
             {suggestion.label} {suggestion.detail && <small className="quiet">{suggestion.detail}</small>}
           </li>
         ))}
@@ -120,7 +123,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       const count = current.suggestions.length
       if (event.key === 'ArrowDown') setMarked((marked + 1) % count)
       else if (event.key === 'ArrowUp') setMarked((marked + count - 1) % count)
-      else if (event.key === 'Enter' || event.key === 'Tab') pick(current, current.suggestions[marked])
+      else if (event.key === 'Enter' || event.key === 'Tab') pick(current.suggestions[marked])
       else if (event.key === 'Escape') setOffer(null)
       else return false
       event.preventDefault()
