@@ -169,10 +169,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
-    const items = engineItems.map(edits.shownIn(place))
+    const items = engineItems.map(edits.shown)
     const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
-    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shownIn(roomId)), ...items].map(item => [item.event_id, item]))
+    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)

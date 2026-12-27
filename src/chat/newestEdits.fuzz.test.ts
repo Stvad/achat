@@ -2,91 +2,111 @@ import fc from 'fast-check'
 import {expect, it, onTestFinished, vi} from 'vitest'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {createAnswers, fuzz} from '@/fuzz.testing'
-import type {ChatApi} from './api'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
 
-// One message, edited here again and again, and now and then on another device, while its edits wait to be sent. The engine
-// shows the first one that waits, and any other only once it's sent.
+// One message, edited here again and again, and on another device too, while its edits wait to be sent. The room shows it and so
+// does its thread, but nobody has to look. The engine shows the first edit that waits here, or else what the server has.
 
 const ROOM = '!r:x'
 const step = fc.record({
-  act: fc.constantFrom('edit' as const, 'edit' as const, 'edit' as const, 'send' as const, 'send' as const, 'elsewhere' as const, 'handOver' as const, 'handOver' as const),
-  /** Whether the engine takes an edit. */
+  act: fc.constantFrom('edit' as const, 'edit' as const, 'edit' as const, 'handOver' as const, 'handOver' as const, 'send' as const, 'send' as const, 'elsewhere' as const, 'openThread' as const, 'later' as const),
+  /** Whether the engine, or the server, takes it. */
   ok: fc.integer({min: 0, max: 4}).map(n => n > 0),
   /** People go back to what a message said before. */
   text: fc.constantFrom('0', '1', '2', null),
+  /** Whether anybody looks after that. */
+  looks: fc.boolean(),
 })
 
-fuzz('shows what was typed last, until the engine says that or something newer', 300, fc.asyncProperty(
+fuzz('shows what was typed last here as long as that waits, and else what the server has', 300, fc.asyncProperty(
   fc.array(step, {maxLength: 25}), fc.boolean(), async (steps, isCaption) => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const {later, answer, answerAll, isOpen} = createAnswers()
-    const settle = () => new Promise<void>(resolve => { setImmediate(resolve) })
-    const contentOf = (text: string) => (isCaption ? {kind: 'image', filename: 'a.jpg', caption: text, html: null, edited: true} : {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null})
-    const shownAs = (text: string): TimelineItemView => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: contentOf(text)})
-    let engineSays = '0'
-    const waiting: string[] = []
-    const say = (text: string) => {
-      engineSays = text
-      emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: shownAs(text)}]})
+    const settle = async () => {
+      await new Promise<void>(resolve => { setImmediate(resolve) })
+      await vi.advanceTimersByTimeAsync(0)
     }
-    const {engine, emit} = fakeEngine({
+    const contentOf = (text: string) => (isCaption ? {kind: 'image', filename: 'a.jpg', caption: text, html: null, edited: true} : {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null})
+    let onServer = '0'
+    const queue: string[] = []
+    const engineSays = () => queue[0] ?? onServer
+    const own = (): TimelineItemView => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: contentOf(engineSays())})
+    const lists = new Set<number>()
+    const say = () => lists.forEach(subscription => emit({type: 'timeline_diff', subscription, diffs: [{op: 'set', index: 0, value: own()}]}))
+    const {engine, emit, answerEdit} = fakeEngine({
       account: {setReadReceipts: async () => null}, members: {list: async () => []},
       messages: {edit: ({body}: {body: string}) => later(() => {
-        waiting.push(body)
-        if (waiting.length === 1) say(body)
+        queue.push(body)
+        say()
         return null
       })},
       timeline: {
-        subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [shownAs('0')]}), unsubscribe: async () => null,
-        listThreads: async () => ({roots: [], next_batch: null}),
+        subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
+        subscribe: async ({focus}: {focus?: object}) => {
+          lists.add(focus ? 2 : 1)
+          return {subscription: focus ? 2 : 1, items: [own()]}
+        },
       },
     })
-    const chat: ChatApi & {dispose(): void} = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    const thread = chat.threads.in(ROOM, '$x')
     chat.messages(ROOM)
     await settle()
-    const text = () => {
-      const [{body, caption, content}] = chat.messages(ROOM)
+    const [message] = chat.messages(ROOM)
+    const textIn = (list: typeof chat | typeof thread) => {
+      const [{body, caption, content}] = list.messages(ROOM)
       expect(content[isCaption ? 'caption' : 'body'], 'both say the same').toBe(isCaption ? caption : body)
       return isCaption ? caption : body
     }
-    /** What was typed here and not refused, in order, and null for each edit from elsewhere. */
-    const edits: ({typed: string} | null)[] = []
-    const open: Promise<void>[] = []
-    for (const [nr, {act, ok, text: again}] of steps.entries()) {
-      const typed = again ?? `new ${nr}`
+    const look = () => {
+      const expected = mine.at(-1)?.typed ?? engineSays()
+      for (const list of lists.has(2) ? [chat, thread] : [chat]) expect(textIn(list)).toBe(expected)
+    }
+    /** What was typed here, as long as the server hasn't answered. */
+    const mine: {typed: string}[] = []
+    const send = async (ok: boolean) => {
+      const text = queue.shift()
+      if (text === undefined) return
+      mine.shift()
+      if (ok) onServer = text
+      say()
+      answerEdit({roomId: ROOM, messageId: '$x', transactionId: 't', accepted: ok})
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    for (const [nr, {act, ok, text, looks}] of steps.entries()) {
+      const typed = text ?? `new ${nr}`
       if (act === 'edit') {
         const edit = {typed}
-        edits.push(edit)
-        open.push(chat.changes[isCaption ? 'setCaption' : 'edit'](chat.messages(ROOM)[0], {body: typed}).catch(() => void edits.splice(edits.indexOf(edit), 1)))
-        expect(text(), 'at once').toBe(typed)
+        mine.push(edit)
+        chat.changes[isCaption ? 'setCaption' : 'edit'](message, {body: typed}).catch(() => void mine.splice(mine.indexOf(edit), 1))
       } else if (act === 'handOver') answer(0, ok)
-      else if (act === 'send') {
-        waiting.shift()
-        if (waiting.length) say(waiting[0])
-      } else if (!waiting.length && !isOpen()) { // in the moment before the engine takes one, the same words can't be told apart
-        edits.push(null)
-        say(typed)
-      }
+      else if (act === 'send') await send(ok)
+      else if (act === 'elsewhere') {
+        onServer = typed
+        say()
+      } else if (act === 'openThread') thread.messages(ROOM)
+      else if (!isOpen()) await vi.advanceTimersByTimeAsync(60_000)
       await settle()
-      expect(text()).toBe(edits.at(-1)?.typed ?? engineSays)
+      if (looks) look()
     }
     await answerAll(settle)
-    await Promise.all(open)
-    while (waiting.length > 1) {
-      waiting.shift()
-      say(waiting[0])
-    }
-    expect(text()).toBe(engineSays)
+    while (queue.length) await send(true)
+    await settle()
+    look()
+    expect(textIn(chat)).toBe(onServer)
     chat.dispose()
+    vi.useRealTimers()
   }))
 
 const tick = () => new Promise<void>(resolve => { setImmediate(resolve) })
 const own = (text: string, over: object = {}) => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null, ...over}})
 const setUp = async (edit: () => Promise<null> = async () => null) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  onTestFinished(() => void vi.useRealTimers())
   const reply = item('9', {in_reply_to: {event_id: '$x'}, thread_root: '$x'})
-  const {engine, emit} = fakeEngine({
+  const {engine, emit, answerEdit} = fakeEngine({
     account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
@@ -100,7 +120,10 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   thread.messages(ROOM)
   await tick()
   const set = (index: number, value: TimelineItemView) => emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index, value}]})
-  return {chat, thread, set, first: () => chat.messages(ROOM)[0], change: (body: string) => chat.changes.edit(chat.messages(ROOM)[0], {body})}
+  return {
+    chat, thread, set, first: () => chat.messages(ROOM)[0], change: (body: string) => chat.changes.edit(chat.messages(ROOM)[0], {body}),
+    server: (accepted: boolean, messageId = '$x') => answerEdit({roomId: ROOM, messageId, transactionId: 't', accepted}),
+  }
 }
 
 it('looks as it will once it’s sent, and the same object stays as long as nothing about it changes', async () => {
@@ -113,33 +136,49 @@ it('looks as it will once it’s sent, and the same object stays as long as noth
   expect(first()).toBe(before)
 })
 
-it('goes by the engine again once that says it, so an emoji is big', async () => {
-  const {first, set, change} = await setUp()
-  set(0, own('👍', {jumbo: 1}))
-  await change('ok')
-  expect(first().content.jumbo).toBeNull()
-  set(0, own('ok'))
-  expect(first().body).toBe('ok')
-  await change('👍')
-  set(0, own('👍', {jumbo: 1}))
-  expect(first().content.jumbo).toBe(1)
-})
-
-it('gives way to an edit from another device, also if the one from here never gets through', async () => {
-  const {first, set, change} = await setUp()
+it('says for a moment longer what was typed, because the engine does so only after the server has it', async () => {
+  const {first, change, server, set} = await setUp()
   await change('B')
-  set(0, own('C'))
-  expect(first().body).toBe('C')
-  await change('D')
-  expect(first().body).toBe('D')
+  server(true)
+  expect(first().body).toBe('B')
+  set(0, own('B', {jumbo: 1}))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(first().content.jumbo, 'as the engine says it').toBe(1)
 })
 
-it('doesn’t go on showing an edit that the engine never takes', async () => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  onTestFinished(() => void vi.useRealTimers())
+it('ends at once if the server refuses it, and doesn’t mind answers about other edits', async () => {
+  const {first, change, server} = await setUp()
+  server(false) // about one from before achat was started
+  await change('B')
+  server(false, '$other')
+  expect(first().body).toBe('B')
+  server(false)
+  expect(first().body).toBe('A')
+})
+
+it('ends if the engine never takes it', async () => {
   const {first, change} = await setUp(() => new Promise(() => {}))
   void change('B')
   expect(first().body).toBe('B')
   await vi.advanceTimersByTimeAsync(30_000)
   expect(first().body).toBe('A')
+})
+
+it('counts two answers that come at once as two', async () => {
+  const {first, change, server} = await setUp()
+  await change('B')
+  await change('C')
+  server(true)
+  server(true)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(first().body, 'the engine’s word').toBe('A')
+})
+
+it('doesn’t put words into a deleted message', async () => {
+  const {first, change, set} = await setUp()
+  await change('B')
+  set(1, item('2', {thread_root: '$x'})) // so it shows that something was there
+  set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'redacted'}}))
+  expect(first()).toMatchObject({kind: 'deleted', body: '', edited: false, content: {kind: 'redacted'}})
+  expect(first().content).not.toHaveProperty('body')
 })

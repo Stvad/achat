@@ -39,19 +39,23 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
     return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
+  /** `failed` is what `begin` gave. */
+  const handOver = async (edit: () => Promise<unknown>, failed: () => void) => {
+    const tooLong = setTimeout(failed, SENT_WITHIN_MS)
+    try {
+      await edit()
+    } catch (error) {
+      failed()
+      throw error
+    } finally {
+      clearTimeout(tooLong)
+    }
+  }
   const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
-    const failed = begin(message, text)
+    const failed = begin(message, toOutgoing(text))
     return inTurn(message, async now => {
-      const tooLong = setTimeout(failed, SENT_WITHIN_MS)
-      try {
-        await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
-        return text.body
-      } catch (error) {
-        failed()
-        throw error
-      } finally {
-        clearTimeout(tooLong)
-      }
+      await handOver(async () => messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more}), failed)
+      return text.body
     })
   }
   return {
@@ -69,7 +73,7 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       await inTurn(message, async typed => {
         const now = item(message)?.content
         if (typed || !now || !('caption' in now) || now.caption !== null) return typed
-        await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})})
+        await handOver(() => messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})}), begin(message, {body, formatted: null}))
         isAdded = true
         return body
       })

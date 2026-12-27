@@ -1,65 +1,54 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {Message, OutgoingText} from './api'
+import type {Message} from './api'
 import {eventIdOf, remembered, type ChatCore} from './core'
-import {toOutgoing} from '../../shared/markdown'
 
 /** What someone can change about it. Undefined if there's nothing, as in a deleted message. */
 export const textOf = ({content}: TimelineItemView): string | null | undefined =>
   'caption' in content ? content.caption || null : 'body' in content ? content.body || null : undefined
 
-const withText = (text: string | null, html: string | null) => remembered((item: TimelineItemView): TimelineItemView => {
-  const now = 'caption' in item.content ? {caption: text} : {body: text ?? '', jumbo: null}
+const withText = (body: string, html: string | null) => remembered((item: TimelineItemView): TimelineItemView => {
+  if (textOf(item) === undefined) return item
+  const now = 'caption' in item.content ? {caption: body || null} : {body, jumbo: null}
   return {...item, content: {...item.content, ...now, html, edited: true} as TimelineItemView['content']}
 })
 
-interface Edit {
-  text: string | null
-  apply: (item: TimelineItemView) => TimelineItemView
-  failed: boolean
-}
-/** How far the engine is with them in one of its lists: what it says, the first edit it hasn't said yet, and the first since it
- *  said something that wasn't typed here. */
-interface Progress {text: string | null; next: number; since: number}
+/** The engine shows an edit a moment after the server has it. */
+const SHOWN_WITHIN_MS = 1000
 
-/** What was typed last here. Of several edits that wait to be sent, the engine shows only the first, and then each as it's sent. */
-export const createNewestEdits = ({item: itemOf, changed}: ChatCore) => {
-  /** By message: what it said before the first one, and all that were typed since the app started, in order. */
-  const typed = new Map<string, {before: string | null; edits: Edit[]; progress: Map<string, Progress>}>()
+interface Edit {
+  apply: (item: TimelineItemView) => TimelineItemView
+  /** The server has it. */
+  isThrough: boolean
+}
+
+/** What was typed last here, until the server has it. Of several edits that wait to be sent, the engine shows only the first,
+ *  and then each as it's sent. */
+export const createNewestEdits = ({engine, changed, onDispose}: ChatCore) => {
+  /** By message, in the order they're sent. */
+  const waiting = new Map<string, Edit[]>()
+  const end = (roomId: string, messageId: string, edit: Edit) => {
+    const left = waiting.get(messageId)?.filter(other => other !== edit) ?? []
+    if (left.length) waiting.set(messageId, left)
+    else waiting.delete(messageId)
+    void changed(roomId)
+  }
+  onDispose(engine.onEditAnswered(({roomId, messageId, accepted}) => {
+    const edit = waiting.get(messageId)?.find(({isThrough}) => !isThrough)
+    if (!edit) return // from before achat was started
+    edit.isThrough = accepted
+    if (accepted) setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
+    else end(roomId, messageId, edit)
+  }))
   return {
     /** Returns what to call if the engine doesn't take it. */
-    begin: (message: Message, text: OutgoingText): (() => void) => {
-      const [id, item] = [eventIdOf(message), itemOf(message)]
-      const before = item ? textOf(item) : undefined
-      if (before === undefined) return () => {}
-      const {body, formatted} = toOutgoing(text)
-      const edit = {text: body || null, apply: withText(body || null, formatted), failed: false}
-      const known = typed.get(id) ?? {before, edits: [], progress: new Map<string, Progress>()}
-      known.edits.push(edit)
-      typed.set(id, known)
+    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}): (() => void) => {
+      const id = eventIdOf(message)
+      const edit = {apply: withText(body, formatted), isThrough: false}
+      waiting.set(id, [...waiting.get(id) ?? [], edit])
       void changed(message.roomId)
-      return () => {
-        edit.failed = true
-        void changed(message.roomId)
-      }
+      return () => end(message.roomId, id, edit)
     },
-    /** `place` is the list that the item is from: a thread's can be behind its room's. */
-    shownIn: (place: string) => (item: TimelineItemView): TimelineItemView => {
-      const known = typed.get(item.event_id ?? '')
-      const now = textOf(item)
-      if (!known || now === undefined) return item
-      const {before, edits, progress} = known
-      const at = progress.get(place) ?? {text: before, next: 0, since: 0}
-      progress.set(place, at)
-      if (now !== at.text) {
-        at.text = now
-        const said = edits.findIndex(({text}, i) => i >= at.next && text === now)
-        if (said < 0) at.since = edits.length
-        else at.next = said + 1
-      }
-      while (edits[at.next]?.failed || edits[at.next]?.text === now) at.next++ // typed twice, for example, which nobody can see it say
-      const newest = edits.findLastIndex(({failed}) => !failed)
-      return newest >= Math.max(at.next, at.since) ? edits[newest].apply(item) : item
-    },
+    shown: (item: TimelineItemView): TimelineItemView => waiting.get(item.event_id ?? '')?.at(-1)!.apply(item) ?? item,
   }
 }
 export type NewestEdits = ReturnType<typeof createNewestEdits>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {hold, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
-export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -34,4 +34,21 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.reload()
   await inConversation(page, 'dinner at 10').waitFor()
   step('shows what was typed last, before and after it’s sent')
+
+  // Nobody looks while the edit gets through and another device changes it back.
+  const letGo = hold(gate, 'sendsHeld')
+  await edit('dinner at 10', 'dinner at 11')
+  await own.getByText('dinner at 11', {exact: true}).waitFor()
+  const messageId = bob.getRoom(roomId).getLiveTimeline().getEvents().find(event => event.replacingEvent()).getId()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('link', {name: 'New chat'}).waitFor()
+  letGo()
+  const says = text => until(`Bob to have “${text}”`, () => bob.getRoom(roomId).findEventById(messageId).replacingEvent()?.getContent()['m.new_content']?.body === text)
+  await says('dinner at 11')
+  await alice.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: '* dinner at 10', 'm.new_content': {msgtype: 'm.text', body: 'dinner at 10'}, 'm.relates_to': {rel_type: 'm.replace', event_id: messageId}})
+  await says('dinner at 10')
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'dinner at 10').waitFor()
+  assert.equal(await own.getByText('dinner at 11').count(), 0)
+  step('gives way to a later change from another device, also when nobody was looking')
 }
