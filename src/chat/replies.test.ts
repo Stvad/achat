@@ -211,6 +211,31 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     expect(quote()).toMatchObject({state, text: ''})
   })
 
+  it.each([['that is being fetched for the first time', '$new'], ['a newer one is being fetched', '$old']])('shows no words of an edit that’s deleted while %s', async (_, deleted) => {
+    const words: Record<string, string> = {$q: 'at 7', $old: 'at 8', $new: 'at 9'}
+    const kept = deleted === '$old' ? ['$old'] : []
+    let holding = Promise.resolve()
+    const eventSource = vi.fn(async ({event_id: id}: {event_id: string}) => {
+      const [body, latest] = [words[id], kept.at(-1)]
+      const content = id === '$q' ? {body} : {'m.new_content': {body}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
+      const unsigned = {'m.relations': id === '$q' && latest ? {'m.replace': {event_id: latest}} : {}}
+      if (id === '$new') await holding
+      return {source: JSON.stringify({type: 'm.room.message', event_id: id, sender: '@b:x', content, unsigned}), encrypted: false, encryption: null}
+    })
+    const {quote, load, emit} = setUp({eventSource})
+    await load()
+    const {promise, resolve} = Promise.withResolvers<void>()
+    holding = promise
+    kept.push('$new')
+    emit(edits('$q'))
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalledWith(expect.objectContaining({event_id: '$new'})))
+    kept.splice(kept.indexOf(deleted), 1)
+    emit(hidden('m.room.redaction', {redacts: deleted}))
+    expect(quote()?.text, 'at once').toBe('')
+    resolve()
+    await vi.waitFor(() => expect(quote()?.text).toBe(deleted === '$new' ? 'at 7' : 'at 9'))
+  })
+
   it('is asked for anew after a request that never ends', async () => {
     vi.useFakeTimers()
     onTestFinished(() => void vi.useRealTimers())

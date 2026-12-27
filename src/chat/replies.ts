@@ -148,21 +148,23 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
+  /** `foundEdit` hears of its latest edit before that has been fetched. */
+  const lookUp = async (roomId: string, eventId: string, foundEdit: (editId: string) => void): Promise<{original: Original; editId: string | null}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
     const found = await fetch(eventId)
     const said = readSource(found.source)
     if (!said) return {original: GONE, editId: null}
     if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
     const editId = editOf(parse(found.source))
+    if (editId !== null) foundEdit(editId)
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
     const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
     return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId}
   }
 
-  /** The latest edit of each. Deleting that brings the words before it back. */
-  const editIds = new Map<string, string | null>()
+  /** The edit whose words are shown for each, and one that's being fetched. Deleting it brings the words before it back. */
+  const editIds = new Map<string, ReadonlySet<string>>()
   /** How often something of each was deleted. */
   const deletions = new Map<string, number>()
   /** One at a time for each. */
@@ -171,10 +173,10 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const key = keyOf(roomId, eventId)
     const work = async () => {
       const before = deletions.get(key)
-      const {original, editId} = await inTime(lookUp(roomId, eventId))
+      const {original, editId} = await inTime(lookUp(roomId, eventId, id => editIds.set(key, new Set(editIds.get(key)).add(id))))
       if (deletions.get(key) !== before) return // it may still have the words
       lookedUp.set(key, original)
-      editIds.set(key, editId)
+      editIds.set(key, new Set(editId === null ? [] : [editId]))
       await core.changed(roomId)
     }
     const done = looking.get(key) ?? work().finally(() => looking.delete(key))
@@ -189,9 +191,9 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
-      const editId = editIds.get(key) ?? ''
-      if (!changed.has(eventId) && !changed.has(editId)) continue
-      if (deleted.has(eventId) || deleted.has(editId)) {
+      const those = [eventId, ...editIds.get(key) ?? []]
+      if (!those.some(id => changed.has(id))) continue
+      if (those.some(id => deleted.has(id))) {
         // At once, because looking can fail.
         lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
         deletions.set(key, (deletions.get(key) ?? 0) + 1)
