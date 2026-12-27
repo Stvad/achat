@@ -78,8 +78,14 @@ it.each([
   expect([loaded(null), await lookedUp({body: NAME}), await lookedUp({body: NAME, filename: NAME}), await lookedUp({body: NAME, filename: 3})]).toEqual([what, what, what, what])
   const both = `${what}: look at this`
   expect([loaded('look at this'), await lookedUp({body: 'look at this', filename: NAME})]).toEqual([both, both])
-  const answering = {'m.relates_to': {'m.in_reply_to': {event_id: '$z'}}}
-  expect(await lookedUp({body: '> <@c:x> one\n\nlook at this', filename: NAME, ...answering})).toBe(both)
+  const [quoting, answering] = ['> really?\n\nyes', {'m.relates_to': {'m.in_reply_to': {event_id: '$z'}}}]
+  expect([loaded(quoting), await lookedUp({body: quoting, filename: NAME, ...answering})]).toEqual([`${what}: ${quoting}`, `${what}: ${quoting}`])
+})
+
+it('calls no sound a voice message only because it says that it isn’t one', async () => {
+  const {quote, load} = setUp({source: {sender: '@b:x', content: {msgtype: 'm.audio', body: 'song.mp3', 'org.matrix.msc3245.voice': null}}})
+  await load()
+  expect(quote()?.text).toBe('Audio')
 })
 
 it('calls a sticker one, with what it shows', async () => {
@@ -93,6 +99,12 @@ it('leaves out what the original answered itself, and copes with deleted or odd 
   const inReply = setUp({source: {sender: '@b:x', content: {body: '> <@c:x> one\n> two\n\n> mine', 'm.relates_to': {'m.in_reply_to': {}}}}})
   await inReply.load()
   expect(inReply.quote()?.text).toBe('> mine')
+  const emote = setUp({source: {sender: '@b:x', content: {body: '> * <@c:x> one\n\nwaves', 'm.relates_to': {'m.in_reply_to': {}}}}})
+  await emote.load()
+  expect(emote.quote()?.text).toBe('waves')
+  const quoting = setUp({source: {sender: '@b:x', content: {body: '> to be\n\nwho said that?', 'm.relates_to': {'m.in_reply_to': {}}}}})
+  await quoting.load()
+  expect(quoting.quote()?.text).toBe('> to be\n\nwho said that?')
   for (const content of [{}, null, {body: 3}]) {
     const odd = setUp({source: {sender: '@b:x', content}})
     await odd.load()
@@ -358,6 +370,9 @@ it('doesn’t quote words that the sender hid, loaded or not', async () => {
   await load()
   expect(quote()?.text).toBe('who: …!')
   expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
+  const shouted = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html.replace('data-mx-spoiler', 'DATA-MX-SPOILER')}}})
+  await shouted.load()
+  expect(shouted.quote()?.text).toBe('who: …!')
   const photo = setUp({source: {sender: '@b:x', content: {msgtype: 'm.image', filename: NAME, body: 'who: the butler!', formatted_body: html}}})
   await photo.load()
   expect(photo.quote()?.text).toBe('Photo: who: …!')

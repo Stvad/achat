@@ -13,8 +13,9 @@ type Original = Omit<Quote, 'id'>
 const UNKNOWN: Original = {state: 'unknown', senderName: null, text: '', trustIssue: null}
 const GONE: Original = {...UNKNOWN, state: 'gone'}
 
-/** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
-const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
+/** Older clients put the words a reply answers in front of it, as lines starting with `>`, and first who said them. The engine
+ *  knows them by the same start, and takes them out of loaded messages. */
+const withoutFallback = (body: string) => body.replace(/^> (\* )?<.*\n(> .*\n)*\n?/, '')
 
 /** What the engine needs to know to answer a message, whatever is sent. It works out the thread and whom
  *  to notify by itself only for messages it has kept. */
@@ -50,12 +51,12 @@ const wordsOf = ({type, content}: Source): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
   const {msgtype, body, filename} = content
-  const words = withoutHidden(relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body, content.formatted_body)
-  if (type === 'm.sticker') return named('sticker', words)
-  const file = fileKind(msgtype, 'org.matrix.msc3245.voice' in content)
+  if (type === 'm.sticker') return named('sticker', body)
+  if (msgtype === 'm.location') return placeName(body)
+  const file = fileKind(msgtype, content['org.matrix.msc3245.voice'] != null)
   // Without a `filename`, the body is that.
-  if (file) return named(file, typeof filename === 'string' && filename !== body ? words : null)
-  return msgtype === 'm.location' ? placeName(words) : words
+  if (file) return named(file, typeof filename === 'string' && filename !== body ? withoutHidden(body, content.formatted_body) : null)
+  return withoutHidden(relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body, content.formatted_body)
 }
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
@@ -88,7 +89,7 @@ const inTime = <T>(work: Promise<T>): Promise<T> =>
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
-/** The new words, which never have those of another message in front, if that is an edit of the original. The same rules as the engine has for loaded messages
+/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
  *  (`check_validity_of_replacement_events`): the server says which event it is, so it could be any. */
 const editedWords = (original: Found, edit: Found): string | null => {
   const [before, after] = [parse(original.source), parse(edit.source)]
@@ -96,6 +97,7 @@ const editedWords = (original: Found, edit: Found): string | null => {
   const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id && relationOf(before)?.rel_type !== 'm.replace'
     && after.sender === before.sender && after.type === before.type && after.state_key === undefined && before.state_key === undefined
     && (edit.encrypted || !original.encrypted)
+  // The new words never have those of another message in front.
   return isEdit ? wordsOf({type: after.type, content: {...after.content?.['m.new_content'] as Content, 'm.relates_to': undefined}}) : null
 }
 

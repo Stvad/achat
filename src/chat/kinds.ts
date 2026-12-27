@@ -1,7 +1,7 @@
 import type {LatestEventKind} from '@/engine/generated/protocol'
 import type {Message} from './api'
 
-/** `public/sw/words.js` has them for notifications. */
+/** `public/sw/words.js` has some of them for notifications. */
 const NAMES: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
 }
@@ -16,7 +16,7 @@ export const fileKind = (type: unknown, voice: boolean): Kind | null => (voice &
 
 /** The plain text of a message says what its sender hid, and a quote has nothing to tap to see that. */
 export const withoutHidden = (text: string, html: unknown): string => {
-  if (typeof html !== 'string' || !html.includes('data-mx-spoiler')) return text
+  if (typeof html !== 'string' || !/data-mx-spoiler/i.test(html)) return text
   const {body} = new DOMParser().parseFromString(html, 'text/html')
   body.querySelectorAll('mx-reply').forEach(each => each.remove())
   const hidden = body.querySelectorAll('[data-mx-spoiler]')
@@ -26,6 +26,7 @@ export const withoutHidden = (text: string, html: unknown): string => {
 
 /** A message in a few words, for where it isn't shown itself. */
 export const inWords = ({kind, body, caption, attachment, content}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string => {
+  if (kind === 'unsupported') return 'Something achat can’t show yet'
   if (kind === 'm.sticker') return named('sticker', body)
   const file = fileKind(kind, attachment?.voice ?? false)
   const words = withoutHidden(caption ?? body, content.html)
