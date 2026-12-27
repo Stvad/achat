@@ -1,5 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
-import {flushSync} from 'react-dom'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
 import {arrangeRooms} from '@/app/arrangeRooms'
 import {Contributions} from '@/app/Boundary'
 import {useFacet, useIsOfPerson, useWholeChat} from '@/app/context'
@@ -74,16 +73,15 @@ const Actions = ({offered, asks, onPick}: Entries) => offered.map(one => (
 /** Rows of a kind that Enter leaves out. What it takes comes after them, and has to be in sight. */
 const FEW = 3
 const Few = ({offered, onPick, which = ''}: Entries & {which?: string}) => {
-  const [isOpen, setOpen] = useState(false)
-  const shown = isOpen || offered.length <= FEW ? offered.length : FEW - 1
+  /** The list, once all of it is wanted. */
+  const [open, setOpen] = useState<Element | null>(null)
+  // On what took the place of the button.
+  useLayoutEffect(() => open?.children[FEW - 1].querySelector('button')!.focus(), [open])
+  const shown = open || offered.length <= FEW ? offered.length : FEW - 1
   return (
     <>
       <Actions offered={offered.slice(0, shown)} asks onPick={onPick} />
-      {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => {
-        const list = currentTarget.closest('ul')!
-        flushSync(() => setOpen(true))
-        list.children[shown].querySelector('button')!.focus() // the one that took its place
-      }}>{offered.length - shown} more{which}</button></li>}
+      {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => setOpen(currentTarget.closest('ul'))}>{offered.length - shown} more{which}</button></li>}
     </>
   )
 }
