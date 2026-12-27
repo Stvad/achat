@@ -1,32 +1,22 @@
 // Photos and videos that their sender hid: covered in the chat, in the large view and among all photos, until someone taps.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, until, uploadEncrypted} from './fixture.mjs'
+import {inConversation, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
 
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
-const painted = (page, hue) => page.evaluate(hue => {
-  const canvas = Object.assign(document.createElement('canvas'), {width: 800, height: 600})
-  const context = canvas.getContext('2d')
-  const colours = context.createLinearGradient(0, 0, 800, 600)
-  colours.addColorStop(0, `hsl(${hue} 80% 75%)`)
-  colours.addColorStop(1, `hsl(${hue + 90} 60% 30%)`)
-  context.fillStyle = colours
-  context.fillRect(0, 0, 800, 600)
-  return canvas.toDataURL('image/png').split(',')[1]
-}, hue).then(base64 => Buffer.from(base64, 'base64'))
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
-  const photo = async (body, hue, extra = {}) => bob.sendEvent(roomId, 'm.room.message', {
-    msgtype: 'm.image', body, file: await uploadEncrypted(bob, await painted(page, hue)), info: {w: 800, h: 600, mimetype: 'image/png'}, ...extra,
+  const photo = async (body, hue) => bob.sendEvent(roomId, 'm.room.message', {
+    msgtype: 'm.image', body, file: await uploadEncrypted(bob, await sky(page, hue)), info: {w: 400, h: 300, mimetype: 'image/png'},
   })
-  const hidden = await uploadEncrypted(bob, await painted(page, 120))
+  const hidden = await uploadEncrypted(bob, await sky(page, 120))
   await photo('lake.png', 0)
   const {event_id: hiddenId} = await bob.sendEvent(roomId, 'm.room.message', {
     msgtype: 'm.image', body: 'they-marry.png', file: hidden, [HIDDEN]: true, [`${HIDDEN}.reason`]: 'the end of the film',
-    info: {w: 800, h: 600, mimetype: 'image/png', 'xyz.amorgan.blurhash': 'LEHV6nWB2yk8pyo0adR*.7kCMdnj'},
+    info: {w: 400, h: 300, mimetype: 'image/png', 'xyz.amorgan.blurhash': 'LEHV6nWB2yk8pyo0adR*.7kCMdnj'},
   })
   await photo('boat.png', 200)
   await bob.sendEvent(roomId, 'm.room.message', {
-    msgtype: 'm.video', body: 'their-dance.mp4', file: hidden, [HIDDEN]: true, info: {w: 800, h: 600, mimetype: 'video/mp4', thumbnail_file: hidden, thumbnail_info: {mimetype: 'image/png'}},
+    msgtype: 'm.video', body: 'their-dance.mp4', file: hidden, [HIDDEN]: true, info: {w: 400, h: 300, mimetype: 'video/mp4', thumbnail_file: hidden, thumbnail_info: {mimetype: 'image/png'}},
   })
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'what do you think?', 'm.relates_to': {'m.in_reply_to': {event_id: hiddenId}}})
   await page.setViewportSize({width: 390, height: 844})

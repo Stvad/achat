@@ -2,12 +2,11 @@ import {useEffect, useRef, useState, type PointerEvent, type ReactNode} from 're
 import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
-import {dropSecondTap} from '@/app/settled'
 import {save} from '@/app/save'
 import type {FileOf, Message, TrustIssue} from '@/chat/api'
 import {captionOf} from '@/chat/words'
 import {Cover} from './Cover'
-import {showLabel, uncover, useCovered} from './covered'
+import {uncovering, useCovered} from './covered'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -28,13 +27,14 @@ const follow = (x: number, y: number, {onSwipe, onClose}: Ways): boolean => {
 }
 
 /** One that its sender hid, until someone taps. A phone has no other way past it than swiping. */
-const Covered = ({picture, onShow, ...ways}: Ways & {picture: FileOf; onShow(): void}) => {
+const Covered = ({picture, ...ways}: Ways & {picture: Viewable}) => {
   const start = useRef({x: 0, y: 0})
   /** A mouse that was dragged clicks too. */
   const moved = useRef(false)
+  const {onClick, ...label} = uncovering(picture, pictureId(picture))
   return (
     <button
-      className="stage" aria-label={showLabel(picture)}
+      className="stage" {...label}
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
         start.current = {x: event.clientX, y: event.clientY}
@@ -45,11 +45,7 @@ const Covered = ({picture, onShow, ...ways}: Ways & {picture: FileOf; onShow(): 
         moved.current = Math.hypot(x, y) > TAP_PX
         follow(x, y, ways)
       }}
-      onClick={event => {
-        if (moved.current) return
-        dropSecondTap(event)
-        onShow()
-      }}
+      onClick={event => { if (!moved.current) onClick(event) }}
     ><Cover file={picture} /></button>
   )
 }
@@ -177,7 +173,7 @@ export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {
   const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
     <div className="viewer">
-      {isCovered ? <Covered key={message.id} picture={message} onSwipe={go} onClose={onClose} onShow={() => uncover(pictureId(message))} />
+      {isCovered ? <Covered key={message.id} picture={message} onSwipe={go} onClose={onClose} />
         : url ? <Zoomable key={message.id} url={url} alt={altOf(message)} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}

@@ -5,7 +5,6 @@ import {AppProvider} from '@/app/context'
 import {useRoute} from '@/app/route'
 import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {SECOND_TAP_MS} from '@/app/settled'
 import {pictureId, Viewer} from './Viewer'
 
 const picture = (id: string, body: string, over: Partial<Message>) => ({id, body, roomId: '!r:x', kind: 'm.image', senderName: 'Bea', sentAt: 0, caption: null, trustIssue: null, eventId: null, transactionId: null, attachment: {filename: body}, content: {}, ...over}) as Message
@@ -93,7 +92,6 @@ it('shows no words of a picture that its sender hid', async () => {
 
 const stage = () => page.querySelector<HTMLElement>('.stage')!
 const pointer = (type: string, clientX: number, clientY = 0) => stage().dispatchEvent(new PointerEvent(type, {bubbles: true, button: 0, pointerId: 1, clientX, clientY}))
-const later = () => new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20))
 
 it('covers a picture that its sender hid when someone swipes to it, and loads it only after a tap', async () => {
   const hidden = picture('8', 'they-marry.jpg', {eventId: '$hidden', attachment: {filename: 'they-marry.jpg', spoiler: 'the end of the film'} as Message['attachment']})
@@ -122,5 +120,4 @@ it('covers a picture that its sender hid when someone swipes to it, and loads it
   expect(asked(), 'swiping over it is no tap').not.toContain('they-marry.jpg')
   await act(async () => stage().click())
   expect(page.querySelector('img')!.alt).toBe('they-marry.jpg')
-  await later()
 })

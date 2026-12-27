@@ -1,5 +1,6 @@
-import {useSyncExternalStore} from 'react'
+import {useSyncExternalStore, type MouseEvent} from 'react'
 import {routeNow} from '@/app/route'
+import {dropSecondTap} from '@/app/settled'
 import type {FileOf} from '@/chat/api'
 
 /** The photos and videos that someone chose to see although their senders hid them, by `pictureId`. The chat, the large picture
@@ -28,8 +29,14 @@ export const uncover = (id: string): void => {
 export const isCovered = ({attachment}: Pick<FileOf, 'attachment'>, id: string): boolean => typeof attachment?.spoiler === 'string' && !uncovered.has(id)
 export const useCovered = (file: Pick<FileOf, 'attachment'> | undefined, id: string): boolean => useSyncExternalStore(subscribe, () => !!file && isCovered(file, id))
 
-const nameOf = ({kind}: Pick<FileOf, 'kind'>) => (kind === 'm.video' ? 'video' : 'photo')
-const withReason = (words: string, {attachment}: FileOf) => (attachment?.spoiler ? `${words}: ${attachment.spoiler}` : words)
-export const showLabel = (file: FileOf): string => withReason(`Show the hidden ${nameOf(file)}`, file)
-export const hiddenWords = (file: FileOf): string => withReason('Hidden', file)
-export const showWords = (file: FileOf): string => `Show ${nameOf(file)}`
+export const nameOf = ({kind}: Pick<FileOf, 'kind'>) => (kind === 'm.video' ? 'video' : 'photo')
+export const withReason = (words: string, {attachment}: FileOf) => (attachment?.spoiler ? `${words}: ${attachment.spoiler}` : words)
+
+/** For the button that's covered. It shows it, and nothing more: opening or playing it is for the next tap. */
+export const uncovering = (file: FileOf, id: string) => ({
+  'aria-label': withReason(`Show the hidden ${nameOf(file)}`, file),
+  onClick: (event: MouseEvent) => {
+    dropSecondTap(event)
+    uncover(id)
+  },
+})

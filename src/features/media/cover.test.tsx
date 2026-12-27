@@ -2,7 +2,6 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {SECOND_TAP_MS} from '@/app/settled'
 import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
@@ -22,8 +21,10 @@ const show = (message: Message) => act(async () => root.render(
   <AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}>{message.kind === 'm.video' ? <Video message={message} /> : <Picture message={message} />}</AppProvider>,
 ))
 const button = () => page.querySelector('button')!
-const tap = () => act(async () => button().click())
-const later = () => new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20))
+/** Each at another point than the one before, or it could be the second half of a double tap. */
+let x = 0
+const tapAt = (clientX: number) => act(async () => void button().dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX})))
+const tap = () => tapAt(x += 100)
 const goTo = (hash: string) => act(async () => {
   location.hash = hash
   dispatchEvent(new HashChangeEvent('hashchange'))
@@ -44,7 +45,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   await goTo('#/')
-  await later() // or the tap before keeps the next one from counting
   page.remove()
   vi.clearAllMocks()
   vi.restoreAllMocks()
@@ -63,9 +63,8 @@ it('neither shows, loads nor names a photo that its sender hid, until someone ta
   expect(page.textContent).not.toContain('the end of the film')
   expect(button(), 'keeps the keyboard’s place').toBe(before)
   expect(location.hash, 'the first tap only shows it').toBe('#/room/!r%3Ax')
-  await tap()
+  await tapAt(x)
   expect(location.hash, 'nor does the second half of a double tap open it').toBe('#/room/!r%3Ax')
-  await later()
   await tap()
   expect(location.hash).toContain('/photo/')
 })
@@ -86,7 +85,6 @@ it('shows a hidden video at the first tap, and plays it at the next', async () =
   await tap()
   expect(media).not.toHaveBeenCalled()
   expect(preview).toHaveBeenCalledOnce()
-  await later()
   await tap()
   expect(media).toHaveBeenCalledOnce()
 })
