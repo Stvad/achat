@@ -50,6 +50,17 @@ it('keeps the message when the room hears of the newest reply first', () => {
   expect(eventsOf(begun), 'not of two').toEqual([null])
 })
 
+it('waits for a reply that the room knows of also when the thread has only what somebody is sending', () => {
+  const {state, room, thread} = setUp({own: [reply('mine', {event_id: null, is_own: true})], inRoom: [start(), reply('4')]})
+  expect([eventsOf(thread), thread.reachedStart], 'or it would be missing without a sign').toEqual([[null], false])
+  room.items = [start()]
+  expect(eventsOf(thread)).toEqual(['$root', null])
+  room.items = [start(), reply('6', {is_own: true})]
+  expect(eventsOf(thread), 'the room hears first that it was sent').toEqual(['$root', null])
+  state.items = []
+  expect(eventsOf(thread), 'one from another device').toEqual([])
+})
+
 it('waits for the replies that the room knows of when there are none yet, or they’d all be drawn', () => {
   const {thread} = setUp({inRoom: [start(), reply('4')]})
   expect([eventsOf(thread), thread.reachedStart]).toEqual([[], false])
