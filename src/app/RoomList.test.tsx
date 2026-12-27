@@ -49,9 +49,10 @@ it.each([
 })
 
 describe('under a room’s name', () => {
-  const attic = {...room('Attic', 3), preview: 'You: see you', unsent: true}
-  const books = {...room('Books', 2), preview: 'Bea: hi', unsent: false}
-  const cellar = {...room('Cellar', 1), preview: 'Bea: hi', unsent: false}
+  const attic = {...room('Attic', 3), preview: 'You: see you', unsent: 'waits' as const}
+  const books = {...room('Books', 2), preview: 'Bea: hi', unsent: null}
+  const cellar = {...room('Cellar', 1), preview: 'Bea: hi', unsent: null}
+  const den = {...room('Den', 0), preview: 'You: bye', unsent: 'failed' as const}
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
@@ -78,10 +79,10 @@ describe('under a room’s name', () => {
   }
 
   it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
-    const {previews, end} = await show([attic, books, cellar], ({roomWordsFacet: words}) => words.of({id: 'loud', words: () => ({text: 'nothing to see'})}))
-    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+    const {previews, end} = await show([attic, books, cellar, den], ({roomWordsFacet: words}) => words.of({id: 'loud', words: () => ({text: 'nothing to see'})}))
+    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'You: bye'])
     await act(async () => void vi.advanceTimersByTime(6000))
-    expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+    expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'Not sent: You: bye'])
     await end()
   })
 
@@ -92,14 +93,14 @@ describe('under a room’s name', () => {
   })
 
   it('says how many replies are new in threads instead of a message that was read, unless something waits to be sent', async () => {
-    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...room('Den', 0), newOnlyInThreads: 3, newInThreadsMayBeFewer: true}, {...books, newOnlyInThreads: 1}, {...attic, unsent: false, newOnlyInThreads: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...room('Den', 0), newOnlyInThreads: 3, newInThreadsMayBeFewer: true}, {...books, newOnlyInThreads: 1}, {...attic, unsent: null, newOnlyInThreads: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
     expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', '2 new in threads', 'New in threads'])
     await end()
   })
 
   it('says what an extension has to say, where it counts, but first of all what somebody forgot to send or answer', async () => {
     const given = vi.fn()
-    const quiet = {...attic, unsent: false}
+    const quiet = {...attic, unsent: null}
     const {previews, composers, end} = await show([quiet, books, cellar, {...room('Den', 0), id: attic.id, invited: true}], ({roomWordsFacet: words}) => words.of({id: 'topic', words: at => {
       given(at)
       return {label: 'About', text: at.room.name}
@@ -123,17 +124,17 @@ describe('under a room’s name', () => {
   it('goes on as before where an extension fails or says something that’s no words', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     for (const words of [() => { throw new Error('no') }, () => 'words', () => ({text: 5}), () => ({text: 'x', html: '<b>'})]) {
-      const {previews, end} = await show([{...attic, unsent: false}], ({roomWordsFacet: point}) => point.of({id: 'odd', words: words as never}))
+      const {previews, end} = await show([{...attic, unsent: null}], ({roomWordsFacet: point}) => point.of({id: 'odd', words: words as never}))
       expect(previews()).toEqual(['You: see you'])
       await end()
     }
   })
 
   it('lets an extension change or take away what achat says there', async () => {
-    const {previews, end} = await show([{...attic, unsent: false}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', original => ({...original, words: at => ({text: (original.words(at)?.text ?? '').toUpperCase()})} satisfies RoomWordsSource)))
+    const {previews, end} = await show([{...attic, unsent: null}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', original => ({...original, words: at => ({text: (original.words(at)?.text ?? '').toUpperCase()})} satisfies RoomWordsSource)))
     expect(previews()).toEqual(['YOU: SEE YOU'])
     await end()
-    const without = await show([{...attic, unsent: false}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', () => null))
+    const without = await show([{...attic, unsent: null}], ({roomWordsFacet: point, change}) => change(point, 'newest-message', () => null))
     expect(without.previews()).toEqual([''])
     await without.end()
   })

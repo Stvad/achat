@@ -65,15 +65,11 @@ it('says whether an opened one can be trusted, as the chat would', async () => {
   const {shared, eventSource} = start([entry('$a', file('a.pdf'), {gallery_index: 2})])
   const [item] = (await shared.list(ROOM, 'files', 9)).items
   expect(await shared.trustIssue(item)).toEqual({text: 'Not encrypted', level: 'warning'})
-  expect(eventSource).toHaveBeenCalledWith({room_id: ROOM, event_id: '$a', include_original: true})
+  expect(eventSource).toHaveBeenCalledWith({room_id: ROOM, event_id: '$a', include_original: false})
 })
 
 it('has nothing to say about one that’s encrypted as usual', async () => {
-  const {shared, eventSource} = start([entry('$a', file('a.pdf'))])
-  eventSource.mockImplementation(async params => {
-    const isWhole = (params as {include_original: boolean}).include_original // the engine leaves the rest out otherwise
-    return {...VERIFIED, source: written(PDF), encryption: isWhole ? VERIFIED.encryption : null}
-  })
+  const {shared} = start([entry('$a', file('a.pdf'))], {source: async () => ({...VERIFIED, source: written(PDF)})})
   expect(await shared.trustIssue((await shared.list(ROOM, 'files', 9)).items[0])).toBeNull()
 })
 

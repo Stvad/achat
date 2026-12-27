@@ -47,8 +47,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
-  unsent: boolean
+  /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
+  unsent: 'waits' | 'failed' | null
   /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
   replaced: boolean
   /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */

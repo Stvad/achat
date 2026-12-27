@@ -38,13 +38,14 @@ const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
     const [first] = outbox.failed(room.id)
     return first && calledBy(first)
   }, [room.id])
-  const isLate = useLasting(room.unsent, PATIENCE_MS)
+  // Also one that was refused: the next one counts as that for a moment, though it gets through.
+  const isLate = useLasting(room.unsent !== null, PATIENCE_MS)
   if (room.invited) return {text: 'You’re invited'}
   if (failed !== undefined) return {label: 'Not sent', text: failed}
   if ((draft || filesWait) && !isOpen) return {label: 'Draft', text: draft}
   if (draftInThread !== undefined && !isOpen) return {label: 'Draft in a thread', text: draftInThread}
   // After a restart, that's all that says so of one that the server has refused.
-  return room.unsent ? {...(isLate && {label: 'Not sent yet'}), text: room.preview} : null
+  return room.unsent ? {...(isLate && {label: room.unsent === 'failed' ? 'Not sent' : 'Not sent yet'}), text: room.preview} : null
 }
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const chat = useChat()

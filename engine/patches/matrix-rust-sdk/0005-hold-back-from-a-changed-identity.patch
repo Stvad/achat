@@ -1,0 +1,587 @@
+Send nothing to an identity that has changed since it was verified, whenever that turns out.
+
+The keys of the people in a room are fetched when they changed, and that can be while a message is being sent. Then the
+key to the room was shared with the new identity, and the message went out. achat looks before it hands over a message,
+which is too early for that (https://github.com/Stvad/achat/issues/262). So the two steps that every encrypted message
+goes through look too: before the key is shared, and again between encrypting and sending. In between, the identity can
+change, someone can join, and another message can have shared the key. Whoever gets the key later can't read what was
+encrypted before.
+
+`CollectStrategy::ErrorOnVerifiedUserProblem` isn't it. It's also an error when somebody has a device they haven't
+confirmed, which achat only points out. It would hold back the messages that verify somebody again. And it's written into
+the stored keys, while with this nothing is stored differently.
+
+In the queue it's an error to try again after, so what waits goes out once somebody has decided. As a final one, an edit
+would hold up its room without anybody hearing of it.
+
+The tests are in tests/integration/encryption/verification.rs. Ours; not in matrix-rust-sdk, nor in Sable's copy of it,
+on 27 December 2026, and not proposed there.
+
+diff --git a/crates/matrix-sdk/src/room/futures.rs b/crates/matrix-sdk/src/room/futures.rs
+index f7e4014..030fa14 100644
+--- a/crates/matrix-sdk/src/room/futures.rs
++++ b/crates/matrix-sdk/src/room/futures.rs
+@@ -18,6 +18,8 @@
+ 
+ #[cfg(feature = "experimental-encrypted-state-events")]
+ use std::borrow::Borrow;
++#[cfg(feature = "e2e-encryption")]
++use std::collections::BTreeSet;
+ use std::{future::IntoFuture, time::Duration};
+ 
+ use eyeball::SharedObservable;
+@@ -25,7 +27,12 @@ use matrix_sdk_base::deserialized_responses::EncryptionInfo;
+ use matrix_sdk_common::boxed_into_future;
+ use mime::Mime;
+ #[cfg(feature = "e2e-encryption")]
+-use ruma::events::MessageLikeEventType;
++use matrix_sdk_base::{
++    RoomMemberships,
++    crypto::{OlmError, SessionRecipientCollectionError},
++};
++#[cfg(feature = "e2e-encryption")]
++use ruma::{OwnedUserId, events::MessageLikeEventType};
+ #[cfg(feature = "unstable-msc4354")]
+ use ruma::events::sticky::StickyDurationMs;
+ #[cfg(doc)]
+@@ -77,14 +84,14 @@ impl Room {
+         if !self.latest_encryption_state().await?.is_encrypted() {
+             return Err(crate::Error::InsufficientData);
+         }
+-        ensure_room_encryption_ready(self).await?;
+-        let machine = self.client.olm_machine().await;
+-        let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
+-        Ok(machine
+-            .encrypt_room_event_raw(self.room_id(), event_type, content)
+-            .await?
+-            .content
+-            .cast_unchecked())
++        let never_verified = ensure_room_encryption_ready(self, is_for_verification(event_type, content)).await?;
++        let encrypted = {
++            let machine = self.client.olm_machine().await;
++            let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
++            machine.encrypt_room_event_raw(self.room_id(), event_type, content).await?.content
++        };
++        refuse_if_changed_since(self, never_verified).await?;
++        Ok(encrypted.cast_unchecked())
+     }
+ }
+ 
+@@ -438,12 +445,16 @@ async fn prepare_message_like_event<'a>(
+                 "Sending encrypted event because the room is encrypted.",
+             );
+ 
+-            ensure_room_encryption_ready(room).await?;
++            let never_verified =
++                ensure_room_encryption_ready(room, is_for_verification(event_type, &content))
++                    .await?;
+ 
+-            let olm = room.client.olm_machine().await;
+-            let olm = olm.as_ref().expect("Olm machine wasn't started");
+-
+-            let result = olm.encrypt_room_event_raw(room.room_id(), event_type, &content).await?;
++            let result = {
++                let olm = room.client.olm_machine().await;
++                let olm = olm.as_ref().expect("Olm machine wasn't started");
++                olm.encrypt_room_event_raw(room.room_id(), event_type, &content).await?
++            };
++            refuse_if_changed_since(room, never_verified).await?;
+             content = result.content.cast();
+             encryption_info = Some(result.encryption_info);
+             event_type = "m.room.encrypted";
+@@ -755,15 +766,16 @@ async fn prepare_state_event<'a>(
+             "Sending encrypted event because the room is encrypted.",
+         );
+ 
+-        ensure_room_encryption_ready(room).await?;
+-
+-        let olm = room.client.olm_machine().await;
+-        let olm = olm.as_ref().expect("Olm machine wasn't started");
++        let never_verified = ensure_room_encryption_ready(room, false).await?;
+ 
+-        content = olm
+-            .encrypt_state_event_raw(room.room_id(), event_type, &state_key, &content)
+-            .await?
+-            .cast_unchecked();
++        content = {
++            let olm = room.client.olm_machine().await;
++            let olm = olm.as_ref().expect("Olm machine wasn't started");
++            olm.encrypt_state_event_raw(room.room_id(), event_type, &state_key, &content)
++                .await?
++                .cast_unchecked()
++        };
++        refuse_if_changed_since(room, never_verified).await?;
+ 
+         state_key = format!("{event_type}:{state_key}");
+         event_type = "m.room.encrypted";
+@@ -823,8 +835,15 @@ impl<'a> IntoFuture for SendStateEvent<'a> {
+ }
+ 
+ /// Ensures the room is ready for encrypted events to be sent.
++///
++/// Refuses if someone in the room whom we verified has another identity now,
++/// unless it's for verifying them again. What it returns is for
++/// [`refuse_if_changed_since`].
+ #[cfg(feature = "e2e-encryption")]
+-pub(super) async fn ensure_room_encryption_ready(room: &Room) -> Result<()> {
++pub(super) async fn ensure_room_encryption_ready(
++    room: &Room,
++    is_for_verification: bool,
++) -> Result<NeverVerified> {
+     if !room.are_members_synced() {
+         room.sync_members().await?;
+     }
+@@ -836,7 +855,87 @@ pub(super) async fn ensure_room_encryption_ready(room: &Room) -> Result<()> {
+     // query their keys ever.
+     room.query_keys_for_untracked_or_dirty_users().await?;
+ 
++    // Or nobody could be verified again: the new identity has to read these.
++    let never_verified = if is_for_verification {
++        None
++    } else {
++        Some(refuse_changed_identities(room, &BTreeSet::new()).await?)
++    };
++
+     room.preshare_room_key().await?;
+ 
++    Ok(never_verified)
++}
++
++/// The members whom nobody here has verified, so that they needn't be looked
++/// at again. None if it doesn't matter who has changed.
++#[cfg(feature = "e2e-encryption")]
++type NeverVerified = Option<BTreeSet<OwnedUserId>>;
++
++/// To be called between encrypting an event and sending it.
++///
++/// An identity can change after the first look, or someone can join, and by
++/// then the room key can have been shared with them: by us, or by whoever else
++/// sends to this room at the same time. The key is shared from the current
++/// message on, so what was encrypted before this look can't be read with
++/// anything shared after it.
++#[cfg(feature = "e2e-encryption")]
++async fn refuse_if_changed_since(room: &Room, never_verified: NeverVerified) -> Result<()> {
++    if let Some(never_verified) = never_verified {
++        refuse_changed_identities(room, &never_verified).await?;
++    }
+     Ok(())
+ }
++
++/// An error if someone in the room whom we verified has another identity
++/// since, which nobody has accepted yet. Unlike
++/// `CollectStrategy::ErrorOnVerifiedUserProblem`, it isn't one that somebody
++/// has a device they haven't confirmed.
++///
++/// Doesn't look at those in `never_verified`, and returns the others of that
++/// kind.
++#[cfg(feature = "e2e-encryption")]
++async fn refuse_changed_identities(
++    room: &Room,
++    never_verified: &BTreeSet<OwnedUserId>,
++) -> Result<BTreeSet<OwnedUserId>> {
++    let members =
++        room.client.state_store().get_user_ids(room.room_id(), RoomMemberships::ACTIVE).await?;
++    let olm = room.client.olm_machine().await;
++    let olm = olm.as_ref().expect("Olm machine wasn't started");
++
++    let mut others = BTreeSet::new();
++    let mut changed = Vec::new();
++
++    for user_id in members {
++        if user_id == olm.user_id() || never_verified.contains(&user_id) {
++            continue;
++        }
++        match olm.get_identity(&user_id, None).await? {
++            Some(identity) if identity.has_verification_violation() => changed.push(user_id),
++            Some(identity) if identity.was_previously_verified() => {}
++            _ => {
++                others.insert(user_id);
++            }
++        }
++    }
++
++    if changed.is_empty() {
++        Ok(others)
++    } else {
++        Err(OlmError::SessionRecipientCollectionError(
++            SessionRecipientCollectionError::VerifiedUserChangedIdentity(changed),
++        )
++        .into())
++    }
++}
++
++/// Whether the event is part of comparing emoji and the like, which says
++/// nothing that anybody wrote.
++#[cfg(feature = "e2e-encryption")]
++fn is_for_verification(event_type: &str, content: &Raw<AnyMessageLikeEventContent>) -> bool {
++    event_type.starts_with("m.key.verification.")
++        || (event_type == "m.room.message"
++            && content.get_field::<String>("msgtype").ok().flatten().as_deref()
++                == Some("m.key.verification.request"))
++}
+diff --git a/crates/matrix-sdk/src/room/mod.rs b/crates/matrix-sdk/src/room/mod.rs
+index 6064127..bc62ea0 100644
+--- a/crates/matrix-sdk/src/room/mod.rs
++++ b/crates/matrix-sdk/src/room/mod.rs
+@@ -2638,7 +2638,7 @@ impl Room {
+         if !self.latest_encryption_state().await?.is_encrypted() {
+             return Ok(());
+         }
+-        futures::ensure_room_encryption_ready(self).await
++        futures::ensure_room_encryption_ready(self, false).await.map(|_| ())
+     }
+ 
+     /// Share a room key with users in the given room.
+diff --git a/crates/matrix-sdk/src/send_queue/mod.rs b/crates/matrix-sdk/src/send_queue/mod.rs
+index c0312da..03c5462 100644
+--- a/crates/matrix-sdk/src/send_queue/mod.rs
++++ b/crates/matrix-sdk/src/send_queue/mod.rs
+@@ -1150,6 +1150,21 @@ impl RoomSendQueue {
+                         // we'll get the actual underlying error.
+                         crate::Error::ConcurrentRequestFailed => true,
+ 
++                        // It waits, with everything after it, until someone
++                        // has verified them again or accepted the change.
++                        // Wedged, an edit would be stuck without a sign.
++                        #[cfg(feature = "e2e-encryption")]
++                        crate::Error::OlmError(ref error)
++                            if matches!(
++                                **error,
++                                OlmError::SessionRecipientCollectionError(
++                                    SessionRecipientCollectionError::VerifiedUserChangedIdentity(_)
++                                )
++                            ) =>
++                        {
++                            true
++                        }
++
+                         // As of 2024-06-27, all other error types are
+                         // considered unrecoverable.
+                         _ => false,
+diff --git a/crates/matrix-sdk/tests/integration/encryption/verification.rs b/crates/matrix-sdk/tests/integration/encryption/verification.rs
+index fdf1624..ea9465a 100644
+--- a/crates/matrix-sdk/tests/integration/encryption/verification.rs
++++ b/crates/matrix-sdk/tests/integration/encryption/verification.rs
+@@ -2,33 +2,51 @@ use std::{
+     assert_matches,
+     collections::BTreeMap,
+     sync::{Arc, Mutex},
++    time::Duration,
+ };
+ 
+-use futures_util::FutureExt;
++use futures_util::{FutureExt, future::join};
+ use matrix_sdk::{
+-    Client,
++    Client, Room,
+     encryption::{
+         VerificationState,
+         verification::{Verification, VerificationRequestState},
+     },
++    room::futures::SendMessageLikeEventResult,
++    send_queue::RoomSendQueueUpdate,
+     test_utils::{
+         logged_in_client_with_server,
+         mocks::{MatrixMockServer, encryption::PendingToDeviceMessages},
+     },
+ };
+ use matrix_sdk_base::crypto::{
+-    SasState,
++    DecryptionSettings, EncryptionSyncChanges, OlmError, SasState,
++    SessionRecipientCollectionError, TrustRequirement,
+     vodozemac::{Curve25519PublicKey, Curve25519SecretKey, Ed25519SecretKey, sas::Sas as OlmSas},
+ };
+-use matrix_sdk_test::{async_test, test_json::keys_query_sets::sign_json};
++use matrix_sdk_base::store::QueueWedgeError;
++use matrix_sdk_test::{
++    JoinedRoomBuilder, async_test, event_factory::EventFactory,
++    test_json::keys_query_sets::sign_json,
++};
+ use ruma::{
+-    CanonicalJsonValue, DeviceId, MilliSecondsSinceUnixEpoch, UserId,
+-    api::client::{keys::get_keys, sync::sync_events::msc4186},
+-    events::{AnyMessageLikeEvent, key::verification::VerificationMethod},
+-    owned_device_id, owned_user_id, room_id, user_id,
++    CanonicalJsonValue, DeviceId, MilliSecondsSinceUnixEpoch, RoomVersionId, UserId,
++    api::client::{
++        keys::get_keys,
++        sync::sync_events::{DeviceLists, msc4186},
++    },
++    device_id, event_id,
++    events::{
++        AnyMessageLikeEvent, key::verification::VerificationMethod,
++        room::message::RoomMessageEventContent,
++    },
++    owned_device_id, owned_user_id, room_id,
++    serde::Raw,
++    user_id,
+ };
+ use serde_json::{Value, json};
+ use strass::assert_let;
++use tokio::time::{sleep, timeout};
+ use wiremock::{
+     Mock, ResponseTemplate,
+     matchers::{body_json, header, method, path, path_regex},
+@@ -276,6 +294,262 @@ async fn test_unchecked_mutual_verification() {
+     assert!(alice_bob_device.is_verified_with_cross_signing());
+ }
+ 
++/// Alice, who has verified Bob, and an encrypted room of theirs.
++async fn alice_with_bob_verified(server: &MatrixMockServer) -> (Client, Client, Room) {
++    server.mock_crypto_endpoints_preset().await;
++    server.mock_room_state_encryption().encrypted().mount().await;
++
++    let (alice_id, bob_id) = (user_id!("@alice:example.org"), user_id!("@bob:example.org"));
++    let alice =
++        server.client_builder_for_crypto_end_to_end(alice_id, device_id!("4L1C3")).build().await;
++    let bob = server.client_builder_for_crypto_end_to_end(bob_id, device_id!("B0B")).build().await;
++    bootstrap_cross_signing(&alice).await;
++    bootstrap_cross_signing(&bob).await;
++    server.exchange_e2ee_identities(&alice, &bob).await;
++
++    let identity = alice.encryption().get_user_identity(bob_id).await.unwrap().unwrap();
++    identity.verify().await.unwrap();
++    let identity = alice.encryption().request_user_identity(bob_id).await.unwrap().unwrap();
++    assert!(identity.is_verified());
++
++    let room_id = room_id!("!chat:example.org");
++    let f = EventFactory::new().room(room_id);
++    let members = vec![f.member(alice_id).into_raw(), f.member(bob_id).into_raw()];
++    server.mock_get_members().ok(members).mount().await;
++    let room = server
++        .sync_room(
++            &alice,
++            JoinedRoomBuilder::new(room_id)
++                .add_state_event(f.create(alice_id, RoomVersionId::V11))
++                .add_state_event(f.room_encryption().sender(alice_id)),
++        )
++        .await;
++
++    (alice, bob, room)
++}
++
++/// A server that gives Bob another identity looks just the same.
++async fn bob_starts_over(server: &MatrixMockServer) -> Client {
++    let bob = server
++        .client_builder_for_crypto_end_to_end(
++            user_id!("@bob:example.org"),
++            device_id!("B0BANEW"),
++        )
++        .build()
++        .await;
++    server.mock_sync().ok_and_run(&bob, |_| {}).await;
++    bootstrap_cross_signing(&bob).await;
++    server.mock_sync().ok_and_run(&bob, |_| {}).await;
++    bob
++}
++
++/// Alice hears that something of Bob's changed, but not yet what.
++async fn alice_hears_of_a_change(alice: &Client) {
++    let mut changed = DeviceLists::new();
++    changed.changed.push(owned_user_id!("@bob:example.org"));
++    let olm = alice.olm_machine_for_testing().await;
++    olm.as_ref()
++        .unwrap()
++        .receive_sync_changes(
++            EncryptionSyncChanges {
++                to_device_events: vec![],
++                changed_devices: &changed,
++                one_time_keys_counts: &BTreeMap::new(),
++                unused_fallback_keys: None,
++                next_batch_token: None,
++            },
++            &DecryptionSettings { sender_device_trust_requirement: TrustRequirement::Untrusted },
++        )
++        .await
++        .unwrap();
++}
++
++fn says_that_bob_changed(result: matrix_sdk::Result<SendMessageLikeEventResult>) {
++    assert_let!(Err(matrix_sdk::Error::OlmError(error)) = result);
++    assert_let!(
++        OlmError::SessionRecipientCollectionError(
++            SessionRecipientCollectionError::VerifiedUserChangedIdentity(users)
++        ) = *error
++    );
++    assert_eq!(users, ["@bob:example.org"]);
++}
++
++#[async_test]
++async fn test_nothing_is_sent_once_a_verified_identity_has_changed() {
++    let server = MatrixMockServer::new().await;
++    let (alice, _bob, room) = alice_with_bob_verified(&server).await;
++    let text = || RoomMessageEventContent::text_plain("hi");
++
++    {
++        let _keys = server.mock_send_to_device().expect_any_access_token().ok().expect(2).mount_as_scoped().await;
++        let _sent = server.mock_room_send().expect_any_access_token().ok(event_id!("$1")).expect(2).mount_as_scoped().await;
++        room.send(text()).await.unwrap();
++
++        // On a device that he hasn't confirmed. That's a warning, but not an error.
++        let other = server
++            .client_builder_for_crypto_end_to_end(
++                user_id!("@bob:example.org"),
++                device_id!("UNCONFIRMED"),
++            )
++            .build()
++            .await;
++        server.mock_sync().ok_and_run(&other, |_| {}).await;
++        alice_hears_of_a_change(&alice).await;
++        room.send(text()).await.unwrap();
++    }
++
++    bob_starts_over(&server).await;
++    alice_hears_of_a_change(&alice).await;
++    {
++        let _keys = server.mock_send_to_device().expect_any_access_token().ok().never().mount_as_scoped().await;
++        let _sent = server.mock_room_send().expect_any_access_token().ok(event_id!("$2")).never().mount_as_scoped().await;
++        says_that_bob_changed(room.send(text()).await);
++        assert!(room.prepare_to_encrypt().await.is_err());
++        room.encrypt_raw_event("m.room.message", &Raw::new(&text()).unwrap().cast_unchecked())
++            .await
++            .unwrap_err();
++    }
++
++    server.mock_send_to_device().expect_any_access_token().ok().mount().await;
++    server.mock_room_send().expect_any_access_token().ok(event_id!("$3")).expect(3).mount().await;
++
++    // What it takes to verify him again does go out.
++    room.send_raw("m.room.message", json!({ "msgtype": "m.key.verification.request", "body": "" }))
++        .await
++        .unwrap();
++    room.send_raw("m.key.verification.cancel", json!({ "code": "m.user", "reason": "" }))
++        .await
++        .unwrap();
++    // It gave him the key to this room, which must not help him.
++    says_that_bob_changed(room.send(text()).await);
++
++    let identity =
++        alice.encryption().get_user_identity(user_id!("@bob:example.org")).await.unwrap().unwrap();
++    identity.withdraw_verification().await.unwrap();
++    room.send(text()).await.unwrap();
++}
++
++#[async_test]
++async fn test_what_is_queued_waits_until_the_new_identity_is_verified() {
++    let server = MatrixMockServer::new().await;
++    let (alice, _bob, room) = alice_with_bob_verified(&server).await;
++    bob_starts_over(&server).await;
++    alice_hears_of_a_change(&alice).await;
++
++    server.mock_send_to_device().expect_any_access_token().ok().mount().await;
++    let queue = room.send_queue();
++    let (_, mut updates) = queue.subscribe().await.unwrap();
++    {
++        let _sent = server.mock_room_send().expect_any_access_token().ok(event_id!("$1")).never().mount_as_scoped().await;
++        queue.send(RoomMessageEventContent::text_plain("hi").into()).await.unwrap();
++        loop {
++            let update = timeout(Duration::from_secs(5), updates.recv()).await.unwrap().unwrap();
++            if let RoomSendQueueUpdate::SendError { is_recoverable, error, .. } = update {
++                assert!(is_recoverable);
++                assert_matches!(
++                    QueueWedgeError::from(&*error),
++                    QueueWedgeError::IdentityViolations { users } if users == ["@bob:example.org"]
++                );
++                break;
++            }
++        }
++    }
++
++    let _sent = server.mock_room_send().expect_any_access_token().ok(event_id!("$2")).expect(1).mount_as_scoped().await;
++    let identity =
++        alice.encryption().get_user_identity(user_id!("@bob:example.org")).await.unwrap().unwrap();
++    identity.verify().await.unwrap();
++    alice_hears_of_a_change(&alice).await;
++    queue.set_enabled(true);
++    loop {
++        let update = timeout(Duration::from_secs(5), updates.recv()).await.unwrap().unwrap();
++        if let RoomSendQueueUpdate::SentEvent { .. } = update {
++            break;
++        }
++    }
++}
++
++/// Sends to `room` while the server takes its time over the key to it, and
++/// lets `happens` run meanwhile.
++async fn send_while_the_key_is_shared(
++    server: &MatrixMockServer,
++    room: &Room,
++    happens: impl Future<Output = ()>,
++) -> matrix_sdk::Result<SendMessageLikeEventResult> {
++    let _keys = server
++        .mock_send_to_device()
++        .expect_any_access_token()
++        .respond_with(
++            ResponseTemplate::new(200).set_body_json(json!({})).set_delay(Duration::from_secs(3)),
++        )
++        .mount_as_scoped()
++        .await;
++    let _sent = server
++        .mock_room_send()
++        .expect_any_access_token()
++        .ok(event_id!("$1"))
++        .never()
++        .mount_as_scoped()
++        .await;
++
++    let is_shared = async || {
++        let requests = server.server().received_requests().await.unwrap();
++        requests.iter().any(|request| request.url.path().contains("/sendToDevice/"))
++    };
++    let send = async { room.send(RoomMessageEventContent::text_plain("hi")).await };
++    let (result, _) = join(send, async {
++        while !is_shared().await {
++            sleep(Duration::from_millis(20)).await;
++        }
++        happens.await;
++    })
++    .await;
++    result
++}
++
++#[async_test]
++async fn test_nothing_is_sent_if_an_identity_changes_while_the_key_is_shared() {
++    let server = MatrixMockServer::new().await;
++    let (alice, _bob, room) = alice_with_bob_verified(&server).await;
++    bob_starts_over(&server).await;
++
++    let result = send_while_the_key_is_shared(&server, &room, async {
++        alice.encryption().request_user_identity(user_id!("@bob:example.org")).await.unwrap();
++    })
++    .await;
++    says_that_bob_changed(result);
++}
++
++#[async_test]
++async fn test_nothing_is_sent_if_someone_with_a_changed_identity_joins_meanwhile() {
++    let server = MatrixMockServer::new().await;
++    let (alice, _bob, _) = alice_with_bob_verified(&server).await;
++    bob_starts_over(&server).await;
++    alice.encryption().request_user_identity(user_id!("@bob:example.org")).await.unwrap();
++
++    // A room with someone else, or there would be nobody to share its key with.
++    let (alice_id, dave_id) = (user_id!("@alice:example.org"), user_id!("@dave:example.org"));
++    let dave =
++        server.client_builder_for_crypto_end_to_end(dave_id, device_id!("DAVE")).build().await;
++    server.mock_sync().ok_and_run(&dave, |_| {}).await;
++    let room_id = room_id!("!other:example.org");
++    let f = EventFactory::new().room(room_id);
++    let there = JoinedRoomBuilder::new(room_id)
++        .add_state_event(f.create(alice_id, RoomVersionId::V11))
++        .add_state_event(f.room_encryption().sender(alice_id))
++        .add_state_event(f.member(alice_id))
++        .add_state_event(f.member(dave_id));
++    let room = server.sync_room(&alice, there).await;
++    room.mark_members_synced();
++
++    let result = send_while_the_key_is_shared(&server, &room, async {
++        let bob = f.member(user_id!("@bob:example.org"));
++        server.sync_room(&alice, JoinedRoomBuilder::new(room_id).add_state_event(bob)).await;
++    })
++    .await;
++    says_that_bob_changed(result);
++}
++
+ #[async_test]
+ async fn test_request_user_identity() {
+     let (client, server) = logged_in_client_with_server().await;
