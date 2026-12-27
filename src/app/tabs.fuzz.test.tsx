@@ -56,6 +56,8 @@ class World {
   readonly unwanted = new Set<number>()
   /** What each was asked before it began to erase, and who was signed in. */
   private readonly confirmed = new Map<Page, {question: string; login?: number | null}>()
+  /** Tabs of which achat finds that they can't draw, rightly or not. */
+  readonly blind = new Set<Page>()
   /** How often anybody was asked something. */
   questions = 0
   /** What they say to that. */
@@ -155,7 +157,11 @@ class World {
       await wait()
       return {ok: true, json: async () => (code ? {access_token: 'token'} : {user_id: `@${this.user}:x`})}
     })
-    outside.canStillDraw = () => wait().then(() => true)
+    window.name = ''
+    outside.canStillDraw = () => {
+      const page = this.browser.current!
+      return wait().then(() => !this.blind.has(page))
+    }
     outside.deleteIndex = async wanted => {
       await wait()
       if (!wanted() || this.indexOf === null) return
@@ -375,7 +381,7 @@ class FakeEngine implements Runner {
 }
 
 const WEIGHTS = {
-  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1, comeBack: 3, stuck: 3,
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1, comeBack: 3, stuck: 3, blind: 2,
 }
 type Kind = keyof typeof WEIGHTS | 'loseNote'
 const happening = (weights: Partial<Record<Kind, number>>) => fc.record({
@@ -454,6 +460,7 @@ const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) =>
       if (pick % 3) await visit(world, -1)
       return pick % 3 === 2 ? getStuck(world, -1) : undefined
     case 'stuck': return getStuck(world, pick)
+    case 'blind': return void (page && world.blind.add(page))
     case 'handOver': return void await handOver(world, pick)
     case 'eraseInstead': {
       const there = await handOver(world, pick)
@@ -604,6 +611,25 @@ it('erases a login although the note about it gets lost, whenever that is', asyn
     expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
   })
   expect(lost).toBeGreaterThan(5)
+})
+
+it('goes on erasing when this tab finds only then that it can’t draw, although the note about it gets lost', async () => {
+  let erasing = 0
+  for (let when = 0; when < 30; when++) await inWorld(async world => {
+    const usual = outside.canStillDraw
+    let answer: (() => void) | null = null
+    outside.canStillDraw = () => new Promise(resolve => { answer = () => resolve(false) })
+    const {page, button} = (await visit(world, 0))!
+    outside.canStillDraw = usual
+    await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(0)
+    if (isErasing()) erasing++
+    world.loseNote()
+    await world.browser.as(page, answer!)
+    for (let i = 0; i < 200; i++) await world.step(0)
+    if (world.unwanted.size) expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
+  })
+  expect(erasing).toBeGreaterThan(5)
 })
 
 const says = (world: World, page: Page) => world.views.get(page)!.element.textContent

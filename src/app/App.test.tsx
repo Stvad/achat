@@ -593,24 +593,13 @@ describe('starting in a browser whose process for the storage ends meanwhile, so
     await start()
     await wait()
     expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([1, 0])
+    expect(engines.at(-1)!.ended, 'a login that’s being saved isn’t cut off').toBe(true)
     for (const [wanted, times] of [[false, 1], [true, 2]] as const) {
       confirm.mockReset().mockReturnValue(wanted)
       await start()
       await wait()
       expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([times, 1])
     }
-  })
-
-  it('goes on in a new page also when that ends later, and the engine with it', async () => {
-    let works = true
-    vi.stubGlobal('MessageChannel', class { port1 = {onmessage: () => {}}; port2 = {postMessage: () => { if (works) this.port1.onmessage() }} })
-    await start()
-    await wait()
-    expect(reload).not.toHaveBeenCalled()
-    works = false
-    engines.at(-1)!.crash!('The engine stopped')
-    await wait()
-    expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([1, 0])
   })
 
   it.each([null, 'The engine didn’t start'])('stays on the same page in any other browser, and may do it by itself again later: %s', async reason => {

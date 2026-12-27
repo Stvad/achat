@@ -205,10 +205,10 @@ const sayErasingFailed = async (show: (phase: Phase) => void) => {
 const LOADED_AGAIN = 'achat.could-not-draw'
 /** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
  *  because Safari keeps `sessionStorage` in the process that has ended. */
-const loadAgain = () => {
-  if (window.name === LOADED_AGAIN && !confirm('achat can’t show anything any more. Load it again?')) return
+const mayLoadAgain = () => {
+  const may = window.name !== LOADED_AGAIN || confirm('achat can’t show anything any more. Load it again?')
   window.name = LOADED_AGAIN
-  location.reload()
+  return may
 }
 
 type Phase =
@@ -267,7 +267,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let mine: Claim | null = null
     let erased: Promise<unknown> | null = null
     let stopped = false
-    let isDead = false
     const show = (next: Phase) => {
       // Whatever else happens to the engine: who signed in now, or tried again, would do so in the middle of erasing.
       if (stopped || erasing.current) return
@@ -280,9 +279,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
       show(next)
       if (await draws) window.name = ''
-      else if (!stopped && !isDead) {
-        isDead = true // a crash comes here twice, also as the call that failed
-        loadAgain()
+      else if (!stopped && !erasing.current && mayLoadAgain()) {
+        await stop() // the login may be being saved
+        location.reload()
       }
     }
     const stop = (atOnce = false) => {
@@ -315,7 +314,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       }
       const started = engine = startEngine()
       started.onLoaded(setLoaded)
-      started.onCrash(message => void arrive({kind: 'failed', message}))
+      started.onCrash(message => show({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
       started.onSyncState(state => {
         if (state !== 'stuck' || stopped || isErasing() || !mayInterrupt() || Date.now() - restartedAt.current < RESTART_AGAIN_MS) return

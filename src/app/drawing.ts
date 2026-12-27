@@ -4,11 +4,9 @@
 const {port1, port2} = new MessageChannel()
 const ANSWER_MS = 1000
 
-/** One question at a time: the channel has room for only one who waits for its answer. */
-let asking: Promise<boolean> | null = null
-
-export const canStillDraw = (): Promise<boolean> => asking ??= new Promise<boolean>(resolve => {
+export const canStillDraw = (): Promise<boolean> => new Promise(resolve => {
   port1.onmessage = () => resolve(true)
   port2.postMessage(null)
-  setTimeout(() => resolve(false), ANSWER_MS)
-}).finally(() => { asking = null })
+  // Twice, because in Safari a timer that's due goes before a message that's waiting, when the page was busy for so long.
+  setTimeout(() => setTimeout(() => resolve(false), 100), ANSWER_MS)
+})
