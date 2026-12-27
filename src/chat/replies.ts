@@ -72,6 +72,11 @@ const changedBy = ({content}: TimelineItemView): string | null => {
   return typeof id === 'string' ? id : null
 }
 
+const ANSWER_MS = 30_000
+/** The engine sets no limit to a request in a browser. */
+const inTime = <T>(work: Promise<T>): Promise<T> =>
+  Promise.race([work, new Promise<never>((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })])
+
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
 /** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
@@ -118,20 +123,20 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<Original> => {
+  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
     const found = await fetch(eventId)
     const said = readSource(found.source)
-    if (!said) return GONE
+    if (!said) return {original: GONE, editId: null}
     const editId = editOf(parse(found.source))
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
-    return {
-      state: 'known', senderName, text: edited ?? said.text,
-      trustIssue: severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)]),
-    }
+    const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
+    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId}
   }
 
+  /** The latest edit of each. Deleting that brings the words before it back. */
+  const editIds = new Map<string, string | null>()
   /** One at a time for each. `again` if it has changed meanwhile, which the answer may not know yet. */
   const looking = new Map<string, {again: boolean; done: Promise<void>}>()
   const look = (roomId: string, eventId: string): Promise<void> => {
@@ -142,20 +147,27 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const work = async () => {
       do {
         now.again = false
-        lookedUp.set(key, await lookUp(roomId, eventId))
-        await core.changed(roomId)
+        try {
+          const {original, editId} = await inTime(lookUp(roomId, eventId))
+          lookedUp.set(key, original)
+          editIds.set(key, editId)
+          await core.changed(roomId)
+        } catch (error) {
+          if (!now.again) throw error
+        }
       } while (now.again)
     }
     looking.set(key, now)
     return now.done = work().finally(() => looking.delete(key))
   }
-  /** Of a message that isn't loaded, the engine passes on only the event that changes it. */
+  /** Of a message that isn't loaded, the engine passes on only the event that changes it. Also for those that are loaded, because
+   *  that can end. */
   core.onDispose(core.engine.onEvent(event => {
     if (event.type !== 'timeline_aggregations') return
     const changed = new Set(event.items.map(changedBy))
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
-      if (!changed.has(eventId) || isLoaded(roomId, eventId)) continue
+      if (!changed.has(eventId) && !changed.has(editIds.get(key) ?? '')) continue
       const now = looking.get(key)
       if (now) now.again = true
       else look(roomId, eventId).catch(error => console.warn('A quote may be out of date', error))

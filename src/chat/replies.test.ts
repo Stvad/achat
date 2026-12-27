@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {toMessage} from './message'
@@ -88,8 +88,8 @@ it('looks again each time a quote is shown, because the original may have been d
 })
 
 describe('an original that isn’t loaded, once it’s shown', () => {
-  const start = async (over: {isLoaded?: () => boolean} = {}) => {
-    const source: {sender: string; content: object} = {sender: '@b:x', content: {body: 'at 7'}}
+  const start = async ({editId, ...over}: {isLoaded?: () => boolean; editId?: string} = {}) => {
+    const source: {sender: string; content: object; unsigned: object} = {sender: '@b:x', content: {body: 'at 7'}, unsigned: {'m.relations': {'m.replace': {event_id: editId}}}}
     const answers: (() => void)[] = []
     let holds = false
     const eventSource = vi.fn(async () => {
@@ -106,24 +106,54 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     ['edited', edits('$q')],
     ['deleted', hidden('m.room.redaction', {redacts: '$q'})],
     ['deleted, as older rooms say it', hidden('m.room.redaction', {}, {redacts: '$q'})],
-  ])('is looked up again when it’s %s', async (_, event) => {
-    const {quote, emit, source} = await start()
+    ['edited, and that’s deleted', hidden('m.room.redaction', {redacts: '$e'}), '$e'],
+  ])('is looked up again when it’s %s', async (_, event, editId?: string) => {
+    const {quote, emit, source} = await start({editId})
     source.content = {body: 'at 8'}
     emit(event)
     await vi.waitFor(() => expect(quote()?.text).toBe('at 8'))
   })
 
-  it('isn’t for anything else, or once it’s loaded', async () => {
+  it('isn’t for anything else', async () => {
     const {emit, eventSource} = await start()
+    const asked = eventSource.mock.calls.length
     for (const event of [edits('$other'), edits(3), edits(null), hidden('m.room.message', {'m.relates_to': {rel_type: 'm.thread', event_id: '$q'}}), hidden('m.reaction', {'m.relates_to': null}), hidden('m.room.message', {redacts: '$q'})]) emit(event)
     await new Promise(resolve => setTimeout(resolve))
-    expect(eventSource).toHaveBeenCalledOnce()
+    expect(eventSource).toHaveBeenCalledTimes(asked)
+  })
+
+  it('is also while it’s loaded, because it may not stay that', async () => {
     let isLoaded = false
-    const loaded = await start({isLoaded: () => isLoaded})
+    const {quote, emit, source} = await start({isLoaded: () => isLoaded})
     isLoaded = true
-    loaded.emit(edits('$q'))
-    await new Promise(resolve => setTimeout(resolve))
-    expect(loaded.eventSource).toHaveBeenCalledOnce()
+    source.content = {}
+    emit(hidden('m.room.redaction', {redacts: '$q'}))
+    await vi.waitFor(() => expect(quote()?.state).toBe('gone'))
+  })
+
+  it('is once more after a failure, if it changed meanwhile', async () => {
+    const answers = [Promise.withResolvers<object>(), Promise.withResolvers<object>()]
+    const eventSource = vi.fn(() => answers[eventSource.mock.calls.length - 1].promise)
+    const {quote, load, emit} = setUp({eventSource})
+    const loading = load()
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    emit(hidden('m.room.redaction', {redacts: '$q'}))
+    answers[0].reject(new Error('offline'))
+    answers[1].resolve({source: JSON.stringify({sender: '@b:x', content: {}}), encrypted: false, encryption: null})
+    await loading
+    expect(quote()?.state).toBe('gone')
+  })
+
+  it('is asked for anew after a request that never ends', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const eventSource = vi.fn(async () => ({source: JSON.stringify({sender: '@b:x', content: {body: 'at 7'}}), encrypted: false, encryption: null})).mockReturnValueOnce(new Promise(() => {}))
+    const {quote, load} = setUp({eventSource})
+    const failing = expect(load()).rejects.toThrow('in time')
+    await vi.advanceTimersByTimeAsync(30_000)
+    await failing
+    await load()
+    expect(quote()?.text).toBe('at 7')
   })
 
   it('is looked up once for all that quote it, and again when it changes before the first answer', async () => {
