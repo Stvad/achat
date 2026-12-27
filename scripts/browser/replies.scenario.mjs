@@ -109,6 +109,13 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await shot('quote-edited')
   step('the quote of a message that isn’t loaded has its words from after an edit')
 
+  await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: '* dinner at nine', 'm.new_content': {msgtype: 'm.text', body: 'dinner at nine'}, 'm.relates_to': {rel_type: 'm.replace', event_id: changedId}})
+  await row('see you there').locator('.quote', {hasText: 'dinner at nine'}).waitFor()
+  await bob.redactEvent(editedRoom, changedId)
+  await row('see you there').locator('.quote', {hasText: 'isn’t available'}).waitFor()
+  assert.equal(await row('dinner at').count(), 0, 'it must not be loaded yet for this to mean anything')
+  step('and follows it when it’s edited or deleted while somebody looks')
+
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)
   const quote = row('a late answer').locator('.quote', {hasText: 'the original question'})

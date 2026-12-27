@@ -63,6 +63,20 @@ const editOf = (original: Source): string | null => {
   return typeof id === 'string' ? id : null
 }
 
+/** The message that an event edits or deletes. */
+const changedBy = ({content}: TimelineItemView): unknown => {
+  if (content.kind !== 'hidden_event') return null
+  const raw = content.content as Unknown<'redacts' | 'm.relates_to'>
+  const about = raw?.['m.relates_to'] as Relation
+  if (content.event_type === 'm.room.redaction') return content.redacts ?? raw?.redacts
+  return about?.rel_type === 'm.replace' ? about.event_id : null
+}
+
+const ANSWER_MS = 30_000
+/** The engine sets no limit to a request in a browser. */
+const inTime = <T>(work: Promise<T>): Promise<T> =>
+  Promise.race([work, new Promise<never>((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })])
+
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
 /** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
@@ -109,26 +123,63 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<Original> => {
+  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
     const found = await fetch(eventId)
     const said = readSource(found.source)
-    if (!said) return GONE
+    if (!said) return {original: GONE, editId: null}
     const editId = editOf(parse(found.source))
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
-    return {
-      state: 'known', senderName, text: edited ?? said.text,
-      trustIssue: severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)]),
-    }
+    const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
+    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId}
   }
+
+  /** The latest edit of each. Deleting that brings the words before it back. */
+  const editIds = new Map<string, string | null>()
+  /** One at a time for each. */
+  const looking = new Map<string, Promise<void>>()
+  const look = (roomId: string, eventId: string): Promise<void> => {
+    const key = keyOf(roomId, eventId)
+    const work = async () => {
+      const {original, editId} = await inTime(lookUp(roomId, eventId))
+      lookedUp.set(key, original)
+      editIds.set(key, editId)
+      await core.changed(roomId)
+    }
+    const done = looking.get(key) ?? work().finally(() => looking.delete(key))
+    looking.set(key, done)
+    return done
+  }
+  /** Of a message that isn't loaded, the engine passes on only the event that changes it. Also for those that are loaded, because
+   *  that can end. */
+  core.onDispose(core.engine.onEvent(event => {
+    if (event.type !== 'timeline_aggregations') return
+    const changed = new Set(event.items.map(changedBy))
+    const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
+    for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
+      const [roomId, eventId] = key.split(' ')
+      const editId = editIds.get(key) ?? ''
+      if (!changed.has(eventId) && !changed.has(editId)) continue
+      /** Deleted words go at once, because looking can fail. */
+      const forget = () => {
+        if (deleted.has(eventId) || deleted.has(editId)) lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
+        void core.changed(roomId)
+      }
+      forget()
+      // An answer under way may not know of it yet, and still bring them.
+      Promise.resolve(looking.get(key)).catch(() => {}).then(() => {
+        forget()
+        return look(roomId, eventId)
+      }).catch(error => console.warn('A quote may be out of date', error))
+    }
+  }))
 
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
-      lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
-      await core.changed(roomId)
+      await look(roomId, replyTo.id)
     },
   }
   return {

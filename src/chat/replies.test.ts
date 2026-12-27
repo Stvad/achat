@@ -1,17 +1,20 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {toMessage} from './message'
 import {createReplies} from './replies'
 
 const reply = item('a', {in_reply_to: {event_id: '$q'}})
-const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object, encrypted = true, state = 'Verified' as unknown, encryptedRoom = true, others = [] as object[], answer = reply, eventSource = null as ((asked: {event_id: string}) => Promise<object>) | null} = {}) => {
+/** An event that isn't shown by itself, as the engine passes it on. */
+const hidden = (event_type: string, content: object, over: object = {}) => ({type: 'timeline_aggregations', subscription: 1, items: [item('h', {content: {kind: 'hidden_event', event_type, content, ...over}})]})
+const edits = (id: unknown) => hidden('m.room.message', {'m.relates_to': {rel_type: 'm.replace', event_id: id}})
+const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object, encrypted = true, state = 'Verified' as unknown, encryptedRoom = true, others = [] as object[], answer = reply, eventSource = null as ((asked: {event_id: string}) => Promise<object>) | null, isLoaded = (): boolean => false} = {}) => {
   eventSource ??= vi.fn(async () => ({source: JSON.stringify(source), encrypted, encryption: encrypted ? JSON.stringify({verification_state_now: state}) : null}))
   const people = [{user_id: '@b:x', display_name: 'Bea'}, ...others]
-  const {engine} = fakeEngine({timeline: {eventSource}, members: {list: async () => people}})
-  const {api, quoteIn} = createReplies({engine, changed: async () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => false, read: (roomId, item) => toMessage(item, roomId, '@me:x')})
+  const {engine, emit} = fakeEngine({timeline: {eventSource}, members: {list: async () => people}})
+  const {api, quoteIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
-  return {quote, load: () => api.load({roomId: '!r:x', replyTo: quote()} as never)}
+  return {quote, emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote()} as never)}
 }
 
 it('quotes a loaded original as it is now, with its own warning', () => {
@@ -82,6 +85,135 @@ it('looks again each time a quote is shown, because the original may have been d
   source.content = {}
   await load()
   expect(quote()).toMatchObject({state: 'gone', text: ''})
+})
+
+describe('an original that isn’t loaded, once it’s shown', () => {
+  const start = async ({editId, ...over}: {isLoaded?: () => boolean; editId?: string} = {}) => {
+    const source: {sender: string; content: object; unsigned: object} = {sender: '@b:x', content: {body: 'at 7'}, unsigned: {'m.relations': {'m.replace': {event_id: editId}}}}
+    const answers: (() => void)[] = []
+    let holds = false
+    const eventSource = vi.fn(async () => {
+      const answer = {source: JSON.stringify(source), encrypted: false, encryption: null}
+      if (holds) await new Promise<void>(resolve => answers.push(resolve))
+      return answer
+    })
+    const all = setUp({eventSource, ...over})
+    await all.load()
+    return {...all, eventSource, source, hold: () => { holds = true }, letGo: () => { holds = false; answers.splice(0).forEach(answer => answer()) }}
+  }
+
+  it.each([
+    ['edited', edits('$q')],
+    ['deleted', hidden('m.room.redaction', {redacts: '$q'})],
+    ['deleted, as older rooms say it', hidden('m.room.redaction', {}, {redacts: '$q'})],
+    ['edited, and that’s deleted', hidden('m.room.redaction', {redacts: '$e'}), '$e'],
+  ])('is looked up again when it’s %s', async (_, event, editId?: string) => {
+    const {quote, emit, source} = await start({editId})
+    source.content = {body: 'at 8'}
+    emit(event)
+    await vi.waitFor(() => expect(quote()?.text).toBe('at 8'))
+  })
+
+  it('isn’t for anything else', async () => {
+    const {emit, eventSource} = await start()
+    const asked = eventSource.mock.calls.length
+    for (const event of [edits('$other'), edits(3), edits(null), hidden('m.room.message', {'m.relates_to': {rel_type: 'm.thread', event_id: '$q'}}), hidden('m.reaction', {'m.relates_to': null}), hidden('m.room.message', {redacts: '$q'})]) emit(event)
+    await new Promise(resolve => setTimeout(resolve))
+    expect(eventSource).toHaveBeenCalledTimes(asked)
+  })
+
+  it('is also while it’s loaded, because it may not stay that', async () => {
+    let isLoaded = false
+    const {quote, emit, source} = await start({isLoaded: () => isLoaded})
+    isLoaded = true
+    source.content = {}
+    emit(hidden('m.room.redaction', {redacts: '$q'}))
+    await vi.waitFor(() => expect(quote()?.state).toBe('gone'))
+  })
+
+  it('is once more after a failure, if it changed meanwhile', async () => {
+    const answers = [Promise.withResolvers<object>(), Promise.withResolvers<object>()]
+    const eventSource = vi.fn(() => answers[eventSource.mock.calls.length - 1].promise)
+    const {quote, load, emit} = setUp({eventSource})
+    const loading = load()
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    emit(hidden('m.room.redaction', {redacts: '$q'}))
+    answers[0].reject(new Error('offline'))
+    answers[1].resolve({source: JSON.stringify({sender: '@b:x', content: {}}), encrypted: false, encryption: null})
+    await expect(loading).rejects.toThrow('offline')
+    await vi.waitFor(() => expect(quote()?.state).toBe('gone'))
+  })
+
+  it.each([
+    ['it', '$q', 'gone'],
+    ['its edit', '$e', 'unknown'],
+  ])('shows no words of %s any more once that’s deleted, also if it can’t be looked up then', async (_, id, state) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {promise, resolve: letGo} = Promise.withResolvers<void>()
+    // Each look-up asks for the message and its edit. The second still brings the old words, and the third fails.
+    const eventSource = vi.fn(async () => {
+      const nr = eventSource.mock.calls.length
+      if (nr === 3) await promise
+      if (nr > 4) throw new Error('offline')
+      return {source: JSON.stringify({sender: '@b:x', content: {body: 'at 7'}, unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}}), encrypted: false, encryption: null}
+    })
+    const {quote, load, emit} = setUp({eventSource})
+    await load()
+    const loading = load()
+    emit(hidden('m.room.redaction', {redacts: id}))
+    expect(quote(), 'at once').toMatchObject({state, text: ''})
+    letGo()
+    await loading
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(quote()).toMatchObject({state, text: ''})
+  })
+
+  it('is asked for anew after a request that never ends', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const eventSource = vi.fn(async () => ({source: JSON.stringify({sender: '@b:x', content: {body: 'at 7'}}), encrypted: false, encryption: null})).mockReturnValueOnce(new Promise(() => {}))
+    const {quote, load} = setUp({eventSource})
+    const failing = expect(load()).rejects.toThrow('in time')
+    await vi.advanceTimersByTimeAsync(30_000)
+    await failing
+    await load()
+    expect(quote()?.text).toBe('at 7')
+  })
+
+  it('is looked up once for all that quote it, and again when it changes before the first answer', async () => {
+    const answers = [Promise.withResolvers<object>(), Promise.withResolvers<object>()]
+    const eventSource = vi.fn(() => answers[eventSource.mock.calls.length - 1].promise)
+    const {quote, load, emit} = setUp({eventSource})
+    const loading = Promise.all([load(), load()])
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    emit(edits('$q'))
+    answers.forEach(({resolve}, i) => resolve({source: JSON.stringify({sender: '@b:x', content: {body: `at ${7 + i}`}}), encrypted: false, encryption: null}))
+    await loading
+    await vi.waitFor(() => expect(quote()?.text).toBe('at 8'))
+    expect(eventSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('is once more when it changes during that, and not for each change', async () => {
+    const {quote, load, emit, eventSource, source, hold, letGo} = await start()
+    hold()
+    const loading = load()
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalledTimes(2))
+    source.content = {body: 'at 9'}
+    for (let i = 0; i < 5; i++) emit(edits('$q'))
+    letGo()
+    await loading
+    await vi.waitFor(() => expect(quote()?.text).toBe('at 9'))
+    expect(eventSource).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps what it says when that fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {quote, emit, eventSource} = await start()
+    eventSource.mockRejectedValueOnce(new Error('offline'))
+    emit(edits('$q'))
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(quote()?.text).toBe('at 7')
+  })
 })
 
 describe('an edited original that isn’t loaded', () => {
