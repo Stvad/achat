@@ -31,13 +31,15 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
 
 const LIST = 'threads'
 
-/** In the room's header while something in its threads needs a look, because the message they're about can be far back. */
+/** In the room's header while something in its threads needs a look, because the message they're about can be far back.
+ *  Leads to the thread if only one has something new, and to all of them otherwise. */
 const News = ({roomId}: {roomId: string}) => {
-  const {unread, failed} = useChatData(({threads}) => ({unread: threads.unread(roomId), failed: threads.failed(roomId)}), [roomId])
+  const {unread, failed, withNews} = useChatData(({threads}) => ({unread: threads.unread(roomId), failed: threads.failed(roomId), withNews: threads.news(roomId)}), [roomId])
   const hasDraft = useThreadDrafts(roomId).size > 0
   if (unread === 0 && !failed && !hasDraft) return null
+  const href = !failed && withNews.length === 1 ? threadHref(roomId, withNews[0].threadId) : panelHref(roomId, LIST)
   return (
-    <a className="chip" href={panelHref(roomId, LIST)} aria-label={failed ? 'Threads, something wasn’t sent' : unread ? `Threads, ${unread} new` : 'Threads, with a draft'}>
+    <a className="chip" href={href} aria-label={failed ? 'Threads, something wasn’t sent' : unread ? `Threads, ${unread} new` : 'Threads, with a draft'}>
       Threads {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : unread}</span> : <b>Draft</b>}
     </a>
   )
