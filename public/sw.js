@@ -40,7 +40,9 @@ const keepWhole = async (response, start) => {
   try {
     await tidying
     await (await caches.open(CACHE)).put(NEWEST, response.clone())
-    await Promise.all(parts.map(keepPart))
+    // All of them, also after one has failed: what still comes in needs the browser to wait for it.
+    const failed = (await Promise.allSettled(parts.map(keepPart))).find(({status}) => status === 'rejected')
+    if (failed) throw failed.reason
     if (start < newestKept) return
     newestKept = start
     await (await caches.open(CACHE)).put('/', response)
@@ -74,28 +76,34 @@ const tidy = async entry => {
   await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
 }
 const partsIn = text => text.match(/\/assets\/[^"\s]+/g) ?? []
-const engineIn = text => /\bsable_wasm_bg-[\w-]+/.exec(text)?.[0]
+const engineIn = text => /\/assets\/sable_wasm_bg-[\w-]+\.wasm/.exec(text)?.[0]
 const entryIn = text => /<script type="module"[^>]* src="([^"]+)"/.exec(text)?.[1]
 /** Until when a version with an older engine may still open (engine/README.md). */
 const olderUntil = text => Date.parse(/<meta name="older-until" content="([^"]*)"/.exec(text)?.[1])
-const areHere = async paths => (await Promise.all(paths.map(keptPart))).every(Boolean)
-/** Whether the version that's kept opens although there's a newer one, because that has another engine and isn't all here
+/** Whether the version that's kept opens although there's a newer one, because that has another engine, which isn't here
  *  yet. Only for as long as the newer one says, which comes from the server: an extension can have written the other. */
 const mayRunOn = async (kept, newer) => {
   const [old, next] = await Promise.all([kept, newer].map(page => page.clone().text()))
   if (!engineIn(next) || !engineIn(old) || engineIn(next) === engineIn(old) || !(Date.now() < olderUntil(next))) return false
-  return await areHere(partsIn(old)) && !await areHere(partsIn(next))
+  if (olderUntil(old) >= olderUntil(next)) return false // the kept one is the newer engine, which was taken back
+  return !await keptPart(engineIn(next)) && (await Promise.all(partsIn(old).map(keptPart))).every(Boolean)
 }
 /** achat runs, from the script at `entry`. */
 const settle = async entry => {
   const cache = await caches.open(CACHE)
   const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
+  /** The page that runs, unless it's the one that's kept. */
+  let own = newest.includes(entry) ? await cache.match(NEWEST) : null
+  if (!own && !kept.includes(entry)) {
+    // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
+    const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
+    if ((await page?.clone().text())?.includes(entry)) own = page
+    // Or a newer one came while this one was starting, and nobody heard.
+    else if (kept && kept === newest) void tell({here: entryIn(kept)})
+  }
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does.
-  if (kept && newest.includes(entry) && engineIn(kept) !== engineIn(newest)) await cache.delete('/')
-  // On the very first visit none of it came through here.
-  if (!(await keptPage())) await keepWhole(newest.includes(entry) ? await cache.match(NEWEST) : await fetch('/', {cache: 'no-cache'}), ++starts)
-  // It came while this one was starting, and nobody heard.
-  if (kept === newest && !kept.includes(entry)) void tell({here: entryIn(kept)})
+  if (kept && own && engineIn(kept) !== engineIn(await own.clone().text())) await cache.delete('/')
+  if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
   await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
 }
@@ -104,8 +112,6 @@ const page = event => {
   const fresh = fetch(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
-    // What hangs since the last start mustn't hold up this one.
-    coming.forEach(({heardAt}, path) => Date.now() - heardAt > STALLED_MS && coming.delete(path))
     const start = ++starts
     event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
   }
@@ -139,7 +145,8 @@ const follow = async ({body}, heard) => {
 }
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
-  if (coming.has(path)) return coming.get(path)
+  const known = coming.get(path)
+  if (known && Date.now() - known.heardAt <= STALLED_MS) return known
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const both = {heardAt: Date.now()}
@@ -167,10 +174,12 @@ const keepPart = async path => await keptPart(path) ?? load(path).kept
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
   const response = await fetch('/', {cache: 'no-store'})
-  const here = entryIn(await response.clone().text())
-  await keepWhole(response, ++starts).catch(error => {
+  const copy = response.clone()
+  await keepWhole(response, ++starts).catch(async error => {
     console.warn('The newest version isn’t kept', error)
-    return tell({here}) // so it has to be loaded while somebody waits
+    const kept = await keptPage()
+    // Then it has to be loaded while somebody waits. Unless the one before would only open again.
+    if (!kept || !await mayRunOn(kept, copy)) await tell({here: entryIn(await copy.text())})
   })
 }
 
