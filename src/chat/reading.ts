@@ -63,7 +63,7 @@ export const seenBy = (items: readonly TimelineItemView[], isShown = isMessage):
 
 /** Whether something is in a thread, or in the room itself. To the server, what a thread is about isn't in it,
  *  and it refuses to hear that it was read there. */
-const isIn = (item: TimelineItemView, threadId: string | null) => repliesTo(item) === null ? threadId === null : threadId !== null
+const isIn = (item: TimelineItemView, threadId: string | null, repliesIn = repliesTo(item)) => (repliesIn === null) === (threadId === null)
 /** What can be unread in a thread, or in the room itself. */
 const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(item, threadId) && isMessage(item)
 
@@ -154,7 +154,8 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
         return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
       }
       if (!await loadBackTo(room, () => search().known)) await timed
-      const {known, item} = search()
+      let {known, item} = search()
+      for (let left = room.items.length; left > 0 && item && !isIn(item, threadId, await room.threadOf(item)); left--) ({known, item} = search())
       if (known) return item?.event_id ?? null
       // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
       if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
@@ -164,10 +165,12 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     markRead: async (roomId, upTo?: Message) => {
       const threadId = threadIn(roomId)
       // What the engine would take for the room by itself can be in a thread, which nobody has read there.
-      const loaded = ifOpen(roomId, threadId)?.items ?? []
-      const item = upTo ? core.item(upTo) : loaded.findLast(item => item.event_id !== null && isIn(item, threadId))
-      if (item?.event_id && isIn(item, threadId)) return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
-      if (!upTo && loaded.length) return // and so far nobody has seen anything but threads
+      const open = ifOpen(roomId, threadId)
+      const loaded = open?.items ?? []
+      const seen = upTo ? loaded.slice(0, loaded.findIndex(({event_id}) => event_id === eventIdOf(upTo)) + 1) : [...loaded]
+      for (const item of seen.toReversed())
+        if (item.event_id !== null && isIn(item, threadId, await open!.threadOf(item))) return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
+      if (seen.length) return // and so far nobody has seen anything but threads
       await engineKnows()
       if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
     },

@@ -38,6 +38,16 @@ export const didFail = (item: TimelineItemView) => statusOf(item) === 'failed'
 /** The thread a message is a reply in. The one a thread is about can name itself as its root, but isn't. */
 export const repliesTo = ({thread_root, event_id}: TimelineItemView) => (thread_root !== event_id && thread_root) || null
 
+/** The thread an event says it's in. Its sender wrote it, so nothing about its shape is certain. */
+export const threadInSource = (source: string): string | null => {
+  const {content} = JSON.parse(source) as {content?: {'m.relates_to'?: {rel_type?: unknown; event_id?: unknown} | null} | null}
+  const relation = content?.['m.relates_to']
+  return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id : null
+}
+
+/** It can't be decrypted, and the engine doesn't say whether it's in a thread. */
+export const isLocked = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
+
 /** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
