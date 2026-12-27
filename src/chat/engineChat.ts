@@ -314,9 +314,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       reading: readingAround(reading.inside(threadIn), aroundIn),
     }
   }
-  const withoutReactions = (room: RoomListItemView) => unreadReactions.addTo(room, summary(room))
   const summaryOf = (room: RoomListItemView) => {
-    const said = lastSaid.addTo(room, withoutReactions(room)) // first, because `messageOf` goes by it
+    const said = lastSaid.addTo(room, unreadReactions.addTo(room, summary(room))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }

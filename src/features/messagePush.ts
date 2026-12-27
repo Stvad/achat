@@ -196,10 +196,11 @@ export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
 let turn: Promise<unknown> = Promise.resolve()
 /** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
-export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
+export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me: string, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
+    await cache.put('/me', Response.json({me}))
     const rooms = await make(async () => {
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
@@ -238,7 +239,7 @@ export interface ReadRoom {
 }
 /** Where something is unread, by the tag of its notification. */
 export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
-  [...(unreadReactions > 0 ? [`${id} reactions`] : []), ...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+  [...(unreadReactions > 0 ? [`${id} reactions`] : []), ...(unread > 0 || unreadReactions > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
 /** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */

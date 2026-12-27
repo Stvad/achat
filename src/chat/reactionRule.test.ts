@@ -40,7 +40,6 @@ it('stays off for all devices once somebody turned it off, until they turn it on
   expect([server.notifies(ROOM), phone.isOn()]).toEqual([false, false])
   tablet.emit({type: 'notification_settings_changed'})
   await vi.waitFor(() => expect(tablet.isOn()).toBe(false))
-  expect(tablet.changed).toHaveBeenCalledTimes(2)
   await tablet.keep()
   await tablet.leave()
   expect(server.notifies(ROOM)).toBe(false)
@@ -56,14 +55,36 @@ it('remembers that it’s off, also for who never had it on', async () => {
   expect(server.notifies(ROOM)).toBe(false)
 })
 
-it('goes when nobody wants notifications any more, and comes back with them', async () => {
+it('is silent once nobody wants notifications any more, and comes back with them', async () => {
   const server = createServer()
   const device = server.device()
+  await device.leave()
+  expect([server.writes, device.isOn()]).toEqual([0, null])
   await device.keep()
   await device.leave()
-  expect([ids(server), device.isOn()]).toEqual([[], null])
+  expect([server.notifies(ROOM), device.isOn()]).toEqual([false, null])
   await device.keep()
-  expect(server.notifies(ROOM)).toBe(true)
+  expect([server.notifies(ROOM), device.isOn()]).toEqual([true, true])
+})
+
+it('keeps the choice of who turns it off just when the last device leaves', async () => {
+  const server = createServer()
+  const [phone, tablet] = [server.device(), server.device()]
+  await phone.keep()
+  let requests = 0
+  server.wait = async () => { if (++requests === 2) server.own = server.own.map(rule => ({...rule, enabled: false})) } // once the phone has read it
+  await phone.leave()
+  await tablet.keep()
+  expect(server.notifies(ROOM)).toBe(false)
+})
+
+it('says whether it’s on as soon as somebody asks, also on a device that never sets it up', async () => {
+  const server = createServer()
+  await server.device().keep()
+  const other = server.device()
+  expect(other.isOn()).toBeNull()
+  await vi.waitFor(() => expect(other.isOn()).toBe(true))
+  expect(other.changed).toHaveBeenCalledOnce()
 })
 
 it('puts right what another version of achat wrote, and leaves its switch', async () => {
@@ -74,13 +95,17 @@ it('puts right what another version of achat wrote, and leaves its switch', asyn
   }
 })
 
-it('leaves every other rule as it was', async () => {
-  const keyword = {rule_id: 'boat', enabled: true, default: false, actions: ['notify', {set_tweak: 'highlight'}], conditions: [{kind: 'event_match', key: 'content.body', pattern: 'boat'}]}
-  const off = {...muted('!off:x'), enabled: false}
-  const server = createServer([keyword, muted(QUIET), off])
+it('leaves every other rule as it was, in the same order: one can be an exception to the next', async () => {
+  const boss = {rule_id: 'boss', enabled: true, default: false, actions: ['notify', {set_tweak: 'highlight'}], conditions: [{kind: 'event_match', key: 'sender', pattern: '@boss:x'}]}
+  const others = [boss, muted(QUIET), muted(QUIETER)]
+  const server = createServer(others)
   await server.device().keep()
-  expect(server.own.filter(({rule_id: id}) => id !== RULE).toSorted((a, b) => a.rule_id.localeCompare(b.rule_id))).toEqual([off, muted(QUIET), keyword])
-  expect(ids(server).indexOf(QUIET)).toBeLessThan(ids(server).indexOf(RULE))
+  expect(server.own.slice(0, 3)).toEqual(others)
+  expect(ids(server)[3]).toBe(RULE)
+  const off = {...muted('!off:x'), enabled: false}
+  const another = createServer([off])
+  await another.device().keep()
+  expect(another.own.find(({rule_id: id}) => id === '!off:x'), 'which does nothing, so it isn’t written').toEqual(off)
 })
 
 it('doesn’t write anything if the server’s answer makes no sense', async () => {

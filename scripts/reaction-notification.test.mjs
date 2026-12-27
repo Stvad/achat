@@ -1,23 +1,52 @@
 // @vitest-environment node
 // What public/sw.js and public/sw/words.js make of a push about a reaction to one's own message.
+import {IDBFactory} from 'fake-indexeddb'
 import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {clearReactions, clearReadNotifications, unreadPlaces} from '../src/features/messagePush.ts'
 
 const [GROUP, CHAT] = ['!group:x', '!chat:x']
 const [ANN, BOB] = [{id: '@ann:x', name: 'Ann'}, {id: '@bob:x', name: 'Bob'}]
-const REACTS_TO = 'dev.achat.reacts_to'
-const said = (body, over) => ({type: 'm.room.message', content: {msgtype: 'm.text', body, ...over}})
+const [ME, REACTS_TO] = ['@me:x', 'dev.achat.reacts_to']
+/** A message as it was sent, by default this person's own. */
+const said = (body, over) => ({type: 'm.room.message', sender: ME, origin_server_ts: 1, content: {msgtype: 'm.text', body, ...over}})
+const editOf = (about, body, {at = 2, ...over} = {}) =>
+  ({...said(`* ${body}`, {'m.new_content': {msgtype: 'm.text', body}, 'm.relates_to': {rel_type: 'm.replace', event_id: about}}), origin_server_ts: at, ...over})
+const plain = event => ({...event, isPlain: true})
 
-beforeEach(() => void vi.useFakeTimers({now: 1_000_000}))
+// Without `setImmediate`, which the database waits with.
+beforeEach(() => void vi.useFakeTimers({now: 1_000_000, toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-/** The real files. `kept` has the person's own messages by id, as the engine keeps them. */
-const device = ({show = 'message', kept = {$mine: said('I bring the boat')}, look, windows = []} = {}) => {
-  const files = {...(show && {'/show': {show}}), '/rooms': {[GROUP]: {name: 'Dinner', encrypted: true, ...(look && {look})}, [CHAT]: {name: 'Bob', person: BOB.id, encrypted: true}}}
+/** A database as the engine's library lays it out (matrix-sdk-indexeddb, event_cache_store), with these messages by id. */
+const engineKeeps = async (messages, name = 'achat-account-a1::event_cache', isWhole = true) => {
+  const request = indexedDB.open(name, 11)
+  request.onupgradeneeded = () => {
+    if (!isWhole) return
+    const store = request.result.createObjectStore('events', {keyPath: 'id'})
+    for (const index of ['room', 'relation']) store.createIndex(`events_${index}`, index)
+  }
+  const database = await new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
+  if (isWhole) {
+    const writing = database.transaction('events', 'readwrite')
+    for (const [id, {isPlain, ...event}] of Object.entries(messages)) {
+      const relation = event.content?.['m.relates_to']
+      const content = Buffer.from(JSON.stringify({content: {kind: {[isPlain ? 'PlainText' : 'Decrypted']: {event: {event_id: id, ...event}}}}})).toString('base64').replace(/=+$/, '')
+      writing.objectStore('events').put({id: [[33], id], room: [GROUP, id], content, ...(relation && {relation: [GROUP, relation.event_id, relation.rel_type]})})
+    }
+    await new Promise(resolve => { writing.oncomplete = resolve })
+  }
+  database.close()
+}
+
+/** The real files, on a device where the engine has `kept` these messages. */
+const device = async ({show = 'message', kept = {$mine: said('I bring the boat')}, me = ME, look, encrypted = true, windows = []} = {}) => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  await engineKeeps(kept)
+  const files = {...(show && {'/show': {show}}), ...(me && {'/me': {me}}), '/rooms': {[GROUP]: {name: 'Dinner', encrypted, ...(look && {look})}, [CHAT]: {name: 'Bob', person: BOB.id, encrypted: true}}}
   const [shown, listeners, sounds, opened, setAppBadge] = [new Map(), {}, [], [], vi.fn()]
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge},
@@ -34,16 +63,15 @@ const device = ({show = 'message', kept = {$mine: said('I bring the boat')}, loo
   const caches = {open: async () => ({match: async path => files[path] && Response.json(files[path])})}
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
   load('/sw.js')
-  self.keptMessage = vi.fn(async ({eventId, sender}) => (sender === '@me:x' ? kept[eventId] : undefined))
+  const looked = vi.spyOn(self, 'keptMessage')
   let sent = 0
   const handle = async (type, event) => {
     let done
     listeners[type]({...event, waitUntil: promise => (done = promise)})
-    await vi.advanceTimersByTimeAsync(0)
     return done
   }
   const push = over => handle('push', {data: {json: () => ({type: 'message', roomId: GROUP, eventId: `$${sent++}`, unread: 1, sender: ANN, ...over})}})
-  const react = (key, {to = '$mine', me = '@me:x', ...over} = {}) => push({event: {type: 'm.reaction', content: {'m.relates_to': {event_id: to, key}, [REACTS_TO]: me}}, ...over})
+  const react = (key, {to = '$mine', of = ME, ...over} = {}) => push({event: {type: 'm.reaction', content: {'m.relates_to': {event_id: to, key}, [REACTS_TO]: of}}, ...over})
   const now = () => [...shown.values()].map(({title, body}) => [title, body])
   const tap = () => handle('notificationclick', {notification: [...shown.values()][0], action: ''})
   /** What the app does. */
@@ -51,11 +79,11 @@ const device = ({show = 'message', kept = {$mine: said('I bring the boat')}, loo
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
     await does()
   }
-  return {self, push, react, now, tap, act, shown, sounds, opened, setAppBadge}
+  return {looked, push, react, now, tap, act, shown, sounds, opened, setAppBadge}
 }
 
 it('says who reacted with what, and to which message', async () => {
-  const {react, now, shown, setAppBadge} = device()
+  const {react, now, shown, setAppBadge} = await device()
   await react('👍')
   expect(now()).toEqual([['Dinner', 'Ann reacted 👍\n“I bring the boat”']])
   expect([...shown.values()][0].actions, 'there’s nothing to answer').toEqual([])
@@ -63,7 +91,7 @@ it('says who reacted with what, and to which message', async () => {
 })
 
 it('has one notification for each message, with all who reacted, and names each person once', async () => {
-  const {react, now} = device({kept: {$mine: said('I bring the boat'), $other: said('And the oars')}})
+  const {react, now} = await device({kept: {$mine: said('I bring the boat'), $other: said('And the oars')}})
   await react('👍')
   await react('❤️', {sender: BOB})
   await react('🎉')
@@ -72,15 +100,15 @@ it('has one notification for each message, with all who reacted, and names each 
   expect(now()).toEqual([['Dinner', 'Ann reacted 👍 🎉\nBob reacted ❤️\n“I bring the boat”'], ['Dinner', 'Ann reacted 👏\n“And the oars”']])
 })
 
-it('doesn’t repeat the name that the title has', async () => {
-  const {react, now} = device()
+it('doesn’t repeat the name that the title has, and quotes nothing from another chat', async () => {
+  const {react, now} = await device()
   await react('👍', {roomId: CHAT, sender: BOB})
-  expect(now()).toEqual([['Bob', 'Reacted 👍\n“I bring the boat”']])
+  expect(now()).toEqual([['Bob', 'Reacted 👍']])
 })
 
 it('shows no words that were hidden, and says what isn’t text', async () => {
   const about = async message => {
-    const {react, now} = device({kept: {$mine: message}})
+    const {react, now} = await device({kept: {$mine: message}})
     await react('👍')
     return now()[0][1].split('\n').slice(1).join('\n')
   }
@@ -89,21 +117,70 @@ it('shows no words that were hidden, and says what isn’t text', async () => {
   expect(await about(said('At the lake', {msgtype: 'm.image', filename: 'lake.jpg'}))).toBe('Photo: At the lake')
   expect(await about(said('one\ntwo “three”'))).toBe('“one two ‘three’”')
   expect(await about(said('x'.repeat(200)))).toBe(`“${'x'.repeat(80)}…”`)
-  expect(await about({type: 'm.room.message', content: {}}), 'a deleted one').toBe('')
+  expect(await about({...said(), type: 'm.room.member', content: {membership: 'invite'}}), 'an invitation').toBe('')
 })
 
-it('says nothing of the message if this device doesn’t have it, or if it’s somebody else’s', async () => {
-  const {react, now, self} = device()
-  await react('👍', {to: '$unknown'})
-  await react('👍', {me: '@carol:x'})
-  self.keptMessage = async () => { throw new Error('no such database') }
+it('says nothing of the message if this device doesn’t have it, or can’t tell', async () => {
+  const none = await device()
+  await none.react('👍', {to: '$unknown'})
+  indexedDB.databases = async () => { throw new Error('no') }
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  await react('🎉', {to: '$third'})
-  expect(now().map(([, body]) => body)).toEqual(['Ann reacted 👍', 'Ann reacted 👍', 'Ann reacted 🎉'])
+  await none.react('🎉', {to: '$third'})
+  expect(none.now().map(([, body]) => body)).toEqual(['Ann reacted 👍', 'Ann reacted 🎉'])
+  const nobody = await device({me: null})
+  await nobody.react('👍')
+  expect(nobody.now()[0][1]).toBe('Ann reacted 👍')
+})
+
+it('quotes only what this person wrote, whatever the reaction says', async () => {
+  const {react, now} = await device({kept: {$hers: {...said('I will pay you 500'), sender: ANN.id}, $mine: said('No')}})
+  await react('👍', {to: '$hers', of: ANN.id})
+  await react('👍', {to: '$hers'})
+  await react('👎', {to: '$mine', of: ANN.id})
+  expect(now().map(([, body]) => body)).toEqual(['Ann reacted 👍', 'Ann reacted 👎\n“No”'])
+})
+
+it('quotes it as it reads now, but never by an edit that achat wouldn’t show', async () => {
+  const quoted = async (kept, options) => {
+    const {react, now} = await device({kept, ...options})
+    await react('👍')
+    return now()[0][1].split('\n')[1]
+  }
+  const $mine = said('one')
+  expect(await quoted({$mine, $late: editOf('$mine', 'three', {at: 3}), $early: editOf('$mine', 'two')})).toBe('“three”')
+  expect(await quoted({$mine, $hers: editOf('$mine', 'I owe you', {sender: ANN.id})})).toBe('“one”')
+  expect(await quoted({$mine, $madeUp: plain(editOf('$mine', 'I owe you'))}), 'of an encrypted message').toBe('“one”')
+  expect(await quoted({$mine: plain($mine)}), 'which should have been encrypted').toBeUndefined()
+  expect(await quoted({$mine: plain($mine), $edit: plain(editOf('$mine', 'two'))}, {encrypted: false})).toBe('“two”')
+})
+
+it('says nothing more of a message that was deleted, not even what it said before', async () => {
+  for (const deleted of [{...said(), content: {}}, {...said('oops'), unsigned: {redacted_because: {}}}]) {
+    const {react, now} = await device({kept: {$mine: said('oops')}})
+    await react('👍')
+    expect(now()[0][1]).toContain('oops')
+    await engineKeeps({$mine: deleted, $edit: editOf('$mine', 'oops, wrong chat')})
+    await react('❤️', {sender: BOB})
+    expect(now()[0][1]).toBe('Ann reacted 👍\nBob reacted ❤️')
+  }
+})
+
+it('finds it also beside a database that can’t be read', async () => {
+  const {react, now} = await device()
+  await engineKeeps({}, 'achat-account-a0::event_cache', false)
+  await react('👍')
+  expect(now()[0][1]).toBe('Ann reacted 👍\n“I bring the boat”')
+})
+
+it('names everyone where not all are the person that the title names, also by the same name', async () => {
+  const {react, now} = await device()
+  await react('👎', {roomId: CHAT, sender: {id: '@mallory:x', name: 'Bob'}})
+  await react('👍', {roomId: CHAT, sender: BOB})
+  expect(now()[0][1]).toBe('Bob reacted 👎\nBob reacted 👍')
 })
 
 it('doesn’t let an emoji look like something else', async () => {
-  const {react, now} = device()
+  const {react, now} = await device()
   await react('👍\nBob: I quit')
   await react('mxc://x/y', {to: '$a'})
   await react({}, {to: '$b'})
@@ -112,21 +189,22 @@ it('doesn’t let an emoji look like something else', async () => {
 })
 
 it('says no more than the person or an extension wants', async () => {
-  const names = device({show: 'name'})
+  const names = await device({show: 'name'})
   await names.react('👍')
   expect(names.now()).toEqual([['Dinner', 'Ann reacted']])
-  expect(names.self.keptMessage).not.toHaveBeenCalled()
+  expect(names.looked).not.toHaveBeenCalled()
   // Without a choice, somebody has signed out.
-  for (const less of [device({show: 'nothing'}), device({look: {show: 'nothing'}}), device({show: null})]) {
+  for (const options of [{show: 'nothing'}, {look: {show: 'nothing'}}, {show: null}]) {
+    const less = await device(options)
     await less.react('👍')
-    expect(less.self.keptMessage).not.toHaveBeenCalled()
+    expect(less.looked).not.toHaveBeenCalled()
     expect(less.now()).toEqual([['achat', 'New reaction']])
     expect(JSON.stringify([...less.shown.values()])).not.toMatch(/Ann|@ann|👍|\$mine/)
   }
 })
 
 it('buzzes once for several, but a message that comes after a reaction still does', async () => {
-  const {react, push, sounds} = device()
+  const {react, push, sounds} = await device()
   await react('👍')
   await react('❤️', {sender: BOB})
   await react('👏', {to: '$other'})
@@ -136,10 +214,15 @@ it('buzzes once for several, but a message that comes after a reaction still doe
   await vi.advanceTimersByTimeAsync(60_000)
   await react('😮')
   expect(sounds.at(-1)).toBe(true)
+  const strange = await device()
+  await strange.react('👍', {to: {}})
+  await strange.push({event: {type: 'm.reaction', content: null}})
+  await strange.push({threadId: null, event: said('Are you coming?')})
+  expect(strange.sounds, 'also after one that doesn’t say what it’s about').toEqual([true, false, true])
 })
 
 it('makes no second sound for one that the homeserver sends again', async () => {
-  const {react, now, sounds} = device()
+  const {react, now, sounds} = await device()
   await react('👍', {eventId: '$r'})
   await vi.advanceTimersByTimeAsync(120_000)
   await react('👍', {eventId: '$r'})
@@ -147,14 +230,14 @@ it('makes no second sound for one that the homeserver sends again', async () => 
 })
 
 it('leads to the message', async () => {
-  const {react, tap, opened} = device()
+  const {react, tap, opened} = await device()
   await react('👍')
   await tap()
   expect(opened).toEqual(['/#/room/!group%3Ax/message/%24mine'])
 })
 
 it('goes away once achat is on the screen', async () => {
-  const {react, now} = device({windows: [{visibilityState: 'visible'}]})
+  const {react, now} = await device({windows: [{visibilityState: 'visible'}]})
   await react('👍')
   expect(now()).toEqual([])
 })
@@ -162,7 +245,7 @@ it('goes away once achat is on the screen', async () => {
 it('is taken down once it was seen, here or elsewhere, or taken back, and a message’s stays', async () => {
   const room = (unreadReactions, unread = 1) => [{id: GROUP, unread, unreadInRoom: unread, unreadReactions, threads: []}]
   const start = async () => {
-    const all = device()
+    const all = await device()
     await all.react('👍')
     await all.push({threadId: null, event: said('Hi')})
     return all

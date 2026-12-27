@@ -85,7 +85,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   const {event_id: last} = await (await plainText(bob, lake, 'See you there')).json()
   await page.getByRole('link', {name: /Lake house.*See you there/s}).waitFor()
   await until('only the message to count', async () => await badge(/Lake house/).count() === 1 && /^1\b/.test(await badge(/Lake house/).innerText()))
-  assert.equal(await badge(/Secret plans/).count(), 0)
+  await until('the reaction not to count', async () => await badge(/Secret plans/).count() === 0)
   step('the room list counts messages, not reactions')
 
   await openRoom(page, /Lake house/)
@@ -99,7 +99,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await until('the server to have told of it', async () => (await toldIn(lake)).includes('🥳'))
   await bob.sendTextMessage(secret, 'something else')
   await page.getByRole('link', {name: /Secret plans.*something else/s}).waitFor()
-  assert.equal(await badge(/Lake house/).count(), 0)
+  await until('that not to count either', async () => await badge(/Lake house/).count() === 0)
   step('looking at the room takes them down, also those in its threads')
 
   const settings = await openSettings(page)

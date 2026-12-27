@@ -39,7 +39,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
     const isSure = isLive && isLookedAt()
-    rememberRooms(opened, async before => {
+    rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
       return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
     }).then(async known => {

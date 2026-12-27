@@ -402,7 +402,7 @@ const stored = async (name, path, key) => {
     return undefined
   }
 }
-// Holds /rooms and /show. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
+// Holds /rooms, /show and /me, the person's id. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
 const KEPT = 'achat-room-names-v1'
 
 /** The room's picture, if the app has left one (src/features/notificationPictures.ts). */
@@ -426,15 +426,19 @@ const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
 
-/** The message that somebody reacted to, if this is about one. */
-const reactedTo = ({event}) => {
-  const about = event?.type === 'm.reaction' && event.content?.['m.relates_to']?.event_id
+const isReaction = ({event}) => event?.type === 'm.reaction'
+/** The message that somebody reacted to. Undefined if they didn't say. */
+const reactedTo = ({event: {content}}) => {
+  const about = content?.['m.relates_to']?.event_id
   return typeof about === 'string' && about ? about : undefined
 }
-/** That message, in a few words. Undefined, after a second at most, if this device doesn't have it, or if it isn't from who was said to have written it. */
-const readReactedTo = async ({roomId, event: {content}}, eventId) => {
-  const message = await Promise.race([self.keptMessage({roomId, eventId, sender: content['dev.achat.reacts_to']}), pause(READ_MS)])
-  return (message && self.words.quote(message)) || undefined
+/** That message, in a few words, if it's this person's own. Whoever reacts can name any message, and say that it's anybody's. Empty if there's
+ *  nothing to say of it, such as once it was deleted. Undefined, after a second at most, if this device can't tell. */
+const readReactedTo = async (push, encrypted) => {
+  const [me, eventId] = [await stored(KEPT, '/me', 'me'), reactedTo(push)]
+  if (!me || !eventId) return undefined
+  const message = await Promise.race([self.keptMessage({roomId: push.roomId, eventId, sender: me, mayBePlain: encrypted === false}), pause(READ_MS)])
+  return message && self.words.quote(message)
 }
 
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
@@ -522,13 +526,15 @@ const composeReaction = (push, {room, text: about, show = 'nothing', last}) => {
   const {who, where, titleSaysWho} = placeOf(push, {room, show})
   const {reactions = [], ids = [], arrived, about: before} = last?.show === show ? last : {}
   const isRepeated = ids.includes(eventId)
-  const mine = {id: isOpen(show) ? sender?.id : undefined, who, key: show === 'message' ? self.words.emoji(content['m.relates_to'].key) : ''}
+  const mine = {id: isOpen(show) ? sender?.id : undefined, who, key: show === 'message' ? self.words.emoji(content?.['m.relates_to']?.key) : ''}
   return {
     isRepeated,
     data: {
       roomId, eventId: isOpen(show) ? reactedTo(push) : undefined, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), show,
       reactions: isRepeated ? reactions : [...reactions, mine].slice(-REMEMBERED), about: show === 'message' ? about ?? before : undefined,
-      heading: where || 'achat', titled: titleSaysWho ? who : null,
+      heading: where || 'achat',
+      /** Whom the title names. */
+      titled: isOpen(show) && titleSaysWho ? sender?.id : null,
     },
   }
 }
@@ -603,38 +609,38 @@ const countAgain = ({isSure}) => inTurn(async () => {
 
 const handleMessage = async push => {
   const {roomId, unread} = push
-  const about = reactedTo(push)
+  const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
-  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? undefined : about ? readReactedTo(push, about) : readMessage(push, room.encrypted)))
+  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? undefined : (isAboutReaction ? readReactedTo : readMessage)(push, room.encrypted)))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    const actions = about || push.event?.type === 'm.room.member' ? [] : [REPLY]
+    const actions = isAboutReaction || push.event?.type === 'm.room.member' ? [] : [REPLY]
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId)
       const {room, show} = known
-      const tag = about ? reactionTag(roomId, isOpen(show) && about) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
       const last = coming.get(tag) ?? there.find(one => one.tag === tag)?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-      const {data, isRepeated} = (about ? composeReaction : compose)(push, {room, text, show, last})
+      const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, text, show, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
       const now = Date.now()
       const lastSound = kind => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (data?.roomId === roomId && data[kind] <= now ? data[kind] : 0)))
       // A reaction is quiet after either, but the message that comes after it isn't.
-      const sounded = Math.max(lastSound('sounded'), about ? lastSound('buzzed') : 0)
+      const sounded = Math.max(lastSound('sounded'), isAboutReaction ? lastSound('buzzed') : 0)
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
-      data[about ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
+      data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
       await give(tag, data, {...(isOpen(show) ? look : LOOK), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
-      else if (show && !about && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
       if (!isOutdated) return
     }
   })

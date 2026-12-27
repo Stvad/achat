@@ -18,12 +18,9 @@ const conditionsFor = (me: string) => [
   {kind: 'event_property_is', key: `content.${REACTS_TO.replaceAll('.', '\\.')}`, value: me},
 ]
 const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
+const partsOf = ({kind, key, pattern, value}: Raw) => [kind, key, pattern ?? value]
 /** Whether these are our conditions, in whatever order the server has their fields. */
-const isFor = (me: string, given: unknown) => Array.isArray(given) && isSame(
-  given.map(fieldsOf).map(({kind, key, pattern, value}) => [kind, key, pattern ?? value]), conditionsFor(me).map(({kind, key, pattern, value}) => [kind, key, pattern ?? value]))
-const notifies = ({actions}: Raw) => Array.isArray(actions) && actions.includes('notify')
-/** Such as a muted room. */
-const isSilencing = (rule: Raw) => rule.default !== true && rule.enabled !== false && !notifies(rule)
+const isFor = (me: string, given: unknown) => Array.isArray(given) && isSame(given.map(fieldsOf).map(partsOf), conditionsFor(me).map(partsOf))
 
 /** The rules that come before all others, the first one first. Null if the answer makes no sense. */
 export const firstRules = (content: unknown): readonly Raw[] | null => {
@@ -31,17 +28,23 @@ export const firstRules = (content: unknown): readonly Raw[] | null => {
   return Array.isArray(override) ? override.map(fieldsOf) : null
 }
 const find = (rules: readonly Raw[]) => rules.find(({rule_id: id}) => id === RULE)
+/** Null if nobody has chosen, and no device has asked for them. */
+const isOnIn = (rules: readonly Raw[]): boolean | null => {
+  const ours = find(rules)
+  return ours?.enabled === false ? false : isSame(ours?.actions, NOTIFY) ? true : null
+}
 
-export type Step = {put: Raw} | {actions: unknown[]} | {enabled: boolean}
+type Step = {put: Raw} | {actions: unknown[]} | {enabled: boolean}
 /** What to do next, so that in the end reactions to `me` notify, but none in a muted room. A new rule comes before all others, and so does
- *  one that's written again. So ours says nothing until what silences has been written after it. */
-export const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | null => {
+ *  one that's written again. So ours says nothing until the person's others have been written after it: all of them, or one that mutes a room
+ *  would come before one that makes an exception to it. */
+const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | null => {
   const ours = find(rules)
   if (!ours || !isFor(me, ours.conditions)) return {put: {rule_id: RULE, conditions: conditionsFor(me), actions: []}}
   if ((ours.enabled !== false) !== wanted) return {enabled: wanted}
   if (!wanted) return null
   // The last one first, so they keep their order.
-  const below = rules.slice(rules.indexOf(ours) + 1).findLast(isSilencing)
+  const below = rules.slice(rules.indexOf(ours) + 1).findLast(rule => rule.default !== true && rule.enabled !== false)
   if (below) return {put: {rule_id: below.rule_id, conditions: below.conditions ?? [], actions: below.actions ?? []}}
   return isSame(ours.actions, NOTIFY) ? null : {actions: NOTIFY}
 }
@@ -49,14 +52,15 @@ export const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): St
 export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCore): ChatApi['reactionNotifications'] => {
   const {notifications, account} = engine.rpc
   let known: boolean | null = null
+  let isAsked = false
   let turn: Promise<unknown> = Promise.resolve()
 
   /** From the server: what the engine has can be from before, or made up when it couldn't ask. */
   const read = async () => {
     const rules = firstRules(await account.data({event_type: 'm.push_rules'}))
     if (!rules) throw new Error('The server’s answer about notifications makes no sense.')
-    const ours = find(rules)
-    const isOn = ours ? ours.enabled !== false : null
+    isAsked = true
+    const isOn = isOnIn(rules)
     if (isOn !== known) {
       known = isOn
       void changed()
@@ -86,14 +90,22 @@ export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCor
     return mine
   }
 
-  onDispose(engine.onEvent(({type}) => { if (type === 'notification_settings_changed') void inTurn(async () => void await read()).catch(() => {}) }))
+  const learn = () => void inTurn(async () => void await read()).catch(() => {})
+  onDispose(engine.onEvent(({type}) => { if (type === 'notification_settings_changed') learn() }))
   return {
-    isOn: () => known,
+    isOn: () => {
+      if (!isAsked) {
+        isAsked = true
+        learn()
+      }
+      return known
+    },
     set: on => inTurn(() => settle(on)),
     keep: () => inTurn(() => settle()),
+    // The rule stays, because somebody can turn it off on another device just now, and its switch is where that's kept.
     leave: () => inTurn(async () => {
-      if (find(await read())?.enabled === false) return // or the choice would be lost
-      await notifications.deletePushRule({kind: 'override', rule_id: RULE})
+      if (!find(await read())) return
+      await take({actions: []})
       await read()
     }),
   }
