@@ -307,7 +307,9 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const [head, claim, signature] = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '').split('.')
       const isApp = createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')
       if (!isApp || JSON.parse(Buffer.from(claim, 'base64url').toString()).iss !== 5) return json({}, 401)
-      const {permissions} = JSON.parse(String(init.body)) as {permissions: Record<string, string>}
+      const {permissions, repositories} = JSON.parse(String(init.body)) as {permissions: Record<string, string>; repositories?: string[]}
+      // Without that it would be for every repository that the app is ever let into.
+      if (repositories?.join() !== 'achat') return json({message: 'There is at least one repository that does not exist or is not accessible to the parent installation.'}, 422)
       if (permissions.workflows && !world.mayChangeWorkflows) return json({message: 'The permissions requested are not granted to this installation.'}, 422)
       world.tokens.push(permissions)
       return json({token: permissions.workflows ? 'installation-workflows' : 'installation'}, 201)

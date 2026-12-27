@@ -39,10 +39,11 @@ export interface Tokens {
   /** Only for merging what the owner's passkey approved. Null if the app may not change workflows. */
   forWorkflows(): Promise<string | null>
 }
-export const appTokens = (app: App, api: string): Tokens => {
+/** `repository`: the only one that they're for, whatever else the app may be let into, as `owner/name`. */
+export const appTokens = (app: App, api: string, repository: string): Tokens => {
   const ask = async (permissions: Record<string, string>) => {
     const response = await fetch(`${api}/app/installations/${app.installation}/access_tokens`, {
-      method: 'POST', signal: AbortSignal.timeout(20_000), body: JSON.stringify({permissions}),
+      method: 'POST', signal: AbortSignal.timeout(20_000), body: JSON.stringify({repositories: [repository.split('/')[1]], permissions}),
       headers: {Authorization: `Bearer ${await signApp(app, Date.now())}`, Accept: 'application/vnd.github+json', 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
     })
     const {token} = await response.json().catch(() => ({})) as {token?: unknown}

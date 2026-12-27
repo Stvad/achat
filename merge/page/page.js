@@ -163,7 +163,7 @@ const showPull = async number => {
       make('h1', {}, `#${number}: ${title}`),
       make('p', {}, `Its code last changed on ${new Date(since).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.`),
       workflows.length ? make('section', {className: 'warning'}, make('h2', {}, 'Careful: this changes what GitHub runs'), ...workflows.map(path => make('p', {}, path)),
-        make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub.`)) : null,
+        make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub. If that’s hard on a phone, leave it for the computer.`)) : null,
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),

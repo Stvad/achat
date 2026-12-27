@@ -51,6 +51,7 @@ const startGitHub = async () => {
     if (path === 'installation' || path === '/app/installations/7/access_tokens') {
       const [head, claim, signature] = request.headers.authorization.replace('Bearer ', '').split('.')
       if (!createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')) return [401, {}]
+      if (path !== 'installation' && JSON.parse(body).repositories?.join() !== 'achat') return [422, {}]
       return path === 'installation' ? [200, {id: 7}] : [201, {token: 'installation-token'}]
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)

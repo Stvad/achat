@@ -15,7 +15,7 @@ import {parseRequest, parseTick} from './request'
 import {answerTick, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
-import {APP_ID, parseSettings} from './settings'
+import {APP_ID, parseSettings, REPOSITORY} from './settings'
 import {withFirstWords} from './spoken'
 import {hear, picture, reportLost} from './talk'
 
@@ -53,7 +53,7 @@ export const openDesk = (env: ClaudeEnv): Desk | null => {
   return {
     settings,
     matrix: connectMatrix(settings.homeserver, settings.room, matrixToken),
-    github: connectGitHub(appTokens(parseApp(app), githubApi), githubApi),
+    github: connectGitHub(appTokens(parseApp(app), githubApi, REPOSITORY), githubApi),
     builder: cloudSessions(taskUrl, taskToken),
     liveVersion: async () => {
       const version = (await (await env.ASSETS.fetch(new Request('https://achat/version.txt'))).text()).trim()

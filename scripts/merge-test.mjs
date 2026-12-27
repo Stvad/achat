@@ -438,7 +438,7 @@ const run = async () => {
   world.change = {...CHANGE, workflows: WORKFLOWS, parts: ['how checks and deploys run', ...CHANGE.parts]}
   await phone.tab.goto(`${page}7`)
   const [careful, box] = [phone.tab.locator('section', {has: phone.tab.getByRole('heading', {name: 'Careful: this changes what GitHub runs'})}), phone.tab.locator('.act')]
-  assert.match(await careful.innerText(), /check\.yml\n+\.github\/workflows\/deploy\.yml\n+Such a file can get at the secrets that achat is deployed with\. It also decides what is checked/)
+  assert.match(await careful.innerText(), /check\.yml\n+\.github\/workflows\/deploy\.yml\n+Such a file can get at the secrets that achat is deployed with\. It also decides what is checked[^]*leave it for the computer\./)
   assert.match(await box.innerText(), /Careful: this changes what GitHub runs \(\.github\/workflows\/check\.yml, \.github\/workflows\/deploy\.yml\)\. Such a file can get at the secrets that achat is deployed with\. Look closely: it changes how checks and deploys run; the server part/)
   await shoot(phone, 'workflow')
   world.change = {...world.change, workflows: Array.from({length: 120}, (_, i) => `.github/workflows/a-rather-long-name-${i}.yml`)}
