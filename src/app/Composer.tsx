@@ -13,7 +13,7 @@ const touch = matchMedia('(pointer: coarse)')
 const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
-export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) => {
+export const Composer = ({roomId, covered = false}: {roomId: string; covered?: boolean}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
