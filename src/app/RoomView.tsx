@@ -1,4 +1,5 @@
 import {useEffect, type ReactNode} from 'react'
+import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
@@ -70,7 +71,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
-          <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
+          <BackToRooms roomId={roomId} />
           <h2><a href={aboutFrom(null)}><span className="name">{plainName(room.name)}</span><NotEncrypted room={room} /></a></h2>
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
