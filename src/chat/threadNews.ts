@@ -1,7 +1,10 @@
+import {EngineError} from '@/engine/engine'
 import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
+import {fewAtOnce} from './fewAtOnce'
 import {isInPassing, isLocked, isMessage, repliesTo} from './message'
+import {inTime} from './people'
 import type {ReadUpTo} from './reading'
 
 /** What others wrote in a thread that hasn't been read. */
@@ -78,6 +81,9 @@ const MOST_NOTIFIED = 500
 const RECOUNT_MS = 10_000
 /** Five minutes, in recounts. */
 const LONGEST_WAIT = 30
+const LISTS_AT_ONCE = 3
+/** The engine sets no limit, and one that never ends would keep the others waiting. */
+const LIST_MS = 30_000
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
   thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
@@ -106,13 +112,17 @@ const sameKeys = (one: Known, other: Known) => one.size === other.size && [...on
  * Counts what's new in threads, for the room list and for each thread. The engine's counts for a room leave
  * threads out, and it counts in a thread only once the server knows how far you've read there.
  */
-export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tellAgain, changed}: {
+export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tellAgain, wasHeard, saidLast, changed}: {
   since: ThreadsSince
   /** What a room has loaded at this moment, without gaps up to the newest message. Nothing if it isn't open. */
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
   /** Called now and then, for what the server couldn't be told. */
   tellAgain: () => void
+  /** The server knows that a thread was read as far as here, or further. */
+  wasHeard: (roomId: string, threadId: string) => void
+  /** The last message of a room, without what a program said in passing. */
+  saidLast: (roomId: string) => string | null
   changed: (roomId: string) => void
 }) => {
   const {timeline, notifications} = core.engine.rpc
@@ -122,8 +132,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   const news = new Map<string, ReadonlyMap<string, News>>()
   /** The replies that this counted, kept because the server's list names only the newest of each thread. */
   const counted = new Map<string, Known>()
-  /** For rooms that aren't open: what was counted when the server was last asked for the newest reply of each thread. */
-  const lookedAt = new Map<string, string>()
+  /** For rooms that aren't open: what had been said last when the server was asked for the newest reply of each thread. */
+  const lookedAt = new Map<string, string | null>()
   const busy = new Map<string, {again: boolean}>()
   /** Rooms to count once more in a while, because the engine may not have known everything yet. */
   const unsure = new Set<string>()
@@ -146,6 +156,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   /** Higher for what comes later in its room, for all that was loaded at some time. */
   const places = new Map<string, number>()
   let nextPlace = 0
+  const isPlacedAfter = (one: string, other: string) => (places.get(one) ?? -1) > (places.get(other) ?? Infinity)
   /** Goes by the time only for what wasn't loaded, because the clocks of two servers can disagree. */
   const comesAfter = (one: ReadUpTo, other: ReadUpTo): boolean => {
     const [place, before] = [one, other].map(({eventId}) => places.get(eventId ?? ''))
@@ -191,6 +202,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
       const answer = threads.find(({root_event_id}) => root_event_id === threadId)
       const receipt = answer?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
+      if (here && receipt !== null && (receipt === here.eventId || isPlacedAfter(receipt, here.eventId!))) wasHeard(roomId, threadId)
       ;[receipt, here?.told === 'yes' && here.eventId].forEach(id => id && wereRead.add(id))
       // Where the engine counts, its number is what people see. If it has as many without the listed one, that isn't among them.
       // If not, it's taken for the missing one. It can be another, while the engine hasn't heard of the newest yet, but without
@@ -220,10 +232,10 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
     }))
     // Only an open room tells of replies that don't notify. The engine counts them, but doesn't say which they are, and then
     // nothing could be marked as read that comes after what was read.
-    const now = JSON.stringify([known.filter(reply => !isOnlyListed(roomId, reply)).length, threads.map(({root_event_id, receipt_event_id, unread}) => [root_event_id, receipt_event_id, unread])])
-    if (result.size && !itemsIn(roomId).length && lookedAt.get(roomId) !== now) {
-      lookedAt.set(roomId, now)
-      lookFurther(roomId)
+    const last = saidLast(roomId)
+    if (result.size && !itemsIn(roomId).length && lookedAt.get(roomId) !== last) {
+      lookedAt.set(roomId, last)
+      lookInTurn(roomId)
     }
     return {news: result, included}
   }
@@ -279,10 +291,23 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
 
   /** Rooms whose threads the server couldn't list: how often in a row, and after how many recounts it's asked again. Some servers never can. */
   const unlisted = new Map<string, {failures: number; wait: number}>()
-  const lookFurther = (roomId: string, failures = 0) => void timeline.listThreads({room_id: roomId, from: null}).then(({roots, next_batch: next}) => learnListed(roomId, roots, next === null), error => {
-    unlisted.set(roomId, {failures: failures + 1, wait: Math.min(2 ** failures, LONGEST_WAIT)})
+  const lookFurther = (roomId: string, failures = 0): Promise<void> => timeline.listThreads({room_id: roomId, from: null}).then(({roots, next_batch: next}) => learnListed(roomId, roots, next === null), error => {
+    const asked = error instanceof EngineError ? error.retryAfterMs ?? 0 : 0
+    unlisted.set(roomId, {failures: failures + 1, wait: Math.max(Math.min(2 ** failures, LONGEST_WAIT), Math.ceil(asked / RECOUNT_MS))})
     console.warn('Couldn’t look for older threads with something new', error)
   })
+  const inLine = fewAtOnce(LISTS_AT_ONCE)
+  const waiting = new Set<string>()
+  /** For rooms that nobody looks at. After a start there can be one for each of them. */
+  const lookInTurn = (roomId: string, failures = 0) => {
+    if (waiting.has(roomId)) return
+    waiting.add(roomId)
+    void inLine(async () => {
+      waiting.delete(roomId)
+      const isJoined = core.rooms().some(({room_id, state}) => room_id === roomId && state === 'joined')
+      if (!stopped && isJoined) await inTime(lookFurther(roomId, failures), undefined, LIST_MS)
+    })
+  }
 
   /** The newest message that a room had loaded. */
   const newestSeen = new Map<string, string>()
@@ -307,7 +332,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
     const last = newestSeen.get(roomId)
     newestSeen.set(roomId, newest)
     if (last !== undefined && items.some(({event_id}) => event_id === last) && !isReplyGone) return
-    lookFurther(roomId)
+    void lookFurther(roomId)
   }
 
   const readInbox = async () => {
@@ -350,7 +375,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
     unlisted.forEach((room, roomId) => {
       if (--room.wait > 0) return
       unlisted.delete(roomId)
-      if (core.rooms().some(({room_id, state}) => room_id === roomId && state === 'joined')) lookFurther(roomId, room.failures)
+      lookInTurn(roomId, room.failures)
     })
     if (!hasInbox && !inboxAsked) refreshInbox()
   }

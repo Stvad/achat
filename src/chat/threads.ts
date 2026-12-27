@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {didFail, isLocked, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {ANSWER_MS, askForThread} from './lockedReplies'
 import {inTime} from './people'
-import type {ReadUpTo} from './reading'
+import type {MarkRead, ReadUpTo} from './reading'
 import type {ThreadNews} from './threadNews'
 import {possibleTime} from './time'
 import {placeOf} from './timeline'
@@ -93,10 +93,10 @@ export const summarizeThreads = (items: readonly TimelineItemView[], read: (item
 
 /** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included, and
  *  `threadOf` finds out where one of these belongs, also if it can't be decrypted. */
-export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, threadOf, markRead, readHere}: {
+export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, threadOf, marking, readHere}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   threadOf: (roomId: string, item: TimelineItemView) => Promise<string | null>
-  markRead: (roomId: string, threadId: string, upTo: {eventId: string; at: number}) => Promise<void>
+  marking: () => MarkRead
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
 }): Omit<ChatApi['threads'], keyof Limited> => {
   const {timeline} = engine.rpc
@@ -114,7 +114,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
   /** Until somebody asks which thread a message is in that can't be decrypted, it shows in the room. So whoever marks all of the
    *  room as read means those at its end too, though none of them has been counted. Not if another reply may come before it that
    *  nobody was told of. `counted` are those that are marked anyway, by thread. */
-  const markLocked = async (roomId: string, counted: ReadonlyMap<string, string>) => {
+  const markLocked = async (roomId: string, counted: ReadonlyMap<string, string>, markRead: MarkRead) => {
     const told = news.told(roomId)
     if (!told) return
     const items = itemsIn(roomId).filter(({event_id}) => event_id !== null)
@@ -150,8 +150,8 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
     list: roomId => pageFrom(roomId, null),
     markAllRead: async roomId => {
-      const counted = news.newest(roomId)
-      await Promise.all([...counted.map(({threadId, eventId, at}) => markRead(roomId, threadId, {eventId, at})), markLocked(roomId, new Map(counted.map(({threadId, eventId}) => [threadId, eventId])))])
+      const [counted, markRead] = [news.newest(roomId), marking()]
+      await Promise.all([...counted.map(({threadId, eventId, at}) => markRead(roomId, threadId, {eventId, at})), markLocked(roomId, new Map(counted.map(({threadId, eventId}) => [threadId, eventId])), markRead)])
     },
   }
 }
