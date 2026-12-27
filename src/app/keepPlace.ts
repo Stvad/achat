@@ -40,7 +40,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   useEffect(() => {
     if (!lost) return
     const showNewest = () => {
-      setLate(isGone ? null : lost)
+      setLate(lost)
       doubt()
       goToBottom()
     }
@@ -51,7 +51,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
 
   useTouched(late !== null, forget)
   // Also a jump that began before.
-  useEffect(() => { if (late && (lost || jumping || isGone)) setLate(now => (now === late ? null : now)) }, [late, lost, jumping, isGone])
+  useEffect(() => { if (late && (lost || jumping)) setLate(now => (now === late ? null : now)) }, [late, lost, jumping])
 
   useLayoutEffect(() => {
     const row = place && id && rowOf(scroller, id)

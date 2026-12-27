@@ -1,0 +1,145 @@
+import {act, useRef, useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import fc from 'fast-check'
+import {expect, vi} from 'vitest'
+import {fuzz} from '@/fuzz.testing'
+import {useKeepPlace} from './keepPlace'
+import {PATIENCE_MS} from './opening'
+import type {Place} from './steadyScroll'
+
+// In whatever order things happen: it goes back to the place that was lost last, once, unless the person went on
+// from the newest messages. Nobody waits for those longer than they should.
+
+let isHeldUp: boolean
+let searches: {id: string; answer: PromiseWithResolvers<string>}[]
+const loadBackTo = (_: string, eventId: string) => {
+  const answer = Promise.withResolvers<string>()
+  searches.push({id: eventId.slice(1), answer})
+  return answer.promise
+}
+const chat = {history: {loadBackTo, isHeldUp: () => isHeldUp}}
+vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
+
+const step = fc.oneof(
+  fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS)}),
+  fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
+  fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
+  fc.record({act: fc.constantFrom('letGo', 'letGo', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'jump', 'land')}),
+)
+
+/** The place to go back to. */
+interface Owed {
+  id: string
+  top: number
+  since: number
+  answer: 'none' | 'found' | 'gone'
+  /** Whether the newest messages are held back for it. */
+  isWaiting: boolean
+}
+
+fuzz('goes back to the last place, and only while nobody went on', 400, fc.asyncProperty(fc.boolean(), fc.array(step, {minLength: 6, maxLength: 20}), async (refusesAtFirst, steps) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  isHeldUp = refusesAtFirst
+  searches = []
+  const atBottom = {current: false}
+  let owed: Owed | null = null
+  let [places, drawn, jumping, gaveUp, shouldGiveUp] = [0, true, false, 0, 0]
+  let went: unknown[] = []
+  let drawnBackTo: string[] = []
+  let lost: Place | null = null
+  let setLost!: (place: Place | null) => void
+  const goTo = (row: HTMLElement, top: unknown) => {
+    went.push([row.dataset.id, top])
+    atBottom.current = false
+    setLost(null)
+  }
+  const goToBottom = () => {
+    atBottom.current = true
+    setLost(null)
+  }
+  const drawBackTo = (id: string) => void drawnBackTo.push(id)
+  const doubt = () => { gaveUp++ }
+  const Room = ({places, drawn, jumping}: {places: number; drawn: boolean; jumping: boolean}) => {
+    const scroller = useRef<HTMLDivElement>(null)
+    const [place, setPlace] = useState<Place | null>(null)
+    lost = place
+    setLost = setPlace
+    useKeepPlace('!r', scroller, [], {lost: place, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+    return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
+  }
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  const show = () => root.render(<Room places={places} drawn={drawn} jumping={jumping} />)
+  /** What follows by itself from what has happened. */
+  const follow = (wasAtBottom: boolean): unknown[] => {
+    if (!owed) return []
+    const {id, top, answer, isWaiting, since} = owed
+    if (answer === 'found' && drawn) {
+      owed = null
+      return isWaiting || wasAtBottom ? [[id, top]] : []
+    }
+    if (isWaiting && (answer === 'gone' || isHeldUp || Date.now() - since >= PATIENCE_MS)) {
+      shouldGiveUp++
+      owed.isWaiting = false
+    }
+    if (!owed.isWaiting && (answer === 'gone' || jumping)) owed = null
+    return []
+  }
+  try {
+    await act(async () => show())
+    for (const now of steps) {
+      if (now.act === 'move') atBottom.current = false
+      const wasAtBottom = atBottom.current
+      if (now.act === 'wait') await act(() => vi.advanceTimersByTimeAsync(now.ms))
+      else if (now.act === 'find' || now.act === 'miss') {
+        const search = searches.at(-1 - now.ago)
+        if (!search) continue
+        const counts = owed?.id === search.id && owed.answer === 'none'
+        if (counts) owed!.answer = now.act === 'find' ? 'found' : 'gone'
+        await act(async () => {
+          if (now.act === 'find') search.answer.resolve(search.id)
+          else search.answer.reject(new Error('gone'))
+        })
+        expect(drawnBackTo, 'what it draws').toEqual(counts && now.act === 'find' ? [search.id] : [])
+        drawnBackTo = []
+      } else if (now.act === 'lose') {
+        if (lost) continue // the first counts until it's let go
+        atBottom.current = false
+        places++
+        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', isWaiting: true}
+        const place = {eventId: `$${places}`, top: owed.top}
+        await act(async () => {
+          setLost(place)
+          show()
+        })
+      } else if (now.act === 'touch') {
+        if (!owed?.isWaiting) owed = null
+        await act(async () => void dispatchEvent(new Event('pointerdown')))
+      } else if (now.act === 'land' || now.act === 'letGo') {
+        // It has gone to the message, or to the end, as after sending something.
+        if (now.act === 'land' ? !jumping : !lost) continue
+        if (now.act === 'land') jumping = false
+        owed = null
+        atBottom.current = now.act === 'letGo'
+        await act(async () => {
+          setLost(null)
+          show()
+        })
+      } else {
+        if (now.act === 'jump') jumping = true
+        else if (now.act === 'refuse' || now.act === 'letIn') isHeldUp = now.act === 'refuse'
+        else if (now.act !== 'move') drawn = now.act === 'draw'
+        await act(async () => show())
+      }
+      expect(went, `where it went after ${now.act}`).toEqual(follow(wasAtBottom))
+      went = []
+      expect(lost !== null, `whether the newest are held back after ${now.act}`).toBe(owed?.isWaiting ?? false)
+      expect(gaveUp, `how often it gave up waiting after ${now.act}`).toBe(shouldGiveUp)
+    }
+  } finally {
+    await act(async () => root.unmount())
+    document.body.replaceChildren()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+}))
