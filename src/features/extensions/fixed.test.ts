@@ -14,7 +14,7 @@ it('lets no extension hide that one sent a message by itself', () => {
   expect(before).toBeDefined()
   layers.set('theirs', {kind: 'person', rooms: null}, {
     contributions: [messageExtrasFacet.of({id: 'sent-by-extension', place: 'below', Component: () => null})],
-    changes: [{point: messageExtrasFacet, id: 'sent-by-extension', how: () => null, guard, tell: () => {}}] as never,
+    changes: [{point: messageExtrasFacet, which: 'sent-by-extension', how: () => null, guard, tell: () => {}}] as never,
   })
   expect(mark()).toBe(before)
 })

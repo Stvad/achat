@@ -5,9 +5,9 @@ import {panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
+import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
-import {findExtension, readClaims} from './code'
 import {useRoomNames} from './roomNames'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
@@ -151,21 +151,21 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 }
 
 /** Opens the page with the code from a message filled in, and who it's from. */
-const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue}: Message, source: string) => {
+const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue, body, mine}: Message, source: string) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  const from = {name: senderName, id: senderId, encrypted: room(roomId)?.encrypted === true, trustIssue}
+  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body)}
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
   drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
-/** In a message that has the code of an extension, such as Claude's answer to a request. */
+/** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
 export const InMessage = ({message}: {message: Message}) => {
   const chat = useWholeChat()
   const {own} = useExtensions()
-  const source = useMemo(() => findExtension(message.body), [message.body])
-  return source && <p><button className="chip" onClick={() => look(chat, own.list(), message, source)}>Look at this extension</button></p>
+  const [source, another] = useMemo(() => extensionsIn(message.body), [message.body])
+  return source !== undefined && another === undefined && <p><button className="chip" onClick={() => look(chat, own.list(), message, source)}>Look at this extension</button></p>
 }
 
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
@@ -174,10 +174,18 @@ interface Unsent {
   replacing: string | null
   rooms: readonly string[] | null
   /** Who sent the message that this code is from. Stays until all of it is gone. */
-  from?: {name: string; id: string; encrypted: boolean; trustIssue: TrustIssue | null; isEdited?: boolean}
+  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
+
+/** Unlike below a message, it's said here for everybody who isn't verified: what's at stake is more than one message. */
+const Unverified = ({id, name}: {id: string; name: string}) => {
+  const chat = useWholeChat()
+  const trust = useChatData(c => c.identities.of(id)?.trust, [id])
+  useEffect(() => { chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
+  return trust !== 'verified' && <p><b>You haven’t verified <Theirs text={name} />.</b> Someone else could have sent this in their name.</p>
+}
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
@@ -203,8 +211,10 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
-      {from && <Claim title={from.isEdited ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={`${from.name.slice(0, MOST_OF_NAME)} (${from.id})`} /></Claim>}
+      {from && <Claim title={from.isEdited ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name.slice(0, MOST_OF_NAME)} /><small><Theirs text={from.id} /></small></Claim>}
+      {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
+      {from?.encrypted && !from.mine && !from.trustIssue && <Unverified id={from.id} name={from.name.slice(0, MOST_OF_NAME)} />}
       <Code source={source} />
       {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
       <Danger />
@@ -222,7 +232,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {sameName.length > 0 && <fieldset>
         <legend>You have one with this name.</legend>
         {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
-          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: sameName.find(each => each.id === id)?.rooms ?? rooms})} />{label}</label>
+          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: (sameName.find(each => each.id === id) ?? unsent).rooms})} />{label}</label>
         ))}
       </fieldset>}
       <ChooseWhere rooms={rooms} onChange={chosen => onChange({...unsent, rooms: chosen})} />

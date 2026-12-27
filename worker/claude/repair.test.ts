@@ -93,7 +93,7 @@ describe('when the session has ended', () => {
     await world.session({said: {id: 'one', text: 'Short names it is.'}})
     await world.session({state: 'leaving'})
     await world.openPull({number: 13, mergeable: false})
-    expect(world.briefs.at(-1)).toMatchObject({request: '@Claude do that', refers_to: ['years would be nice'], go_on: {said_since: [{who: 'session', text: 'Short names it is.'}]}})
+    expect(world.briefs.at(-1)).toMatchObject({request: '@Claude do that', refers_to: ['(by somebody else) years would be nice'], go_on: {said_since: [{who: 'session', text: 'Short names it is.'}]}})
   })
 
   it('that one knows what the first of several pictures answered', async () => {
@@ -102,7 +102,7 @@ describe('when the session has ended', () => {
     await world.write(OWNER, '@Claude move it', {msgtype: 'm.image', filename: 'b.png', url: 'mxc://x/two'})
     await world.session({state: 'leaving'})
     await world.openPull({number: 13, mergeable: false})
-    expect(world.briefs.at(-1)).toMatchObject({refers_to: ['this is in the way'], pictures: [1, 2], go_on: {}})
+    expect(world.briefs.at(-1)).toMatchObject({refers_to: ['(by somebody else) this is in the way'], pictures: [1, 2], go_on: {}})
   })
 
   it('that one can see the pictures, those sent later too', async () => {

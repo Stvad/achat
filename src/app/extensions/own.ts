@@ -422,6 +422,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return safe ? {kind: 'safe'} : runner.state(keyOf(decision.id))
       },
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
+      /** What each room that was opened carries, as far as this knows. */
+      opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
       /** Runs what the room carries and the person agreed to, and nothing else there. */
       run: (roomId: string, carried: readonly RoomExtension[]) => {
         carriedBy.set(roomId, carried)

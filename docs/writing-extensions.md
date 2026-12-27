@@ -25,7 +25,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 7. **It can change nothing that it gets from the chat,** and gets files and pictures only for messages, rooms and people that the chat gave it. A copy doesn't count.
 8. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
 9. **Keep it short and plain.** The person sees all of the code before turning it on.
-10. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way.
+10. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way, and not if a message has several, because then nobody can tell which one is meant.
 
 An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`).
 

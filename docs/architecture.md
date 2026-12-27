@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app`, and `shared/extension` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -26,7 +26,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
-`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+`shared/` is for what the app and the Worker both need, such as reading Markdown, or finding the code of an extension in a message. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
 
 ## Why features can't touch the engine
 
@@ -53,7 +53,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `actionsFacet` | Something people can do with a message ([below](#actions)): an entry in the menu it opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
+| `actionsFacet` | Something people can do ([below](#actions)) with a message, a conversation or a person: an entry in the menu that opens on a long press or right-click, or in the list of a room's people. With a `swipeIcon`, swiping a message does it too, and with `keys`, pressing those while it has the focus |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
@@ -65,8 +65,6 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
-| `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
-| `personActionsFacet` | An entry in the menu that someone opens in the list of a room's people |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |
@@ -81,11 +79,21 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `mainShortcutsFacet` | The same for getting around, and for all conversations. No extension can add, change or outdo one |
 | `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
 
-**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`). Two with the same id are only the same if they're about the same: otherwise both are there, and a change by that id, or other keys for it, are for both, as far as the extension may change them. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+
+**Changing what another feature brings.** `change(point, id, how)` in `src/app/extensionPoints.ts` is for our own features what `change` is for extensions: it puts something around a contribution, gives it other words, or takes it away. Those of features are made before those of extensions, and may change what's `fixed`.
 
 ### Actions
 
-What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). Menus, swiping and keys are ways to reach it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). `about` also says what its functions get and who may use it:
+
+| `about` | It gets | Open to extensions |
+|---|---|---|
+| `message` | `message`, `chat`, and in `run` also `compose` | of rooms, and personal ones |
+| `room`, any one in the list | `room`, `chat` | only personal ones |
+| `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones |
+
+Menus, swiping, keys and buttons are ways to reach it. A button elsewhere, such as "Leave this room", finds its action by the id (`useActions`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -103,7 +111,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | | |
 |---|---|
 | The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
-| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
@@ -120,7 +128,7 @@ When one doesn't work, messages show as if it weren't there:
 | can't draw something, or fails in an effect | It's off until achat starts again, and what it replaced is back |
 | fails in a function that it changed | achat's own answers instead, if it was a question, such as whether an action applies. If it was to do something, the person sees that it failed |
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
-| takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
+| takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again. What it calls of achat's doesn't count the first time |
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
 | hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 

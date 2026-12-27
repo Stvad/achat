@@ -26,6 +26,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
   const own = createOwn({userId, runner, safe, isOver: () => disposed})
   own.stop(stuck)
   const {state, hasRun, turnOn, turnOff, approved, isSwapped} = own.ofRooms
+  const follow = (roomId: string, carried: readonly RoomExtension[]) => { if (!disposed) own.ofRooms.run(roomId, carried) }
 
   return {
     safe,
@@ -35,9 +36,17 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** The person's own, and what they decided about those of rooms. */
     own,
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
-    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe' | 'roomSettings'>) => own.connect(chat),
+    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe' | 'roomSettings'>) => {
+      // What a room had goes on after it was left, and may answer messages there. So it has to end there, too.
+      const followRooms = () => own.ofRooms.opened().forEach((before, roomId) => {
+        const now = chat.roomExtensions.list(roomId)
+        if (now !== before) follow(roomId, now)
+      })
+      const endings = [own.connect(chat), chat.subscribe(followRooms)]
+      return () => endings.forEach(end => end())
+    },
     /** Call when a room opens, and whenever what it carries changes. */
-    follow: (roomId: string, carried: readonly RoomExtension[]) => { if (!disposed) own.ofRooms.run(roomId, carried) },
+    follow,
     state, hasRun, turnOn, turnOff, approved, isSwapped,
     dispose: () => {
       disposed = true

@@ -1,5 +1,5 @@
 import {vi} from 'vitest'
-import type {ChatApi, ExtensionCode, OwnExtensionList} from '@/chat/api'
+import type {ChatApi, ExtensionCode, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
@@ -19,6 +19,8 @@ export const createAccount = () => {
     meanwhile: async () => {},
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
+    /** What a room carries by now, if that's not what the device in use was told when it opened. */
+    carried: new Map<string, readonly RoomExtension[]>(),
     /** Rooms that anyone can join. */
     openToAll: new Set<string>(),
   }
@@ -61,6 +63,7 @@ export const createAccount = () => {
       forget: async at => void code.delete(at), dropUnreadable: async () => {},
     },
     roomExtensions: {
+      list: roomId => server.carried.get(roomId) ?? opened().get(roomId) ?? [],
       load: async (_, {eventId}) => {
         await Promise.resolve()
         need()
@@ -74,6 +77,7 @@ export const createAccount = () => {
 
   let close = () => {}
   let settled = async () => {}
+  let opened: () => ReadonlyMap<string, readonly RoomExtension[]> = () => new Map()
   /** Until the device in use has done what it could. What was started then still has to load. */
   const settle = async () => {
     for (let i = 0; i < 3; i++) {
@@ -103,6 +107,7 @@ export const createAccount = () => {
           this.ran.add(source)
           return {default: ({textLinksFacet: points}) => points.of({id: source, find: () => []})}
         }})
+        opened = extensions.own.ofRooms.opened
         const disconnect = extensions.connect(chat)
         settled = extensions.own.settled
         close = () => {

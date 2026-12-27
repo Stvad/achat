@@ -28,6 +28,10 @@ Asked for by the owner, 2026-12-27: extensibility should be built along with the
 
 Until then, what people can do was in a list for each place it's reached from: the menus of a message, a conversation and a person, and two of shortcuts. Each had its own form, so "Mute" couldn't simply get keys. Now an action is described once, in `actionsFacet`, and says what it's about. A menu, a swipe and keys are ways to reach it.
 
+The owner about the design: "If you look at knowledge medium, we can decorate actions. That seems a good property to have." So `change` is there for our own features as well, not only for extensions, and it can take many at once.
+
+Who may use an action, and what it gets, depends on what it's about. Before, that was a matter of which list it was in. So an extension can neither change nor replace an action it couldn't have reached then.
+
 They move there one kind after the other, and the old list goes with each: messages first, then conversations and people, then shortcuts. ⌘K finds actions after that.
 
 From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
@@ -35,6 +39,7 @@ From Knowledge Medium come the single description, the one function that runs al
 - **Contexts that a part of the app switches on and off.** achat works out where someone is when they press something, so nothing can be out of date.
 - **Separate answers for "show it" and "it can run".** With one, no way runs what a menu hides.
 - **Going on to the next action when one declines.** `applies` says it before.
+- **A wrap around running** (`actionDispatchWrap`), apart from the one around what an action is. It's for seeing every action run without changing any. Nothing here needs that, and `change` with `'*'` can put something around each `run`.
 
 ## What it's open along
 
@@ -109,6 +114,12 @@ Reactions, deleting, inviting, roles, verifying people and marking as read still
 You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
+
+Nobody checks such an extension before it's turned on, unlike a pull request. So:
+
+- **The Worker says who is behind it,** in its own words below the session's: who asked, and whether somebody else's words, a link or a picture came with the request. The page with the code shows that, too.
+- **Only what the asker typed makes it an extension,** and only their own earlier requests are gone on from. The session is told who wrote what.
+- **The page says when the sender isn't verified,** also where a message wouldn't, and when the conversation isn't encrypted.
 
 ## Sandbox
 
