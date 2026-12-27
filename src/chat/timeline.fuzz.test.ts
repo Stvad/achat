@@ -7,7 +7,7 @@ import {fakeEngine, item} from './engine.testing'
 import {openTimeline} from './timeline'
 
 // A room or a thread whose list starts over with the newest messages after a gap in syncing, on a server that is
-// slow, refuses for a while or can't be reached, and that is closed at any moment. What shows has no holes, or the
+// slow, refuses for a while or altogether, or can't be reached, and that is closed at any moment. What shows has no holes, or the
 // thread says that it's behind. It goes on until it has everything, but not sooner than the server said, and not
 // once it's closed. Nobody waits for ever. Replies that a thread doesn't hear of are in catchUp.fuzz.test.ts.
 //
@@ -246,9 +246,7 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     const before = rows().length
     if (thread) {
       let outcome
-      // As long as an answer to `refreshThread`. With shorter pages the engine can say that a thread is all there
-      // without what it's about, and nothing here could tell.
-      do outcome = await pageOnce(most)
+      do outcome = await pageOnce(count)
       while (!outcome)
       return {reached_end: outcome.reached, added: rows().length > before}
     }
@@ -266,6 +264,7 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     tellChanges()
     const newest = loaded().at(-1)
     const {page, next} = await ask(length, count)
+    if (next === null) page.unshift(0)
     if (loaded().at(-1) !== newest) return {added_reply: null, complete: false} // it may lack what arrived meanwhile
     // Nothing is missing between two that follow each other in the page.
     const previous = (at: number) => loaded().findLast(place => place < at) ?? -1
@@ -273,7 +272,7 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     const missing = page.findLast(place => !isKnown(place))
     if (missing !== undefined) merge(page, next, gaps)
     tellChanges()
-    return {added_reply: missing === undefined ? null : `$${missing}`, complete: !gap()}
+    return {added_reply: !missing ? null : `$${missing}`, complete: !gap()}
   }
 
   /** When something may be asked again, after it failed, and after a long refusal anything at all. */
@@ -309,9 +308,10 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     } catch (error) {
       const {code, retryAfterMs} = error as EngineError
       const wait = code === 'rate_limited' ? retryAfterMs ?? 500 : 0
+      const isRefusal = thread && code === 'denied'
       arrive = () => {
         if (wait > 10_000) [pauses.all, pauses.heardAt] = [Math.max(pauses.all, now() + wait), now() < pauses.all ? pauses.heardAt : now()]
-        else pauses[what] = now() + (wait || (what === 'refreshThread' ? 5000 : 0))
+        else pauses[what] = now() + (wait || (what === 'refreshThread' && !isRefusal ? 5000 : 0))
         if (what === 'paginate') calls.refusals = wait && wait <= 10_000 && calls.refusals < 5 ? calls.refusals + 1 : 0
       }
       throw error
@@ -377,7 +377,7 @@ const cases = fc.record<Case>({
 })
 const trouble = fc.oneof(
   fc.record({code: fc.constant('rate_limited'), retry_after_ms: fc.constantFrom(null, 300, 2000, 20_000, 60_000)}),
-  fc.constant({code: 'unavailable'}),
+  fc.constantFrom({code: 'unavailable'}, {code: 'denied'}), // of a thread, that's an answer
 )
 const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('sync' as const), news: synced})},
@@ -407,8 +407,9 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
       const at = `at ${world.now()} ms: ${shown}`
       expect(heard, `whoever shows it hears of every change, ${at}`).toBe(state())
       // What a late page brings isn't known to be missing.
-      if (!timeline.isBehind && !(one.thread && world.isPageLate())) expect(shown, `nothing is missing, ${at}`).toEqual(range(shown[0], shown.at(-1)! + 1).filter(world.isShown))
-      if (timeline.reachedStart && world.isQuiet()) expect(shown[0], `the first message is there, ${at}`).toBe(0)
+      if (timeline.isCutOff) expect(timeline.reachedStart, `nothing older is there to be asked for, ${at}`).toBe(true)
+      else if (!timeline.isBehind && !(one.thread && world.isPageLate())) expect(shown, `nothing is missing, ${at}`).toEqual(range(shown[0], shown.at(-1)! + 1).filter(world.isShown))
+      if (timeline.reachedStart && !timeline.isCutOff && world.isQuiet()) expect(shown[0], `the first message is there, ${at}`).toBe(0)
       if (world.saysStart()) expect(timeline.reachedStart, `the engine says that it's the start, ${at}`).toBe(true)
     }
     let [waiting, asked, loading, wasWhole] = [0, 0, 0, true]
@@ -435,7 +436,6 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
         world.troubles.length = 0
         world.calls.hasNews = true
         timeline.catchUp()
-        heard = state() // whoever calls it knows
       } else if (now.act === 'wait for a try') wait(timeline.caughtUp())
       else if (now.act === 'wait until whole') wait(timeline.whole().then(() => { wasWhole &&= !timeline.isBehind }))
       else if (now.act === 'page by itself') { if (!one.thread) world.pageByItself() }
@@ -445,6 +445,11 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
     world.troubles.length = 0
     for (let i = 0; i < 40 && !isClosed && (timeline.isBehind || !world.isQuiet()); i++) await world.pass(10_000, check)
     await world.pass(70_000, check)
+    if (timeline.isCutOff && !isClosed) {
+      timeline.catchUp() // now that the server says more
+      await world.pass(70_000, check)
+      expect(timeline.isCutOff).toBe(false)
+    }
     expect(waiting, 'nobody waits any more').toBe(0)
     expect(wasWhole, 'it was whole when it said so').toBe(true)
     if (isClosed) {

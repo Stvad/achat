@@ -97,7 +97,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         startedOver()
       }
       waiting.forEach(resolve => resolve())
-    } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start || isCutOff
+    } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
     else return
     void changed(sending)
   })
@@ -140,7 +140,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       return await asked
     } catch (error) {
       if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.code)) throw error
-      reachedStart = isCutOff = true
+      isCutOff = true
       return null
     }
   }
@@ -177,7 +177,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const before = pages
       const answer = await orCutOff(request(() => timeline.refreshThread({room_id: roomId, root_event_id: threadId, count: NEWEST_REPLIES})))
       if (!answer) return
-      if (isCutOff) reachedStart = isCutOff = false
+      if (isCutOff) {
+        isCutOff = false
+        void changed()
+      }
       const {added_reply: added, complete} = answer
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
@@ -242,7 +245,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
       return gotMissing
     },
-    get reachedStart() { return reachedStart },
+    get reachedStart() { return reachedStart || isCutOff },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
     get isHeldUp() { return isHeldUp },
