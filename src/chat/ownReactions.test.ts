@@ -290,6 +290,21 @@ it.each([50, 200, 450, 800])('isn’t misled by a server that says what was ther
   }
 })
 
+it('stops asking when every other look-up says something else', async () => {
+  for (const isFirst of [true, false]) {
+    const {own, reactionEventIds} = start({isInUsual: false})
+    await own.toggle(message, '👍')
+    let isSaid = !isFirst
+    reactionEventIds.mockImplementation(async () => ((isSaid = !isSaid) ? ['$r'] : []))
+    own.toggle(mine, '👍').catch(() => {})
+    await vi.advanceTimersByTimeAsync(60_000)
+    const asked = reactionEventIds.mock.calls.length
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(reactionEventIds.mock.calls.length, `after ${asked}, the first ${isFirst}`).toBe(asked)
+    expect(asked).toBeLessThan(20)
+  }
+})
+
 it('asks again when a look-up fails and it was clicked again meanwhile', async () => {
   const {own, react, reactionEventIds} = start({isInUsual: false})
   await own.toggle(message, '👍')
