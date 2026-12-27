@@ -342,7 +342,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await mine.getByRole('button', {name: 'Turn on'}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await keyboard.press(`${mod}+1`)
-  const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').getByRole('link').textContent()]
+  const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)
   const ask = async () => {
     await page.evaluate(() => { delete document.body.dataset.sunny })
