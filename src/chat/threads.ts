@@ -103,7 +103,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
     const {num_replies: replies = 0, latest_timestamp: lastAt} = item.thread_summary ?? {}
     if (!own?.eventId || !replies) return []
-    return [{...own, replyTo: null, seenBy: [], isChanging: false, thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, failed: false, people: [], last: null}}]
+    return [{...own, replyTo: null, linked: [], seenBy: [], isChanging: false, thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, failed: false, people: [], last: null}}]
   }
   const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
     const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})
