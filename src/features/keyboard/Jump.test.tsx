@@ -116,6 +116,14 @@ it('finds one by another word for it, with its words for this conversation, and 
   expect(offered()).toEqual([])
 })
 
+it('leaves out what would be no use from there, such as itself', async () => {
+  await openOnMessage()
+  await type('conversation')
+  expect(offered()).toEqual([])
+  await type('keyboard')
+  expect(offered()).toEqual(['Keyboard shortcuts'])
+})
+
 it('Enter doesn’t take what can’t be undone, until someone went to it', async () => {
   await openOnMessage()
   await type('remove')
