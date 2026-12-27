@@ -18,8 +18,8 @@ export interface MessagePush {
   roomId: string
   eventId: string
   unread: number
-  /** The first message of the thread that it's in, or null if it's in the room itself. Missing if the
-   *  homeserver sent only ids. */
+  /** The first message of the thread that it's in, or null if it's in the room itself. Missing if nobody says: the
+   *  homeserver sent only ids, or it's a reaction, which names only its message. */
   threadId?: string | null
   sender?: {id: string; name?: string}
   /** Only what the homeserver calls it. The device may know a better name. */
@@ -41,6 +41,10 @@ const threadIn = (content: Fields): string | null => {
   return rel_type === 'm.thread' && isId(threadId) && threadId.startsWith('$') ? threadId : null
 }
 
+const REACTION = 'm.reaction'
+/** Whose message it's for (src/chat/reactionRule.ts). */
+const REACTS_TO = 'dev.achat.reacts_to'
+
 const mentionsIn = (content: Fields): Fields | undefined => {
   const {user_ids: all} = fields(content['m.mentions'])
   const userIds = Array.isArray(all) ? all.filter(isId).slice(0, MAX_MENTIONS) : []
@@ -55,6 +59,10 @@ const partsOf = (type: string, content: Fields): Fields => {
     const {algorithm, session_id, ciphertext} = content
     return {algorithm, session_id, ciphertext, 'm.relates_to': relation}
   }
+  if (type === REACTION) {
+    const {event_id: about, key} = fields(content['m.relates_to'])
+    return {'m.relates_to': {event_id: isId(about) ? about : undefined, key: cut(key, MAX_NAME)}, [REACTS_TO]: isId(content[REACTS_TO]) ? content[REACTS_TO] : undefined}
+  }
   const {msgtype, body, format, filename, membership} = content
   return {
     msgtype: cut(msgtype, MAX_NAME), body: cut(body, MAX_TEXT), format: cut(format, MAX_NAME), filename: cut(filename, MAX_TEXT), membership: cut(membership, MAX_NAME),
@@ -64,7 +72,7 @@ const partsOf = (type: string, content: Fields): Fields => {
 
 /** As much as fits in a push. Who and where still help when the message itself is too long. */
 const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
-  const placed: MessagePush = isId(type) ? {...ids, threadId: threadIn(fields(content))} : ids
+  const placed: MessagePush = isId(type) && type !== REACTION ? {...ids, threadId: threadIn(fields(content))} : ids
   const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
   const event = isId(type) ? {type, content: partsOf(type, fields(content))} : undefined
   const whole: MessagePush = {...named, event}

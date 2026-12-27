@@ -1,6 +1,7 @@
 import type {ChatApi, TrustIssue} from './api'
 import type {ChatCore} from './core'
 import {inTime} from './people'
+import {fieldsOf} from './raw'
 import {trustIssueIn, UNCHECKED} from './trust'
 
 /** The message is on this device already, so it normally takes no time. */
@@ -10,8 +11,13 @@ const LOOK_MS = 3000
  *  tells of those that this person would be notified about. */
 export const createArrivals = (core: ChatCore): ChatApi['arrivals'] => {
   const {engine} = core
-  const look = (roomId: string, eventId: string): Promise<TrustIssue | null> => inTime(
-    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}).then(found => trustIssueIn(core, roomId, found)), UNCHECKED, LOOK_MS)
+  /** Reactions to one's own messages notify too (src/chat/reactionRule.ts), and the engine doesn't say what it tells of. Nobody hears of those. */
+  const look = (roomId: string, eventId: string): Promise<TrustIssue | null | 'reaction'> => inTime(
+    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}).then(found => {
+      const {type} = fieldsOf(JSON.parse(found.source))
+      if (type === 'm.reaction') return 'reaction'
+      return typeof type === 'string' ? trustIssueIn(core, roomId, found) : UNCHECKED
+    }), UNCHECKED, LOOK_MS)
   return {
     watch: (listener, isHeard = () => true) => {
       let isOver = false
@@ -24,7 +30,7 @@ export const createArrivals = (core: ChatCore): ChatApi['arrivals'] => {
         const looked = look(roomId, eventId)
         last = last.then(async () => {
           const issue = await looked
-          if (isOver) return
+          if (isOver || issue === 'reaction') return
           try {
             // Everyone gets the same one, and where an answer goes mustn't change.
             listener(Object.freeze({roomId, eventId, senderId: sender, text: body, mention, trustIssue: issue && Object.freeze({...issue})}))

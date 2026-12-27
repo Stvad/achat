@@ -118,7 +118,21 @@ const pushFromHomeserver = async phone => {
   const inThread = await until('the message in the thread', () => read(toThread))
   assert.equal(JSON.parse(inThread).threadId, toGroup)
   step('and in which thread, also if it’s encrypted')
-  return {payload, roomId, group, text, encrypted, inThread}
+
+  // As src/chat/reactionRule.ts sets it up.
+  await matrix('PUT', 'pushrules/global/override/dev.achat.reactions', {actions: ['notify'], conditions: [
+    {kind: 'event_match', key: 'type', pattern: 'm.reaction'}, {kind: 'event_property_is', key: 'content.dev\\.achat\\.reacts_to', value: '@alice:localhost'}]}, alice)
+  const {event_id: mine} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.message/5`, {msgtype: 'm.text', body: 'I bring the boat'}, alice)
+  const react = async (key, more) => (await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.reaction/${key}`, {'m.relates_to': {rel_type: 'm.annotation', event_id: mine, key}, ...more}, bob)).event_id
+  const silent = [await react('👀'), await react('🤔', {'dev.achat.reacts_to': '@carol:localhost'})]
+  const loud = await react('👍', {'dev.achat.reacts_to': '@alice:localhost'})
+  const reaction = await until('the reaction', () => read(loud))
+  assert.deepEqual({...JSON.parse(reaction), unread: ignored}, {type: 'message', roomId: group, eventId: loud, unread: ignored, sender: named.sender, room: named.room,
+    event: {type: 'm.reaction', content: {'m.relates_to': {event_id: mine, key: '👍'}, 'dev.achat.reacts_to': '@alice:localhost'}}})
+  // The homeserver tells of what happens in this order.
+  assert.ok(!calls.some(({body}) => silent.includes(body.notification.event_id)))
+  step('a reaction reaches whom it says it’s for, and nobody hears of the others')
+  return {payload, roomId, group, text, encrypted, inThread, reaction}
 }
 
 const run = async () => {
@@ -275,6 +289,8 @@ const run = async () => {
   assert.deepEqual(await nextShown('one it has no key for'), {title: 'Birthday (2)', body: 'bob: to all of you\n\u2002\u2002New message'})
   await deliver(fromHomeserver.inThread)
   assert.deepEqual(await nextShown('the one in a thread'), {title: 'Thread in Birthday', body: 'New message from bob'})
+  await deliver(fromHomeserver.reaction)
+  assert.deepEqual(await nextShown('the reaction'), {title: 'Birthday', body: 'bob reacted 👍'})
   await page.goto(url)
   step('a message is announced under the name the phone has for the room, with those before it, and each thread apart')
 

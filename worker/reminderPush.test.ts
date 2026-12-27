@@ -120,7 +120,7 @@ it('takes down notifications only of reminders that were dealt with', async () =
   await sync(planned(reminder('one')))
   expect(shown, 'moved to a later time').toEqual(['!r:x'])
   shown = ['reminder:one', '!r:x']
-  await clearReadNotifications([{id: '!r:x', unread: 0, unreadInRoom: 0, threads: []}])
+  await clearReadNotifications([{id: '!r:x', unread: 0, unreadInRoom: 0, unreadReactions: [], threads: []}])
   expect(shown, 'reading the room isn’t dealing with the reminder').toEqual(['reminder:one'])
 })
 

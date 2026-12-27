@@ -3,6 +3,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {eventIdOf, isClosed, remembered, type ChatCore} from './core'
 import type {LateReactions} from './lateReactions'
+import {REACTS_TO} from './reactionRule'
 
 /** How long after a click another on the same reaction can meet what's still on its way. */
 const REMEMBERED_MS = 60_000
@@ -106,7 +107,7 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
     const {message, key} = one
     one.told++
     if (isClosed({rooms}, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
-    if (!await takeBack(message, key)) await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
+    if (!await takeBack(message, key)) await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key, extra: message.mine ? {} : {[REACTS_TO]: message.senderId}})
   }
   /** Undefined if it has to be asked again: the look-up failed, but there's a newer click. Also once the chat is over. */
   const isThere = async (one: Clicked): Promise<boolean | undefined> => {

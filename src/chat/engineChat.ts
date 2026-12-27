@@ -32,6 +32,7 @@ import {createPictures} from './pictures'
 import {createPins} from './pins'
 import {createPlaces} from './places'
 import {createOwnReactions} from './ownReactions'
+import {createReactionRule} from './reactionRule'
 import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
@@ -51,6 +52,7 @@ import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
+import {createUnreadReactions} from './unreadReactions'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
@@ -251,6 +253,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
+  const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
@@ -316,7 +319,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = lastSaid.addTo(room, summary(room)) // first, because `messageOf` goes by it
+    const said = lastSaid.addTo(room, unreadReactions.addTo(room, summary(room))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
@@ -376,6 +379,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shared: createShared(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
+    reactionNotifications: createReactionRule(core),
   }
   const whole: ChatApi = {
     ...chat,

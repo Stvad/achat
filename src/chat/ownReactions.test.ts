@@ -6,7 +6,7 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createOwnReactions} from './ownReactions'
 
-const message = {eventId: '$m', roomId: '!r:x', reactions: [] as Reaction[]} as unknown as Message
+const message = {eventId: '$m', roomId: '!r:x', senderId: '@ann:x', mine: false, reactions: [] as Reaction[]} as unknown as Message
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
@@ -45,8 +45,14 @@ it('tells the engine once of a single click, in whatever list the message is', a
     const {own, react, changed} = start({isInUsual})
     await own.toggle(message, '👍')
     await vi.advanceTimersByTimeAsync(60_000)
-    expect([react.mock.calls, changed.mock.calls]).toEqual([[[{room_id: '!r:x', event_id: '$m', key: '👍'}]], []])
+    expect([react.mock.calls, changed.mock.calls]).toEqual([[[{room_id: '!r:x', event_id: '$m', key: '👍', extra: {'dev.achat.reacts_to': '@ann:x'}}]], []])
   }
+})
+
+it('doesn’t say that one to a message of one’s own is for anybody', async () => {
+  const {own, react} = start()
+  await own.toggle({...message, senderId: '@me:x', mine: true}, '👍')
+  expect(react.mock.calls).toEqual([[{room_id: '!r:x', event_id: '$m', key: '👍', extra: {}}]])
 })
 
 it('tells it of a second click right away, shows that, and is done once it’s so', async () => {

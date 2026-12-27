@@ -1,8 +1,8 @@
 // Reads one encrypted message for a notification, with a key that the engine has already stored on
-// this device. It only reads: the engine's database is never created, changed, or kept from being
+// this device, or a message that the engine has kept. It only reads: the engine's databases are never created, changed, or kept from being
 // deleted. A key that came while achat was closed isn't there yet, because only the engine fetches keys.
 //
-// The database belongs to matrix-sdk-indexeddb (crypto_store/mod.rs), the encryption is Megolm
+// Both databases belong to matrix-sdk-indexeddb: the keys (crypto_store) and the messages (event_cache_store). The encryption is Megolm
 // (https://gitlab.matrix.org/matrix-org/olm/-/blob/master/docs/megolm.md).
 {
   const SESSIONS = 'inbound_group_sessions3'
@@ -22,18 +22,28 @@
     return answer(request)
   }
 
-  const findSession = async (roomId, sessionId) => {
-    const names = (await indexedDB.databases()).map(({name}) => name).filter(name => /^achat.*::matrix-sdk-crypto$/.test(name))
+  /** The first that `read` finds in the engine's databases of this kind. One that can't be read doesn't hide what's in another. */
+  const findIn = async (kind, store, read) => {
+    const names = (await indexedDB.databases()).map(({name}) => name).filter(name => name.startsWith('achat') && name.endsWith(`::${kind}`))
+    let failure = null
     for (const name of names) {
-      const database = await openExisting(name)
+      let database
       try {
-        const row = await answer(database.transaction(SESSIONS, 'readonly').objectStore(SESSIONS).get(`${roomId}\u001D${sessionId}`))
-        if (row) return asJson(bytes(row.pickled_session))
+        database = await openExisting(name)
+        const found = await read(database.transaction(store, 'readonly').objectStore(store))
+        if (found) return found
+      } catch (error) {
+        failure = error
       } finally {
-        database.close() // until then, signing out can't delete it
+        database?.close() // until then, signing out can't delete it
       }
     }
+    if (failure) throw failure
   }
+  const findSession = (roomId, sessionId) => findIn('matrix-sdk-crypto', SESSIONS, async store => {
+    const row = await answer(store.get(`${roomId}\u001D${sessionId}`))
+    return row && asJson(bytes(row.pickled_session))
+  })
 
   const hmac = async (key, data) =>
     new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), data))
@@ -109,4 +119,25 @@
     const {type, content, room_id} = await open(session, bytes(ciphertext))
     return room_id === roomId ? {type, content} : null
   }
+  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
+   *  found out about its key: anything else, also what's new there, isn't sure. */
+  const sentIn = row => {
+    const {Decrypted, PlainText} = asJson(bytes(row.content)).content.kind
+    const state = Decrypted?.encryption_info?.verification_state
+    return {event: (Decrypted ?? PlainText)?.event, wasEncrypted: !!Decrypted, isSure: !Decrypted || state === 'Verified' || state?.Unverified === 'UnverifiedIdentity'}
+  }
+  const isDeleted = ({content, unsigned}) => !!unsigned?.redacted_because || !content || !Object.keys(content).length
+  /** A message of `sender`'s as it reads now, if the engine has kept it. Without content if it was deleted. `mayBePlain` in a room that isn't encrypted. */
+  self.keptMessage = ({roomId, eventId, sender, mayBePlain}) => findIn('event_cache', 'events', async store => {
+    const row = await answer(store.index('events_room').get([roomId, eventId]))
+    const {event, wasEncrypted, isSure} = row ? sentIn(row) : {}
+    if (!sender || event?.sender !== sender) return undefined
+    if (isDeleted(event)) return {type: event.type, content: {}} // its edits can still be there
+    if (!isSure || !(wasEncrypted || mayBePlain)) return undefined
+    // As the engine has it, an encrypted message can't be changed by one that isn't, which a homeserver could make up.
+    const edits = (await answer(store.index('events_relation').getAll([roomId, eventId, 'm.replace']))).map(sentIn)
+      .filter(edit => edit.isSure && edit.event?.sender === sender && edit.event.type === event.type && edit.wasEncrypted === wasEncrypted && edit.event.content?.['m.new_content'])
+      .map(edit => edit.event).toSorted((a, b) => a.origin_server_ts - b.origin_server_ts)
+    return {type: event.type, content: edits.at(-1)?.content['m.new_content'] ?? event.content}
+  })
 }

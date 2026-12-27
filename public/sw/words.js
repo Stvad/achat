@@ -20,12 +20,13 @@
   const EDGES = /^[\s\p{Default_Ignorable_Code_Point}]+|\s+$/gu
   /** On one line that begins with something to see, and without what turns the direction of other text around. */
   const tidy = text => text.replace(GAPS, ' ').replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(EDGES, '')
-  const oneLine = text => {
-    if (typeof text !== 'string') return ''
-    const line = tidy(text)
-    const chars = [...line]
-    return chars.length > LONGEST ? `${chars.slice(0, LONGEST).join('')}…` : line
+  const cut = (text, most) => {
+    const chars = [...text]
+    return chars.length > most ? `${chars.slice(0, most).join('')}…` : text
   }
+  const oneLine = text => (typeof text === 'string' ? cut(tidy(text), LONGEST) : '')
+  /** For what stands between quotation marks. */
+  const withoutQuotationMarks = text => text.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')
 
   /** Older apps put the message that a reply answers before it, as quoted lines. */
   const withoutQuote = ({body, 'm.relates_to': relation}) =>
@@ -79,7 +80,7 @@
     }
     if (isCut) lines.at(-1).text += '…'
     return lines.map(({isQuote, text}, i) =>
-      (isQuote ? `“${text.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')}${lines[i + 1]?.isQuote ? '' : '”'}` : text)).join('\n')
+      (isQuote ? `“${withoutQuotationMarks(text)}${lines[i + 1]?.isQuote ? '' : '”'}` : text)).join('\n')
   }
 
   /** Whether its sender hid some of the words. `body` has them all, and nothing here can read HTML well enough to say which.
@@ -154,5 +155,24 @@
     }
   }
 
-  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody}
+  const SHORT = 80
+  /** One's own message, as the last line of what people reacted with. Empty if there's nothing to say of it. */
+  const quote = ({type, content}) => {
+    if (type !== 'm.room.message' && type !== 'm.sticker') return ''
+    const text = cut(tidy(describe(type, content)), SHORT)
+    const isWords = !!text && type === 'm.room.message' && !Object.hasOwn(KIND, content.msgtype) && !hidesWords(content)
+    return isWords ? `“${withoutQuotationMarks(text)}”` : text
+  }
+
+  /** An emoji, or a few words. Not a picture of somebody's own: its address says nothing. */
+  const [LONGEST_EMOJI, REACTING] = [30, 5]
+  const emoji = key => (typeof key === 'string' && !key.startsWith('mxc:') ? cut(oneLine(key), LONGEST_EMOJI) : '')
+  /** One line for each person, the newest last. Without the name if all are from the one whom the title names, by id: anyone can take a name. */
+  const reactedWith = (reactions, titled) => [...Map.groupBy(reactions, ({id}) => id).values()].slice(-REACTING).map(all => {
+    const [{who}, keys] = [all.at(-1), [...new Set(all.flatMap(({key}) => key || []))].join(' ')]
+    if (!who) return 'New reaction'
+    return reactions.every(({id}) => id === titled) ? ['Reacted', keys].filter(Boolean).join(' ') : fromLeft(who, [' reacted', keys].filter(Boolean).join(' '))
+  }).join('\n')
+
+  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody, quote, emoji, reactedWith}
 }

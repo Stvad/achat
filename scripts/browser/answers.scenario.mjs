@@ -47,6 +47,13 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await page.locator('.message', {hasText: 'and I?'}).waitFor()
   await plainText(bob, roomId, 'not encrypted?') // which the server can make up
   await page.locator('.message', {hasText: 'not encrypted?'}).waitFor()
+  // A reaction to her message notifies (src/chat/reactionRule.ts), and the engine says of it what it says of messages.
+  const me = alice.getUserId()
+  await alice.http.authedRequest('PUT', '/pushrules/global/override/dev.achat.reactions', undefined, {actions: ['notify'], conditions: [
+    {kind: 'event_match', key: 'type', pattern: 'm.reaction'}, {kind: 'event_property_is', key: 'content.dev\\.achat\\.reacts_to', value: me}]})
+  const mine = bob.getRoom(roomId).getLiveTimeline().getEvents().find(event => event.getSender() === me && event.getContent().body === 'at six').getId()
+  await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: mine, key: 'really?'}, 'dev.achat.reacts_to': me})
+  await page.locator('.message.mine', {hasText: 'at six'}).getByRole('button', {name: /^really\? 1/}).waitFor()
   const {event_id: root} = await bob.sendTextMessage(roomId, 'a thread')
   const {event_id: inThread} = await sendInThread(bob, roomId, root, 'here too?')
   await until('the second answer', () => answers().length === 2)
@@ -60,7 +67,7 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
   await page.getByRole('link', {name: /2 replies/}).filter({hasNotText: 'new'}).waitFor()
   assert.equal(answers().length, 2, 'and nothing else was')
-  step('it answers in the thread, and never a program, an edit, or what the server could have made up')
+  step('it answers in the thread, and never a program, an edit, a reaction, or what the server could have made up')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   const row = page.getByRole('link', {name: /Secret plans/})

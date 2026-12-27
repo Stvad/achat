@@ -33,6 +33,8 @@ export interface RoomSummary {
   unread: number
   /** Of those, the ones that aren't in a thread. */
   unreadInRoom: number
+  /** The server's ids of your messages with reactions that notified and that you haven't seen. No number has them. Null until it's known. */
+  unreadReactions: readonly string[] | null
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
@@ -896,6 +898,19 @@ export interface ChatApi {
     add(spaceId: string, roomId: string): Promise<void>
     /** Only from the list: the room and everyone in it stay as they are. */
     remove(spaceId: string, roomId: string): Promise<void>
+  }
+  /** Notifications about reactions to your messages, for all of your devices. The server decides about them, so your other apps
+   *  show them too. Only those that were sent with achat. */
+  reactionNotifications: {
+    /** Null until it's known, or while nobody has chosen and no device has asked for them. */
+    isOn(): boolean | null
+    /** They can't be turned on: that would put other rules of the account in another order, and change what those do. */
+    isBlocked(): boolean
+    set(on: boolean): Promise<void>
+    /** Puts them right, and turns them on for who hasn't chosen. For a device with notifications on. */
+    keep(): Promise<void>
+    /** For when no device wants notifications any more. Who had turned them off is still remembered. */
+    leave(): Promise<void>
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {

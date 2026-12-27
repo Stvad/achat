@@ -17,9 +17,10 @@ type Hear = NewMessages['hear']
 type Send = ChatApi['answers']['send']
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve)) }
 
+const MESSAGE = '{"type":"m.room.message"}'
 const verified = JSON.stringify({verification_state_now: 'Verified'})
 const start = (runtime = resolveFacetRuntimeSync([])) => {
-  const eventSource = vi.fn(async (_: {event_id: string}) => ({source: '{}', encrypted: true, original: null as string | null, encryption: verified as string | null})) // eslint-disable-line @typescript-eslint/no-unused-vars
+  const eventSource = vi.fn(async (_: {event_id: string}) => ({source: MESSAGE, encrypted: true, original: null as string | null, encryption: verified as string | null})) // eslint-disable-line @typescript-eslint/no-unused-vars
   const {engine, emit} = fakeEngine({timeline: {eventSource}})
   const send = vi.fn<Send>(async (_, __, ___, check) => check())
   const chat = {arrivals: createArrivals({engine, rooms: () => [{room_id: ROOM, encrypted: true}, {room_id: OTHER, encrypted: true}]} as unknown as ChatCore), answers: standIn({answers: {send}}).answers}
@@ -96,7 +97,7 @@ it('says when it isn’t certain who wrote it, and keeps the order while it look
   eventSource.mockImplementation(async ({event_id: id}) => {
     if (id === '$slow') await settle()
     if (id === '$lost') throw new Error('not there')
-    return {source: '{}', encrypted: id !== '$clear', original: null, encryption: id === '$locked' ? null : verified}
+    return {source: MESSAGE, encrypted: id !== '$clear', original: null, encryption: id === '$locked' ? null : verified}
   })
   for (const id of ['$slow', '$clear', '$lost', '$locked', '$fine']) hear({event_id: id})
   await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(5))
@@ -123,6 +124,27 @@ it('lets an extension answer where the person allowed it, by its name', async ()
   await vi.waitFor(() => expect(tried).toHaveLength(2))
   expect(send.mock.calls).toEqual([[expect.objectContaining({roomId: ROOM, eventId: '$1'}), 'You said hello', 'Away', expect.any(Function)]])
   expect(tell).toHaveBeenCalledOnce()
+})
+
+it('tells no extension of a reaction, also not one that may answer, and lets none answer what nobody can say is a message', async () => {
+  const heard = vi.fn()
+  const {add, passOn, hear, eventSource, send} = start()
+  add('one', 'person', hears('one', ({eventId, trustIssue}, {answer}) => {
+    heard(eventId, trustIssue?.text)
+    answer('hi').catch(() => {})
+  }), {answersAs: () => 'Away'})
+  passOn()
+  const reaction = {source: '{"type":"m.reaction"}', encrypted: false, original: null, encryption: null}
+  eventSource.mockImplementation(async ({event_id: id}) => {
+    if (id === '$slow') await settle()
+    if (id === '$lost') throw new Error('not there')
+    return id === '$message' ? {...reaction, source: MESSAGE, encrypted: true, encryption: verified} : id === '$odd' ? {...reaction, source: 'null'} : reaction
+  })
+  for (const id of ['$slow', '$reaction', '$lost', '$odd', '$message']) hear({event_id: id, body: 'reacted with 👍'})
+  await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(3))
+  expect(heard.mock.calls).toEqual([['$lost', 'Couldn’t check who sent this'], ['$odd', 'Couldn’t check who sent this'], ['$message', undefined]])
+  // `answers.send` refuses what has a `trustIssue` (src/chat/answers.test.ts).
+  expect(send.mock.calls.map(([{eventId, trustIssue}]) => [eventId, !!trustIssue])).toEqual([['$lost', true], ['$odd', true], ['$message', false]])
 })
 
 it('lets all extensions together answer ten times an hour in a conversation, and counts only what’s sent', async () => {

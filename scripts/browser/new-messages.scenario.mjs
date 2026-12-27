@@ -51,6 +51,14 @@ export const run = async ({page, app, gate, alice, bob, roomId: secret, signIn, 
   gate.meddle = null
   answer()
   await until('one that’s read before the engine knows enough about it', async () => (await heard()).includes('slowly'))
+  // The engine tells of reactions in the same way, once they notify (src/chat/reactionRule.ts).
+  const me = alice.getUserId()
+  await alice.http.authedRequest('PUT', '/pushrules/global/override/dev.achat.reactions', undefined, {actions: ['notify'], conditions: [
+    {kind: 'event_match', key: 'type', pattern: 'm.reaction'}, {kind: 'event_property_is', key: 'content.dev\\.achat\\.reacts_to', value: me}]})
+  const {event_id: mine} = await alice.sendTextMessage(secret, 'said by Alice')
+  await page.locator('.message', {hasText: 'said by Alice'}).waitFor()
+  await bob.sendEvent(secret, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: mine, key: '👍'}, 'dev.achat.reacts_to': me})
+  await page.locator('.message', {hasText: 'said by Alice'}).getByRole('button', {name: /^👍 1/}).waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await bob.sendTextMessage(secret, 'three')
   await page.getByRole('link', {name: /Secret plans/}).getByText('three').waitFor()
@@ -66,5 +74,5 @@ export const run = async ({page, app, gate, alice, bob, roomId: secret, signIn, 
   await bob.sendTextMessage(secret, 'four')
   await until('the next one after starting again', async () => (await heard()).includes('four'))
   assert.equal(await heard(), 'Heard: four', 'nothing that was there before')
-  step('it hears of each new message in its conversation once, open or not, also where it’s encrypted, and of no old one')
+  step('it hears of each new message in its conversation once, open or not, also where it’s encrypted, and of no old one or reaction')
 }
