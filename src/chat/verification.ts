@@ -33,13 +33,14 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   let asker: string | null = null
   /** Requests that this device knew of while they were open, its own included. */
   const heard = new Set<string>()
-  /** The engine calls off both of two requests that are open at once, so the next one waits for this. */
+  /** The engine calls off both of two requests that are open at once, so the next one waits until all before are. */
   let calledOff: Promise<unknown> = Promise.resolve()
 
   const callOff = (id: string | Promise<string>, mismatch = false) => {
-    calledOff = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
+    const now = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
       .catch(error => console.warn('A comparison wasn’t called off', error))
-    return calledOff
+    calledOff = Promise.all([calledOff, now])
+    return now
   }
   const show = (of: Flow, now: Comparison) => {
     if (of !== flow) return
@@ -111,12 +112,14 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   }
 
   const hearRequest = (id: string, {is_self, initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
+    // News can come late or twice, also of one that was declined, or that is being called off.
+    if (heard.has(id)) return
     heard.add(id)
     if (initiated_by_us) {
-      if (flow) flow.id ??= id
+      if (flow?.sending) flow.id ??= id
       return
     }
-    if (!is_self || id === flow?.id || id === asker) return
+    if (!is_self) return
     if (joining && hasKeys === false && flow?.now.step === 'waiting') return accept(id)
     asker = id
     void changed()

@@ -3,6 +3,7 @@ import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
@@ -439,8 +440,8 @@ export interface ChatApi {
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
-    /** Whether editing would drop formatting from another app, hidden words included. */
-    losesFormatting(message: Message): boolean
+    /** Whether editing would drop formatting from another app, hidden words included. `mentions` go with the text. */
+    losesFormatting(message: Message, mentions?: readonly Mention[]): boolean
     edit(message: Message, text: OutgoingText): Promise<void>
     canCaption(message: Message): boolean
     /** Changes the text sent with a file, or adds some. Null takes it away. */

@@ -37,3 +37,11 @@ it('says how long the server wants to be left alone, if it does', () => {
   expect(failure({code: 'rate_limited', retry_after_ms: null}).retryAfterMs).toBeNull()
   expect(new EngineError('media', 'the download failed').retryAfterMs).toBeNull()
 })
+
+it('says in plain words that the server can’t be reached, and leaves its own answers as they are', () => {
+  const failure = (detail: object) => new EngineError('attachment', JSON.stringify(detail)).message
+  const frames = ['media_config', 'error sending request: JsValue(TypeError: Load failed undefined)'].map(message => ({message}))
+  const http = {status: null, errcode: null, message: null, body: null, url: 'https://x/config'}
+  expect(failure({code: 'unavailable', report: {frames, http}})).toBe('There’s no connection to the server.')
+  expect(failure({code: 'unavailable', report: {frames: [{message: 'too busy'}], http: {...http, status: 502}}})).toBe('attachment: too busy')
+})
