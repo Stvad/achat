@@ -1,7 +1,7 @@
 import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
-import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
+import {keyOf, type About, type Action, type ActionOn, type Means, type SheetToShow, type Subjects, type Writing} from '../extensionPoints'
 import {readRoute, type Route} from '../route'
 import type {Missed, Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
@@ -54,6 +54,7 @@ const whereabouts = () => {
   const {roomId, screen} = readRoute(location.hash)
   return roomId ?? `screen ${screen}`
 }
+const readyWords = ({label}: SheetToShow) => `“${label.trim() || 'Something'}” is ready.`
 /** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
  *  `open` and `show` only offer it, and `compose` only says that it didn't start (`Missed`): the next key would be for what they
  *  don't expect. */
@@ -77,7 +78,10 @@ export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick
       means.open(href)
       isHere()
     }}})),
-    show: whileThere(showNow, sheet => ({words: `“${sheet.label.trim() || 'Something'}” is ready.`, offer: {button: 'Show', see: () => {
+    show: whileThere(sheet => {
+      sheets.dismiss(readyWords(sheet)) // done again, it's here now
+      showNow(sheet)
+    }, sheet => ({words: readyWords(sheet), offer: {button: 'Show', see: () => {
       if (whereabouts() !== at) means.open(address) // it's about the conversation there
       showNow(sheet)
     }}})),

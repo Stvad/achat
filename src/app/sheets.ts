@@ -23,6 +23,9 @@ export const createSheets = () => {
   let shown: Shown | null = null
   let count = 0
   let missed: Missed & {nth: number} | null = null
+  /** The last one, once it was seen or its time was over. */
+  let over: Missed | null = null
+  const isSame = (one: Missed | null, other: Missed) => one?.by === other.by && one.words === other.words
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
   const failures = new Set<(error: unknown) => void>()
@@ -37,9 +40,17 @@ export const createSheets = () => {
     },
     shown: () => shown,
     missed: () => missed,
-    /** Only the last one is kept. Null once it was seen or its time is over. */
-    miss: (what: Missed | null) => {
-      missed = what && {...what, nth: ++count}
+    /** Only the last one is kept. An action that goes on wanting the same isn't heard again. */
+    miss: (what: Missed) => {
+      if (isSame(over, what)) return
+      missed = {...what, nth: missed && isSame(missed, what) ? missed.nth : ++count}
+      tell()
+    },
+    /** It was seen, or its time is over. With `words`, only if it says those. */
+    dismiss: (words = missed?.words) => {
+      if (!missed || missed.words !== words) return
+      over = missed
+      missed = null
       tell()
     },
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */

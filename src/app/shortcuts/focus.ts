@@ -42,10 +42,14 @@ export const rowsIn = (conversation: Element | null) => [...conversation?.queryS
 /** The message that keys went to, not something in it. */
 export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[tabindex]`) ? target as HTMLElement : null)
 
+const textBoxAt = ({threadId}: Route) => textBoxIn(document.querySelector(threadId === null ? '.conversation:not([inert])' : '.thread'))
 /** Call it once a dialog that keys opened has closed. Chromium gives the focus back to the text box, but loses the cursor when the dialog
- *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. */
+ *  leaves the page, and what's typed then goes nowhere. Taking the focus again keeps it. If what had the focus is gone, such as with
+ *  another conversation, the closed dialog still has it, and then nothing. */
 export const wakeTextBox = () => {
-  const box = document.activeElement
+  const had = document.activeElement
+  const isLost = had === document.body || had?.closest('dialog:not([open])')
+  const box = isLost ? textBoxAt(readRoute(location.hash)) : had
   if (!(box instanceof HTMLTextAreaElement)) return
   box.blur()
   box.focus()
@@ -114,7 +118,7 @@ export const focusAt = (to: Route, from: Route) => {
   expectFocus()
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
-  const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
+  const box = to.threadId === null || to.threadId === from.threadId ? textBoxAt(to) : null
   if (!box) return
   takeFocus()
   box.focus()
