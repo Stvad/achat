@@ -144,6 +144,30 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     await vi.waitFor(() => expect(quote()?.state).toBe('gone'))
   })
 
+  it.each([
+    ['it', '$q', 'gone'],
+    ['its edit', '$e', 'unknown'],
+  ])('shows no words of %s any more once that’s deleted, also if it can’t be looked up then', async (_, id, state) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {promise, resolve: letGo} = Promise.withResolvers<void>()
+    // Each look-up asks for the message and its edit. The second still brings the old words, and the third fails.
+    const eventSource = vi.fn(async () => {
+      const nr = eventSource.mock.calls.length
+      if (nr === 3) await promise
+      if (nr > 4) throw new Error('offline')
+      return {source: JSON.stringify({sender: '@b:x', content: {body: 'at 7'}, unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}}), encrypted: false, encryption: null}
+    })
+    const {quote, load, emit} = setUp({eventSource})
+    await load()
+    const loading = load()
+    emit(hidden('m.room.redaction', {redacts: id}))
+    expect(quote(), 'at once').toMatchObject({state, text: ''})
+    letGo()
+    await loading
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(quote()).toMatchObject({state, text: ''})
+  })
+
   it('is asked for anew after a request that never ends', async () => {
     vi.useFakeTimers()
     onTestFinished(() => void vi.useRealTimers())

@@ -156,11 +156,22 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   core.onDispose(core.engine.onEvent(event => {
     if (event.type !== 'timeline_aggregations') return
     const changed = new Set(event.items.map(changedBy))
+    const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
-      if (!changed.has(eventId) && !changed.has(editIds.get(key) ?? '')) continue
-      // An answer under way may not know of it yet.
-      Promise.resolve(looking.get(key)).catch(() => {}).then(() => look(roomId, eventId)).catch(error => console.warn('A quote may be out of date', error))
+      const editId = editIds.get(key) ?? ''
+      if (!changed.has(eventId) && !changed.has(editId)) continue
+      /** Deleted words go at once, because looking can fail. */
+      const forget = () => {
+        if (deleted.has(eventId) || deleted.has(editId)) lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
+        void core.changed(roomId)
+      }
+      forget()
+      // An answer under way may not know of it yet, and still bring them.
+      Promise.resolve(looking.get(key)).catch(() => {}).then(() => {
+        forget()
+        return look(roomId, eventId)
+      }).catch(error => console.warn('A quote may be out of date', error))
     }
   }))
 
