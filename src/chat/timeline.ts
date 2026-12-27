@@ -142,7 +142,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     const deadline = Date.now() + PAGE_ARRIVES_MS
     while (added && changes === before && Date.now() < deadline) await changesWithin(deadline - Date.now())
-    if (start === starts) reachedStart = reached_end // or it's about a list that's gone
+    // Or it's about a list that's gone. Once the first message is there, only that takes it away: the engine also
+    // says no when something is missing further down.
+    if (start === starts) reachedStart ||= reached_end
     // It may have filled the gap, and then the engine finds nothing missing.
     if (isBehind && items.some(item => item.event_id && !item.is_own && !shown.has(item.event_id))) gotMissing = true
     await changed()

@@ -88,6 +88,18 @@ it.each(['before its answer', 'after its answer, before its messages'])('goes by
   expect(timeline.reachedStart, 'there’s more before the newest ones').toBe(false)
 })
 
+it('stays at the start when an answer from before it was reached comes late', async () => {
+  const answer = Promise.withResolvers<object>()
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), paginate: () => answer.promise}})
+  const timeline = openTimeline(engine, '!r:x', async () => {})
+  const loading = timeline.loadOlder()
+  await timeline.opened
+  emit({type: 'timeline_pagination', subscription: 7, reached_start: true}) // the engine also pages by itself
+  answer.resolve({reached_end: false, added: false})
+  await loading
+  expect(timeline.reachedStart).toBe(true)
+})
+
 it('stops listening and lets go of the subscription when closed', async () => {
   const unsubscribe = vi.fn(async () => null)
   const {engine, listeners} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), unsubscribe}})
@@ -248,6 +260,15 @@ describe('a thread', () => {
     await timeline.caughtUp()
     expect([refreshThread, paginate].map(({mock}) => mock.calls.length)).toEqual([3, 2])
     expect(timeline.isBehind).toBe(false)
+  })
+
+  it('stays at the start while it fills a gap further down', async () => {
+    const incomplete = async () => ({added_reply: null, complete: false})
+    const {timeline, paginate} = open(incomplete, incomplete)
+    paginate.mockResolvedValueOnce({reached_end: true, added: false})
+    await timeline.caughtUp()
+    expect(paginate).toHaveBeenCalledTimes(2)
+    expect(timeline.reachedStart).toBe(true)
   })
 
   it('asks just once more after an answer that’s on its way, however often it’s told to', async () => {
