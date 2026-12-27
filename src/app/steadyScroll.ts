@@ -141,8 +141,13 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (Math.abs(shift) >= 1) el.scrollTop += shift
     // The browser itself moves the view to the end when it gets taller or messages go.
     if (scrolled || goal.current || belowOf(el) < 1) remember()
-    else rest()
-  }, [scroller, isLost, remember, rest, catchUp])
+    else {
+      const left = held.current.filter(({element}) => element.isConnected)
+      // What took the place of deleted ones is on the screen too. Otherwise the place would count as lost once the last of `left` goes.
+      if (left.length < held.current.length) held.current = [...left, ...here().filter(({element}) => !left.some(row => row.element === element))]
+      rest()
+    }
+  }, [scroller, isLost, here, remember, rest, catchUp])
 
   useLayoutEffect(settle, [settle, content])
   useEffect(() => {

@@ -12,7 +12,7 @@ interface Row {
   id: number
   height: number
 }
-type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'tell' | 'newest' | 'startOver' | 'found'}
+type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'tell' | 'newest' | 'startOver' | 'found'}
 
 const VIEW = 400
 let view = VIEW
@@ -72,6 +72,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false}: {
       } else if (step.act === 'arrive') await draw([...rows, {id: rows.at(-1)!.id + 1, height: step.height}])
       else if (step.act === 'older') await draw([{id: rows[0].id - 1, height: step.height}, ...rows])
       else if (step.act === 'grow') await draw(rows.map((row, i) => (i === 0 ? {...row, height: row.height + step.height} : row)))
+      else if (step.act === 'remove') await draw(rows.filter(({id}) => !step.ids.includes(id)))
       else if (step.act === 'startOver') await draw(Array.from({length: 60}, (_, i) => ({id: 1000 + i, height: 100})))
       else if (step.act === 'found') await act(async () => steady.goTo(element!.querySelector<HTMLElement>('[data-event="$1020"]')!, steady.lost!.top))
       else if (step.act === 'goTo') await act(async () => steady.goTo(element!.querySelector<HTMLElement>(`[data-event="$${step.id}"]`)!, 'top'))
@@ -166,6 +167,12 @@ describe('what’s being read stays where it is in the window when something abo
     expect(lost).not.toBeNull()
     expect(await after([...start, {act: 'startOver'}, {act: 'barGoes', by: 86}, {act: 'found'}], {atOnce: true})).toMatchObject({topOfFound: lost!.top})
   })
+})
+it('stays where somebody reads while all that was on the screen is deleted bit by bit', async () => {
+  // 20 to 24 are on the screen, and then what was around them.
+  const reading: Step[] = [{act: 'scroll', by: -1600}, {act: 'tell'}, {act: 'remove', ids: [20, 21, 22]}]
+  const {below} = await after(reading, {atOnce: true})
+  expect(await after([...reading, {act: 'remove', ids: [23, 24]}], {atOnce: true})).toMatchObject({lost: null, away: true, below: below - 200})
 })
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
