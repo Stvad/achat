@@ -1,5 +1,5 @@
 import type {ChatApi, Message, OutgoingText} from './api'
-import {eventIdOf, isClosed, isRefused, type ChatCore} from './core'
+import {eventIdOf, isClosed, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
@@ -8,8 +8,6 @@ import {toOutgoing} from '../../shared/markdown'
 const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
-/** How long someone waits to hear whether a message is deleted. */
-const ANSWERED_WITHIN_MS = 5000
 
 export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<NewestEdits, 'begin'> & {mayDeleteOthers(roomId: string): boolean}): ChatApi['changes'] => {
   const {engine, item} = core
@@ -64,6 +62,8 @@ export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<New
       return text.body
     })
   }
+  /** The server's ids of what was deleted here. The engine takes back reactions and older edits in the same way. */
+  const deleted = new Set<string>()
   return {
     canEdit: message => !isClosed(core, message.roomId) && message.mine && message.kind === 'm.text' && message.status === 'sent',
     losesFormatting,
@@ -87,14 +87,10 @@ export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<New
     },
     canDelete: message => (message.mine || mayDeleteOthers(message.roomId)) && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {
-      const target = {room_id: message.roomId, event_id: eventIdOf(message)}
-      const asked = messages.sendRedaction(target).then(() => true, (error: unknown) => {
-        if (isRefused(error)) throw new Error('The server refused to delete this message.', {cause: error})
-        return false
-      })
-      const isDone = await Promise.race([asked, new Promise<false>(resolve => { setTimeout(resolve, ANSWERED_WITHIN_MS, false) })])
-      // This goes on trying for as long as it takes, but it never says that the server refused.
-      if (!isDone) await messages.redact(target)
+      const eventId = eventIdOf(message)
+      deleted.add(eventId)
+      await messages.redact({room_id: message.roomId, event_id: eventId})
     },
+    onDeleteRefused: listener => engine.onDeletionRefused(eventId => { if (deleted.has(eventId)) listener() }),
   }
 }

@@ -623,8 +623,10 @@ export interface ChatApi {
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
     /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
-    /** For everyone, and for good. Rejects if the server refuses. Without an answer from it, it goes on trying, and nobody hears more. */
+    /** For everyone, and for good. It's gone here at once, and the server hears of it as soon as it can be reached. */
     delete(message: Message): Promise<void>
+    /** Calls back when the server wouldn't delete a message, which then shows again. Not for one from before achat was started. */
+    onDeleteRefused(listener: () => void): () => void
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {

@@ -196,6 +196,8 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
 
+It says nothing either when the server wouldn't delete a message: that just shows again. The worker watches for that, too (`src/engine/refusedDeletions.ts`), and achat says so wherever the person is by then. It doesn't for a deletion from before achat was closed.
+
 ## Rooms that were replaced
 
 Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.

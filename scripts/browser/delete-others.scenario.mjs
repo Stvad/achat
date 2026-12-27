@@ -1,6 +1,6 @@
 // Deleting what others wrote: only for who may, and never without saying whose message it is.
 import assert from 'node:assert/strict'
-import {encryption, inConversation, menuOf, openRoom, until} from './fixture.mjs'
+import {encryption, eventsIn, inConversation, menuOf, openRoom, until, untilAllSent} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
@@ -44,11 +44,26 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await page.locator('.bubble', {hasText: 'something rude'}).count(), 1, 'a No deletes nothing')
   gate.meddle = ({path}) => (path.includes('/redact/') ? {status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Not allowed'}} : undefined)
   await press('something rude', true)
-  await page.getByRole('dialog').getByRole('alert').getByText('The server refused to delete this message.').waitFor()
+  await page.getByRole('alert').getByText('The server wouldn’t delete the message').waitFor()
+  await inConversation(page, 'something rude').waitFor()
   await shot('refused')
+
+  let answer
+  const answered = new Promise(resolve => { answer = resolve })
+  gate.meddle = async ({path}) => {
+    if (!path.includes('/redact/')) return
+    await answered
+    return {status: 400, json: {errcode: 'M_UNKNOWN', error: 'No'}}
+  }
+  await page.getByRole('alert').waitFor({state: 'detached'})
+  await press('something rude', true)
+  await page.locator('.bubble', {hasText: 'something rude'}).waitFor({state: 'detached'})
+  await page.goto(`${app}/#/`)
+  answer()
+  await page.getByRole('alert').getByText('The server wouldn’t delete the message').waitFor()
   gate.meddle = null
-  await close()
-  assert.equal(await page.locator('.bubble', {hasText: 'something rude'}).count(), 1, 'it’s still there')
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'something rude').waitFor()
   step('who can’t delete it after all is told so')
   await press('something rude', true)
   await page.locator('.bubble', {hasText: 'something rude'}).waitFor({state: 'detached'})
@@ -64,6 +79,21 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.context().setOffline(false)
   await until('it to be gone for Bob, too', () => bob.getRoom(roomId).findEventById(offline).isRedacted(), 60_000)
   step('without a connection it’s deleted as soon as there’s one')
+
+  const box = page.getByRole('textbox', {name: 'Message'})
+  const send = page.getByRole('button', {name: 'Send', exact: true})
+  await box.fill('at 7')
+  await send.click()
+  await untilAllSent(page)
+  await (await menuOf(page, 'at 7')).getByRole('button', {name: 'Edit'}).click()
+  await box.fill('at 8')
+  await send.click()
+  const isEdit = event => event.getSender() === aliceId && event.getWireContent()['m.relates_to']?.rel_type === 'm.replace'
+  const edit = await until('Bob to get the edit', () => eventsIn(bob, roomId).find(isEdit)?.getId())
+  await press('at 8', true)
+  await page.locator('.bubble', {hasText: 'at 8'}).waitFor({state: 'detached'})
+  await until('nothing of the edit to be left on the server', async () => Object.keys((await bob.fetchRoomEvent(roomId, edit)).content).length === 0)
+  step('what it was edited to goes with it')
 
   const {room_id: garden} = await bob.createRoom({name: 'Garden', invite: [aliceId], initial_state: [encryption]})
   await alice.joinRoom(garden)
