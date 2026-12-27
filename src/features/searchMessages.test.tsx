@@ -12,7 +12,7 @@ const [{Component: Results}] = runtime.read(searchSectionsFacet)
 
 const pageOf = (...bodies: string[]): SearchPage => ({
   more: () => new Promise(answer => further.push(answer)),
-  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', senderName: 'Bea', body, sentAt: 0, matched: []})),
+  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', senderName: 'Bea', from: null, body, sentAt: 0, matched: []})),
 })
 
 let root: Root
@@ -108,4 +108,14 @@ it('leaves out further pages of an earlier search', async () => {
   await act(async () => further[0](pageOf('another lake')))
   expect(page.textContent).toContain('the sea')
   expect(page.textContent).not.toContain('another lake')
+})
+
+it('says which chat a message is from once for those that follow each other, and nothing about it in one chat', async () => {
+  const from = (roomName: string, id: string, who: string | null) => ({...pageOf(id).found[0], roomId: `!${roomName}`, roomName, from: who})
+  const found = [from('Lake house', 'one', 'Bea'), from('Lake house', 'two', 'You'), from('Bea', 'three', null), from('Lake house', 'four', 'Bea')]
+  const lines = () => [...page.querySelectorAll('h4, .words')].map(({textContent}) => textContent)
+  await search('lake')
+  await act(async () => answers[0]({found, more: null}))
+  expect(lines()).toEqual(['Lake house', 'Bea: one', 'You: two', 'Bea', 'three', 'Lake house', 'Bea: four'])
+  expect([...page.querySelectorAll('a')].every(link => /^(Lake house|Bea)/.test(link.textContent))).toBe(true)
 })

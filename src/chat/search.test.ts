@@ -20,6 +20,15 @@ it('wants every word, and marks them all', async () => {
   expect(found[0]).toMatchObject({senderName: 'Bea', matched: ['the', 'old', 'Lake']})
 })
 
+it('says who wrote what, unless the name of the chat does', async () => {
+  const hit = (sender: string, room_id: string) => ({event_id: `${sender}${room_id}`, room_id, sender, body: '', origin_server_ts: 0, matched: []})
+  const messages = async () => ({hits: ['!r:x', '!dm:x'].flatMap(id => ['@me:x', '@b:x', '@c:x'].map(sender => hit(sender, id)))})
+  const {engine} = fakeEngine({search: {messages}, members: {list: async () => [{user_id: '@b:x', display_name: 'Bea'}, {user_id: '@c:x', display_name: 'Cy'}]}})
+  const rooms = () => [{room_id: '!r:x', display_name: 'Lake house', is_direct: false, direct_targets: []}, {room_id: '!dm:x', display_name: 'Bea', is_direct: true, direct_targets: ['@b:x']}]
+  const {found} = await createSearch({engine, userId: '@me:x', rooms, onDispose: () => {}} as unknown as ChatCore).messages('lake')
+  expect(found.map(({roomName, from}) => [roomName, from])).toEqual([['Lake house', 'You'], ['Lake house', 'Bea'], ['Lake house', 'Cy'], ['Bea', 'You'], ['Bea', null], ['Bea', 'Cy']])
+})
+
 it('can show the time of a message whose server claims it was sent after the end of time', async () => {
   const {search, messages} = setUp(() => 1)
   messages.mockResolvedValue({hits: [{event_id: '$a', room_id: '!r:x', sender: '@b:x', body: '', origin_server_ts: Number.MAX_SAFE_INTEGER, matched: ['Lake']}]})

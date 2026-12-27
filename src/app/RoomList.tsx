@@ -1,8 +1,9 @@
-import {memo, useLayoutEffect, useMemo, useState} from 'react'
+import {memo, useLayoutEffect, useMemo, useState, type MouseEvent} from 'react'
 import type {RoomSummary} from '@/chat/api'
 import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
+import {hasListBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './extensionPoints'
@@ -110,6 +111,11 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const [lowOpen, setLowOpen] = useState(false)
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])
+  /** Where the list goes away, one often comes back to it for the next result. Where it stays, it's there for all conversations again. */
+  const endSearch = ({target, defaultPrevented, metaKey, ctrlKey, shiftKey}: MouseEvent) => {
+    const opens = !defaultPrevented && !metaKey && !ctrlKey && !shiftKey && !!(target as Element).closest('a[href^="#"]')
+    if (opens && hasListBeside()) setQuery('')
+  }
   return (
     <>
       <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
@@ -122,7 +128,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       )}
       {filter?.about && !query.trim() && <a className="about-filter" href={filter.about.href}>{filter.about.label} ›</a>}
       <div className="rooms-area">
-        <div className="rooms-scroller">
+        <div className="rooms-scroller" onClick={endSearch}>
           <ul className="rooms">
             {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
             {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={setMenuFor} />}

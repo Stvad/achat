@@ -60,3 +60,28 @@ it('says that something wasn’t sent, and what waits only once that takes a whi
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
+
+it('ends a search where the list stays beside what was opened, and only when something opens here', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const chat = {subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room('Attic', 3), room('Books', 2)], outbox: {failed: () => []}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  const [box, set] = [page.querySelector('input')!, Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!]
+  const opened = async (width: number, how: MouseEventInit = {}) => {
+    ;(window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM.setViewport({width})
+    await act(async () => {
+      set.call(box, 'boo')
+      box.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    const row = [...page.querySelectorAll('.room-name')].map(name => name.closest('a')!)
+    expect(row).toHaveLength(1)
+    await act(async () => void row[0].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ...how})))
+    return box.value
+  }
+  expect(await opened(1280)).toBe('')
+  expect(await opened(1280, {metaKey: true})).toBe('boo')
+  expect(await opened(390)).toBe('boo')
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})

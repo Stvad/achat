@@ -272,6 +272,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Signing out deletes it** (`deleteSearchIndex`), and so does erasing after a forced sign-out. If something still has it open, that goes on in a new page, as with the databases (see "Erasing goes on until it's done").
 - **How it fills.** While the app is open and nothing else is going on, the engine slowly fetches older messages room by room and decrypts them, up to a limit. In a test, the oldest of 300 messages could be found after 33 seconds. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
 - **What matches.** Messages with every word, the newest first. Only if there are none, also those where the last word is just begun or misspelled, the best first (`src/chat/search.ts`).
+- **What a result shows.** The part of the message with most of the words, near its start, so that two lines of a narrow list show them (`src/features/searchHighlight.ts`). The name of a chat stands once over results that follow each other. Opening one ends the search where the list stays beside the chat, and on a phone the results are still there on the way back.
 - **What the server sees.** A single word searched for in one unencrypted room, because the engine lets the server do those. Never the text for an encrypted room or for all rooms.
 - **If its worker doesn't load**, the app goes on without search and tries again, waiting longer each time.
 - A result doesn't say whether its message was encrypted. The conversation it opens does.

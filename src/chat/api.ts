@@ -293,6 +293,8 @@ export interface FoundMessage {
   roomId: string
   roomName: string
   senderName: string
+  /** Who wrote it, for beside the name of its chat: "You", or null if that's the other person's name already. */
+  from: string | null
   body: string
   sentAt: number
   /** The words of `body` that matched. */

@@ -2,13 +2,13 @@ import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {panelsFacet, searchSectionsFacet, actionsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, readRoute} from '@/app/route'
+import {When} from '@/app/When'
 import type {ChatApi, FoundMessage, SearchPage, SearchReach} from '@/chat/api'
 import {markMatches} from './searchHighlight'
 import {useAttempt} from './useAttempt'
 import './searchMessages.css'
 
 const TYPING_MS = 250
-const day = new Intl.DateTimeFormat([], {year: 'numeric', month: 'short', day: 'numeric'})
 
 const LIMITS: Record<Exclude<SearchReach, 'everything'>, string> = {
   'still-reading': 'Older messages are still being added to the search on this device, so some may be missing.',
@@ -59,14 +59,16 @@ const useSearch = (query: string, roomId?: string) => {
   return {...state, searching: state.for !== query, loadMore}
 }
 
-const Found = ({message, inRoom}: {message: FoundMessage; inRoom: boolean}) => {
+/** The chat's name stands over the first of those from it, unless there's only one chat. */
+const Found = ({message, inRoom, before}: {message: FoundMessage; inRoom: boolean; before: FoundMessage | undefined}) => {
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
   return (
     <li>
+      {!inRoom && before?.roomId !== message.roomId && <h4>{message.roomName}</h4>}
       <a href={messageHref(message.roomId, message.id)}>
-        <span className="from">{inRoom ? message.senderName : `${message.senderName} in ${message.roomName}`}</span>
-        <time>{day.format(message.sentAt)}</time>
-        <span className="words">{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
+        {!inRoom && <span className="unseen">{message.roomName}</span>}
+        <span className="words">{message.from !== null && <><span className="from">{message.from}:</span> </>}{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
+        <When at={message.sentAt} />
       </a>
     </li>
   )
@@ -90,7 +92,7 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
       <h3>Messages</h3>
       <Reach answered={!searching} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      <ul>{found.map(message => <Found key={message.id} message={message} inRoom={!!roomId} />)}</ul>
+      <ul>{found.map((message, i) => <Found key={message.id} message={message} inRoom={!!roomId} before={found[i - 1]} />)}</ul>
       {!found.length && !error && <p className="quiet pad">{searching ? 'Searching…' : 'No message with that.'}</p>}
       {more && <More key={query} load={loadMore} />}
     </section>
