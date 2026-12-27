@@ -1,7 +1,7 @@
 import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
-import {isMessage, repliesTo} from './message'
+import {isLocked, isMessage, repliesTo} from './message'
 import type {ReadUpTo} from './reading'
 
 /** What others wrote in a thread that hasn't been read. */
@@ -75,16 +75,13 @@ const fromItem = (item: TimelineItemView): Reply[] => {
   return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
 }
 
-/** Until it can be decrypted, a message doesn't say which thread it's in. */
-const isLost = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
-
 /** Whether a room has loaded all of a thread that came after something, and all of it can be read. */
 const hasAllAfter = (items: readonly TimelineItemView[], threadId: string, {eventId, at}: ReadUpTo): boolean => {
   const read = eventId === null ? -1 : items.findLastIndex(({event_id}) => event_id === eventId)
   const oldest = items.find(({event_id}) => event_id !== null)
   // The time only where there's nothing else to go by, because the clocks of two servers can disagree.
   const goesBack = read >= 0 || items.some(({event_id}) => event_id === threadId) || (eventId === null && !!oldest && oldest.timestamp <= (at ?? 0))
-  return goesBack && !items.some((item, i) => isLost(item) && (read >= 0 ? i > read : item.timestamp > (at ?? 0)))
+  return goesBack && !items.some((item, i) => isLocked(item) && (read >= 0 ? i > read : item.timestamp > (at ?? 0)))
 }
 
 const fromSummary = (me: string) => ({event_id: threadId, thread_summary: summary}: TimelineItemView): Reply[] =>
@@ -138,7 +135,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const read = items.findLastIndex(({event_id}) => event_id === receipt)
     const after = items.slice(read + 1)
     const later = after.flatMap(fromItem).filter(reply => reply.threadId === threadId)
-    if (read < 0 || later.length < unread || after.some(isLost) || !later.some(({inPassing}) => inPassing)) return unread
+    if (read < 0 || later.length < unread || after.some(isLocked) || !later.some(({inPassing}) => inPassing)) return unread
     return Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying)
   }
 
