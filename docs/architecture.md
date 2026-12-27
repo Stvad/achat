@@ -71,7 +71,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomActionsFacet` | A control in the room's header |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`) |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`), or which page it belongs to, so that closing it leads back there (`under`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |

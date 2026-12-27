@@ -24,7 +24,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   for (let i = 1; i <= 210; i++) await send(photo(`lake ${i}.png`, i)) // the engine gives 200 at once
   await send({msgtype: 'm.file', body: 'plan of the garden.pdf', url, info: {size: 12_000, mimetype: 'application/pdf'}})
   await send({msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg'}, 'org.matrix.msc3245.voice': {}})
-  await bob.sendTextMessage(roomId, 'the boat: https://www.example.com/boat')
+  await bob.sendTextMessage(roomId, 'the pier: https://www.example.com/pier')
   const {event_id: root} = await bob.sendTextMessage(roomId, 'who has pictures?')
   await send({...photo('in a thread.png'), url: undefined, file: await uploadEncrypted(bob, await sky(page, 200))}, {'m.relates_to': {rel_type: 'm.thread', event_id: root}})
   const {event_id: deleted} = await send(photo('deleted.png'))
@@ -32,7 +32,13 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/slipped-in`, {
     method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify(photo('slipped in.png')),
   })
-  for (let i = 1; i <= 40; i++) await bob.sendTextMessage(roomId, `line ${i}.`)
+  for (let i = 1; i <= 38; i++) await bob.sendTextMessage(roomId, `line ${i}.`)
+  await bob.sendTextMessage(roomId, 'the boat: https://www.example.com/boat')
+  await send({
+    msgtype: 'm.text', body: 'it ends like this: https://example.org/they-marry', format: 'org.matrix.custom.html',
+    formatted_body: 'it ends like this: <span data-mx-spoiler><a href="https://example.org/they-marry">https://example.org/they-marry</a></span>',
+  })
+  for (const i of [39, 40]) await bob.sendTextMessage(roomId, `line ${i}.`)
 
   await page.setViewportSize({width: 390, height: 844})
   await page.goto(app)
@@ -74,6 +80,12 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await shot('large')
   await page.goBack()
   await until('the same place in the list', async () => Math.abs(await list.locator('.shared-files').evaluate(element => element.scrollTop) - top) < 2)
+  for (const [how, close] of [['Escape', () => page.keyboard.press('Escape')], ['‹', () => viewer.getByRole('button', {name: 'Back to Photos and files'}).click()]]) {
+    await tiles.last().click()
+    await opened.waitFor()
+    await close()
+    await until(`the same place after ${how}`, async () => await viewer.count() === 0 && Math.abs(await list.locator('.shared-files').evaluate(element => element.scrollTop) - top) < 2)
+  }
   step('one opens large, leads to the ones around it, and back to the same place')
 
   await list.locator('.shared-files').evaluate(element => { element.scrollTop = 0 })
@@ -103,13 +115,16 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await shot('files')
   await list.getByText('Links').click()
   await until('the link', async () => (await rows.allInnerTexts()).some(text => text.includes('example.com/boat')))
+  const links = (await rows.allInnerTexts()).join()
+  assert.match(links, /example\.org/)
+  assert.doesNotMatch(links, /marry/, 'the chat hides that')
   await shot('links')
-  await rows.first().click()
-  await inConversation(page, 'the boat:').waitFor()
-  step('files and links lead to their messages')
+  await rows.last().click()
+  await inConversation(page, 'the pier:').waitFor()
+  step('files and links lead to their messages, and none says what a spoiler hides')
 
   await page.reload() // so that nothing is left of the lists above
-  await inConversation(page, 'the boat:').or(inConversation(page, 'line 40.')).first().waitFor()
+  await inConversation(page, 'the pier:').or(inConversation(page, 'line 40.')).first().waitFor()
   await page.context().setOffline(true)
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/shared`)
   await until('the photos without a connection', async () => await tiles.count() >= 60)
@@ -119,5 +134,20 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.reload()
   await page.goto(oldest)
   await until('the oldest photo', async () => await opened.count() === 1 && await opened.getAttribute('alt') === 'lake 1.png')
-  step('the address of a photo leads to it, however far back it is')
+  await page.keyboard.press('Escape')
+  await tiles.first().waitFor()
+  step('the address of a photo leads to it, however far back it is, and from there to all of them')
+
+  await page.setViewportSize({width: 1280, height: 800})
+  await inConversation(page, 'line 40.').waitFor()
+  assert(await page.locator('.panel.beside').isVisible(), 'the list is beside the chat')
+  await shot('beside')
+  await tiles.first().click()
+  await opened.waitFor()
+  assert.equal((await viewer.boundingBox()).width, 1280, 'a photo covers everything')
+  await page.keyboard.press('Escape')
+  await tiles.first().waitFor()
+  await page.getByRole('button', {name: 'Back to the conversation'}).click()
+  await until('only the chat', async () => await list.count() === 0)
+  step('on a wide screen the list is beside the chat, and a photo covers both')
 }

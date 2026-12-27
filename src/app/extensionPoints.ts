@@ -401,10 +401,12 @@ export interface Panel {
   fromAbout?: boolean
   /** On a wide screen it's beside the conversation, which can be read and written in meanwhile. Otherwise it covers that. */
   beside?: boolean
-  /** `onClose` goes back to the conversation, as the button at the top does. */
+  /** The `id` of the page that this one belongs to, such as the list that a photo is opened from. Closing it leads back there. */
+  under?: string
+  /** `onClose` goes back to the conversation, or to the page `under` this, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
-export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), beside: maybe(flag), Component: component})
+export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), beside: maybe(flag), under: maybe(text), Component: component})
 
 /** A control beside the text box. */
 export interface ComposerAction {

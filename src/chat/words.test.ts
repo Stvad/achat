@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import type {Message} from './api'
-import {inWords} from './words'
+import {hidesWords, inWords} from './words'
 
 const say = (of: Partial<Message>) => inWords({kind: 'm.text', body: '', caption: null, attachment: null, content: {}, ...of} as Message)
 
@@ -23,4 +23,12 @@ it.each<[string, Partial<Message>, string]>([
   ['that there’s only a spoiler', {body: 'the thief', content: {html: '<span data-mx-spoiler>the thief</span>'}}, 'Hidden words'],
 ])('says %s', (_, of, words) => {
   expect(say(of)).toBe(words)
+})
+
+it.each([
+  ['see <a href="https://example.com">there</a>', false],
+  ['see <span data-mx-spoiler="the end"><a href="https://example.com">there</a></span>', true],
+  [undefined, false], // plain text
+])('knows whether the sender hid something in %s', (html, isHidden) => {
+  expect(hidesWords({content: {html}} as unknown as Message)).toBe(isHidden)
 })

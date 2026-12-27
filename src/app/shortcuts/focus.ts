@@ -24,7 +24,8 @@ export const useKeyboardFocus = (isCovered = false) => {
   useEffect(() => {
     const element = section.current!
     if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
-    (element.querySelector<HTMLElement>(FIRST_CHOICE) ?? element.querySelector<HTMLElement>('.back'))?.focus()
+    // Without going there: a list that someone comes back to is where they left it.
+    ;(element.querySelector<HTMLElement>(FIRST_CHOICE) ?? element.querySelector<HTMLElement>('.back'))?.focus({preventScroll: true})
   }, [])
   return section
 }
@@ -36,6 +37,8 @@ const BESIDE = '.room > .panel.beside'
 
 /** Whether the page that's open leaves the conversation in sight. */
 export const isPageBeside = () => document.querySelector(BESIDE) !== null
+/** The page that the open one belongs to. */
+export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */

@@ -1,13 +1,16 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useChatData} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {goInstead, messageHref, panelHref} from '@/app/route'
 import type {SharedItem, SharedKind, TrustIssue} from '@/chat/api'
+import {hidesWords} from '@/chat/words'
 import {formatSize} from '../format'
 import {useBlobUrl} from '../media/useBlobUrl'
 import {PictureViewer} from '../media/Viewer'
 import {Reach} from '../searchMessages'
 import {useNearView} from '../useNearView'
+import {createTurns} from './inTurn'
+import {linkName} from './linkName'
 import {useShared} from './pages'
 import './shared.css'
 
@@ -35,10 +38,18 @@ export const byMonth = (items: readonly SharedItem[]): readonly {name: string; i
   return months
 }
 
+/** Someone who scrolls fast passes hundreds, and each can be a whole file. */
+const inTurn = createTurns(6)
+
 /** Only there while it's near, because it holds the whole file. */
 const Preview = ({item}: {item: SharedItem}) => {
   const chat = useChat()
-  const {url, error} = useBlobUrl(item.id, () => chat.attachments.preview(item), {online: true})
+  const isThere = useRef(false)
+  useEffect(() => {
+    isThere.current = true
+    return () => { isThere.current = false }
+  }, [])
+  const {url, error} = useBlobUrl(item.id, () => inTurn(() => chat.attachments.preview(item), () => isThere.current), {online: true})
   const [broken, setBroken] = useState(false)
   if (url && !broken) return <img src={url} alt="" draggable={false} onError={() => setBroken(true)} />
   return (broken || error) && <span className="quiet">{item.body}</span>
@@ -58,14 +69,22 @@ const Tile = ({item}: {item: SharedItem}) => {
 }
 
 /** Leads to the message, where one can save the file or follow the link, and where it stands if it can't be trusted. */
-const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}}: {item: SharedItem}) => (
-  <li>
-    <a href={messageHref(roomId, eventId)}>
-      {(attachment ? [body] : links).map(each => <span key={each} className="what">{each.replace(/^https?:\/\/(www\.)?/, '')}</span>)}
-      <small className="quiet">{[senderName, day.format(sentAt), ...(attachment?.size ? [formatSize(attachment.size)] : [])].join(' · ')}</small>
-    </a>
-  </li>
-)
+const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}}: {item: SharedItem}) => {
+  // The engine lists a link behind a spoiler like any other. Only the message says, if it's loaded.
+  const isOpen = useChatData(c => {
+    const message = c.messages(roomId).find(one => one.eventId === eventId)
+    return !!message && !hidesWords(message)
+  }, [roomId, eventId])
+  const names = attachment ? [body] : [...new Set(links.map(link => linkName(link, isOpen)))]
+  return (
+    <li>
+      <a href={messageHref(roomId, eventId)}>
+        {names.map(name => <span key={name} className="what">{name}</span>)}
+        <small className="quiet">{[senderName, day.format(sentAt), ...(attachment?.size ? [formatSize(attachment.size)] : [])].join(' · ')}</small>
+      </a>
+    </li>
+  )
+}
 
 /** Reads further back once someone gets here. Needs a new `key` for the next time. */
 const End = ({grow}: {grow: () => void}) => {
@@ -154,6 +173,6 @@ const SharedPhoto = ({roomId, argument, onClose}: {roomId: string; argument: str
 }
 
 export const sharedFeature = [
-  panelsFacet.of({id: LIST, title: 'Photos and files', fromAbout: true, Component: SharedPage}),
-  panelsFacet.of({id: PHOTO, title: 'Photo', Component: SharedPhoto}),
+  panelsFacet.of({id: LIST, title: 'Photos and files', fromAbout: true, beside: true, Component: SharedPage}),
+  panelsFacet.of({id: PHOTO, title: 'Photo', under: LIST, Component: SharedPhoto}),
 ]

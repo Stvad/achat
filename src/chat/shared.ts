@@ -20,7 +20,7 @@ export interface SharedItem extends FileOf {
   sentAt: number
   /** A file's name, or the words with the links. */
   body: string
-  /** Addresses of the web. */
+  /** Addresses of the web. The sender may have hidden one behind a spoiler, which only the message itself says. */
   links: readonly string[]
 }
 

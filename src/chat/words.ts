@@ -36,6 +36,9 @@ export const shownIn = (html: string, instead = ''): string => {
   return body.textContent ?? ''
 }
 
+/** Whether the sender put something behind a spoiler. */
+export const hidesWords = remembered(({content: {html}}: Pick<Message, 'content'>) => typeof html === 'string' && !!parseFormatted(html).querySelector('[data-mx-spoiler]'))
+
 /** What the list of chats, a quote and a message's menu call it. `public/sw/words.js` has the same for notifications. */
 export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
