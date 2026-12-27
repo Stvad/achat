@@ -131,6 +131,25 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
+/** Sends a client's requests, and notes in `news` what it asks and hears about devices. Its requests about
+ *  keys go one after the other, so one without an answer holds up the rest. */
+const notingDevices = news => async (url, options) => {
+  const [, what] = /\/(sync|keys\/\w+|sendToDevice)/.exec(new URL(url).pathname) ?? []
+  const note = text => news.push(`${new Date().toISOString().slice(14, 23)} ${what} ${text}`)
+  if (!what) return fetch(url, options)
+  if (what !== 'sync') note('asked')
+  try {
+    const response = await fetch(url, options)
+    const {device_lists: lists, device_keys: keys} = await response.clone().json().catch(() => ({}))
+    if (what !== 'sync') note(`answered ${response.status} ${Object.values(keys ?? {}).flatMap(Object.keys)}`)
+    else if (lists?.changed) note(`tells of ${lists.changed}`)
+    return response
+  } catch (error) {
+    note(`failed: ${error.message}`)
+    throw error
+  }
+}
+
 /** `named` is what other devices call it. `fetchFn` sends its requests. */
 export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
@@ -208,7 +227,8 @@ export const deviceIdOf = async (homeserver, token) =>
 
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
-  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
+  const newsForBob = []
+  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true, fetchFn: notingDevices(newsForBob)})])
   const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
@@ -217,7 +237,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, friend, alice, bob, recoveryKey, friendsRecoveryKey, roomId}
+  return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /**
@@ -236,7 +256,7 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  */
 export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
-  const {me, alice, bob, recoveryKey} = people
+  const {me, alice, bob, newsForBob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers} = await serveApp(gate.url)
   const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
@@ -272,7 +292,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
     await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
       const {device_keys: keys} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[aliceId]: []}})).json()
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}.`)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-20).join('\n')}`)
     })
   }
   const unlock = async () => {
