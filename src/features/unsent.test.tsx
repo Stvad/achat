@@ -249,6 +249,17 @@ describe('what was sent after a room was closed', () => {
     await act(async () => void await vi.waitFor(() => expect(one.replaced.settle).toHaveBeenCalledOnce()))
   })
 
+  it('can still go along while something else that has the same row in another room is being kept', async () => {
+    const files = {keep: () => new Promise<boolean>(() => {})}
+    const inRoom = async (eventId: string) => show([], {}, null, {isClosed: true, files, replaced: late([photo('sent', {id: '7', eventId, transactionId: null})]).replaced})
+    await inRoom('$here')
+    await press('Keep as a draft')
+    expect(page.querySelector('button:disabled')).not.toBeNull()
+    await act(async () => root.render(null))
+    await inRoom('$there')
+    expect(page.querySelector('button:disabled')).toBeNull()
+  })
+
   it('has nothing to say where nothing was', async () => {
     await late([]).open()
     expect(page.textContent).toBe('')

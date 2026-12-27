@@ -114,6 +114,7 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
   const withTooLate = remembered((summary: RoomSummary): RoomSummary => ({...summary, sentTooLate: true}))
   /** What was settled here, because the server's word of that takes a moment. */
   const settledHere = new Map<string, number>()
+  let saving: Promise<unknown> = Promise.resolve()
   const closingNow = (room: RoomListItemView) => (room.is_tombstoned ? closingOf(room) : null)
   const isTooLate = (room: RoomListItemView, sentAt: number): boolean => {
     const {at, settledTo} = closingNow(room) ?? {at: null, settledTo: 0}
@@ -144,7 +145,8 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
     settle: ({roomId, sentAt}) => {
       settledHere.set(roomId, Math.max(sentAt, settledHere.get(roomId) ?? 0))
       changed()
-      rpc.room_state.setAccountData({room_id: roomId, event_type: SETTLED, content: {settled_to: settledHere.get(roomId)}})
+      // One after the other, so that the last one stays.
+      saving = saving.then(() => rpc.room_state.setAccountData({room_id: roomId, event_type: SETTLED, content: {settled_to: settledHere.get(roomId)}}))
         .catch((error: unknown) => console.warn('Your other devices will tell again of what was sent too late', error))
     },
   }

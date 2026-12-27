@@ -31,7 +31,8 @@ const setBeingKept = (id: string, is: boolean) => {
  *  on the device, that's when it's sent or taken out. */
 const useKeeping = (message: Message, letGo: () => void | Promise<void>) => {
   const [chat, composers] = [useChat(), useComposers()]
-  const id = message.transactionId ?? message.id
+  // Not `message.id`, which another room can have for something else.
+  const id = (message.transactionId ?? message.eventId)!
   const isBeingKept = useSyncExternalStore(listenToKept, () => beingKept.has(id))
   const keep = async () => {
     setBeingKept(id, true)

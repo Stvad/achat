@@ -228,6 +228,19 @@ describe('what this person wrote that got there only once the room was closed', 
     other.chat.dispose()
   })
 
+  it('saves one answer after the other, so that an older one doesn’t come last', async () => {
+    const {chat, setAccountData} = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)])
+    let isSaved = () => {}
+    setAccountData.mockImplementationOnce(() => new Promise(resolve => { isSaved = () => resolve(null) }))
+    chat.replaced.tooLate(OLD).forEach(message => chat.replaced.settle(message))
+    await settle()
+    expect(setAccountData).toHaveBeenCalledTimes(1)
+    isSaved()
+    await vi.waitFor(() => expect(setAccountData).toHaveBeenCalledTimes(2))
+    expect(setAccountData).toHaveBeenLastCalledWith(expect.objectContaining({content: {settled_to: closedAt + 2}}))
+    chat.dispose()
+  })
+
   it('is told of in a thread as well', async () => {
     const {chat, late} = await open([item('root', {timestamp: closedAt - 1}), mine('reply', closedAt + 1, {thread_root: '$root'})])
     expect(chat.messages(OLD).map(({id}) => id), 'which only the thread shows').toEqual(['root'])
