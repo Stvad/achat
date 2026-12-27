@@ -7,6 +7,7 @@ import type {Me} from '@/engine/recovery'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {AppProvider} from './context'
+import {createExtensions} from './extensions/running'
 import {Settings} from './Settings'
 
 const speech = vi.hoisted(() => ({whyNot: Promise.withResolvers<null>(), downloaded: Promise.withResolvers<string>()}))
@@ -50,13 +51,14 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
   const chat = {
     subscribe: (listener: () => void) => (chatListeners.add(listener), () => chatListeners.delete(listener)), version: () => version,
     drafts: createDevice().reopen(), reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
-    verification: {current: () => null},
+    verification: {current: () => null}, ownExtensions: {list: () => undefined},
     devices: {list: () => devices.promise, watch: () => () => {}},
     ownProfile: {current: () => you, saving: () => saving, load: () => profile.promise},
   } as unknown as ChatApi
   const encryption = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
+  const runtime = resolveAppRuntimeSync(features, {overrides: new Map()})
   await act(async () => root.render(
-    <AppProvider chat={chat} runtime={resolveAppRuntimeSync(features, {overrides: new Map()})}><Settings me={me} onSignOut={() => {}} /></AppProvider>))
+    <AppProvider chat={chat} runtime={runtime} extensions={createExtensions({runtime, userId: '@me:x'})}><Settings me={me} onSignOut={() => {}} /></AppProvider>))
 
   expect(crashed, 'a section that needs more from `chat` than there is above').not.toHaveBeenCalled()
 

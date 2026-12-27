@@ -59,7 +59,7 @@ it('has a point that says who may use it for everything features contribute, wit
   for (const id of runtime.facetIds()) {
     for (const {value} of runtime.contributionsById(id)) {
       const item = {...value as {id: string}, fixed: undefined}
-      const checked = points.get(id)!.check(item, guard)
+      const checked = points.get(id)!.check(item, guard, value)
       expect(Object.keys({...checked, fixed: undefined}).sort(), `${id}/${item.id}`).toEqual(Object.keys(item).sort())
     }
   }

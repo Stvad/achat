@@ -87,7 +87,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it c
 An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that returns contributions, as a feature does. `extensions/example.js` shows each way. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
 
 1. **In the room** (`src/chat/roomExtensions.ts`). Someone who may change the room's settings pastes the code on the page "Extensions", which the room's own page links to. The code goes into the room as a message, encrypted where the room is, of at most 45 KB. A state event `dev.achat.room.extension` names that message. A new version is another message.
-2. **The decision** (`src/app/extensions/approvals.ts`). Each person sees the code and turns it on, on each device. That keeps their own copy, and only the copy ever runs. When the room names another message, the old code stops and the new one asks.
+2. **The decision** (`src/app/extensions/own.ts`). Each person sees the code and turns it on, once for all of their devices. Their yes or no is kept with their own extensions (see below), with the message and the hash of the code. Each device keeps its own copy of the code, and only the copy ever runs. One that gets it from the room later takes it only if it has that hash. When the room names another message, the old code stops and the new one asks.
 3. **Running** (`src/app/extensions/running.ts`). The copy is in the browser's cache storage. The service worker answers `/extension/<random>/<hash>.js` from there and nowhere else, if the code matches the hash. So the Content-Security-Policy stays as it is. `pnpm dev` has no service worker, so there they don't run.
 4. **Only there.** One starts when its room opens, never before. What it contributes counts in its room (`src/app/extensions/layers.ts`), and the chat it's given has only that room (`src/chat/oneRoom.ts`).
 
@@ -115,9 +115,24 @@ When one doesn't work, messages show as if it weren't there:
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
 | takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
-| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, adding `?safe` to achat's address starts without any |
+| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 
-The engine misses changes to this kind of state in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
+### A person's own
+
+The same kind of file, for one person on all of their devices ("Your extensions", in Settings). Only the way it travels differs:
+
+1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, under a random name, because the server would recognize the hash of code that's public. It can't read or add any, so agreeing on one device counts for all.
+2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
+3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and the one with more counts. Apart from those, each device marks its offs. Turning it on takes back the marks that are known there, and it's on when none is left. So an off holds until someone who knew of it turns it on, however late it arrives. A removed one stays in the list as removed, so that nobody brings it back.
+4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
+5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
+6. **It can use more points** than one of a room, and reads all conversations. What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. Nor are `onSubmit`, `onChange` and `onInput`, because the browser says that of them also when code caused them (measured in Chromium and WebKit). What's new in `ChatApi` is closed until somebody decides, and a type error says so. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
+
+One that achat got stuck with is off only on the device where that happened.
+
+### After a gap in syncing
+
+The engine misses changes to a room's extensions in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
 
 ## The keyboard
 

@@ -1,0 +1,165 @@
+import type {ChatCore} from './core'
+
+/** How long a change waits for the connection, for example when a notification has just opened achat. */
+const CONNECT_MS = 10_000
+const ANSWER_MS = 15_000
+
+/** For reading: the engine can wait for minutes, as after sleep, and every later change waits for this one. Not for
+ *  saving, because nobody could say then whether it worked. */
+const inTime = <T,>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+  const limit = setTimeout(() => reject(new Error('The server doesn’t answer. Try again in a moment.')), ANSWER_MS)
+  answer.finally(() => clearTimeout(limit)).then(resolve, reject)
+})
+
+export interface ListVersion {
+  /** Random, and stays the same. */
+  id: string
+  /** One more with every change, on whichever device, to tell which of two lists is newer. */
+  revision: number
+}
+export interface SealedList<Item> extends ListVersion {
+  items: readonly Item[]
+  /** Another one each time it's saved. Only where devices merge. */
+  write?: string
+}
+
+/**
+ * One list in the account's data, encrypted with the key that the recovery key unlocks. The server
+ * can't read it, and nothing is ever saved without that key.
+ *
+ * The engine asks the server each time, so a change starts from what another device saved last. An
+ * answer can be on its way for a while. So what was saved here counts until one has that or something
+ * later: a change made to the old list would undo the one before it.
+ */
+export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parseItem, inOrder, merges = false, locked}: {
+  type: string
+  /** What the items are called in there. */
+  field: string
+  /** Null for what it can't make sense of, which is left out: another version of achat may have written it. */
+  parseItem: (value: unknown) => Item | null
+  inOrder: (a: Item, b: Item) => number
+  /** For a list whose devices each keep all they know, and put it back. Then whatever another one wrote counts, even with
+   *  a lower number: it may have come last. Otherwise only what's newer does, or a change would be made to an old list. */
+  merges?: boolean
+  /** Said when something can't be saved without the recovery key. */
+  locked: string
+}) => {
+  const NONE: readonly Item[] = []
+  const {account, session} = core.engine.rpc
+  /** Undefined while the list can't be read, null when there's none. */
+  let known: SealedList<Item> | null | undefined
+  let own: SealedList<Item> | null = null
+  /** What was there when `own` was saved, and everything this device saved. Hearing of those again says nothing new. */
+  let before: string | undefined
+  const written = new Set<string | undefined>()
+  let asked = false
+  let failed = false
+  let reads = 0
+  let last: Promise<unknown> = Promise.resolve()
+
+  const parse = (content: unknown): SealedList<Item> | null => {
+    const {id, revision, write, [field]: items} = (content ?? {}) as Record<string, unknown>
+    if (typeof id !== 'string' || id === '' || !Number.isSafeInteger(revision) || !Array.isArray(items)) return null
+    return {id, revision: revision as number, items: items.flatMap(item => parseItem(item) ?? []).sort(inOrder), ...(merges && typeof write === 'string' && {write})}
+  }
+  const isLive = async () => (await session.syncStatus()).state === 'live'
+  const connected = () => new Promise<boolean>(resolve => {
+    const end = (live: boolean) => {
+      clearTimeout(limit)
+      stop()
+      resolve(live)
+    }
+    const stop = core.engine.onEvent(event => event.type === 'sync_status' && event.state === 'live' && end(true))
+    const limit = setTimeout(() => end(false), CONNECT_MS)
+    void isLive().then(live => live && end(true), () => {})
+  })
+
+  const fromServer = async (): Promise<SealedList<Item> | null | undefined> => {
+    const {state, content, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
+    if (state === 'sealed') return parse(content)
+    // One that isn't encrypted didn't come from achat. The server may have made it up.
+    // And none at all counts only with a connection that works.
+    return state === 'plain' && can_seal && await isLive() ? null : undefined
+  }
+  const read = async (): Promise<SealedList<Item> | null | undefined> => {
+    const mine = ++reads
+    const synced = await fromServer()
+    const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
+    if (own && synced && (isNews || synced.revision >= own.revision)) own = null
+    const now = synced === undefined ? undefined : own ?? synced
+    // An earlier look can take longer.
+    if (mine === reads) {
+      known = now
+      void core.changed()
+    }
+    return now
+  }
+  const refresh = () => read().catch(error => {
+    failed = true
+    console.warn(`What’s kept as ${TYPE} couldn’t be read`, error)
+  })
+
+  core.onDispose(core.engine.onEvent(event => {
+    if (!asked) return
+    if (event.type === 'account_data_changed' && event.event_type === TYPE) void refresh()
+    // Entering the recovery key makes it readable.
+    if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && known === undefined) void refresh()
+  }))
+
+  /** One after the other, each starting from the one before. */
+  const inTurn = (act: () => Promise<void>): Promise<void> => {
+    const done = last.then(act)
+    last = done.catch(() => {})
+    return done
+  }
+  /** `make` gets what's there right now, and returns what to put in its place. Null changes nothing. */
+  const update = (make: (now: SealedList<Item> | null) => SealedList<Item> | null): Promise<void> =>
+    inTurn(async () => {
+      asked = true
+      if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
+      const now = await read()
+      if (now === undefined) throw new Error(locked)
+      const made = make(now)
+      if (!made) return
+      const next: SealedList<Item> = {id: made.id, revision: made.revision, items: made.items.toSorted(inOrder), ...(merges && {write: crypto.randomUUID()})}
+      if (merges) {
+        before = (await fromServer())?.write
+        written.add(next.write)
+      }
+      await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}})
+      own = known = next
+      void core.changed()
+      void refresh()
+    })
+  const next = (now: SealedList<Item> | null, items: readonly Item[]) => ({id: now?.id ?? crypto.randomUUID(), revision: (now?.revision ?? 0) + 1, items})
+  const change = (make: (now: readonly Item[]) => Item[]) => update(now => next(now, make(now?.items ?? NONE)))
+
+  const look = () => {
+    if (asked && !failed) return
+    asked = true
+    failed = false
+    void refresh()
+  }
+
+  return {
+    list: () => {
+      look()
+      return known === undefined ? null : known?.items ?? NONE
+    },
+    version: () => (known ? {id: known.id, revision: known.revision} : null),
+    /** All of it. Undefined while it can't be read, null when there's none. */
+    whole: () => {
+      look()
+      return known
+    },
+    prepare: () => update(now => (now ? null : next(null, NONE))),
+    change,
+    update,
+    dropUnreadable: () => inTurn(async () => {
+      const {state, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
+      if (state !== 'locked' || !can_seal) return
+      await account.setData({event_type: TYPE, content: {}}) // which counts as no list
+      await read()
+    }),
+  }
+}

@@ -15,11 +15,13 @@ const TRY_AGAIN_MS = 30_000
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
+/** achat makes them. Each person's list of what they decided has them, and has only so much room. */
+const isId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value)
 /** Matrix can't delete state, so one that was removed names no message. */
 const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatMap(raw => {
   const {type, state_key: id, sender, content} = (raw ?? {}) as Record<string, unknown>
   const eventId = (content as {event?: unknown} | null | undefined)?.event
-  return type === POINTER && isText(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
+  return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
 
 const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])

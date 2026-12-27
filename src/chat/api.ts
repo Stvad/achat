@@ -243,6 +243,37 @@ export interface RoomExtension {
   addedBy: string
 }
 
+/** A small program that changes achat for one person, on all of their devices: one of their own, or one that a room carries
+ *  and they decided about. Two devices can change it without knowing of each other, so it counts its changes
+ *  (src/app/extensions/merge.ts). */
+export interface OwnExtension {
+  id: string
+  /** Which one of a room this is about. Null for the person's own. */
+  carried: {roomId: string; id: string; eventId: string} | null
+  /** As its author calls it. */
+  name: string
+  /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
+  hash: string
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  at: string
+  /** Only in these rooms. Null for everywhere. */
+  rooms: readonly string[] | null
+  /** Stays in the list, so that a device that doesn't know yet can't bring it back. */
+  removed: boolean
+  /** How often any of the above changed. */
+  changes: number
+  /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
+   *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
+  offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
+}
+export interface OwnExtensionList {
+  /** Random, and stays the same. */
+  id: string
+  /** Goes up with every change, on any device. */
+  revision: number
+  items: readonly OwnExtension[]
+}
+
 export interface ExtensionCode {
   source: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
@@ -659,6 +690,21 @@ export interface ChatApi {
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */
     put(roomId: string, code: {name: string; source: string}, id?: string): Promise<void>
     remove(roomId: string, id: string): Promise<void>
+  }
+  /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
+  ownExtensions: {
+    /** Undefined while it can't be read, for example before the history is unlocked. Null when there's none. */
+    list(): OwnExtensionList | null | undefined
+    /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
+    update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
+    /** Rejects if exactly this code isn't there. */
+    load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
+    /** Saves code, before a list names it. */
+    save(at: string, source: string): Promise<void>
+    /** For code that no list names any more. */
+    forget(at: string): Promise<void>
+    /** Like `reminders.dropUnreadable`. */
+    dropUnreadable(): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

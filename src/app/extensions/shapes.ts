@@ -10,8 +10,10 @@ export interface Guard {
   /** Rejects with an `ExtensionError` if it doesn't work. `byPerson` where they asked for it, so that it may send. */
   act(act: () => unknown, byPerson: boolean): Promise<unknown>
   component<Props extends object>(Component: ComponentType<Props>): ComponentType<Props>
-  /** What it's called with: only what it may have. */
-  limit(given: readonly unknown[]): unknown[]
+  /** The room that it's limited to. Null for a person's own. */
+  onlyIn: string | null
+  /** What it's called with: only what it may have. `more` takes away more, for what only one point gives. */
+  limit(given: readonly unknown[], more?: (each: unknown) => unknown): unknown[]
   /** A copy of what's there, for the extension to change. Its functions can be called with what the extension got. */
   hand<Item extends object>(original: Item): Item
 }
@@ -38,8 +40,15 @@ export const yes: Check<boolean> = value => {
   return !!value
 }
 /** For the answer of a function that isn't asked for one. */
-export const ignored: Check<void> = () => undefined
+export const ignored: Check<void> = value => {
+  if (value instanceof Promise) value.catch(error => console.warn('An extension couldn’t do that', error))
+}
 
+/** For what only achat itself may say. An extension that changes something can leave it as it is. */
+export const onlyOurs = <Value>(value: unknown, _: Guard, before?: unknown): Value | undefined => {
+  if (value !== undefined && value !== before) throw new Error('is only for achat itself')
+  return value as Value | undefined
+}
 export const maybe = <Value>(check: Check<Value>): Check<Value | undefined> => (value, guard, before) => (value === undefined ? undefined : check(value, guard, before))
 /** Without the items that are no use, so that one mistake doesn't cost all the others. */
 export const list = <Item>(check: Check<Item>): Check<readonly Item[]> => (value, guard) => {

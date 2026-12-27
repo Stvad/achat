@@ -1,0 +1,76 @@
+import {createHash} from 'node:crypto'
+import {expect, it, vi} from 'vitest'
+import type {OwnExtension} from './api'
+import type {ChatCore} from './core'
+import {fakeEngine} from './engine.testing'
+import {createOwnExtensions} from './ownExtensions'
+
+const LIST = 'dev.achat.extensions'
+interface Kept {
+  state: 'sealed' | 'plain' | 'locked'
+  content: unknown
+}
+/** The account's data, which all devices see at once here. How changes arrive late is in reminders.fuzz.test.ts. */
+const setUp = (kept = new Map<string, Kept>()) => {
+  const write = (state: Kept['state']) => async ({event_type, content}: {event_type: string; content: unknown}) => {
+    kept.set(event_type, {state, content: structuredClone(content)})
+    return null
+  }
+  const setSealedData = vi.fn(write('sealed'))
+  const device = () => createOwnExtensions({
+    engine: fakeEngine({
+      account: {sealedData: async ({event_type}: {event_type: string}) => ({...kept.get(event_type) ?? {state: 'plain', content: null}, can_seal: true}), setSealedData, setData: write('plain')},
+      session: {syncStatus: async () => ({state: 'live'})},
+    }).engine, changed: async () => {}, onDispose: () => {},
+  } as unknown as ChatCore)
+  return {kept, setSealedData, device}
+}
+const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
+const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
+  await vi.waitFor(() => expect(own.list()).not.toBeUndefined())
+  return own.list()
+}
+
+it('has on the other device what was put in, and says at once what’s there when changing it', async () => {
+  const {device, kept} = setUp()
+  const own = device()
+  const list = {id: 'l', revision: 1, items: [extension()]}
+  await own.update(now => { expect(now).toBeNull(); return list })
+  expect(kept.get(LIST)?.state).toBe('sealed')
+  const other = device()
+  await other.update(now => { expect(now).toMatchObject(list); return null })
+  expect(await read(other)).toMatchObject(list)
+})
+
+it('gives exactly the code that’s asked for, and none that the server could have written', async () => {
+  const {device, kept} = setUp()
+  const own = device()
+  await own.save('p1', 'code')
+  const [[place, code]] = kept
+  const hash = createHash('sha256').update('code').digest('hex')
+  const from = {at: 'p1', hash}
+  expect(place, 'so that the server can’t recognize public code').not.toContain(hash)
+  expect(await own.load(from)).toBe('code')
+  for (const odd of [{...code, state: 'plain' as const}, {...code, content: {source: 'other'}}, {...code, content: null}]) {
+    kept.set(place, odd)
+    await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+  }
+  kept.set(place, code)
+  await own.forget('p1')
+  await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+})
+
+it('leaves out entries it can’t make sense of, above all about where they may run', async () => {
+  const odd = [null, extension({id: ''}), {...extension(), hash: null}, {...extension(), rooms: undefined}, {...extension(), rooms: 'all'}, {...extension(), rooms: [7]},
+    {...extension(), changes: -1}, ...[undefined, [], {phone: 1}, {phone: [1, 2]}, {phone: [1.5, 1]}, {phone: [1]}].map(offs => ({...extension(), offs})), {...extension(), removed: undefined},
+    ...[undefined, 'x', {roomId: '!a:x', id: 'poll'}, {roomId: '', id: 'poll', eventId: '$1'}].map(carried => ({...extension(), carried}))]
+  const ofRoom = extension({id: 'two', carried: {roomId: '!a:x', id: 'poll', eventId: '$1'}, rooms: ['!a:x']})
+  const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [...odd, extension(), ofRoom]}}]]))
+  expect((await read(device()))?.items).toEqual([extension(), ofRoom])
+})
+
+it('refuses what’s too long', async () => {
+  const {device, setSealedData} = setUp()
+  await expect(device().save('p1', 'x'.repeat(45_000))).rejects.toThrow('too long')
+  expect(setSealedData).not.toHaveBeenCalled()
+})

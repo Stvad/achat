@@ -8,6 +8,7 @@
   "display": "standalone",
   "background_color": "#17181a",
   "theme_color": "#17181a",
+  "shortcuts": [{"name": "Start without extensions", "short_name": "No extensions", "url": "/?safe"}],
   "share_target": {
     "action": "/share",
     "method": "POST",

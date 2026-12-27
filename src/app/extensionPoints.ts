@@ -2,7 +2,7 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
-import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
@@ -25,12 +25,8 @@ const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Che
 export interface Fixed {
   fixed?: true
 }
-const notFixed: Check<true | undefined> = value => {
-  if (value !== undefined) throw new Error('is only for achat itself')
-  return undefined
-}
 const listFacet = <Item extends {id: string}>(id: string, openTo: OpenTo, parts: Omit<Shape<Item & Fixed>, 'id' | 'fixed'>) =>
-  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: notFixed} as Shape<Item & Fixed>))
+  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: onlyOurs} as Shape<Item & Fixed>))
 
 /** Draws the inside of a message. The last matching contribution wins, unless one that's `fixed` matches, so an extension
  *  registered later can take over a kind, or only one room's messages of that kind. */
@@ -158,7 +154,7 @@ export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
   | {Component: ComponentType<{roomId: string; onClose: () => void}>}
 )
 type FixedItem<Part extends string> = Extract<PlusItem, Record<Part, unknown>> & Fixed
-const plusItem = {id: text, label: text, Icon: component, fixed: notFixed}
+const plusItem = {id: text, label: text, Icon: component, fixed: onlyOurs}
 export const plusMenuFacet = point<PlusItem & Fixed>('plus-menu', 'room', either('accept',
   exactly<FixedItem<'accept'>>({...plusItem, accept: text, onFiles: acts}),
   exactly<FixedItem<'Component'>>({...plusItem, Component: component})))

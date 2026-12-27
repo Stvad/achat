@@ -18,16 +18,20 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   const running = () => page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src').slice('/assets/'.length))
   const banner = page.getByText('A new version is ready.')
   const asked = []
-  /** The new engine's answer, whose second half comes when `rest` is called. */
+  /** The new engine's answer, whose second half comes when `rest` is called. Until then it's slow but alive: after three
+   *  seconds without a byte, public/sw.js would rightly ask anew at the next visit. */
   const inHalves = () => {
     const bytes = readFileSync(`dist/assets/${engine}`)
     let rest
     const come = new Promise(resolve => { rest = resolve })
     const send = async response => {
       asked.push(1)
-      response.writeHead(200, {'content-type': 'application/wasm'}).write(bytes.subarray(0, bytes.length / 2))
+      let sent = Math.floor(bytes.length / 2)
+      response.writeHead(200, {'content-type': 'application/wasm'}).write(bytes.subarray(0, sent))
+      const trickle = setInterval(() => response.write(bytes.subarray(sent, ++sent)), 500)
       await come
-      response.end(bytes.subarray(bytes.length / 2))
+      clearInterval(trickle)
+      response.end(bytes.subarray(sent))
     }
     return {send, rest: () => rest()}
   }

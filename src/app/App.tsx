@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
 import {createEngineChat} from '@/chat/engineChat'
@@ -17,13 +17,14 @@ import {forgetSkinTone} from '@/features/reactions/skinTone'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared, hasShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
-import {startBackground} from './background'
+import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
-import {AppProvider, RoomProvider, useChatData} from './context'
-import {backgroundFacet, noticesFacet} from './extensionPoints'
+import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
+import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
-import {forgetExtensions} from './extensions/approvals'
+import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
+import {takeBadEnding} from './extensions/watch'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
@@ -47,6 +48,7 @@ import {noteStarted, useUpdate} from './updates'
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
+const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'nothing-encrypted': '',
   recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
@@ -60,6 +62,20 @@ const Broken = () => (
   <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
     {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
 )
+
+/** An extension can hang long after it started, and an installed achat has no address to add `?safe` to. Asked only once this
+ *  page is the one that runs, because another one that's fine takes its note away when it hands over. */
+const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
+  const [asks, setAsks] = useState(() => takeBadEnding() && mayAnyStart())
+  if (!asks) return children
+  return (
+    <main className="gate">
+      <p>achat was stopped last time while it was open. One of your extensions may have got it stuck.</p>
+      <a className="chip" href="/?safe">Start without extensions</a>
+      <button className="primary" onClick={() => setAsks(false)}>Start as usual</button>
+    </main>
+  )
+}
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
 const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
@@ -116,13 +132,13 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endBackground = startBackground(runtime.read(backgroundFacet), chat)
+    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat)]
     return () => {
-      endBackground()
+      endings.forEach(end => end())
       chat.dispose()
       forgetUnsentHere()
     }
-  }, [runtime, chat])
+  }, [extensions, chat])
   const ask = useQuestion()
   const askToSignOut = () => ask(async () => {
     const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasUnsentHere() || hasDrafts().then(has => has || hasShared())])
@@ -148,7 +164,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             {update === 'ready' && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
               {screen !== RECOVERY && <RecoveryBanner me={me} />}
               <OldVersionBanner engine={engine} userId={session.user_id} />
-              <Contributions items={runtime.read(noticesFacet)} props={{}} />
+              <Notices />
             </Settled>
             <Rooms selected={selected} />
           </div>
@@ -348,6 +364,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
         onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))} />
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
+      return <AskAfterBadEnding><Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} /></AskAfterBadEnding>
   }
 }
