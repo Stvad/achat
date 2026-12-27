@@ -35,7 +35,7 @@ const [ONE_MS, PAGES_MS] = [10_000, 20_000]
 const TRY_AGAIN_MS = [5_000, 20_000, 60_000]
 
 /** An event as it's stored, so everything in it may be anything. */
-const readRaw = (event: unknown, me: string) => {
+export const readRaw = (event: unknown, me: string) => {
   const {event_id: id, sender, content, origin_server_ts: at} = fieldsOf(event)
   const {msgtype, 'm.relates_to': relation} = fieldsOf(content)
   const {rel_type: related, event_id: about} = fieldsOf(relation)

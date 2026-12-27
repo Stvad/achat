@@ -9,12 +9,13 @@ const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {
   const sent: [string, string | undefined][] = []
   const look = async ({name}: File): Promise<PlaceIn> => (name === 'from Paris' ? 'known' : name.startsWith('unclear') ? 'unclear' : 'none')
   const room = {keeps: false}
+  const drafts = device.reopen()
   const staging = createStaging({attachments: {refusal: async () => null, location: {look, isKept: async () => room.keeps}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
     await send(attachment)
     sent.push([attachment.file.name, attachment.caption])
-  })} as never, drafts: device.reopen()})
+  })} as never, drafts})
   const names = (roomId = '!a') => staging.of(roomId).items.map(({file: {name}}) => name)
-  return {staging, sent, names, device, room}
+  return {staging, sent, names, device, room, drafts}
 }
 
 it('sends files in order, with the caption under the last', async () => {
@@ -351,6 +352,14 @@ it.each(['sent', 'taken out', 'cleared'])('says so when a file isn’t on the de
   staging.clear('!a')
   await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
   expect(sent.length).toBe(how === 'sent' ? 3 : 0)
+})
+
+it('says in the room list and in a closed room that a file waits which is too large to keep', async () => {
+  const {staging, drafts} = setUp()
+  void staging.add('!a', [Object.defineProperty(file('huge'), 'size', {value: 100_000_001})])
+  await vi.waitFor(() => expect([...drafts.files.places()]).toEqual(['!a']))
+  staging.clear('!a')
+  expect([...drafts.files.places()]).toEqual([])
 })
 
 it('lets go of a file that was taken out while it couldn’t be written', async () => {

@@ -21,7 +21,7 @@ import {createJoining} from './joining'
 import {createLateReactions} from './lateReactions'
 import {toOutgoing} from '../../shared/markdown'
 import {mixedUpAmong} from './lookalike'
-import {isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createOwnExtensions} from './ownExtensions'
@@ -200,7 +200,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
   }
   const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
-  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, roomsChanged)
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
+    ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
+      // With a `send_state`, it hasn't come back from the server, and its time is this device's.
+      const own = item.is_own && !item.send_state && readerOf(roomId).own(item)
+      return own ? [alone(own)] : []
+    }),
+    changed: roomsChanged,
+  })
   const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
     checkIsOpen(roomId)
     await checkBeforeSending(roomId)
