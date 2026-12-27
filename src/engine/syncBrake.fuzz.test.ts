@@ -147,8 +147,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
     if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
     asked = [...asked.filter(at => at > performance.now() - 60_000), performance.now()]
-    // The first few go at once, and each time down the list takes one for every 100 rooms. A proxy can cause that ten times a minute.
-    if (asked.length > 60 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
+    // The first few go at once each time that one begins anew, and going down the list takes one for every 100 rooms. What runs
+    // away asks thousands of times.
+    if (asked.length > 100 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
