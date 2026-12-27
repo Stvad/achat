@@ -65,6 +65,15 @@ describe('where the browser can ask', () => {
     expect([line(), setting()]).not.toContain(null)
   })
 
+  it('moves nothing during a tap', async () => {
+    await open()
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    await act(async () => void offer())
+    expect(page.textContent).toBe('')
+    await act(async () => void dispatchEvent(new Event('pointercancel')))
+    expect([line(), setting()]).not.toContain(null)
+  })
+
   it('asks once, however many buttons are pressed', async () => {
     await openWithOffer()
     await press(line(), 'Install')
