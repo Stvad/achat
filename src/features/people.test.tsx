@@ -15,7 +15,7 @@ it('lets “Leave this room” stay where it is during a tap, however late the p
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', encrypted: true} as unknown as RoomSummary
   const {promise: people, resolve: arrive} = Promise.withResolvers<readonly RoomPerson[]>()
   const chat = {
-    subscribe: () => () => {}, version: () => 0, room: () => room, rooms: () => [room], drafts: createDevice().reopen(), identities: {of: () => null}, threads: {here: null},
+    subscribe: () => () => {}, version: () => 0, room: () => room, rooms: () => [room], drafts: createDevice().reopen(), identities: {of: () => null}, replaced: {before: () => null}, threads: {here: null},
     people: {watch: () => () => {}, inRoom: () => people, banned: async () => []}, roomSettings: {allowed: async () => ({change: true, invite: true, unban: () => false})},
   } as unknown as ChatApi
   const runtime = resolveFacetRuntimeSync(peopleFeature)
