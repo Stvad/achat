@@ -53,10 +53,10 @@ export const Composer = ({roomId}: {roomId: string}) => {
   }
   /** Once the text is gone, another control stands where Send was, such as the microphone, or another text has
    *  come into the box. A finger that taps twice must not use the one or send the other. What was typed
-   *  since is meant to go. */
+   *  since is meant to go, and a dialog is there only if it was opened since. */
   const dropSecondTap = (event: MouseEvent) => {
     const {time, spot, typed} = sent.current
-    if (text && typed) return
+    if ((text && typed) || (event.target as Element).closest('dialog')) return
     const isThere = !!spot && event.clientX >= spot.left && event.clientX <= spot.right && event.clientY >= spot.top && event.clientY <= spot.bottom
     if (isThere && event.timeStamp - time < SECOND_TAP_MS) event.stopPropagation()
   }
