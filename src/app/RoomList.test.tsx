@@ -84,6 +84,12 @@ describe('under a room’s name', () => {
     await end()
   })
 
+  it('says how many replies are new in threads instead of a message that was read, unless something waits to be sent', async () => {
+    const {previews, end} = await show([{...cellar, newOnlyInThreads: 2}, {...books, newOnlyInThreads: 1}, {...attic, unsent: false, newOnlyInThreads: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', '2 new in threads'])
+    await end()
+  })
+
   it('says what an extension has to say, where it counts, but first of all what somebody forgot to send or answer', async () => {
     const given = vi.fn()
     const quiet = {...attic, unsent: false}

@@ -67,7 +67,7 @@ export const run = async ({page, gate, app, alice, bob, roomId, signIn, unlock, 
   await bob.sendTextMessage(otherRoom, `or https://matrix.to/#/${otherRoom}/${(await bob.sendTextMessage(otherRoom, 'something here')).event_id}`)
   await preview('or https').getByText('something here').waitFor()
   assert.equal(await preview('look at').count(), 0, 'nothing of another conversation')
-  await row('look at').getByRole('link').click()
+  await row('look at').locator('.bubble').getByRole('link').click()
   await onScreen(row('send me the money'))
   await shot('followed')
   step('elsewhere there’s only the link, which leads to the message')
