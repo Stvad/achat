@@ -17,7 +17,7 @@ const STAND_IN = `
   export const getModelCacheInfo = async () => ({assetCount: stored ? 33 : 0, sizeBytes: stored ? 405_363_502 : 0})
   export const deleteCachedModels = async () => { stored = false; delete localStorage.testModel }
   export const createTranscriber = ({modelUrls, onLoadProgress}) => ({
-    loadCachedModel: async () => stored,
+    loadCachedModel: async () => { window.testLoads = (window.testLoads ?? 0) + 1; return stored },
     transcribe: async (sound, {onProgress} = {}) => {
       if (!stored) onLoadProgress({phase: 'weights', loadedBytes: 1, totalBytes: 2})
       await window.testDownload
@@ -120,6 +120,14 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
     await page.getByRole('button', {name: 'Send voice message'}).click()
   }
   if (canRecord) {
+    await page.reload()
+    await message(3).locator('p.transcript.text').waitFor()
+    assert.equal(await page.evaluate(() => window.testLoads), undefined, 'opening a room with nothing to transcribe must not load the model')
+    await page.getByRole('button', {name: 'Record a voice message'}).click()
+    await page.waitForFunction(() => window.testLoads === 1)
+    await page.getByRole('timer').waitFor()
+    await page.getByRole('button', {name: 'Delete recording'}).click()
+    step('the model is loaded while you still record')
     await record()
     await until('Bob to get its text', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
       .some(({filename, body, file}) => file && filename && body !== filename && words.test(body)))
