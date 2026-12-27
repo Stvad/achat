@@ -8,6 +8,7 @@ import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
 import {onPlainClick} from './onPlainClick'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
+import {usePerson} from './verifyPerson/usePerson'
 import './startChat.css'
 
 
@@ -131,12 +132,7 @@ const Room = ({address}: {address: RoomAddress}) => {
 const Someone = ({id}: {id: string}) => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const [person, setPerson] = useState<Person>({id, name: id, me: false, picture: null})
-  useEffect(() => {
-    let gone = false
-    chat.people.profile(id).then(found => !gone && setPerson(found), () => {})
-    return () => void (gone = true)
-  }, [chat, id])
+  const person = usePerson(id)
   return (
     <div className="about">
       <Picture id={id} name={person.name} picture={person.picture} shape="person" size="large" />
