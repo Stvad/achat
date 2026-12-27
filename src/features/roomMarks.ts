@@ -1,4 +1,4 @@
-import {roomFiltersFacet, roomMenuFacet, mainShortcutsFacet} from '@/app/extensionPoints'
+import {actionsFacet, mainShortcutsFacet, roomFiltersFacet, type RoomAction} from '@/app/extensionPoints'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 
 const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
@@ -7,6 +7,7 @@ const markAllRead = async (roomId: string, {reading, threads}: ChatApi) => {
   await Promise.all([reading.markRead(roomId), threads.markAllRead(roomId)])
 }
 const isJoined = (room: RoomSummary) => !room.invited
+const applies: RoomAction['applies'] = ({room}) => isJoined(room)
 
 export const roomMarksFeature = [
   mainShortcutsFacet.of({
@@ -25,20 +26,20 @@ export const roomMarksFeature = [
       {id: 'groups', label: 'Groups', matches: room => !room.direct},
     ],
   }),
-  roomMenuFacet.of({
-    id: 'unread', label: room => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies: isJoined,
-    run: (room, {chat}) => (hasNews(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
+  actionsFacet.of({
+    about: 'room', id: 'unread', label: ({room}) => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies,
+    run: ({room, chat}) => (hasNews(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
   }),
-  roomMenuFacet.of({
-    id: 'favourite', label: room => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies: isJoined,
-    run: (room, {chat}) => chat.marks.favourite(room.id, !room.favourite),
+  actionsFacet.of({
+    about: 'room', id: 'favourite', label: ({room}) => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies,
+    run: ({room, chat}) => chat.marks.favourite(room.id, !room.favourite),
   }),
-  roomMenuFacet.of({
-    id: 'mute', label: room => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies: isJoined,
-    run: (room, {chat}) => chat.marks.notify(room.id, room.notify === 'none' ? 'on' : 'none'),
+  actionsFacet.of({
+    about: 'room', id: 'mute', label: ({room}) => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies,
+    run: ({room, chat}) => chat.marks.notify(room.id, room.notify === 'none' ? 'on' : 'none'),
   }),
-  roomMenuFacet.of({
-    id: 'low-priority', label: room => (room.lowPriority ? 'Move out of low priority' : 'Move to low priority'), applies: isJoined,
-    run: (room, {chat}) => chat.marks.lowPriority(room.id, !room.lowPriority),
+  actionsFacet.of({
+    about: 'room', id: 'low-priority', label: ({room}) => (room.lowPriority ? 'Move out of low priority' : 'Move to low priority'), applies,
+    run: ({room, chat}) => chat.marks.lowPriority(room.id, !room.lowPriority),
   }),
 ]

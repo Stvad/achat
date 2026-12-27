@@ -1,12 +1,12 @@
 import {expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {applicable, runAction} from './actions'
-import type {Action, MessagePlace} from './extensionPoints'
+import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {menuOf, runAction} from './actions'
+import type {MessageAction, Place, RoomAction} from './extensionPoints'
 import {inOrder} from './inOrder'
 
-const at: MessagePlace = {message: {id: '1'} as Message, chat: {} as ChatApi, compose: () => {}}
-const action = (id: string, more: Partial<Action> = {}): Action => ({id, about: 'message', label: id, run: () => {}, ...more})
-const orderOf = (...actions: Action[]) => inOrder(actions).map(({id}) => id).join(' ')
+const at: Place<'message'> = {message: {id: '1'} as Message, chat: {} as ChatApi, compose: () => {}}
+const action = (id: string, more: Partial<MessageAction> = {}): MessageAction => ({id, about: 'message', label: id, run: () => {}, ...more})
+const orderOf = (...actions: MessageAction[]) => inOrder(actions).map(({id}) => id).join(' ')
 
 it('keeps the order they came in, unless one says where it goes', () => {
   expect(orderOf(action('a'), action('b'), action('c'))).toBe('a b c')
@@ -25,10 +25,14 @@ it('leaves one where it came if what it goes by isn’t there, and loses none th
   expect(orderOf(action('a', {after: 'b'}), action('b', {after: 'a'}), action('self', {after: 'self'}), action('c')).split(' ').sort()).toEqual(['a', 'b', 'c', 'self'])
 })
 
-it('offers what applies, without one that can’t judge', () => {
+it('puts in a menu what applies, in order, without one that can’t judge, and with its words for what it’s about', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const broken = () => { throw new Error('unexpected content') }
-  expect(applicable([action('a'), action('b', {applies: () => false}), action('c', {applies: broken})], at).map(({id}) => id)).toEqual(['a'])
+  const menu = menuOf([action('a'), action('b', {applies: () => false}), action('c', {applies: broken}), action('d', {before: 'a'})], at, () => at)
+  expect(menu.map(({id}) => id)).toEqual(['d', 'a'])
+  const mute: RoomAction = {id: 'mute', about: 'room', label: ({room}) => `Mute ${room.name}`, run: () => {}}
+  const lake = {room: {name: 'Lake'} as RoomSummary, chat: at.chat}
+  expect(menuOf([mute], lake, () => lake).map(({label}) => label)).toEqual(['Mute Lake'])
 })
 
 it('runs one only while it still applies, however it was reached', async () => {
@@ -40,4 +44,13 @@ it('runs one only while it still applies, however it was reached', async () => {
   isThere = false
   await expect(runAction(one, at)).rejects.toThrow('isn’t possible any more')
   expect(run).toHaveBeenCalledTimes(1)
+})
+
+it('runs one from a menu only while it still applies, too', async () => {
+  const run = vi.fn()
+  let isThere = true
+  const [entry] = menuOf([action('a', {applies: () => isThere, run})], at, () => at)
+  isThere = false
+  await expect(entry.run(() => {})).rejects.toThrow('isn’t possible any more')
+  expect(run).not.toHaveBeenCalled()
 })
