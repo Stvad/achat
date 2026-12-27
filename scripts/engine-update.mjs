@@ -219,17 +219,17 @@ const inputsOf = ({pins, core, library}, patches) => {
   return Object.fromEntries([[UPSTREAM, `${JSON.stringify(pins.after, null, 2)}\n`], ...[...planned, ...kept].map(({path, text}) => [path, text])])
 }
 
-/** What's offered in the branch's pull request, or null. */
+/** The branch's newest commit, or null, and what's offered in its open pull request. After a merge there can be a branch without one. */
 const readOffer = () => {
+  const head = here('ls-remote', 'origin', `refs/heads/${BRANCH}`).split('\t')[0] || null
   const [pull] = JSON.parse(execFileSync('gh', ['api', `repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:${BRANCH}`], {encoding: 'utf8'}))
-  if (!pull) return null
-  here('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`)
-  const head = here('rev-parse', `origin/${BRANCH}`).trim()
+  if (!head || !pull) return {head, offer: null}
+  here('fetch', '--quiet', '--no-tags', 'origin', head)
   const authors = here('log', '--format=%ae', `HEAD..${head}`).split('\n').filter(Boolean)
-  return {
-    head, inputs: inputsAt(head), hash: JSON.parse(here('show', `${head}:${LOCK}`)).hash,
+  return {head, offer: {
+    inputs: inputsAt(head), hash: JSON.parse(here('show', `${head}:${LOCK}`)).hash,
     isBeingMerged: !pull.draft, isSomebodys: authors.some(author => author !== ROBOT),
-  }
+  }}
 }
 
 const writeTypes = () => {
@@ -243,10 +243,10 @@ const writeTypes = () => {
 
 const update = () => {
   const patches = [...readPatches(PATCHES), ...readPatches(LIBRARY_PATCHES)]
-  const offer = process.argv.includes('--offered') ? readOffer() : null
+  const {head, offer} = process.argv.includes('--offered') ? readOffer() : {head: null, offer: null}
   if (offer?.isBeingMerged) return {state: 'nothing', why: 'The open pull request isn’t a draft any more, so it’s left as it is.'}
   const before = readJson(UPSTREAM)
-  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: offer?.head ?? null, byHand: [], isSomebodys: offer?.isSomebodys ?? false}
+  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: head, byHand: [], isSomebodys: offer?.isSomebodys ?? false}
   let inputs = inputsOf(plan, patches)
   if (offer?.isSomebodys) {
     // What our own update would have made is still what tells which patches somebody had to change.

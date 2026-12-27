@@ -47,7 +47,7 @@ export const withChecks = (body, says) => body.replace(new RegExp(`^${CHECKS.rep
 const web = repository => repository.replace(/\.git$/, '')
 const sayPart = (title, {from, to, files, commits}, repository, paths) => {
   if (from === to) return `**${title}** didn’t change.`
-  const compared = `[the whole comparison](${web(repository)}/compare/${from}..${to}), or only that: \`git diff ${from} ${to} -- ${paths}\``
+  const compared = `[the whole comparison](${web(repository)}/compare/${from}..${to}), or only these files: \`git diff ${from} ${to} -- ${paths}\``
   return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')}. ${compared}\n\n${listed(several(commits, line => quote(line), 20))}`
 }
 
