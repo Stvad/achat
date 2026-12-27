@@ -3,6 +3,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
+import {refusal} from './engine.testing'
 
 const message = {id: '1', eventId: '$x', roomId: '!r:x', mine: true, status: 'sent', attachment: {}, kind: 'm.audio'} as Message
 const unseen = {mayDeleteOthers: () => false, begin: () => ({handedOver: () => {}, taken: () => {}, tooLong: () => {}, failed: () => {}})}
@@ -83,6 +84,48 @@ describe('@room in an edit', () => {
   it('is the same for the text of a photo', async () => {
     expect(await edited('at 8', '@room at 8', {isCaption: true})).toBe(true)
     expect(await edited('@room teh', '@room the', {isCaption: true})).toBe(false)
+  })
+})
+
+describe('deleting', () => {
+  const start = (sendRedaction: () => Promise<string>) => {
+    const messages = {sendRedaction: vi.fn(sendRedaction), redact: vi.fn(async () => null)}
+    return {...messages, changes: createChanges({engine: {rpc: {messages}}} as unknown as ChatCore, unseen)}
+  }
+  const target = {room_id: '!r:x', event_id: '$x'}
+  afterEach(() => void vi.useRealTimers())
+
+  it('is done once the server says so', async () => {
+    const {changes, sendRedaction, redact} = start(async () => '$deletion')
+    await changes.delete(message)
+    expect(sendRedaction).toHaveBeenCalledExactlyOnceWith(target)
+    expect(redact).not.toHaveBeenCalled()
+  })
+
+  it('says when the server refuses it, and doesn’t try again', async () => {
+    const {changes, redact} = start(async () => { throw refusal(403) })
+    await expect(changes.delete(message)).rejects.toThrow('The server refused to delete this message.')
+    expect(redact).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['without a connection', new Error('offline')],
+    ['when something on the way refuses it', refusal(403, null)],
+  ])('is left to the engine %s, which goes on trying', async (_when, error) => {
+    const {changes, redact} = start(async () => { throw error })
+    await changes.delete(message)
+    expect(redact).toHaveBeenCalledExactlyOnceWith(target)
+  })
+
+  it('is left to the engine, too, when the server doesn’t answer', async () => {
+    vi.useFakeTimers()
+    const {changes, redact} = start(() => new Promise(() => {}))
+    const deleted = changes.delete(message)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(redact, 'a slow one may take its time').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    await deleted
+    expect(redact).toHaveBeenCalledExactlyOnceWith(target)
   })
 })
 

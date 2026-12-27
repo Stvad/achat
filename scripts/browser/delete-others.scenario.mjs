@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {encryption, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
   const remove = menu => menu.getByRole('button', {name: 'Delete for everyone'})
   /** Presses it and answers what it asks. Resolves to the question. */
@@ -42,10 +42,28 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.ok(question.startsWith('Delete the message from ') && question.includes(`(${bobId})`), question)
   await page.getByRole('dialog').waitFor({state: 'detached'})
   assert.equal(await page.locator('.bubble', {hasText: 'something rude'}).count(), 1, 'a No deletes nothing')
+  gate.meddle = ({path}) => (path.includes('/redact/') ? {status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Not allowed'}} : undefined)
+  await press('something rude', true)
+  await page.getByRole('dialog').getByRole('alert').getByText('The server refused to delete this message.').waitFor()
+  await shot('refused')
+  gate.meddle = null
+  await close()
+  assert.equal(await page.locator('.bubble', {hasText: 'something rude'}).count(), 1, 'it’s still there')
+  step('who can’t delete it after all is told so')
   await press('something rude', true)
   await page.locator('.bubble', {hasText: 'something rude'}).waitFor({state: 'detached'})
   await until('it to be gone for Bob', () => bob.getRoom(roomId).findEventById(rude)?.isRedacted())
   step('an admin can delete what somebody else wrote, after saying yes to whose it is')
+
+  const {event_id: offline} = await bob.sendTextMessage(roomId, 'something else')
+  await inConversation(page, 'something else').waitFor()
+  await page.context().setOffline(true)
+  await press('something else', true)
+  await page.locator('.bubble', {hasText: 'something else'}).waitFor({state: 'detached'})
+  assert(!bob.getRoom(roomId).findEventById(offline).isRedacted())
+  await page.context().setOffline(false)
+  await until('it to be gone for Bob, too', () => bob.getRoom(roomId).findEventById(offline).isRedacted(), 60_000)
+  step('without a connection it’s deleted as soon as there’s one')
 
   const {room_id: garden} = await bob.createRoom({name: 'Garden', invite: [aliceId], initial_state: [encryption]})
   await alice.joinRoom(garden)

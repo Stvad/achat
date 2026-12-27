@@ -623,7 +623,7 @@ export interface ChatApi {
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
     /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
-    /** For everyone, and for good. */
+    /** For everyone, and for good. Rejects if the server refuses. Without an answer from it, it goes on trying, and nobody hears more. */
     delete(message: Message): Promise<void>
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
