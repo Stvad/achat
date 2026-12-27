@@ -45,6 +45,16 @@ it('runs what the person turned on, everywhere or only in the rooms they named',
   expect(own.isUntold()).toBe(false)
 })
 
+it('keeps them in their order, whichever is changed', async () => {
+  const {own} = await account.createDevice().open()
+  await own.put(put('first'), 'one')
+  await own.put(put('second'), 'two')
+  own.turnOff('one')
+  own.setRooms('one', [ROOM])
+  await own.put(put('newer'), 'one')
+  expect(own.list().map(({name}) => name)).toEqual(['newer', 'second'])
+})
+
 it('starts from its own copy, without a connection', async () => {
   const device = account.createDevice()
   await (await device.open()).own.put(put('code'), 'one')

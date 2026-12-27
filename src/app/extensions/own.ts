@@ -264,10 +264,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** What the person decides counts here at once. The other devices hear of it when they can. */
   const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, keepFirst = false) => {
-    const now = copy.extensions.find(each => each.id === id) ?? {id, ...UNKNOWN}
+    const known = copy.extensions.find(each => each.id === id)
+    const now = known ?? {id, ...UNKNOWN}
     waits = 0
     try {
-      set({code: {...copy.code, ...code}, extensions: [...copy.extensions.filter(each => each !== now), {...now, ...change(now)}]}, keepFirst)
+      const after = {...now, ...change(now)}
+      // In its place, because the page shows them in this order, and another would come under the finger.
+      set({code: {...copy.code, ...code}, extensions: known ? copy.extensions.map(each => (each === known ? after : each)) : [...copy.extensions, after]}, keepFirst)
     } finally {
       void sync()
     }

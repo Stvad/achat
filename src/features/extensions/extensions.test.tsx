@@ -95,6 +95,11 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
 })
 
+it('says below everything else that other devices don’t know yet, because that comes and goes by itself', async () => {
+  await press('Turn on')
+  expect(page.querySelector('.untold')!.matches(':last-child')).toBe(true)
+})
+
 it('puts another one below, whatever its id', async () => {
   await roomHas(one('a', '$3'), one('b', '$1'))
   expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”', '“Other”'])

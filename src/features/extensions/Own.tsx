@@ -22,6 +22,7 @@ const useOwn = () => {
   return useChatData(chat => ({own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff()}), [own, own.whole()])
 }
 
+/** Comes and goes by itself, so it goes last: nothing below it could be missed then. */
 export const Untold = () => {
   const {readable, isUntold} = useOwn()
   return isUntold && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
@@ -285,13 +286,13 @@ export const OwnExtensions = () => {
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && !asking && readable && ' You have none.'}</p>
-      <Untold />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent ? <Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
         : <button className="secondary" onClick={() => setUnsent({source: '', replacing: null, rooms: null})}>Add an extension</button>}
       {list.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       <OnInRooms />
       <p className="quiet"><SafeStart safe={safe} /></p>
+      <Untold />
     </div>
   )
 }
