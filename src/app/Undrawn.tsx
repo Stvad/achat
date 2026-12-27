@@ -2,7 +2,7 @@ import {memo, useEffect, useRef} from 'react'
 import {flushSync} from 'react-dom'
 import type {Message} from '@/chat/api'
 import {shownIn} from '@/chat/words'
-import {startsGroup} from './MessageList'
+import {isApart} from './MessageList'
 
 /** React knows `hidden` only as true or false. */
 const untilFound = (el: HTMLElement | null) => el?.setAttribute('hidden', 'until-found')
@@ -41,7 +41,7 @@ export const Undrawn = memo(({messages, onFound}: {messages: readonly Message[];
   // Inside one row, or the space between rows would add up.
   return !isEmpty && (
     <li ref={all} role="presentation">
-      {messages.map((message, i) => <Words key={message.id} message={message} named={!message.mine && startsGroup(messages[i - 1], message)} />)}
+      {messages.map((message, i) => <Words key={message.id} message={message} named={!message.mine && isApart(messages[i - 1], message)} />)}
     </li>
   )
 })

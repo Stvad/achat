@@ -13,8 +13,9 @@ type Original = Omit<Quote, 'id'>
 const UNKNOWN: Original = {state: 'unknown', senderName: null, text: '', trustIssue: null}
 const GONE: Original = {...UNKNOWN, state: 'gone'}
 
-/** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
-const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
+/** Older clients put the words a reply answers in front of it, as lines starting with `>`, and first who said them. The engine
+ *  knows them by the same start, and takes them out of loaded messages. */
+const withoutFallback = (body: string) => body.replace(/^> (\* )?<.*\n(> .*\n)*\n?/, '')
 
 /** What the engine needs to know to answer a message, whatever is sent. It works out the thread and whom
  *  to notify by itself only for messages it has kept. */
@@ -159,7 +160,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null; isLocked: boolean}> => {
+  /** `foundEdit` hears of its latest edit before that has been fetched. */
+  const lookUp = async (roomId: string, eventId: string, foundEdit: (editId: string) => void): Promise<{original: Original; editId: string | null; isLocked: boolean}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
     const found = await fetch(eventId).catch(error => {
       if (isRefused(error)) return null // also when it's from before this person joined
@@ -169,14 +171,15 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     if (!said) return {original: GONE, editId: null, isLocked: isLocked(found)}
     if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
     const editId = editOf(parse(found.source))
+    if (editId !== null) foundEdit(editId)
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
     const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
     return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId, isLocked: isLocked(edit)}
   }
 
-  /** The latest edit of each. Deleting that brings the words before it back. */
-  const editIds = new Map<string, string | null>()
+  /** The edit whose words are shown for each, and one that's being fetched. Deleting it brings the words before it back. */
+  const editIds = new Map<string, ReadonlySet<string>>()
   /** How often something of each was deleted. */
   const deletions = new Map<string, number>()
   /** One at a time for each. */
@@ -187,7 +190,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const key = keyOf(roomId, eventId)
     const work = async () => {
       const before = deletions.get(key)
-      const {original, editId, isLocked: mayOpen} = await inTime(lookUp(roomId, eventId))
+      const {original, editId, isLocked: mayOpen} = await inTime(lookUp(roomId, eventId, id => editIds.set(key, new Set(editIds.get(key)).add(id))))
       if (deletions.get(key) !== before) return // it may still have the words
       if (mayOpen && tries < KEY_COMES_WITHIN_MS.length) {
         const timer = setTimeout(() => {
@@ -198,7 +201,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
         if (original === GONE) return // that isn't certain yet
       }
       lookedUp.set(key, original)
-      editIds.set(key, editId)
+      editIds.set(key, new Set(editId === null ? [] : [editId]))
       await core.changed(roomId)
     }
     const done = looking.get(key) ?? work().finally(() => looking.delete(key))
@@ -213,9 +216,9 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const deleted = new Set(event.items.filter(({content}) => content.kind === 'hidden_event' && content.event_type === 'm.room.redaction').map(changedBy))
     for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
       const [roomId, eventId] = key.split(' ')
-      const editId = editIds.get(key) ?? ''
-      if (!changed.has(eventId) && !changed.has(editId)) continue
-      if (deleted.has(eventId) || deleted.has(editId)) {
+      const those = [eventId, ...editIds.get(key) ?? []]
+      if (!those.some(id => changed.has(id))) continue
+      if (those.some(id => deleted.has(id))) {
         // At once, because looking can fail.
         lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
         deletions.set(key, (deletions.get(key) ?? 0) + 1)

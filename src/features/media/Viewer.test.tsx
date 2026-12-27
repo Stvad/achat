@@ -7,7 +7,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pictureId, Viewer} from './Viewer'
 
-const picture = (id: string, body: string, over: Partial<Message>) => ({id, body, roomId: '!r:x', kind: 'm.image', senderName: 'Bea', sentAt: 0, caption: null, trustIssue: null, eventId: null, transactionId: null, attachment: {filename: body}, ...over}) as Message
+const picture = (id: string, body: string, over: Partial<Message>) => ({id, body, roomId: '!r:x', kind: 'm.image', senderName: 'Bea', sentAt: 0, caption: null, trustIssue: null, eventId: null, transactionId: null, attachment: {filename: body}, content: {}, ...over}) as Message
 let shown: Message[]
 let changed: () => void
 let version = 0
@@ -75,4 +75,17 @@ it('doesn’t stay with the picture before when the address names one that isn�
     dispatchEvent(new HashChangeEvent('hashchange'))
   })
   expect(page.textContent).toContain('This picture isn’t loaded')
+})
+
+it('shows no words of a picture that its sender hid', async () => {
+  const hiding = (html: string) => picture('7', 'lake.jpg', {eventId: '$1', caption: 'who: the butler', content: {html} as Message['content']})
+  shown = [hiding('who: <span data-mx-spoiler>the butler</span>')]
+  vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: () => 'blob:x', revokeObjectURL: () => {}}))
+  vi.spyOn(chat, 'media').mockResolvedValue(new Blob(['x']))
+  await open('$1')
+  expect(name()).toContain('who: …')
+  expect(page.querySelector('img')!.alt).toBe('who: …')
+  await change([hiding('<span data-mx-spoiler>who: the butler</span>')])
+  expect(name()).toContain('Hidden words')
+  expect(page.querySelector('img')!.alt).toBe('lake.jpg')
 })
