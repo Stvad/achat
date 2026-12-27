@@ -1,7 +1,7 @@
-// A quick look at whether some of a video's bytes could say where it was taken, for `location.ts`. Nearly all of a
+// A quick look at whether some of a video's bytes could say where it was taken, for `placeInFile.ts`. Nearly all of a
 // video is pictures, and making text of them to search it takes several times as long.
 
-/** Each pattern of `location.ts` has at least one of these in all that it finds. Letters are as programs write them. */
+/** Each pattern of `placeInFile.ts` has at least one of these in all that it finds. Letters are as programs write them. */
 const MARKS = [
   'II*\0', 'MM\0*', // EXIF
   'itud', 'ITUD', 'geo:', 'GEO:', ':gps', ':Gps', ':GPS', // XMP
@@ -36,7 +36,7 @@ AFTER_DIGITS.forEach(code => {
   DIGITS.forEach(digit => { ENDS[(digit << 8) | code] = 1 })
 })
 
-/** False only if `location.ts` would find nothing in there, neither a place nor something to ask about. Except for names in a mix
+/** False only if `placeInFile.ts` would find nothing in there, neither a place nor something to ask about. Except for names in a mix
  *  of large and small letters that no program writes. */
 export const mayTellPlace = (bytes: Uint8Array): boolean => {
   for (let end = LENGTH - 1; end < bytes.length;) {

@@ -3,10 +3,11 @@ import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Mention, Message} from './api'
 import type {ChatCore} from './core'
-import {createLocation, takeOutLocation, withPlaceOf, type Location} from './location'
+import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
+import {takeOutLocation, withPlaceOf} from './placeInFile'
 import {answerTo} from './replies'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */

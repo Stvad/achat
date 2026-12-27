@@ -4,9 +4,9 @@ import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
-import {hasLocation} from './location'
 import {fitInside} from './measure'
 import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
+import {hasLocation} from './placeInFile'
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
 
