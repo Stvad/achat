@@ -1,7 +1,7 @@
 import {IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createDrafts, forgetDrafts, hasDrafts} from './drafts'
-import {emptyStorage, loadDrafts, storageOf} from './storage.testing'
+import {emptyStorage, endPage, LEFT_OVER, loadDrafts, notes, storageOf, stored} from './storage.testing'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => {
@@ -140,6 +140,101 @@ it('doesn’t bring back a file that was sent while the device was still trying 
   expect(sent).toBeDefined()
   await sent
   expect(await files.all('files')).toEqual([])
+  expect(await stored()).toBe(0)
+})
+
+it('never brings back what was dropped just before achat closed, and deletes it at the next start', async () => {
+  emptyStorage()
+  const before = (await loadDrafts())('@me:x')
+  for (const id of [1, 2]) await before.files.keep('files', '!a', id, 'photo')
+  await before.files.keep('files', '!b', 3, 'another')
+  void before.files.drop('files', '!a', 1)
+  void before.files.drop('files', '!b', 3)
+  endPage()
+  await new Promise(resolve => setTimeout(resolve))
+  expect(await stored(), 'nothing was deleted yet').toBe(3)
+  const createDrafts = await loadDrafts()
+  createDrafts('@ann:x') // someone else on the same device, whom it’s no business of
+  const {files} = createDrafts('@me:x')
+  expect((await files.all('files')).map(({id}) => id)).toEqual([2])
+  await vi.waitFor(() => expect([...files.places()]).toEqual(['!a']))
+  await vi.waitFor(async () => expect([await stored(), notes()]).toEqual([1, []]))
+})
+
+it('remembers what was dropped for as long as it can’t be deleted', async () => {
+  emptyStorage()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await (await loadDrafts())('@me:x').files.keep('files', '!a', 1, 'photo')
+  const fails = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => { throw new Error('busy') })
+  const {files} = (await loadDrafts())('@me:x')
+  await files.drop('files', '!a', 1)
+  expect(warn).toHaveBeenCalledWith(LEFT_OVER, expect.anything())
+  for (let i = 0; i < 2; i++) expect(await (await loadDrafts())('@me:x').files.all('files')).toEqual([])
+  expect(await stored()).toBe(1)
+  fails.mockRestore()
+  expect(await (await loadDrafts())('@me:x').files.all('files')).toEqual([])
+  await vi.waitFor(async () => expect([await stored(), notes()]).toEqual([0, []]))
+})
+
+it('deletes what was dropped also when there’s no room to remember it', async () => {
+  emptyStorage()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {files} = (await loadDrafts())('@me:x')
+  await files.keep('files', '!a', 1, 'photo')
+  storageOf(0)
+  await files.drop('files', '!a', 1)
+  expect(notes()).toEqual([])
+  expect(await stored()).toBe(0)
+})
+
+it('goes on when it can’t read what was to be deleted', async () => {
+  emptyStorage()
+  for (const said of ['', 'x', 'null', '{}', '["@me:x"]', '["@me:x","files","!a","1"]']) localStorage.setItem(`achat.dropped ${said}`, '')
+  const {files} = (await loadDrafts())('@me:x')
+  expect(files.newId()).toBeGreaterThan(0)
+  expect(await files.keep('files', '!a', 1, 'photo')).toBe(true)
+  expect((await files.all('files')).length).toBe(1)
+})
+
+it('never gives a new file the number of one from before, whatever the clock says', async () => {
+  emptyStorage()
+  vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+  const before = (await loadDrafts())('@me:x').files
+  const ids = ['one', 'two', 'three'].map(name => ({name, id: before.newId()}))
+  await Promise.all(ids.map(({name, id}) => before.keep('files', '!a', id, name)))
+  void before.drop('files', '!a', ids[0].id)
+  endPage()
+  for (const now of [990_000, 1_000_000, 1_000_001]) {
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    const {files} = (await loadDrafts())('@me:x')
+    expect(await files.keep('files', '!a', files.newId(), `new at ${now}`)).toBe(true)
+  }
+  const left = (await (await loadDrafts())('@me:x').files.all('files')).map(({pieces: [name]}) => name)
+  expect(left.sort()).toEqual(['new at 1000000', 'new at 1000001', 'new at 990000', 'three', 'two'])
+})
+
+it('forgets on signing out what was dropped', async () => {
+  emptyStorage()
+  const {files} = (await loadDrafts())('@me:x')
+  await files.keep('files', '!a', 1, 'photo')
+  void files.drop('files', '!a', 1)
+  expect(notes().length).toBe(1)
+  await forgetDrafts()
+  expect(notes()).toEqual([])
+  void files.drop('files', '!a', 2)
+  expect(notes(), 'nor anything later').toEqual([])
+})
+
+it('says nothing of a file that couldn’t be kept because the person signed out', async () => {
+  emptyStorage()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {files} = (await loadDrafts())('@me:x')
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => { throw new Error('busy') }).mockImplementationOnce(() => {
+    void forgetDrafts()
+    throw new Error('closing')
+  })
+  expect(await files.keep('files', '!a', 1, 'photo')).toBe(false)
+  expect(warn).not.toHaveBeenCalled()
 })
 
 it('doesn’t offer again what this page has just sent, nor lose what it’s recording, when it looks for leftovers late', async () => {
