@@ -31,7 +31,7 @@ const databasesNamed = (...names: string[]) => {
 const stopped = {stop: async () => {}} as Engine
 const signedIn = (session: object, stop = async () => {}) => ({stop, rpc: {session}}) as unknown as Engine
 const never = () => new Promise(() => {})
-type Forget = (() => Promise<void>)[]
+type Forget = ((wanted: () => boolean) => Promise<void>)[]
 /** By default no other tab has taken over. */
 const alone = async () => true
 const wipe = (engine: Engine, forget: Forget, isMine = alone) => device.wipe(engine, forget, isMine)
@@ -100,6 +100,31 @@ it('lets go of the search index once another tab has finished erasing', async ()
   vi.mocked(deleteSearchIndex).mockImplementationOnce(async stillWanted => { wanted = stillWanted })
   await wipe(stopped, [async () => expect(wanted!()).toBe(true)])
   expect(wanted!()).toBe(false) // the note is gone now
+})
+
+it('tells what is forgotten outside of the engine once another tab has finished erasing', async () => {
+  databasesNamed()
+  let may: (() => boolean) | undefined
+  await wipe(stopped, [async wanted => {
+    may = wanted
+    expect(may()).toBe(true)
+    await finishErasing([]) // in another tab
+    expect(may()).toBe(false)
+  }], async () => false)
+  expect(may!()).toBe(false)
+})
+
+it('lets what takes too long to forget still finish, if this tab did the erasing', async () => {
+  vi.useFakeTimers()
+  databasesNamed()
+  let may: (() => boolean) | undefined
+  const wiped = wipe(stopped, [wanted => {
+    may = wanted
+    return new Promise(() => {})
+  }])
+  await vi.advanceTimersByTimeAsync(30_000)
+  await wiped
+  expect([isErasing(), may!()]).toEqual([false, true])
 })
 
 it('doesn’t wait forever for the search index', async () => {

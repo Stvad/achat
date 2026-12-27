@@ -22,8 +22,9 @@ const ANSWER_MS = 10_000
 const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long.')), ANSWER_MS))])
 
-/** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. */
-type AlsoForget = (() => Promise<void>)[]
+/** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. After anything it
+ *  waited for, it must ask `wanted`: this tab may have been frozen, and what's there now a new login's. */
+type AlsoForget = ((wanted: () => boolean) => Promise<void>)[]
 
 export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
 
@@ -52,9 +53,12 @@ type IsMine = () => Promise<boolean>
 /** Only while its note is there: after a tab was frozen, the data may be a new login's. */
 const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine): Promise<void> => {
   const wanted = () => note === null || localStorage.getItem(ERASING_KEY) === note
-  const failure = wanted() ? await eraseWhile(wanted, alsoForget).then(() => null, (error: Error) => error) : null
+  // What was too slow to wait for still has to finish. The next login in this tab comes after it.
+  let finishedHere = false
+  const failure = wanted() ? await eraseWhile(wanted, alsoForget.map(forget => () => forget(() => finishedHere || wanted()))).then(() => null, (error: Error) => error) : null
   if (wanted()) {
     if (failure) throw failure
+    finishedHere = true
     localStorage.removeItem(ERASING_KEY)
     if (note !== null) localStorage.setItem(ERASED_KEY, note)
     return
@@ -65,7 +69,7 @@ const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine
   if (isLost || failure) throw failure ?? new Error('The note that this device is being erased got lost, so some of it may be left.')
 }
 
-const eraseWhile = async (wanted: () => boolean, alsoForget: AlsoForget): Promise<void> => {
+const eraseWhile = async (wanted: () => boolean, alsoForget: (() => Promise<void>)[]): Promise<void> => {
   forgetPendingOAuth()
   forgetUnsavedKey()
   // Each on its own, so that none can keep another from being deleted.

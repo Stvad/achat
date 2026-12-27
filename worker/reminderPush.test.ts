@@ -129,19 +129,46 @@ it('leaves nothing behind when signing out, even offline', async () => {
   await sync(planned(reminder('one')))
   shown = ['reminder:one']
   online = false
-  await forgetReminderPushes()
+  await forgetReminderPushes(() => true)
   expect([[...stored.keys()], cached.size, shown]).toEqual([['achat.notifications'], 0, []])
   online = true
   await sync(planned(reminder('one')))
-  await forgetReminderPushes()
+  await forgetReminderPushes(() => true)
   expect(told.at(-1)).toEqual({path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}})
 })
 
 it('also ends what a change still running told the server while signing out', async () => {
   const saving = sync(planned(reminder('one')))
-  await Promise.all([forgetReminderPushes(), saving])
+  await Promise.all([forgetReminderPushes(() => true), saving])
   expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
   expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
+})
+
+it.each(['the same person', 'someone else'])('leaves the next login of %s its reminders, although the tab in which someone signed out was frozen', async who => {
+  await sync(planned(reminder('one')))
+  let wake = () => {}
+  const awake = new Promise<void>(resolve => { wake = resolve })
+  const [storage, browser] = [caches, navigator]
+  vi.stubGlobal('caches', {...storage, delete: () => awake})
+  vi.stubGlobal('navigator', {...browser, serviceWorker: {getRegistration: () => awake.then(() => browser.serviceWorker.getRegistration())}})
+  let isWanted = true
+  const forgotten = forgetReminderPushes(() => isWanted)
+  vi.stubGlobal('caches', storage)
+  vi.stubGlobal('navigator', browser)
+  // Another tab finishes erasing, and someone signs in there.
+  isWanted = false
+  await openApp()
+  await forgetReminderPushes(() => true)
+  const next = {...planned(reminder('two')), id: who === 'someone else' ? 'their list' : LIST}
+  await sync(next)
+  const kept = [...stored]
+  told = []
+  shown = ['reminder:two']
+  wake()
+  await forgotten
+  expect([[...stored], cached.size, shown]).toEqual([kept, 1, ['reminder:two']])
+  // The server still has those of the one who signed out, if they aren't the ones of now.
+  expect(told.map(({body}) => body.list)).toEqual(who === 'someone else' ? [LIST] : [])
 })
 
 const paths = () => told.map(({path, body}) => [path.split('/').at(-1), body.key ?? body.subscription ?? null])

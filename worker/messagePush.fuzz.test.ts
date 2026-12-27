@@ -114,7 +114,7 @@ fuzz('what achat says about notifications is true', 60, fc.asyncProperty(fc.arra
         if (online) server.forEach(({of}, key) => of === session && server.delete(key))
         session++
         chosen = 'message'
-        await app!.forgetNotifications()
+        await app!.forgetNotifications(() => true)
         expect([subscription, app!.messagePushState()]).toEqual([null, {kind: 'off', asked: false}])
         await start()
       }

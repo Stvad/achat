@@ -120,19 +120,21 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
   })
 
 /** For signing out. Only the end of the subscription keeps the server's reminders from arriving if it
- *  can't be told now. */
-export const forgetReminderPushes = async (): Promise<void> => {
+ *  can't be told now. Not `wanted` any more: another tab finished it, and what's there now is the next login's. */
+export const forgetReminderPushes = async (wanted: () => boolean): Promise<void> => {
   const forget = async () => {
     const told = load()
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem(LIST_KEY)
-    await Promise.all([caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG))])
+    await Promise.all([caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted)])
     return told
   }
   const before = await forget()
   // Again, because a change still running may only now have told the server, and saved its result.
   await exclusively(async () => {
-    const devices = [before, await forget()].filter(told => told !== null)
+    const after = wanted() ? await forget() : null
+    const now = load() // the next login's, which can be the same list and device
+    const devices = [before, after].filter(told => told !== null && !(told.list === now?.list && told.endpoint === now.endpoint)) as Told[]
     await Promise.all(devices.map(told => post('forget', told).catch(error => console.warn('The server still has this device’s reminders', error))))
   })
 }
