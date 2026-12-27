@@ -98,6 +98,12 @@ To turn it off, pause the scheduled task. To change the daily limit, or to let y
 
 What needs the owner's approval is merged with a button that only their fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)), with one exception: a change to how checks and deploys run (`.github/`), or to more files than GitHub lists, needs their computer: `pnpm merge <number>`. Claude's message says which it is.
 
+The page is at an address of its own, which a second small Worker has. That one is put live by hand, from the main folder on the Mac: once, before the first device, and again only if `merge/host.ts` or `merge/wrangler.jsonc` changes.
+
+```bash
+pnpm exec wrangler deploy --config merge/wrangler.jsonc
+```
+
 **Let a device in**, in the main folder of the repository on the Mac:
 
 ```bash
@@ -112,6 +118,7 @@ pnpm merge:device
 
 - **Only on that page** is it right to confirm. If achat asks for your fingerprint anywhere else, say no.
 - **If Claude reports a merge or a device that wasn't you:** cancel the deploy on GitHub, take out all devices with `pnpm merge:device --remove`, and revert the change.
+- **If the page doesn't open:** clear what the browser has kept for `workers.dev`, or run `pnpm merge <number>` on the Mac.
 - **A lost phone:** `pnpm merge:device --remove` on the Mac, or "Devices that may merge" on the page. What it approved but wasn't merged yet no longer counts then either.
 
 **If no device can merge any more:** run `pnpm merge:device` on the Mac again, as for the first one. It needs nothing but the Mac's login at Cloudflare. Without the Mac, do the same on another computer: get the repository, `pnpm install`, `pnpm exec wrangler login` with your account at Cloudflare, then `pnpm merge:device`. Whoever has that account can change everything here anyway, so keep it safe, with a second way in. If you still have the Mac, `pnpm merge <number>` there merges in the meantime.
@@ -191,12 +198,16 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 “Hey Claude, make the dates bold” in a voice message is a request too, once its transcript is there. That takes achat on a device that can transcribe ([decision 5](decisions/0005-voice-transcription.md)), and either a tap on **Add transcript** or having that happen by itself.
 
-- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, or with a request right after the name (“Claude, make …”, “Claude, can you …”). So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
+- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, with a request right after the name (“Claude, make …”, “Claude, I still want …”), or if you say “Claude,” and go on for a sentence or more. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
 - It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
 - The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
 - In the thread of a session at work, it needs no name.
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.
+
+### Cards for pull requests
+
+achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is only as current as its message: Claude changes the ones that asked while the checks still ran, but not one that was first posted after they had passed.
 
 ### Pull requests that started elsewhere
 

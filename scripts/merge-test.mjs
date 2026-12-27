@@ -43,7 +43,6 @@ const main = {
   },
   tell: async (_, words) => void world.told.push(words),
 }
-const BASE = '/merge/'
 const assets = {fetch: async url => {
   const [file, type] = ASSETS[url.split('/').at(-1)]
   return new Response(readFileSync(join('merge/page', file)), {headers: {'content-type': type}})
@@ -51,14 +50,16 @@ const assets = {fetch: async url => {
 const server = createServer(async (request, response) => {
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
-  if (!request.url.startsWith(BASE)) return response.writeHead(200, {...APP_HEADERS, 'content-type': 'text/html'}).end('<!doctype html><title>achat</title><a href="/merge/7">the link</a>')
+  if (`http://${request.headers.host}` !== origin) return response.writeHead(200, {...APP_HEADERS, 'content-type': 'text/html'})
+    .end(`<!doctype html><title>achat</title><a href="${page}7" target="_blank" rel="noreferrer noopener">the link</a>`)
   const {method, headers} = request
-  const answer = await serve({page, db, main, now: Date.now() + world.late}, request.url.slice(BASE.length), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
+  const answer = await serve({page, db, main, now: Date.now() + world.late}, request.url.slice(1), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
   response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()))
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-const origin = `http://localhost:${server.address().port}`
-const page = `${origin}${BASE}`
+// Two names side by side, as at Cloudflare.
+const [origin, achat] = ['merge', 'achat'].map(name => `http://${name}.friends.localhost:${server.address().port}`)
+const page = `${origin}/`
 
 const browser = await chromium.launch()
 const problems = []
@@ -73,7 +74,11 @@ const openPhone = async (options = {}) => {
   await devtools.send('WebAuthn.enable')
   const {authenticatorId} = await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {
     protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
-  return {tab, press: name => tab.getByRole('button', {name}).click(), reads: text => tab.getByText(text).first().waitFor({timeout: 10_000}),
+  return {tab, press: async name => {
+    // A button for merging works only once it can be seen.
+    await tab.getByRole('button', {name}).scrollIntoViewIfNeeded()
+    await tab.getByRole('button', {name}).click()
+  }, reads: text => tab.getByText(text).first().waitFor({timeout: 10_000}),
     refuse: isRefused => devtools.send('WebAuthn.setUserVerified', {authenticatorId, isUserVerified: !isRefused})}
 }
 const shoot = async ({tab}, name) => shots && void await tab.screenshot({path: join(shots, `merge-${name}.png`), fullPage: true})
@@ -116,7 +121,8 @@ const run = async () => {
   world.problem = null
   step('nothing is merged without the right finger, or if it changed, and the page says why')
 
-  // Read on GitHub, and back. Meanwhile there's another commit that looks the same.
+  // Closed, and opened again from the chat. Meanwhile there's another commit that looks the same.
+  await phone.tab.evaluate(() => sessionStorage.clear())
   await phone.tab.goto('about:blank')
   world.change = {...CHANGE, commit: 'bbb', version: 'two'}
   await phone.tab.goto(`${page}7`)
@@ -127,7 +133,7 @@ const run = async () => {
   world.change = CHANGE
   await phone.tab.reload()
   await phone.reads('It has changed since you opened this.')
-  step('a page that’s loaded anew says so if there’s something new to read')
+  step('a page that’s opened again says so if there’s something new to read')
 
   await phone.tab.clock.install()
   await phone.tab.goto(`${page}7`)
@@ -151,9 +157,11 @@ const run = async () => {
   world.late += 6 * 60_000
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.locator('.act button').scrollIntoViewIfNeeded()
+  await phone.tab.locator('.act button:enabled').waitFor()
   await phone.tab.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'))
-    document.querySelector('button').click()
+    document.querySelector('.act button').click()
   })
   await phone.reads('It has changed since you opened this.')
   await phone.tab.waitForLoadState('networkidle')
@@ -204,49 +212,142 @@ const run = async () => {
   assert.equal(world.merged.length, 1)
   step('a device can let in another and remove one, which then merges nothing')
 
-  await phone.tab.evaluate(() => sessionStorage.setItem('merge-from', '#/room/!a%3Ax'))
+  await phone.tab.goto(achat)
+  const opening = phone.tab.context().waitForEvent('page')
+  await phone.tab.getByRole('link').click()
+  const sheet = await opening
+  await sheet.getByRole('heading', {level: 1, name: 'Show the weekday'}).waitFor()
+  // It can be gone before the click is reported.
+  await Promise.all([sheet.waitForEvent('close'), sheet.getByRole('button', {name: 'Back to achat'}).click().catch(() => {})])
+  assert.equal(phone.tab.url(), `${achat}/`)
   await phone.tab.goto(`${page}7`)
   await phone.tab.getByRole('link', {name: 'Devices that may merge'}).click()
-  await phone.tab.getByRole('link', {name: 'Back to achat'}).click()
-  assert.equal(phone.tab.url(), `${origin}/#/room/!a%3Ax`)
-  const other = await openPhone()
-  for (const from of [null, 'https://elsewhere.example', '//elsewhere.example']) {
-    await other.tab.goto(`${page}7`)
-    if (from) await other.tab.evaluate(given => sessionStorage.setItem('merge-from', given), from)
-    await other.tab.reload()
-    await other.tab.getByRole('link', {name: 'Back to achat'}).click()
-    assert.equal(other.tab.url(), `${origin}/`)
-  }
-  step('“Back to achat” leads to the conversation it was opened from, also by way of the devices, and nowhere else')
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = 'something to read' })
+  await phone.press('Back to achat')
+  await phone.reads('It can’t close itself here')
+  await phone.reads('something to read')
+  step('it opens beside achat, and “Back to achat” closes it, or says that it can’t')
 
-  // Code in achat's page, such as an extension of a room, at the same address.
+  const seen = await openPhone({viewport: {width: 390, height: 420}})
+  const merge = seen.tab.getByRole('button', {name: 'Merge #7'})
+  const atButton = seen.tab.locator('.act')
+  /** Opens it from achat with a link to the words on the button. */
+  const jump = async () => {
+    await seen.tab.goto(achat)
+    await seen.tab.getByRole('link').evaluate(link => { link.href += '#:~:text=Merge%20%237' })
+    const opening = seen.tab.context().waitForEvent('page')
+    await seen.tab.getByRole('link').click()
+    return opening
+  }
+  const stays = await jump()
+  await stays.getByRole('button', {name: 'Merge #7'}).waitFor()
+  // The same without the header, so that we know when the browser has gone to those words.
+  await seen.tab.context().route(`${page}7`, async route => {
+    const response = await route.fetch()
+    await route.fulfill({response, headers: {...response.headers(), 'document-policy': ''}})
+  })
+  const goes = await jump()
+  await goes.waitForFunction(() => scrollY > 0)
+  assert.equal(await stays.evaluate(() => scrollY), 0)
+  await Promise.all([goes.close(), stays.close()])
+  await seen.tab.context().unrouteAll()
+  step('it opens at the top, whatever the link says')
+
+  /** Stops the page's time, so that it only passes when we say so. */
+  await seen.tab.clock.install()
+  await seen.tab.goto(`${page}7`)
+  await atButton.waitFor()
+  await seen.tab.clock.pauseAt(Date.now() + 60 * 60_000)
+  const wait = ms => seen.tab.clock.runFor(ms)
+  const settle = () => seen.tab.evaluate(() => new Promise(resolve => { const observer = new IntersectionObserver(() => { observer.disconnect(); resolve() }); observer.observe(document.body) }))
+  const scroll = async to => {
+    await seen.tab.evaluate(top => scrollTo(0, top), to)
+    await settle()
+  }
+  const focus = hasFocus => seen.tab.evaluate(has => {
+    document.hasFocus = () => has
+    dispatchEvent(new Event(has ? 'focus' : 'blur'))
+  }, hasFocus)
+  const merges = world.merged.length
+  const height = await atButton.evaluate(element => element.offsetHeight + 2) // just enough
+  await seen.tab.setViewportSize({width: 390, height})
+  await scroll(0)
+  await wait(5000)
+  assert.equal(await merge.isDisabled(), true, 'it isn’t in view')
+  const showOnlyButton = async () => {
+    await scroll(await merge.evaluate(element => element.getBoundingClientRect().top + scrollY - 10))
+    assert.ok(await merge.evaluate(element => element.getBoundingClientRect().top < 20))
+    await wait(5000)
+    assert.equal(await merge.isDisabled(), true, 'only the button is in view')
+  }
+  await showOnlyButton()
+  await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
+  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n[^]*it changes\n[^]*the server part, which also decides[^]*\nMerge #7$/i)
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'not for long enough')
+  await focus(false)
+  await wait(5000)
+  assert.equal(await merge.isDisabled(), true, 'another window has the focus')
+  await focus(true)
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'it begins anew with the focus')
+  await wait(200)
+  assert.equal(await merge.isDisabled(), false)
+  await focus(false)
+  await focus(true)
+  assert.equal(await merge.isDisabled(), true, 'and each time')
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  await showOnlyButton()
+  const {x, y} = await merge.boundingBox()
+  await seen.tab.mouse.click(x + 20, y + 5)
+  await settle()
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'the tap only brought it into view')
+  await wait(200)
+  assert.equal(await merge.isDisabled(), false)
+  assert.equal(world.merged.length, merges)
+  await seen.tab.setViewportSize({width: 390, height: height - 20})
+  await seen.reads('This window is too small to show what you’d merge')
+  assert.equal(await merge.count(), 0)
+  await shoot(seen, 'small')
+  await seen.tab.setViewportSize({width: 390, height})
+  await merge.waitFor()
+  step('the button waits until what it merges has been in view for a second, in the window that’s used')
+
+  // Code in achat's page, such as an extension of a room, has no way to this page's passkey, wherever it asks from.
   const evil = await openPhone()
-  await evil.tab.goto(origin)
-  const attempts = await evil.tab.evaluate(async () => {
-    const {challenge} = await (await fetch('/merge/open', {method: 'POST', body: '{"pull":7}'})).json()
-    const ask = place => place.navigator.credentials.get({publicKey: {challenge: new TextEncoder().encode(challenge), rpId: location.hostname}})
+  await evil.tab.goto(achat)
+  const attempts = await evil.tab.evaluate(async page => {
+    const {hostname} = new URL(page)
+    const ask = (place, rpId) => place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId, timeout: 1000}})
     const frame = src => new Promise(resolve => {
       const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
       document.body.append(element)
     })
-    const places = {page: async () => window, 'empty frame': () => frame(), 'frame of the page': () => frame('/merge/7'), 'window of the page': async () => {
-      const opened = open('/merge/7')
+    const places = {page: async () => window, 'empty frame': () => frame(), 'empty window': async () => open('about:blank'), 'frame of the page': () => frame(page + 7), 'window of the page': async () => {
+      const opened = open(page + 7)
       // Out of reach once it has loaded, which looks as if it were closed.
       while (!opened.closed) await new Promise(resolve => setTimeout(resolve, 20))
       return opened
+    }, 'window with a page of its own': async () => {
+      const opened = open(URL.createObjectURL(new Blob(['<p>'], {type: 'text/html'})))
+      while (opened.location.href === 'about:blank') await new Promise(resolve => setTimeout(resolve, 20))
+      return opened
     }}
     const results = {}
-    for (const [name, place] of Object.entries(places)) results[name] = await place().then(ask).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    for (const [name, place] of Object.entries(places)) results[name] = await place().then(found => ask(found, hostname)).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    results['to the server'] = await fetch(`${page}open`, {method: 'POST', body: '{"pull":7}'}).then(() => 'worked', error => error.name)
     return results
-  })
-  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError'})
+  }, page)
+  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError'})
   problems.length = 0 // the browser says so, too
-  step('code in achat’s own page can’t ask for the passkey there, nor in the page for merging')
+  step('code in achat can’t ask for the passkey, from no window or frame that it can make')
 
   world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
   await phone.tab.goto(`${page}7`)
   await phone.reads('It needs the owner’s computer')
-  assert.equal(await phone.tab.getByRole('button').count(), 0)
+  assert.equal(await phone.tab.getByRole('main').getByRole('button').count(), 0)
   step('there’s no button for what it can’t merge')
 
   Object.assign(world, {change: {...CHANGE, isRunning: true}, state: 'open'})
@@ -267,7 +368,7 @@ const run = async () => {
   await mac.reads('You approved this. It merges once its checks have passed')
   await mac.reads('Approved.')
   await shoot(mac, 'approved')
-  assert.deepEqual([await mac.tab.getByRole('button').count(), world.merged.length], [0, merged])
+  assert.deepEqual([await mac.tab.getByRole('main').getByRole('button').count(), world.merged.length], [0, merged])
   step('while the checks run, it can be approved once, and the page says that it isn’t merged yet')
   assert.deepEqual(problems, [])
 }

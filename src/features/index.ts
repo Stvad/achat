@@ -1,15 +1,18 @@
 import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
+import {changeThisFeature} from './changeThis'
 import {devicesFeature} from './devices'
 import {extensionsFeature} from './extensions'
 import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
+import {messageLinksFeature} from './messageLinks'
 import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {placesFeature} from './places'
+import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
@@ -25,6 +28,7 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadElsewhereFeature} from './unreadElsewhere'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {verifyPersonFeature} from './verifyPerson'
@@ -35,6 +39,7 @@ import {voiceFeature} from './voice'
 export const features: AppExtension[] = [
   textFeature,
   captionsFeature,
+  changeThisFeature,
   devicesFeature,
   extensionsFeature,
   keyboardFeature,
@@ -42,10 +47,12 @@ export const features: AppExtension[] = [
   mentionsFeature,
   repliesFeature,
   messageActionsFeature,
+  messageLinksFeature,
   messageNotificationsFeature,
   ownProfileFeature,
   peopleFeature,
   placesFeature,
+  pullRequestsFeature,
   pushTestFeature,
   reactionsFeature,
   readingFeature,
@@ -59,6 +66,7 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadElsewhereFeature,
   unreadInTitleFeature,
   unsentFeature,
   verifyPersonFeature,

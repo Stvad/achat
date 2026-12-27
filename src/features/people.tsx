@@ -2,7 +2,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react'
 import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {actionsFacet, panelsFacet, shortcutsFacet, type Subjects} from '@/app/extensionPoints'
+import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
@@ -162,6 +162,13 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
   )
 }
 
+/** The header only warns, so this is the one place that says it of every chat. */
+const whoCanRead = ({encrypted}: RoomSummary) => {
+  if (encrypted === null) return 'It isn’t known yet whether this chat is encrypted.'
+  return encrypted ? 'Encrypted: only the people in this chat can read what’s written here, not whoever runs the servers. A message that wasn’t encrypted says so.'
+    : 'Not encrypted: whoever runs the servers can read what’s written here.'
+}
+
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
@@ -184,7 +191,7 @@ const About = ({roomId}: {roomId: string}) => {
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
           {room.topic && <p>{room.topic}</p>}
-          {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
+          <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
             {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
@@ -225,7 +232,7 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
 }
 
 export const peopleFeature = [
-  shortcutsFacet.of({id: 'about', label: 'About the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'about', undefined, threadId))}),
+  actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
   actionsFacet.of({

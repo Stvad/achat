@@ -1,13 +1,23 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f4ef, #17181a);
-  --panel: light-dark(#fffefa, #1f2123);
-  --ink: light-dark(#22241f, #e9e7e1);
-  --quiet: light-dark(#6a6c63, #9b9d96);
-  --line: light-dark(#e2dfd5, #303336);
-  --accent: light-dark(#1f5c4d, #7cc4ae);
-  --on-accent: light-dark(#fffefa, #12211c);
-  --mine: light-dark(#dcebe3, #24403a);
+  /* achat's own. What draws with these stays as it is, whatever an extension brings (`themesFacet`). */
+  --own-bg: light-dark(#f6f4ef, #17181a);
+  --own-panel: light-dark(#fffefa, #1f2123);
+  --own-ink: light-dark(#22241f, #e9e7e1);
+  --own-quiet: light-dark(#6a6c63, #9b9d96);
+  --own-line: light-dark(#e2dfd5, #303336);
+  --own-accent: light-dark(#1f5c4d, #7cc4ae);
+  --own-on-accent: light-dark(#fffefa, #12211c);
+  --own-mine: light-dark(#dcebe3, #24403a);
+  /* What everything else is drawn with. */
+  --bg: var(--own-bg);
+  --panel: var(--own-panel);
+  --ink: var(--own-ink);
+  --quiet: var(--own-quiet);
+  --line: var(--own-line);
+  --accent: var(--own-accent);
+  --on-accent: var(--own-on-accent);
+  --mine: var(--own-mine);
   --error: light-dark(#a3341f, #f0a08e);
   /* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. */
   scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
@@ -54,7 +64,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
 .bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
-.back { display: none; margin-left: -.6rem; }
+.back { display: none; position: relative; justify-content: start; margin: 0 .2rem 0 -.6rem; padding: 0 0 0 .6rem; }
+/* Over the header, between ‹ and the name, so that neither moves when it comes, grows or goes. */
+.back > .badge { position: absolute; left: 1.4rem; top: .85rem; min-width: 1.1rem; max-width: 2.1rem; overflow: hidden; white-space: nowrap; padding: 0 .25rem; font-size: .68rem; line-height: 1.1rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
 /* src/app/settled.tsx */
 .settled { display: contents; }
@@ -167,7 +179,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .shell > main > .screen > :not(.bar) { flex: 1; padding-inline: max(1rem, 50% - 20rem); padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
 /* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both. */
-.room { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.room { background: var(--bg); color: var(--ink); flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .room[data-beside] { grid-template-columns: minmax(0, 1fr) clamp(20rem, 40%, 30rem); }
 .room[data-beside] > .thread { position: relative; border-left: 1px solid var(--line); }
@@ -176,6 +188,12 @@ label input { color: var(--ink); font-size: 1rem; }
 input.search { display: block; flex: none; width: calc(100% - 2rem); margin: .75rem 1rem .5rem; }
 .sheet-heading { padding: .75rem 1.25rem .4rem; overflow: hidden; color: var(--quiet); font-size: .9rem; text-overflow: ellipsis; white-space: nowrap; }
 .bar h2 a { display: block; overflow: hidden; color: inherit; text-decoration: none; text-overflow: ellipsis; }
+/* What's beside a warning about encryption in the header, extensions' controls included, can't squeeze it away, and the name can't draw over it. */
+.bar h2:has(.trust) { min-width: 6.25rem; } /* with what a theme puts around the words */
+.bar h2 .trust { width: fit-content; }
+.conversation > .bar { flex-wrap: wrap; }
+.bar h2 .name { display: block; overflow: hidden; text-overflow: ellipsis; }
+.bar > a.trust { display: grid; flex: none; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 .answers { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .secondary { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-weight: 600; }
 .about { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1.5rem 1rem; text-align: center; overflow-wrap: anywhere; }
@@ -189,3 +207,22 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
 }
+
+/* Whether to trust something, and what's decided about keys, devices and extensions, has to be readable whatever colours an
+   extension brings. So there all colours are achat's own again. */
+[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .extensions, .undecided-extension, .active-extensions, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .error) {
+  --bg: var(--own-bg);
+  --panel: var(--own-panel);
+  --ink: var(--own-ink);
+  --quiet: var(--own-quiet);
+  --line: var(--own-line);
+  --accent: var(--own-accent);
+  --on-accent: var(--own-on-accent);
+  --mine: var(--own-mine);
+  background-color: var(--panel); color: var(--ink);
+}
+[data-themed] :is(.trust, .encryption) { padding: .1rem .35rem; border-radius: 6px; }
+[data-themed] .verified-sign { color: var(--accent); }
+[data-themed] :is(.trust.warning, .verified-sign[data-warns], .doubt b, .not-sent, .error) { color: var(--error); }
+[data-themed] :is(.trust-sign, .quote-sign, .verified-sign, .active-extensions, .not-sent) { border-radius: 4px; }
+[data-themed] :is(.extensions, .settings, .recovery) { background-color: var(--bg); }

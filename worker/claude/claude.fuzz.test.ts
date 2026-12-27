@@ -119,7 +119,7 @@ fuzz('gives a session the words as they are, with nothing that could end the blo
   await world.write(OWNER, body, {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
   expect(world.briefs).toHaveLength(1)
   const read = (text: string) => textOf({msgtype: 'm.text', body: text})
-  expect(world.briefs[0]).toMatchObject({request: read(body), refers_to: [read(earlier)].filter(Boolean)})
+  expect(world.briefs[0]).toMatchObject({request: read(body), refers_to: [read(earlier)].filter(Boolean).map(text => `(by somebody else) ${text}`)})
   expect(world.rawBriefs[0]).not.toContain('<')
 })))
 

@@ -32,7 +32,7 @@ The owner about the design: "If you look at knowledge medium, we can decorate ac
 
 Who may use an action, and what it gets, depends on what it's about. Before, that was a matter of which list it was in. So an extension can neither change nor replace an action it couldn't have reached then.
 
-They move there one kind after the other, and the old list goes with each: messages first, then conversations and people, then shortcuts. ⌘K finds actions after that.
+A shortcut is an action with keys. The ones for getting around are `fixed`: no extension may change or replace them, and only a person's own can give them other keys. ⌘K finds actions next.
 
 From Knowledge Medium come the single description, the one function that runs all of them, and keys by an action's id. Not taken:
 
@@ -101,6 +101,12 @@ Given 2026-12-27.
 You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
+
+Nobody checks such an extension before it's turned on, unlike a pull request. So:
+
+- **The Worker says who is behind it,** in its own words below the session's: who asked, and whether somebody else's words, a link or a picture came with the request. The page with the code shows that, too.
+- **Only what the asker typed makes it an extension,** and only their own earlier requests are gone on from. The session is told who wrote what.
+- **The page says when the sender isn't verified,** also where a message wouldn't, and when the conversation isn't encrypted.
 
 ## Sandbox
 

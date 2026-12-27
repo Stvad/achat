@@ -29,7 +29,7 @@ const DAYS = `| Mo | Tue | Wed | Thu | Fri | Sat | Sun |
 |---|---|---|---|---|---|---|
 | kitchen | bathroom | stairs | windows | nobody | garden | nobody |`
 
-export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -95,16 +95,4 @@ export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step
   await link.click({trial: true}) // fails if the time is over it
   await shot('times')
   step('the time stands in the last line of the words, never over them')
-
-  // Our Worker, which has that page, isn't here (scripts/claude-test.mjs has both).
-  answers.set('/merge/7', '<!doctype html><title>Merge into achat</title>')
-  await page.reload() // with the service worker
-  await bob.sendMessage(roomId, {msgtype: 'm.text', body: `Merge it here: ${app}/merge/7`})
-  await page.getByRole('link', {name: `${app}/merge/7`}).click()
-  await page.waitForURL(`${app}/merge/7`)
-  assert.equal(await page.title(), 'Merge into achat', 'and not the app')
-  assert.match(await page.evaluate(() => sessionStorage.getItem('merge-from')), /^#\/room\//)
-  await page.goBack()
-  await page.getByRole('link', {name: `${app}/merge/7`}).waitFor()
-  step('the page for merging opens in place of the app, and “back” leads to the conversation')
 }

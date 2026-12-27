@@ -1,6 +1,7 @@
 // A running session and its thread. Nothing can call a session, so the session calls us, between
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
+import {extensionsIn} from '../../shared/extension'
 import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {withoutInvisible} from './request'
@@ -64,6 +65,14 @@ const line = (value: unknown, max: number) => {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
+/** What we know ourselves about the code of an extension in a session's words. People turn it on without anyone else having
+ *  looked, so this has to be there whatever the session says. */
+const behindIt = ({settings}: Desk, {asker, look_because: because}: Run): string => [
+  `${asker} asked for this extension.`,
+  asker !== settings.owner ? 'What it does follows their words, and perhaps those of others that came with them.' : because && `${because[0].toUpperCase()}${because.slice(1)}.`,
+  'Nobody has checked its code: read it before you turn it on.',
+].filter(Boolean).join(' ')
+
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
  *  checks passed, too. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
@@ -73,7 +82,8 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   if (!words) return
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
-  const body = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
+  const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
+  const body = extensionsIn(theirs).length ? `${theirs}\n${behindIt(desk, run)}` : theirs
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
   // if it can't go on by itself.
   if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})

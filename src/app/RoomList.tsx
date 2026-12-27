@@ -1,6 +1,6 @@
 import {memo, useLayoutEffect, useMemo, useState} from 'react'
 import type {RoomSummary} from '@/chat/api'
-import {doesApply, menuOf, useActionsIn} from './actions'
+import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
@@ -28,7 +28,7 @@ const Badge = ({room}: {room: RoomSummary}) => {
 const PATIENCE_MS = 5000
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const chat = useChat()
-  const hasMenu = useActionsIn(room.id, 'room').some(action => doesApply(action, {room, chat}))
+  const hasMenu = useActionsIn(room.id, 'room').some(action => isInMenu(action) && doesApply(action, {room, chat}))
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   // Someone may think it was sent, for example if the phone closed achat right then.
   const draft = useDraft(room.id).text.trim()
