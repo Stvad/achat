@@ -63,6 +63,15 @@ const editOf = (original: Source): string | null => {
   return typeof id === 'string' ? id : null
 }
 
+/** The message that an event edits or deletes. */
+const changedBy = ({content}: TimelineItemView): string | null => {
+  if (content.kind !== 'hidden_event') return null
+  const raw = content.content as Unknown<'redacts' | 'm.relates_to'>
+  const about = raw?.['m.relates_to'] as Relation
+  const id = content.event_type === 'm.room.redaction' ? content.redacts ?? raw?.redacts : about?.rel_type === 'm.replace' ? about.event_id : null
+  return typeof id === 'string' ? id : null
+}
+
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
 /** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
@@ -123,12 +132,41 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     }
   }
 
+  /** One at a time for each. `again` if it has changed meanwhile, which the answer may not know yet. */
+  const looking = new Map<string, {again: boolean; done: Promise<void>}>()
+  const look = (roomId: string, eventId: string): Promise<void> => {
+    const key = keyOf(roomId, eventId)
+    const underWay = looking.get(key)
+    if (underWay) return underWay.done
+    const now = {again: false, done: Promise.resolve()}
+    const work = async () => {
+      do {
+        now.again = false
+        lookedUp.set(key, await lookUp(roomId, eventId))
+        await core.changed(roomId)
+      } while (now.again)
+    }
+    looking.set(key, now)
+    return now.done = work().finally(() => looking.delete(key))
+  }
+  /** Of a message that isn't loaded, the engine passes on only the event that changes it. */
+  core.onDispose(core.engine.onEvent(event => {
+    if (event.type !== 'timeline_aggregations') return
+    const changed = new Set(event.items.map(changedBy))
+    for (const key of new Set([...lookedUp.keys(), ...looking.keys()])) {
+      const [roomId, eventId] = key.split(' ')
+      if (!changed.has(eventId) || isLoaded(roomId, eventId)) continue
+      const now = looking.get(key)
+      if (now) now.again = true
+      else look(roomId, eventId).catch(error => console.warn('A quote may be out of date', error))
+    }
+  }))
+
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
-      lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
-      await core.changed(roomId)
+      await look(roomId, replyTo.id)
     },
   }
   return {
