@@ -28,6 +28,7 @@ const Room = ({drawn = true, jumping = false}) => {
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const find = () => act(async () => search.resolve('7'))
+const touch = (type: string) => act(async () => void document.body.dispatchEvent(new Event(type, {bubbles: true})))
 const isBack = () => {
   expect(goTo).toHaveBeenCalledOnce()
   expect(goTo).toHaveBeenCalledWith(document.querySelector('[data-id="7"]'), 120)
@@ -44,6 +45,7 @@ beforeEach(async () => {
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
+  await touch('pointercancel')
   await act(async () => root.unmount())
   document.body.replaceChildren()
   vi.useRealTimers()
@@ -83,6 +85,19 @@ it('waits for a place to be drawn that was found just in time, and not for ever'
   expect(lost).toBeNull()
 })
 
+it('counts that time only once a press is over that keeps it from being drawn', async () => {
+  await draw({drawn: false})
+  await pass(PATIENCE_MS - 500)
+  await touch('pointerdown')
+  await find()
+  await pass(900)
+  await touch('pointercancel')
+  await pass(LANDING_MS - 1)
+  expect(lost).not.toBeNull()
+  await pass(1)
+  expect(lost).toBeNull()
+})
+
 it('waits no shorter for one that was found soon', async () => {
   await draw({drawn: false})
   await find()
@@ -100,7 +115,6 @@ it('doesn’t wait when the server refuses', async () => {
   isBack()
 })
 
-const touch = (type: string) => act(async () => void document.body.dispatchEvent(new Event(type, {bubbles: true})))
 it.each(['pointerdown', 'wheel', 'keydown', 'input'])('leaves somebody alone who has done anything by then: %s', async type => {
   await draw()
   await pass(PATIENCE_MS)

@@ -3,6 +3,7 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import {LANDING_MS, PATIENCE_MS, useTouched} from './opening'
 import type {Place, useSteadyScroll} from './steadyScroll'
+import {afterTaps} from './still'
 
 /** For how long the newest messages may be shown before going back would take somebody away from them. */
 export const LATE_MS = 10_000
@@ -57,8 +58,10 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       goToBottom()
     }
     if (isGone || isHeldUp) return showNewest()
+    const left = () => Math.max(0, lostAt.current + PATIENCE_MS - Date.now())
     // One that's found in time still has to be drawn.
-    const timer = setTimeout(showNewest, Math.max(lostAt.current + PATIENCE_MS - Date.now(), id ? LANDING_MS : 0))
+    if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
+    const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
   }, [lost, id, isGone, isHeldUp, doubt, goToBottom])
 

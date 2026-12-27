@@ -12,7 +12,7 @@ import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
 import {placeIn, rowsAt, useSteadyScroll, type Place} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
-import {useStill} from './still'
+import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
 import {readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
@@ -210,8 +210,7 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   }, [scroller, landing, messages, atBottom, goTo, goToBottom, leaveFor, done])
   useEffect(() => {
     if (!landing) return
-    const timer = setTimeout(() => setFailed({jump: landing.jump}), LANDING_MS)
-    return () => clearTimeout(timer)
+    return afterTaps(() => LANDING_MS, () => setFailed({jump: landing.jump}))
   }, [landing])
   useEffect(() => {
     if (!failed) return
@@ -363,6 +362,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (sending) setJustSent(sending)
   }
   useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
+  // Something else could get its id later.
+  useEffect(() => (justSent === null ? undefined : afterTaps(() => LANDING_MS, () => setJustSent(null))), [justSent])
   const isSentDrawn = justSent !== null && messages.some(({id}) => id === justSent)
   useLayoutEffect(() => {
     if (!isSentDrawn) return

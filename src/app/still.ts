@@ -4,8 +4,6 @@ import {useLayoutEffect, useRef, useSyncExternalStore} from 'react'
 const PRESS_MS = 1000
 /** How long a click may take to follow the finger that lifted. */
 const CLICK_MS = 300
-/** What waits for something to be drawn has to wait longer than this. */
-export const STILL_MS = PRESS_MS + CLICK_MS
 
 let tapping = false
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -27,6 +25,26 @@ addEventListener('click', () => { if (tapping) set(true, 0) }, true)
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+/** For giving up on something that should be drawn by now: acts after so long without a tap, because nothing new is drawn during
+ *  one, and each press can make that longer. Asks for the time again after each. Gives what calls it off. */
+export const afterTaps = (ms: () => number, act: () => void) => {
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    clearTimeout(waiting)
+    listeners.delete(begin)
+  }
+  const begin = () => {
+    clearTimeout(waiting)
+    if (!tapping) waiting = setTimeout(() => {
+      stop()
+      act()
+    }, ms())
+  }
+  listeners.add(begin)
+  begin()
+  return stop
 }
 
 /** The newest value, except that during a tap it stays what it was. For what decides where things to

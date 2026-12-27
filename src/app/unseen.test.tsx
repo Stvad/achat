@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
-import {ASK_AGAIN_MS, PATIENCE_MS} from './opening'
+import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS} from './opening'
 import {SECOND_TAP_MS} from './settled'
 import {Timeline} from './Timeline'
 import {GIVE_UP_MS} from './useSeen'
@@ -843,14 +843,18 @@ it('somebody can change what a button says, or take one away', async () => {
 describe('what comes during a press doesn’t show yet, and still', () => {
   const tell = (type: string) => act(async () => void timeline().dispatchEvent(new Event(type, {bubbles: true})))
   const isAtEnd = () => timeline().scrollTop + VIEW === rows().length * HEIGHT
-  /** As long as a press may take to have nothing move, with no click after it. */
+  /** Two in a row with no click, so that nothing moves for longer than one press can do that. */
   const pressLong = async (during: () => Promise<void>) => {
     await tell('pointerdown')
     await wait(100)
     await during()
-    await wait(850)
-    await tell('pointerup')
-    await wait(400)
+    for (let i = 0; i < 2; i++) {
+      await wait(800)
+      await tell('pointerup')
+      await wait(100)
+      await tell('pointerdown')
+    }
+    await tell('pointercancel')
   }
 
   it('one’s own message is gone to, also when it has been sent before that', async () => {
@@ -874,6 +878,19 @@ describe('what comes during a press doesn’t show yet, and still', () => {
     await press('There')
     expect(rows().at(-1)!.getAttribute('data-event')).toBe('$100')
     expect(isOnScreen(50)).toBe(true)
+  })
+
+  it('one’s own message is forgotten in time if it never shows', async () => {
+    await open(lines(100))
+    await scrollBy(-2000)
+    await tell('pointerdown')
+    await load([...lines(100), line(100, {mine: true, eventId: null, status: 'sending'})])
+    await load(lines(100))
+    await tell('pointercancel')
+    await wait(LANDING_MS)
+    await load(lines(101))
+    expect(rows().at(-1)!.getAttribute('data-event')).toBe('$100')
+    expect(isAtEnd()).toBe(false)
   })
 
   it('one’s own message is gone to again when it’s sent once more', async () => {
