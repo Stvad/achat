@@ -14,6 +14,13 @@ RustBackupManager.maxBackupLoopStartDelayMillis = 0
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
 export const PATIENCE = process.env.CI ? 4 : 1
+/** An extension as they were before all actions were in one list. */
+export const OLD_EXTENSION = `/** @name From before */
+export default ({messageActionsFacet, roomStatusFacet, change, React: {createElement: h}}) => [
+  roomStatusFacet.of({id: 'before/status', Component: () => h('p', null, 'Still here')}),
+  messageActionsFacet.of({id: 'before/thanks', label: 'Say thanks', applies: message => !message.mine, run: ({roomId}, {chat}) => chat.sendText(roomId, {body: 'Thanks!'})}),
+  change(messageActionsFacet, 'copy', () => null),
+]`
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {

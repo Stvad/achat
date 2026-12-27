@@ -1,7 +1,7 @@
 // What an extension can do besides links: add, wrap, change and switch off, and break without harm.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {menuOf, openRoom} from './fixture.mjs'
+import {menuOf, OLD_EXTENSION, openRoom} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
 const SENDS = `/** @name Sends */
@@ -85,6 +85,15 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.locator('.message.mine', {hasText: 'chosen, and then a longer wait'}).waitFor()
   assert.equal(await page.locator('.message', {hasText: 'nobody asked'}).count(), 0)
   step('one sends when it’s told to, also after a wait, and never by itself')
+
+  await put('before', OLD_EXTENSION)
+  await turnOn('From before', 'messageActionsFacet is now actionsFacet')
+  await page.reload()
+  await page.getByText('Questions so far: 2').waitFor()
+  assert.equal(await page.getByText('Still here').count(), 0)
+  await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).waitFor()
+  await page.keyboard.press('Escape')
+  step('one that uses an old name says what to write instead, and all else goes on, also after a restart')
 
   await put('breaks', BREAKS)
   await turnOn('Breaks', 'couldn’t be drawn')
