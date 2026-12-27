@@ -1,4 +1,4 @@
-import {act} from 'react'
+import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
@@ -8,11 +8,11 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {searchMessagesFeature} from './searchMessages'
 
 const runtime = resolveFacetRuntimeSync([searchMessagesFeature])
-const [{Component: Results}] = runtime.read(searchSectionsFacet)
+const Results: ComponentType<{query: string; roomId?: string}> = runtime.read(searchSectionsFacet)[0].Component
 
 const pageOf = (...bodies: string[]): SearchPage => ({
   more: () => new Promise(answer => further.push(answer)),
-  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', senderName: 'Bea', from: null, body, sentAt: 0, matched: []})),
+  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', from: null, body, sentAt: 0, matched: []})),
 })
 
 let root: Root
@@ -38,8 +38,8 @@ const chat = {
 
 /** React runs effects at the end of an act, so what waits for one needs its own. */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(1000))
-const search = async (query: string) => {
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Results query={query} /></AppProvider>))
+const search = async (query: string, roomId?: string) => {
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Results query={query} roomId={roomId} /></AppProvider>))
   await settle()
 }
 const answer = (at: number, ...bodies: string[]) => act(async () => answers[at](pageOf(...bodies)))
@@ -118,4 +118,7 @@ it('says which chat a message is from once for those that follow each other, and
   await act(async () => answers[0]({found, more: null}))
   expect(lines()).toEqual(['Lake house', 'Bea: one', 'You: two', 'Bea', 'three', 'Lake house', 'Bea: four'])
   expect([...page.querySelectorAll('a')].every(link => /^(Lake house|Bea)/.test(link.textContent))).toBe(true)
+  await search('lake', '!Lake house')
+  await act(async () => answers[1]({found: found.slice(0, 2), more: null}))
+  expect(lines()).toEqual(['Bea: one', 'You: two'])
 })

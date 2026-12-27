@@ -48,7 +48,8 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
             const room = roomsById.get(hit.room_id)
             const senderName = senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender
             return {
-              id: hit.event_id, roomId: hit.room_id, roomName: room?.display_name ?? '', senderName, from: hit.sender === userId ? 'You' : room && hit.sender === personIn(room) ? null : senderName,
+              id: hit.event_id, roomId: hit.room_id, roomName: room?.display_name ?? '',
+              from: hit.sender === userId ? 'You' : room && hit.sender === personIn(room) && senderName === room.display_name ? null : senderName,
               body: hit.body, sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
             }
           }),

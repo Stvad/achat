@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
+import {takeFocus} from './shortcuts/focus'
 
 const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: ''}) as RoomSummary
 
@@ -68,20 +69,27 @@ it('ends a search where the list stays beside what was opened, and only when som
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
   const [box, set] = [page.querySelector('input')!, Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!]
-  const opened = async (width: number, how: MouseEventInit = {}) => {
+  const scroller = page.querySelector('.rooms-scroller')!
+  const clicked = async (width: number, how: MouseEventInit & {on?: string} = {}) => {
     ;(window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM.setViewport({width})
     await act(async () => {
       set.call(box, 'boo')
       box.dispatchEvent(new Event('input', {bubbles: true}))
     })
-    const row = [...page.querySelectorAll('.room-name')].map(name => name.closest('a')!)
-    expect(row).toHaveLength(1)
-    await act(async () => void row[0].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ...how})))
-    return box.value
+    scroller.scrollTop = 500
+    expect(page.querySelectorAll('.room-name')).toHaveLength(1)
+    await act(async () => void page.querySelector(how.on ?? '.rooms a')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1, ...how})))
+    return [box.value, scroller.scrollTop]
   }
-  expect(await opened(1280)).toBe('')
-  expect(await opened(1280, {metaKey: true})).toBe('boo')
-  expect(await opened(390)).toBe('boo')
+  takeFocus()
+  expect(await clicked(1280)).toEqual(['', 0])
+  expect(takeFocus(), 'after a click the text box doesn’t take it').toBe(false)
+  for (const how of [{metaKey: true}, {altKey: true}, {on: '.rooms-scroller'}]) expect(await clicked(1280, how)).toEqual(['boo', 500])
+  expect(await clicked(390)).toEqual(['boo', 500])
+  expect(await clicked(1280, {detail: 0})).toEqual(['', 0])
+  expect(takeFocus(), 'the link that had it can be gone').toBe(true)
+  page.addEventListener('click', event => event.preventDefault(), {once: true, capture: true}) // as after a long press
+  expect(await clicked(1280)).toEqual(['boo', 500])
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
 })

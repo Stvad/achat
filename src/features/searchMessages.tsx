@@ -64,7 +64,7 @@ const Found = ({message, inRoom, before}: {message: FoundMessage; inRoom: boolea
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
   return (
     <li>
-      {!inRoom && before?.roomId !== message.roomId && <h4>{message.roomName}</h4>}
+      {!inRoom && message.roomName && before?.roomId !== message.roomId && <h4>{message.roomName}</h4>}
       <a href={messageHref(message.roomId, message.id)}>
         {!inRoom && <span className="unseen">{message.roomName}</span>}
         <span className="words">{message.from !== null && <><span className="from">{message.from}:</span> </>}{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>

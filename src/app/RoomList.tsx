@@ -10,7 +10,8 @@ import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './ext
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
-import {roomHref} from './route'
+import {readRoute, roomHref} from './route'
+import {focusAt} from './shortcuts/focus'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
@@ -112,9 +113,13 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const shownRooms = useShownRooms()
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])
   /** Where the list goes away, one often comes back to it for the next result. Where it stays, it's there for all conversations again. */
-  const endSearch = ({target, defaultPrevented, metaKey, ctrlKey, shiftKey}: MouseEvent) => {
-    const opens = !defaultPrevented && !metaKey && !ctrlKey && !shiftKey && !!(target as Element).closest('a[href^="#"]')
-    if (opens && hasListBeside()) setQuery('')
+  const endSearch = ({target, currentTarget, detail, defaultPrevented, metaKey, ctrlKey, shiftKey, altKey}: MouseEvent) => {
+    const link = (target as Element).closest('a[href^="#"]')
+    if (!link || defaultPrevented || metaKey || ctrlKey || shiftKey || altKey || !query || !hasListBeside()) return
+    setQuery('')
+    currentTarget.scrollTop = 0
+    // By keyboard. The link that has the focus can go away with the results.
+    if (detail === 0) focusAt(readRoute(link.getAttribute('href')!), readRoute(location.hash))
   }
   return (
     <>
