@@ -17,6 +17,10 @@ How a page is merged, which the pagination does the same way where it fills a ga
 - A gap between two messages that follow each other in the page goes. The thread gets one before each reply that
   arrives by itself.
 
+A sync brings replies without the message the thread is about. So a thread has reached its start only once that is
+there. Before, a page of nothing but known replies was taken for the start, also when the device knew only replies:
+opened for the first time, such a thread began with its first reply.
+
 Not done: a gap in each stored thread of a room when a sync leaves something out. It would need no call, but a room
 can have hundreds of threads, and each would cost a write per sync. Nor does it help with a reaction or an edit
 that came in a sync without what it's for: the thread drops it, as before, unless it's among the newest 100.
@@ -89,11 +93,15 @@ index 81fe81d..aff7d9b 100644
  use super::super::redecryptor::MaybeResolvedEvent;
  use super::{
 diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/pagination.rs b/crates/matrix-sdk/src/event_cache/caches/thread/pagination.rs
-index ef322e4..956345a 100644
+index ef322e4..01b00c1 100644
 --- a/crates/matrix-sdk/src/event_cache/caches/thread/pagination.rs
 +++ b/crates/matrix-sdk/src/event_cache/caches/thread/pagination.rs
-@@ -15,11 +15,13 @@
- use std::{fmt, iter::empty, sync::Arc};
+@@ -12,14 +12,16 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-use std::{fmt, iter::empty, sync::Arc};
++use std::{collections::BTreeSet, fmt, iter::empty, sync::Arc};
  
  use eyeball::SharedObservable;
 +use eyeball_im::VectorDiff;
@@ -116,7 +124,7 @@ index ef322e4..956345a 100644
      updates::ThreadEventCacheUpdate,
  };
  use crate::room::{IncludeRelations, RelationsOptions};
-@@ -91,6 +93,112 @@ impl ThreadPagination {
+@@ -91,6 +93,110 @@ impl ThreadPagination {
      pub async fn run_backwards_once(&self, batch_size: u16) -> Result<BackPaginationOutcome> {
          self.0.run_backwards_once(batch_size).await
      }
@@ -147,9 +155,7 @@ index ef322e4..956345a 100644
 +            return Ok(ThreadRefreshOutcome { added_reply: None, is_complete: false });
 +        };
 +
-+        let is_new = this.cache.state.read().await?.thread_linked_chunk().events().next().is_none();
-+        if is_new
-+            && next_token.is_none()
++        if next_token.is_none()
 +            && let Some(room) = this.cache.weak_room.get()
 +        {
 +            // This is all of the thread, except for its root.
@@ -229,7 +235,55 @@ index ef322e4..956345a 100644
  }
  
  impl PaginatedCache for ThreadEventCacheWrapper {
-@@ -339,12 +447,7 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+@@ -207,6 +313,7 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+             }
+ 
+             ChunkContent::Items(events) => {
++                let reached_start = reached_start && state.has_root();
+                 trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
+ 
+                 // Run the post-processing: no event, no receipt event, but a
+@@ -306,12 +413,33 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+         //
+         // We must do this dance before acquiring the state lock because
+         // `Room::load_or_fetch_event` is hitting the state lock too.
+-        if new_token.is_none() {
+-            events.push(
+-                room.load_or_fetch_event(&self.cache.thread_id, None)
+-                    .await
+-                    .map_err(|err| EventCacheError::PaginationError(Arc::new(err)))?,
+-            );
++        //
++        // It is also necessary when the newest events are all known although the
++        // start hasn't been reached. Then only the thread root is missing.
++        let is_only_root_missing =
++            new_token.is_some() && prev_token.is_none() && !events.is_empty() && {
++                let state = self.cache.state.read().await?;
++                let known: BTreeSet<_> = state
++                    .thread_linked_chunk()
++                    .events()
++                    .filter_map(|(_, event)| event.event_id().map(ToOwned::to_owned))
++                    .collect();
++                !state.has_root()
++                    && events
++                        .iter()
++                        .all(|event| event.event_id().is_some_and(|id| known.contains(id)))
++            };
++        let mut missing_root = None;
++        if new_token.is_none() || is_only_root_missing {
++            let root = room
++                .load_or_fetch_event(&self.cache.thread_id, None)
++                .await
++                .map_err(|err| EventCacheError::PaginationError(Arc::new(err)))?;
++            if is_only_root_missing {
++                missing_root = Some(root);
++            } else {
++                events.push(root);
++            }
+         }
+ 
+         let mut state = self.cache.state.write().await?;
+@@ -339,12 +467,7 @@ impl PaginatedCache for ThreadEventCacheWrapper {
              None
          };
  
@@ -243,7 +297,7 @@ index ef322e4..956345a 100644
              &state.own_user_id,
              &state.store,
              LinkedChunkId::Thread(&state.room_id, &state.thread_id),
-@@ -353,6 +456,33 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+@@ -353,6 +476,33 @@ impl PaginatedCache for ThreadEventCacheWrapper {
          )
          .await?;
  
@@ -277,8 +331,26 @@ index ef322e4..956345a 100644
          // If not all the events have been back-paginated, we need to remove the
          // previous ones, otherwise we can end up with misordered events.
          //
+@@ -375,6 +525,8 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+         } else {
+             // All new events are duplicated, they can all be ignored.
+             events.clear();
++            // Another request can have added it meanwhile.
++            events.extend(missing_root.filter(|_| !state.has_root()));
+             // The gap can be ditched too, as it won't be useful to backpaginate
+             // any further.
+             new_token = None;
+@@ -389,7 +541,7 @@ impl PaginatedCache for ThreadEventCacheWrapper {
+             prev_gap_id,
+             new_gap,
+             &topo_ordered_events,
+-        );
++        ) && state.has_root();
+ 
+         // Update the store.
+         state.state.propagate_changes(&state.store).await?;
 diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
-index 4fa95a2..b3ec8a7 100644
+index 4fa95a2..f2e5f5b 100644
 --- a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
 +++ b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
 @@ -21,9 +21,10 @@ use matrix_sdk_base::{
@@ -294,11 +366,18 @@ index 4fa95a2..b3ec8a7 100644
      sync::Timeline,
  };
  use matrix_sdk_common::executor::spawn;
-@@ -293,6 +294,14 @@ impl ThreadEventCacheState {
+@@ -293,6 +294,21 @@ impl ThreadEventCacheState {
          Ok(())
      }
  
 +    /// The newest reply that is known. Its ID changes when a sync brings one.
++    /// Whether the thread root is in memory. A sync brings replies without it.
++    pub(super) fn has_root(&self) -> bool {
++        self.thread_linked_chunk
++            .events()
++            .any(|(_, event)| event.event_id() == Some(&*self.thread_id))
++    }
++
 +    pub(super) fn newest_reply(&self) -> Option<OwnedEventId> {
 +        self.thread_linked_chunk
 +            .revents()
@@ -309,7 +388,7 @@ index 4fa95a2..b3ec8a7 100644
      pub async fn propagate_changes(&mut self, store: &EventCacheStoreLockGuard) -> Result<()> {
          let updates = self.thread_linked_chunk.store_updates().take();
  
-@@ -404,6 +413,112 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
+@@ -404,6 +420,112 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
          Ok((self.thread_linked_chunk_mut().updates_as_vector_diffs(), thread_summary))
      }
  
@@ -485,7 +564,7 @@ index 6addf28..aa6863f 100644
      search_backfill::SearchBackfillStrategy,
  };
 diff --git a/crates/matrix-sdk/tests/integration/event_cache/threads/mod.rs b/crates/matrix-sdk/tests/integration/event_cache/threads/mod.rs
-index c593a31..fc422a5 100644
+index c593a31..2899ecc 100644
 --- a/crates/matrix-sdk/tests/integration/event_cache/threads/mod.rs
 +++ b/crates/matrix-sdk/tests/integration/event_cache/threads/mod.rs
 @@ -1,4 +1,5 @@
@@ -494,13 +573,53 @@ index c593a31..fc422a5 100644
  
  use std::{ops::Not, sync::Arc, time::Duration};
  
+@@ -368,7 +369,14 @@ async fn test_deduplication() {
+     assert!(thread_stream.is_empty());
+ 
+     // If I backpaginate in that thread, and the pagination only returns events
+-    // I already knew about, the stream is still empty.
++    // I already knew about, only the thread root is missing.
++    server
++        .mock_room_event()
++        .match_event_id()
++        .ok(f.text_msg("root").event_id(thread_root).into())
++        .mock_once()
++        .mount()
++        .await;
+     server
+         .mock_room_relations()
+         .match_target_event(thread_root.to_owned())
+@@ -379,9 +387,17 @@ async fn test_deduplication() {
+         .mount()
+         .await;
+ 
+-    thread_event_cache.pagination().run_backwards_once(42).await.unwrap();
++    let outcome = thread_event_cache.pagination().run_backwards_once(42).await.unwrap();
++    assert!(outcome.reached_start);
+ 
+-    // The events were already known, so the stream is still empty.
++    // The other events were already known, so they aren't touched.
++    assert_let_timeout!(
++        Ok(ThreadEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs { diffs, .. })) =
++            thread_stream.recv()
++    );
++    assert_eq!(diffs.len(), 1);
++    assert_let!(VectorDiff::Insert { index: 0, value: root } = &diffs[0]);
++    assert_eq!(root.event_id(), Some(thread_root));
+     assert!(thread_stream.is_empty());
+ }
+ 
 diff --git a/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs b/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs
 new file mode 100644
-index 0000000..daded1e
+index 0000000..dc38ecf
 --- /dev/null
 +++ b/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs
-@@ -0,0 +1,696 @@
-+use std::{sync::Arc, time::Duration};
+@@ -0,0 +1,809 @@
++use std::{
++    collections::HashMap,
++    sync::{Arc, Mutex},
++    time::Duration,
++};
 +
 +use eyeball_im::VectorDiff;
 +use imbl::Vector;
@@ -559,12 +678,11 @@ index 0000000..daded1e
 +            .into_raw_sync()
 +    }
 +
-+    /// The root and the replies `saved` were loaded before the restart.
-+    async fn new(saved: &[&str]) -> Self {
++    /// Nothing of the thread is here yet.
++    async fn empty(store: Arc<MemoryStore>) -> Self {
 +        let server = MatrixMockServer::new().await;
-+        let store = Arc::new(MemoryStore::new());
 +        let f = EventFactory::new().room(Self::room_id()).sender(User::Alice);
-+        let this = Self { client: Self::client(&server, store.clone()).await, server, f };
++        let this = Self { client: Self::client(&server, store).await, server, f };
 +
 +        this.sync(None, &[]).await;
 +        this.server
@@ -573,6 +691,13 @@ index 0000000..daded1e
 +            .ok(this.f.text_msg("root").event_id(&Self::root()).into())
 +            .mount()
 +            .await;
++        this
++    }
++
++    /// The root and the replies `saved` were loaded before the restart.
++    async fn new(saved: &[&str]) -> Self {
++        let store = Arc::new(MemoryStore::new());
++        let this = Self::empty(store.clone()).await;
 +        {
 +            let _page = this.page(None, saved, None).await;
 +            let (thread, _handles) = this
@@ -767,6 +892,39 @@ index 0000000..daded1e
 +    assert!(outcome.unwrap().reached_start);
 +    assert!(began.elapsed() < Duration::from_secs(2));
 +    assert_eq!(cache.subscribe().await.unwrap().0.len(), 2);
++}
++
++#[async_test]
++async fn test_refresh_adds_the_root_when_only_replies_are_known() {
++    let thread = Reopened::empty(Arc::new(MemoryStore::new())).await;
++    thread.sync(Some("before_d"), &["$d"]).await;
++    let mut open = thread.open().await;
++    assert_eq!(open.ids(), ["$d"]);
++
++    {
++        let _page = thread.page(None, &["$d", "$c", "$b", "$a"], None).await;
++        assert_eq!(refresh(&open, 4).await.0.as_deref(), Some("$c"));
++    }
++    open.update();
++    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c", "$d"]);
++
++    // What's left of the sync's gap has nothing in it.
++    let _page = thread.page(Some("before_d"), &["$c", "$b"], Some("before_b")).await;
++    assert!(open.cache.pagination().run_backwards_once(2).await.unwrap().reached_start);
++    open.update();
++    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c", "$d"]);
++}
++
++#[async_test]
++async fn test_refresh_adds_the_root_when_all_replies_are_known() {
++    let thread = Reopened::empty(Arc::new(MemoryStore::new())).await;
++    thread.sync(Some("before_a"), &["$a", "$b"]).await;
++    let mut open = thread.open().await;
++
++    let _page = thread.page(None, &["$b", "$a"], None).await;
++    assert_eq!(refresh(&open, 2).await.0, None, "the root isn't a reply");
++    open.update();
++    assert_eq!(open.ids(), ["$root", "$a", "$b"]);
 +}
 +
 +#[async_test]
@@ -982,11 +1140,89 @@ index 0000000..daded1e
 +    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c"]);
 +}
 +
++/// Answers for a thread from all of its events, the oldest first.
++async fn serve_replies(server: &MatrixMockServer, all: Arc<Mutex<Vec<serde_json::Value>>>) {
++    wiremock::Mock::given(wiremock::matchers::path_regex("/relations/"))
++        .respond_with(move |request: &wiremock::Request| {
++            let all = all.lock().unwrap();
++            let q: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
++            let end =
++                q.get("from").map_or(all.len(), |t: &String| t[1..].parse::<usize>().unwrap());
++            let limit: usize = q["limit"].parse().unwrap();
++            let start = end.saturating_sub(limit);
++            let mut body = serde_json::json!({
++                "chunk": all[start..end].iter().rev().cloned().collect::<Vec<_>>()
++            });
++            if start > 0 {
++                body["next_batch"] = format!("t{start}").into();
++            }
++            wiremock::ResponseTemplate::new(200).set_body_json(body)
++        })
++        .mount(server.server())
++        .await;
++}
++
++/// As achat opens it: it asks for the newest 100 until nothing is missing, and
++/// goes back 40 at a time until the start.
++#[async_test]
++async fn test_a_thread_opened_for_the_first_time_shows_all_of_it() {
++    use rand::{RngExt, SeedableRng, rngs::StdRng};
++    // More with `REFRESH_SEEDS=400`.
++    let seeds = std::env::var("REFRESH_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(15);
++    for seed in 0..seeds {
++        let mut rng = StdRng::seed_from_u64(seed);
++        let store = Arc::new(MemoryStore::new());
++        let mut thread = Reopened::empty(store.clone()).await;
++        let ids: Vec<_> = (0..rng.random_range(1..=120)).map(|n| format!("$e{n}")).collect();
++        let all: Vec<_> = ids
++            .iter()
++            .map(|id| serde_json::from_str(thread.reply(id).json().get()).unwrap())
++            .collect();
++        serve_replies(&thread.server, Arc::new(Mutex::new(all))).await;
++
++        let mut known = vec![];
++        let mut synced = 0;
++        for _ in 0..rng.random_range(0..4) {
++            let end = rng.random_range(synced..=ids.len());
++            // The newest of what came, up to what one sync brings.
++            let start = synced.max(end.saturating_sub(rng.random_range(1..=20)));
++            if start < end {
++                let replies: Vec<_> = ids[start..end].iter().map(String::as_str).collect();
++                let gap = format!("t{start}");
++                thread.sync((start > synced).then_some(gap.as_str()), &replies).await;
++                known.push(start..end);
++                synced = end;
++            }
++        }
++
++        if rng.random_bool(0.5) {
++            thread.client = Reopened::client(&thread.server, store).await;
++            thread.sync(None, &[]).await;
++        }
++
++        let mut open = thread.open().await;
++        let pagination = open.cache.pagination();
++        let mut requests = 0;
++        while !pagination.refresh(100).await.unwrap().is_complete {
++            pagination.run_backwards_once(100).await.unwrap();
++            requests += 1;
++            assert!(requests < 20, "seed {seed}: {} replies, known {known:?}", ids.len());
++        }
++        while !pagination.run_backwards_once(40).await.unwrap().reached_start {
++            requests += 1;
++            assert!(requests < 20, "seed {seed}: {} replies, known {known:?}", ids.len());
++        }
++        open.update();
++        let expected: Vec<_> =
++            std::iter::once("$root").chain(ids.iter().map(String::as_str)).collect();
++        assert_eq!(open.ids(), expected, "seed {seed}: {} replies, known {known:?}", ids.len());
++    }
++}
++
 +/// A model of a server, and random syncs, refreshes, paginations and restarts.
 +#[async_test]
 +async fn test_no_reply_gets_lost_whatever_happens() {
 +    use rand::{RngExt, SeedableRng, rngs::StdRng};
-+    use std::sync::Mutex;
 +    // More with `REFRESH_SEEDS=400`.
 +    let seeds = std::env::var("REFRESH_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(15);
 +    for seed in 0..seeds {
@@ -1003,16 +1239,7 @@ index 0000000..daded1e
 +            .ok(f.text_msg("root").event_id(&Reopened::root()).into())
 +            .mount()
 +            .await;
-+        wiremock::Mock::given(wiremock::matchers::path_regex("/relations/")).respond_with(move |request: &wiremock::Request| {
-+            let all = on_server.lock().unwrap();
-+            let q: std::collections::HashMap<_, _> = request.url.query_pairs().into_owned().collect();
-+            let end = q.get("from").map_or(all.len(), |t: &String| t[1..].parse::<usize>().unwrap());
-+            let limit: usize = q["limit"].parse().unwrap();
-+            let start = end.saturating_sub(limit);
-+            let mut body = serde_json::json!({"chunk": all[start..end].iter().rev().cloned().collect::<Vec<_>>()});
-+            if start > 0 { body["next_batch"] = format!("t{start}").into(); }
-+            wiremock::ResponseTemplate::new(200).set_body_json(body)
-+        }).mount(server.server()).await;
++        serve_replies(&server, on_server).await;
 +        let mut client = Reopened::client(&server, store.clone()).await;
 +        server.sync_room(&client, JoinedRoomBuilder::new(Reopened::room_id())).await;
 +        let own = client.user_id().unwrap().to_owned();
@@ -1191,6 +1418,7 @@ index 0000000..daded1e
 +            sorted.sort_by_key(|id| id[2..].parse::<usize>().unwrap_or(0));
 +            sorted.retain(|id| id != "$root");
 +            assert_eq!(sorted, expected[1..], "seed {seed}, {round}: {log:#?}");
++            assert!(ids.iter().any(|id| id == "$root"), "seed {seed}, {round}: {log:#?}");
 +            client = Reopened::client(&server, store.clone()).await;
 +            server.sync_room(&client, JoinedRoomBuilder::new(Reopened::room_id())).await;
 +        }

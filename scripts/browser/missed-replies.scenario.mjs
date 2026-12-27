@@ -5,6 +5,8 @@ import {onScreen, plainText, receiptsIn, sendInThread, until} from './fixture.mj
 
 const MORE_THAN_A_SYNC = 40
 const MORE_THAN_AN_ANSWER = 130
+/** That achat asks for when somebody goes back in a thread. */
+const MORE_THAN_A_PAGE = 45
 
 export const run = async ({page, app, gate, context, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const thread = page.getByRole('region', {name: 'Thread', exact: true})
@@ -84,6 +86,21 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   gate.meddle = null
   await shot('filled')
   step('what’s saved shows while the server takes its time, and all of the rest comes in between, unread')
+
+  await close()
+  const {event_id: news} = await bob.sendTextMessage(roomId, 'have you heard?')
+  const rumours = Array.from({length: MORE_THAN_A_PAGE}, (_, i) => `rumour ${i}.`)
+  for (const text of rumours.slice(0, -1)) await sendInThread(bob, roomId, news, text)
+  await inTheRoom('unrelated')
+  await sendInThread(bob, roomId, news, rumours.at(-1))
+  await start(rumours.at(-1).replace('.', '\\.'))
+  await goTo(roomId, news)
+  await until('all of the thread', async () => {
+    await thread.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
+    return (await said()).length >= MORE_THAN_A_PAGE && thread.getByText('Start of the thread').isVisible()
+  }, 30_000)
+  assert.deepEqual(await said(), ['have you heard?', ...rumours])
+  step('a thread of which only the newest reply has come begins with what it’s about')
 
   const {root: gift} = await begin('what does she want?', 'a book')
   await context.setOffline(true)
