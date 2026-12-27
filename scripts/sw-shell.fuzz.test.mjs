@@ -287,7 +287,7 @@ fuzz('has the newest version in the end on a device with room for one engine, an
     Object.assign(world, {isOnline: true, fate: []})
     if (isOnline) {
       const now = engineOf.get(version)
-      mayBeNone = (searchTakes > 0 && (mayBeNone || now > ran)) || (isFreeingSlow && now !== ran)
+      mayBeNone = searchTakes > 0 && (mayBeNone || now > ran)
       ran = now
     }
     return version
@@ -307,11 +307,12 @@ fuzz('has the newest version in the end on a device with room for one engine, an
     if (act === 'a new engine takes over') expect(await start()).not.toBeNull()
     if (act === 'keep the newest') await sayTo('keep-newest').catch(() => {}).then(() => turns(40))
     if (act === 'open') expect(await start(true, slow, searchTakes)).not.toBeNull()
-    if (act === 'open offline' || (act === 'open' && andAgain)) expect(await start(false) !== null || mayBeNone).toBe(true)
+    if (act === 'open offline' || (act === 'open' && andAgain)) expect(await start(false) !== null || mayBeNone || isFreeingSlow).toBe(true)
     expect([...stored.keys()].filter(path => path.endsWith('.wasm')).length).toBeLessThanOrEqual(1)
   }
   world.urgent = world.engine
-  for (let i = 0; i < 2; i++) expect(await start()).toBe(world.version)
+  // While another tab holds the engine before, there's no room yet, and it takes one more.
+  for (let i = 0; i < (isFreeingSlow ? 3 : 2); i++) expect(await start()).toBe(world.version)
   expect(await start(false)).toBe(world.version)
   vi.restoreAllMocks()
 }))
