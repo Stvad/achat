@@ -137,12 +137,16 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   /** The latest edit of each. Deleting that brings the words before it back. */
   const editIds = new Map<string, string | null>()
+  /** How often something of each was deleted. */
+  const deletions = new Map<string, number>()
   /** One at a time for each. */
   const looking = new Map<string, Promise<void>>()
   const look = (roomId: string, eventId: string): Promise<void> => {
     const key = keyOf(roomId, eventId)
     const work = async () => {
+      const before = deletions.get(key)
       const {original, editId} = await inTime(lookUp(roomId, eventId))
+      if (deletions.get(key) !== before) return // it may still have the words
       lookedUp.set(key, original)
       editIds.set(key, editId)
       await core.changed(roomId)
@@ -161,17 +165,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
       const [roomId, eventId] = key.split(' ')
       const editId = editIds.get(key) ?? ''
       if (!changed.has(eventId) && !changed.has(editId)) continue
-      /** Deleted words go at once, because looking can fail. */
-      const forget = () => {
-        if (deleted.has(eventId) || deleted.has(editId)) lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
+      if (deleted.has(eventId) || deleted.has(editId)) {
+        // At once, because looking can fail.
+        lookedUp.set(key, deleted.has(eventId) ? GONE : UNKNOWN)
+        deletions.set(key, (deletions.get(key) ?? 0) + 1)
         void core.changed(roomId)
       }
-      forget()
-      // An answer under way may not know of it yet, and still bring them.
-      Promise.resolve(looking.get(key)).catch(() => {}).then(() => {
-        forget()
-        return look(roomId, eventId)
-      }).catch(error => console.warn('A quote may be out of date', error))
+      // An answer under way may not know of it yet.
+      Promise.resolve(looking.get(key)).catch(() => {}).then(() => look(roomId, eventId)).catch(error => console.warn('A quote may be out of date', error))
     }
   }))
 
