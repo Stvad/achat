@@ -210,6 +210,8 @@ The engine reads each room's whole history in the background, for its search ind
 
 So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
 
+**Unread from a message on** (`src/chat/unreadFrom.ts`). Matrix has a mark for a whole room (`m.marked_unread`), which other apps show and take away too. achat puts the message's id into it, so all of a person's devices with achat open the room there. Like any mark, it goes as soon as something is read there: how far somebody got after that isn't kept. The server's own marker (`m.fully_read`) can't do that: Synapse answers that it was moved back, and leaves it where it was (tried with 1.167.1). A room that's open somewhere when the mark comes goes to the message there too, unless it isn't at its end, and doesn't count as read until somebody does something in it.
+
 ### Threads
 
 As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says who wrote in it, how many replies there are, how many are new, and when the last one came, with its first words. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
