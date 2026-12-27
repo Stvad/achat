@@ -19,6 +19,7 @@ it.each<[string, Partial<Message>, string]>([
   ['a document’s name on one line, without gaps', {kind: 'm.file', body: ' my\r\nplan\u2028for\u0000\u3164\u3164 us.pdf\t'}, 'my plan for us.pdf'],
   ['a document’s name in the direction it’s read in', {kind: 'm.file', body: 'plan\u202Efdp.exe\u2066'}, 'planfdp.exe'],
   ['a document’s name where the words before it can’t turn it around', {kind: 'm.file', body: 'plan.pdf', caption: 'look\u202E'}, 'look (plan.pdf)'],
+  ['nothing of what was written with a document if it can’t be seen', {kind: 'm.file', body: 'plan.pdf', caption: '\u202E'}, 'plan.pdf'],
   ['a document whose name can’t be seen by what it is', {kind: 'm.file', body: '\u202E\u200B\u3164 \n'}, 'File'],
   ['a sound by what it is, whatever its file is called', {kind: 'm.audio', body: 'song.mp3'}, 'Audio'],
   ['one that was deleted', {kind: 'deleted'}, 'A message that was deleted'],

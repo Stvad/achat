@@ -49,7 +49,8 @@ export const linksShownIn = remembered(({content: {html}}: Pick<Message, 'conten
   return new Set(links.map(link => link.getAttribute('href')!).flatMap(href => (URL.canParse(href) ? [new URL(href).href] : [])))
 })
 
-/** What the list of chats, a quote and a message's menu call it. `public/sw/words.js` has the same for notifications. */
+/** What it's called in a few words. `public/sw/words.js` has the same for notifications. A quote and a message's menu have a
+ *  document's name instead (`wordsFor`), and the list of chats can't: the engine doesn't give it there. */
 export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
 }
@@ -86,21 +87,22 @@ const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
 }
 /** What was written with a file, without what its sender hid: empty if that's all of it. Null if nothing was. */
 export const captionOf = remembered(({caption, content: {html}}: Pick<Message, 'caption' | 'content'>) => captionFrom({caption, html}))
-/** Whether its sender hid the photo or video. */
+/** The same on one line, and empty for nothing. */
+export const captionLine = (of: Pick<Said, 'caption' | 'html'>): string => onOneLine(captionFrom(of) ?? '')
+/** Whether its sender hid the file. The engine tells that only of photos and videos. */
 export const isMarked = ({attachment}: Pick<Message, 'attachment'>): boolean => typeof attachment?.spoiler === 'string'
 /** Instead of the file's name, which can give away what's in it. */
 export const hiddenName = (isVideo: boolean): string => (isVideo ? 'Hidden video' : 'Hidden photo')
 /** To tell one from others where it isn't shown itself: a text by its words, and a file by its name. */
 export const calledBy = (message: Pick<Message, 'kind' | 'body' | 'attachment'>): string =>
   isMarked(message) && message.body === message.attachment!.filename ? hiddenName(message.kind === 'm.video') : message.body
-/** The same on one line, and empty for nothing. */
-export const captionLine = (of: Pick<Said, 'caption' | 'html'>): string => onOneLine(captionFrom(of) ?? '')
 /** The chat never shows the plain text beside formatted text, so that isn't used here either: it can have what a spoiler hides. */
 export const wordsFor = ({kind, body, caption, voice, marked, html}: Said): string => {
   const file = voice ? KIND_NAME.voice : FILES[kind]
   const written = file ? captionLine({caption, html}) : ''
   const name = kind === 'm.file' && !marked ? plainLine(body) : null
-  if (name) return plainLine(written) ? `${plainLine(written)} (${name})` : name
+  const before = plainLine(written)
+  if (name) return before ? `${before} (${name})` : name
   if (file) return [file, written].filter(Boolean).join(': ')
   if (typeof html !== 'string') return onOneLine(caption || (INSTEAD[kind] ?? body))
   if (shownIn(html).trim()) return onOneLine(shownIn(html, '…'))

@@ -247,8 +247,8 @@ it('with the rows and links that lead to what an action does, and says why it di
 
 it('names a file also where nobody can save it', async () => {
   const off = resolveFacetRuntimeSync([mediaFeature, change(actionsFacet, 'save-file', () => null)])
-  await act(async () => root.render(<AppProvider chat={chat} runtime={off}><SaveFile message={{...message, body: 'plan.pdf'}} /></AppProvider>))
-  expect(document.body.textContent).toBe('plan.pdf')
+  await act(async () => root.render(<AppProvider chat={chat} runtime={off}><SaveFile message={{...message, body: 'plan\u202Efdp.exe'}} /></AppProvider>))
+  expect(document.body.textContent).toBe('planfdp.exe')
 })
 
 it('names a file to save so that it can’t pass for another kind of file', async () => {
