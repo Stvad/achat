@@ -24,6 +24,8 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
 
+`merge/` is the page on which the owner merges, with its rules. It has an address of its own, so that nothing in achat can ask for its passkeys ([decision 15](decisions/0015-merging-with-a-passkey.md)). `merge/host.ts` is a second Worker, which passes on to achat's what that address is asked.
+
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
 `shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
@@ -53,7 +55,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `actionsFacet` | Something people can do ([below](#actions)) with a message, a conversation or a person: an entry in the menu that opens on a long press or right-click, or in the list of a room's people. With a `swipeIcon`, swiping a message does it too, and with `keys`, pressing those while it has the focus |
+| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
@@ -72,9 +74,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
-| `shortcutsFacet` | Something that keys do in a conversation ([below](#the-keyboard)) |
-| `mainShortcutsFacet` | The same for getting around, and for all conversations. No extension can add, change or outdo one |
-| `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
+| `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
 
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`). Two with the same id are only the same if they're about the same: otherwise both are there, and a change by that id, or other keys for it, are for both, as far as the extension may change them. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
 
@@ -84,13 +84,18 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 What people can do is described once: an id, words, what it's `about`, whether it `applies`, and what it does (`run`). `about` also says what its functions get and who may use it:
 
-| `about` | It gets | Open to extensions |
-|---|---|---|
-| `message` | `message`, `chat`, and in `run` also `compose` | of rooms, and personal ones |
-| `room`, any one in the list | `room`, `chat` | only personal ones |
-| `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones |
+| `about` | It gets | Open to extensions | Keys |
+|---|---|---|---|
+| `message` | `message`, `chat` | of rooms, and personal ones | while the message has the focus |
+| `writing`, what's in the text box | `writing`, `roomId`, `threadId`, `chat` | of rooms, and personal ones | while the text box has the focus |
+| `openRoom`, the conversation on the screen | `roomId`, `threadId`, `chat` | of rooms, and personal ones | if the person is in it |
+| `room`, any one in the list | `room`, `chat` | only personal ones | for the one on the screen |
+| `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
+| `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-Menus, swiping, keys and buttons are ways to reach it. A button elsewhere, such as "Leave this room", finds its action by the id (`useActions`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something, such as `compose`. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone elsewhere since, words wait in the draft there, and `open` and `show` do nothing. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+
+Menus, swiping, keys and buttons are ways to reach it. A button elsewhere, such as "Leave this room", finds its action by the id (`useActions`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it. All of them go through `runAction` (`src/app/actions.ts`), which checks again that it applies. What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. With `before` or `after`, one says next to which other one it stands in a menu, by its id. The others are in the order they were contributed, and `destructive` ones come last. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -108,7 +113,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | | |
 |---|---|
 | The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
-| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same, as in `` `${label}!` ``. It isn't text, so `label.toUpperCase()` and `label === '…'` don't work. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
@@ -148,7 +153,7 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 ## The keyboard
 
-`src/app/shortcuts` has one listener for all keys. It puts achat's shortcuts and those of the room's extensions in order (`bind.ts`), finds the first that has the keys and applies there, and tells it where it is (`ShortcutPlace`): the conversation, the message with the focus, and what's in the text box. If none applies, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
+`src/app/shortcuts` has one listener for all keys. It puts all actions in order (`bind.ts`): first what's `fixed`, then those of the room's extensions, then the rest. It finds the first that has the keys and applies where the person is (`place.ts`). If none does, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
 
 `extensions/shortcuts.js` shows what an extension can do. Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
 

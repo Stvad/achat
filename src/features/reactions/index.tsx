@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState} from 'react'
 import {useChat} from '@/app/context'
-import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
@@ -83,11 +83,11 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
 }
 
 export const reactionsFeature = [
-  shortcutsFacet.of({
-    id: 'react', label: 'React', group: 'On a message', where: 'message', keys: 'r', applies: ({message, chat}) => chat.reactions.canReact(message!),
+  actionsFacet.of({
+    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', applies: ({message, chat}) => chat.reactions.canReact(message),
     run: ({message, chat, show}) => show({
       label: 'React',
-      Component: ({close}) => <AllEmoji byKeyboard message={message!} chat={chat} close={close} />,
+      Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
     }),
   }),
   backgroundFacet.of({id: 'load-emoji', start: loadEarly}),

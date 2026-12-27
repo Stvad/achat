@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import {composersOf} from '@/app/context'
-import {shortcutsFacet, type ShortcutPlace} from '@/app/extensionPoints'
+import {actionsFacet, type OpenRoomAction, type Place} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -43,8 +43,8 @@ const pressAttach = (chat: ChatApi) => {
     this.onchange!(new Event('change'))
   })
   try {
-    const {run} = resolveFacetRuntimeSync(mediaFeature).read(shortcutsFacet).find(({id}) => id === 'attach')!
-    void run({chat, roomId: '!a'} as ShortcutPlace)
+    const {run} = resolveFacetRuntimeSync(mediaFeature).read(actionsFacet).find((action): action is OpenRoomAction => action.id === 'attach')!
+    void run({chat, roomId: '!a'} as Place<'openRoom'>)
   } finally {
     picking.mockRestore()
   }
