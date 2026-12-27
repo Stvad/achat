@@ -2,7 +2,7 @@
 // to a conversation's extension, which counts on both.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {encryption, OLD_EXTENSION, openRoom, PASSWORD, until} from './fixture.mjs'
+import {encryption, OLD_EXTENSION, openRoom, PASSWORD, until, untilHeard} from './fixture.mjs'
 
 const CODE = readFileSync('extensions/github-issues.js', 'utf8')
 const partyCode = link => `/** @name Party */
@@ -73,19 +73,19 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await page.goto(`${app}/#/screen/extensions`)
   await mine(page).getByRole('button', {name: 'Turn off'}).click()
   await mine(page).getByRole('status').getByText('Off.', {exact: true}).waitFor()
-  await until('it to stop on the other device', async () => await linksOn(tablet) === 0)
+  await untilHeard(alice, 'it to stop on the other device', async () => await linksOn(tablet) === 0)
   step('switched off on one, it stops on the other at once')
   await mine(page).getByRole('button', {name: 'Turn on'}).click()
-  await until('it to be back on the other device', async () => await linksOn(tablet) === 1)
+  await untilHeard(alice, 'it to be back on the other device', async () => await linksOn(tablet) === 1)
   const where = page.getByRole('dialog', {name: 'Where should it count?'})
   await mine(page).getByRole('button', {name: 'Change where'}).click()
   await shot('where')
   await where.getByRole('button', {name: /Secret plans/}).click()
   await mine(page).getByText('Only in Secret plans').waitFor()
-  await until('it to leave this conversation on the other device', async () => await linksOn(tablet) === 0)
+  await untilHeard(alice, 'it to leave this conversation on the other device', async () => await linksOn(tablet) === 0)
   await mine(page).getByRole('button', {name: 'Change where'}).click()
   await where.getByRole('button', {name: 'In all of achat'}).click()
-  await until('it to be everywhere again', async () => await linksOn(tablet) === 1)
+  await untilHeard(alice, 'it to be everywhere again', async () => await linksOn(tablet) === 1)
   step('it can be limited to one conversation, which the other device follows')
 
   const {room_id: party} = await alice.createRoom({name: 'Party'})
@@ -101,7 +101,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await panelOn(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
   await tablet.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(tablet, /Party/)
-  await until('the conversation’s extension on the other device', async () => await cakeOn(tablet) === 'https://cake.example/1')
+  await untilHeard(alice, 'the conversation’s extension on the other device', async () => await cakeOn(tablet) === 'https://cake.example/1')
   assert.equal(await tablet.getByText('This conversation has an extension').count(), 0)
   await openPanel(tablet)
   await shot('of-a-conversation', tablet)
@@ -117,7 +117,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await tablet.getByText('An extension of this conversation has changed').waitFor()
   assert.equal(await cakeOn(tablet), '')
   await panelOn(page).getByRole('button', {name: 'Turn on'}).click()
-  await until('the new version on the other device', async () => await cakeOn(tablet) === 'https://cake.example/2')
+  await untilHeard(alice, 'the new version on the other device', async () => await cakeOn(tablet) === 'https://cake.example/2')
   await tablet.goto(`${app}/#/screen/extensions`)
   await mine(tablet).getByRole('link', {name: 'Party'}).waitFor()
   await shot('from-conversations', tablet)
