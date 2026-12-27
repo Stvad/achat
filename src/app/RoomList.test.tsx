@@ -20,7 +20,7 @@ it.each([
   let changed = () => {}
   const chat = {
     subscribe: (listener: () => void) => { changed = listener; return () => {} },
-    version: () => version, ready: () => true, rooms: () => rooms, drafts: createDevice().reopen(),
+    version: () => version, ready: () => true, rooms: () => rooms, outbox: {failed: () => []}, drafts: createDevice().reopen(),
   } as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -38,5 +38,25 @@ it.each([
   await act(async () => void books.dispatchEvent(new Event('pointercancel', {bubbles: true})))
   expect(names()).toEqual(['Cellar', 'Attic', 'Books'])
   await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const rooms = [{...room('Attic', 3), preview: 'You: see you', unsent: true}, {...room('Books', 2), preview: 'Bea: hi', unsent: false}, {...room('Cellar', 1), preview: 'Bea: hi', unsent: false}]
+  const chat = {
+    subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === '!Books:x' ? [{body: 'hike.mp4'}, {body: 'and more'}] : [])},
+    drafts: createDevice().reopen(),
+  } as unknown as ChatApi
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  const previews = () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent)
+  expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+  await act(async () => void vi.advanceTimersByTime(6000))
+  expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+  await act(async () => root.unmount())
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })

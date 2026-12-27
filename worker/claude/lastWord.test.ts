@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {beforeEach, expect, it, vi} from 'vitest'
-import {ADMIN, createWorld, OWNER, type World} from './world.testing'
+import {createWorld, OWNER, type World} from './world.testing'
 
 // The same thing can be true of a pull request a second time on the same day, and people have to hear of it again.
 
@@ -25,18 +25,18 @@ const turn = (state: 'open' | 'closed') => {
   return look(10)
 }
 const expectToMerge = async () => {
-  expect(world.last().body).toMatch(/^The pull request is ready for review[^]*put a ✅ on this message/)
-  await world.react(ADMIN, world.last().id)
+  expect(world.last().body).toMatch(/^The pull request is ready for review[^]*needs the owner’s approval/)
+  await world.sign()
   expect(world.merges).toHaveLength(1)
 }
 
-it('asks for a ✅ again when a pull request was closed by mistake and opened again', async () => {
+it('asks the owner again when a pull request was closed by mistake and opened again', async () => {
   await turn('closed')
   await turn('open')
   await expectToMerge()
 })
 
-it('asks for a ✅ again when the checks failed in between and pass after all', async () => {
+it('asks the owner again when the checks failed in between and pass after all', async () => {
   await world.finishChecks('failure')
   expect(world.last().body).toContain('having this looked into')
   world.checks = 'success'

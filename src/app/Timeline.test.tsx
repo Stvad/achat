@@ -29,7 +29,7 @@ const chat = {
   version: () => version,
   messages: () => messages,
   room: () => null,
-  history: {hasOlder: () => false, isHeldUp: () => false},
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false},
   reading: {firstUnread: async () => '$200', missed: () => missed && missed.promise, markRead: async () => {}},
   threads: {here: null},
   drafts: createDevice().reopen(),

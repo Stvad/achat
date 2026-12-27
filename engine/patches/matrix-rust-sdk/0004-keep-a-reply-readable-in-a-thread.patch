@@ -1,0 +1,145 @@
+A reply whose key arrives while a sync is being stored must stay readable.
+
+A sync's messages are stored for the room first, then for each thread, and all copies of a message share what was
+stored last. When the key arrived in between, the room's copy was decrypted, and then the thread stored the copy
+from the sync, which wasn't. The next try at decrypting saw that the room had it already and left it at that. So the
+reply was unreadable in the store, also after a restart, until somebody opened the room or thread. Meanwhile the room
+list showed an older message, and had the room in the wrong place (https://github.com/Stvad/achat/issues/321).
+Now that try writes the decrypted message for the threads and the store too.
+
+Seen after 8 of 24 starts with 6 to 30 replies waiting in a thread, in Chromium and in WebKit, and never without
+threads. The test in redecryptor.rs fails without this every time.
+
+Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026, and not reported there yet.
+
+diff --git a/crates/matrix-sdk/src/event_cache/redecryptor.rs b/crates/matrix-sdk/src/event_cache/redecryptor.rs
+index 221c3a3..e79410f 100644
+--- a/crates/matrix-sdk/src/event_cache/redecryptor.rs
++++ b/crates/matrix-sdk/src/event_cache/redecryptor.rs
+@@ -500,8 +500,8 @@ impl EventCacheInner {
+             for resolved_utd in resolved_utds {
+                 // Try to locate the event (either in-store or in-memory).
+                 if let Some((location, event)) = state.find_event(&resolved_utd.event_id).await? {
+-                    let maybe_resolved_event =
+-                        MaybeResolvedEvent::NotYet(resolved_utd).try_resolve_event(event);
++                    let mut maybe_resolved_event =
++                        MaybeResolvedEvent::NotYet(resolved_utd).try_resolve_event(event.clone());
+ 
+                     // It is an in-memory event, let's keep it apart to replace
+                     // in-memory UTDs.
+@@ -509,6 +509,14 @@ impl EventCacheInner {
+                         maybe_resolved_in_memory_events.push(maybe_resolved_event.clone());
+                     }
+ 
++                    // The event is resolved here already. But a thread stores
++                    // the copy from the sync after the room did, and that
++                    // replaces the content in the store for all caches. So the
++                    // other caches and the store need the resolved one still.
++                    if maybe_resolved_event.as_resolved().is_none() {
++                        maybe_resolved_event = MaybeResolvedEvent::Resolved(event);
++                    }
++
+                     // Even is known, let's keep it for later, even if
+                     // unresolved.
+                     maybe_resolved_events.push(maybe_resolved_event);
+@@ -1446,14 +1454,18 @@ mod tests {
+     use std::{assert_matches, collections::BTreeSet, time::Duration};
+ 
+     use eyeball_im::VectorDiff;
+-    use futures_util::{FutureExt, StreamExt, future::join_all};
++    use futures_util::{
++        FutureExt, StreamExt,
++        future::{join, join_all},
++    };
+     use matrix_sdk_base::{
+         crypto::{
+             store::{ROOM_KEYS_RECEIVED_CAPACITY, types::RoomKeyInfo},
+             types::{EventEncryptionAlgorithm, events::room::encrypted::EncryptedToDeviceEvent},
+         },
+         deserialized_responses::{TimelineEventKind, UnableToDecryptReason, VerificationState},
+-        event_cache::store::ControlledMemoryStore,
++        event_cache::store::{ControlledMemoryStore, EventCacheStore},
++        linked_chunk::{ChunkContent, LinkedChunkId},
+         locks::Mutex,
+         sleep::sleep,
+         store::StoreConfig,
+@@ -2542,6 +2554,79 @@ mod tests {
+         );
+     }
+ 
++    /// A sync stores a reply for its room, then for its thread. When the key
++    /// arrives in between, the room has the reply decrypted already, and then
++    /// the thread stores the copy of the sync, which is not.
++    #[async_test]
++    async fn test_thread_reply_key_arrives_between_the_room_and_the_thread() {
++        let room_id = room_id!("!test:localhost");
++        let root_id = event_id!("$root");
++        let reply_id = event_id!("$reply");
++
++        let (alice, bob, server, store) = set_up_clients(room_id, true, true).await;
++        let store = store.unwrap();
++
++        let (reply, reply_key) = send_encrypted(
++            &server,
++            &alice,
++            room_id,
++            reply_id,
++            make_thread_reply_event_content(root_id, alice.user_id().unwrap()),
++        )
++        .await;
++
++        // One sync has the reply, and the next one its key.
++        let room = JoinedRoomBuilder::new(room_id).add_timeline_event(reply);
++        let _reply = server
++            .mock_sync()
++            .ok(|builder| {
++                builder.add_joined_room(room);
++            })
++            .mock_once()
++            .mount_as_scoped()
++            .await;
++        let _key = server
++            .mock_sync()
++            .ok(|builder| {
++                builder.add_to_device_event(reply_key.deserialize_as().unwrap());
++            })
++            .mock_once()
++            .mount_as_scoped()
++            .await;
++        join(async { bob.sync_once(Default::default()).await.unwrap() }, async {
++            store.wait_for_write_to_start().await;
++            bob.sync_once(Default::default()).await.unwrap();
++            // The redecryptor waits for the room by then.
++            sleep(Duration::from_millis(100)).await;
++            store.unblock_writes();
++        })
++        .await;
++        sleep(Duration::from_millis(200)).await;
++
++        // Each cache has the decrypted reply, in memory and in the store.
++        let event_cache = bob.event_cache().unwrap();
++        let (room_cache, _) = event_cache.room(room_id).await.unwrap();
++        let (thread_cache, _) = event_cache.thread(room_id, root_id).await.unwrap();
++        let mut events = room_cache.subscribe().await.unwrap().0;
++        events.extend(thread_cache.subscribe().await.unwrap().0);
++
++        for linked_chunk_id in
++            [LinkedChunkId::Room(room_id), LinkedChunkId::Thread(room_id, root_id)]
++        {
++            let (chunk, _) = store.load_last_chunk(linked_chunk_id).await.unwrap();
++            assert_let!(ChunkContent::Items(stored) = chunk.unwrap().content);
++            events.extend(stored);
++        }
++
++        assert_eq!(events.len(), 4);
++        for (event, place) in
++            events.iter().zip(["room", "thread", "stored for the room", "stored for the thread"])
++        {
++            assert_eq!(event.event_id(), Some(reply_id), "{place}");
++            assert_matches!(event.kind, TimelineEventKind::Decrypted { .. }, "{place}");
++        }
++    }
++
+     /// Case 2: The key arrives first, then the root and bundled reply arrive in
+     /// a single sync.
+     #[async_test]

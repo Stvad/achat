@@ -19,7 +19,7 @@ export interface Run {
   created_at: number
   answered_at: number | null
   overdue_at: number | null
-  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". Each such reason
+  /** Why it waits for the owner whatever it changes. Finishes the sentence "because …". Each such reason
    *  spreads to other requests. */
   look_because: string | null
   key_hash: string | null

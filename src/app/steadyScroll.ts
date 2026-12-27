@@ -2,7 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObjec
 
 const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before, below the day that stays at the top. */
-const TOP_GAP_PX = 60
+export const TOP_GAP_PX = 60
 
 /** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
 export const rowsAt = (scroller: Element, y: number) => {
