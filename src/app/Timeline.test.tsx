@@ -158,7 +158,7 @@ it('looks again for where to begin when the mark comes while it’s still lookin
 
 it('goes on reading a thread when its room is marked', async () => {
   firstUnreadId = null
-  vi.spyOn(chat, 'threads', 'get').mockReturnValue({here: '$t'} as ChatApi['threads'])
+  vi.spyOn(chat, 'threads', 'get').mockReturnValue({here: '$t', unread: () => 0} as unknown as ChatApi['threads'])
   await open()
   await mark()
   expect(markRead).toHaveBeenCalled()

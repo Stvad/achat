@@ -1,7 +1,7 @@
 // What an extension can do besides links: add, wrap, change and switch off, and break without harm.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {menuOf, OLD_EXTENSION, openRoom, until} from './fixture.mjs'
+import {menuOf, OLD_EXTENSION, openRoom, until, untilHeard} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
 const EVENING = readFileSync('extensions/evening.js', 'utf8')
@@ -57,7 +57,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.keyboard.press('Escape')
 
   const turnOn = async (name, then) => {
-    await page.getByRole('link', {name: 'This conversation has an extension'}).click()
+    const offer = page.getByRole('link', {name: 'This conversation has an extension'})
+    await untilHeard(alice, 'the extension to be offered', () => offer.isVisible())
+    await offer.click()
     const section = page.locator('.extensions section', {hasText: name})
     await section.getByRole('button', {name: 'Turn on'}).click()
     await section.getByText(then).first().waitFor()
