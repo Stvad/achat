@@ -1,4 +1,5 @@
 import {expect, it, vi} from 'vitest'
+import type {Message} from './api'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
 
@@ -18,7 +19,7 @@ const view = (id: string, {state = 'joined', closed, kind = 'text'}: Fake) => ({
 
 const start = async (first: Record<string, Fake>, more: Record<string, unknown> = {}) => {
   let rooms = first
-  const send = vi.fn(async () => null)
+  const [send, react] = [vi.fn(async () => null), vi.fn(async () => null)]
   const {engine, emit} = fakeEngine({
     account: {data: async () => null, setReadReceipts: async () => null},
     timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null},
@@ -31,7 +32,7 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
     },
     rooms: {upgradeServers: async () => ['x.org', 'x.org', 'elsewhere.org']},
     members: {member: async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'})},
-    messages: {send, react: async () => null}, ...more,
+    messages: {send, react}, ...more,
   } as never)
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   const now = (next: Record<string, Fake>) => {
@@ -39,7 +40,7 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
     emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: Object.entries(rooms).filter(([, {state}]) => state !== 'left').map(([id, room]) => view(id, room))}]})
   }
   await vi.waitFor(() => { now(first); expect(chat.rooms().length).toBeGreaterThan(0) })
-  return {chat, now, send}
+  return {chat, now, send, react}
 }
 const goesOnIn = (id: unknown) => ({body: 'This room has been replaced', replacement_room: id})
 const after = (id: string) => ({room_id: id, event_id: '$last'})
@@ -57,7 +58,7 @@ it('says where a closed room goes on, and who said so', async () => {
 
 it.each([
   ['no room at all', {}], ['nothing', null], ['a number', goesOnIn(5)], ['an address, which could lead elsewhere tomorrow', goesOnIn('#new:x.org')], ['a person', goesOnIn('@bea:x.org')],
-  ['two words', goesOnIn('!new and more')], ['a link', goesOnIn('https://matrix.to/#/!new')], ['itself', goesOnIn(OLD)], ['something endless', goesOnIn(`!${'a'.repeat(300)}`)],
+  ['two words', goesOnIn('!new and more')], ['a link', goesOnIn('https://matrix.to/#/!new')], ['itself', goesOnIn(OLD)], ['one with a character that turns text round', goesOnIn('!abc\u202Etxt')], ['one with a character nobody sees', goesOnIn('!new\u200B')], ['something endless', goesOnIn(`!${'a'.repeat(300)}`)],
 ])('goes nowhere when the closed room names %s', async (_, closed) => {
   const {chat} = await start({[OLD]: {closed}})
   await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({next: null, by: {id: '@bea:away.org'}}))
@@ -126,9 +127,10 @@ it('doesn’t lead to a space, where nobody could write', async () => {
 })
 
 it('sends nothing into a closed room, also as an admin, whom the server would let', async () => {
-  const {chat, send} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
-  await expect(chat.sendText(OLD, {body: 'hi'})).rejects.toThrow('goes on in a new room')
-  expect(send).not.toHaveBeenCalled()
+  const {chat, send, react} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
+  await expect(chat.sendText(OLD, {body: 'hi'})).rejects.toThrow('This chat is closed')
+  await expect(chat.reactions.toggle({roomId: OLD, eventId: '$1'} as Message, '👍')).rejects.toThrow('This chat is closed')
+  expect([send, react].flatMap(({mock}) => mock.calls)).toEqual([])
   await chat.sendText('!other:x.org', {body: 'hi'})
   expect(send).toHaveBeenCalledTimes(1)
   chat.dispose()

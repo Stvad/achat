@@ -82,6 +82,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   let ready = false
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
+  const roomsChanged = (messagesIn?: string) => {
+    shownRooms = null
+    void changed(messagesIn)
+  }
 
   let wasLive = true
   const stopListening = engine.onEvent(event => {
@@ -97,8 +101,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
-    shownRooms = null
-    void changed()
+    roomsChanged()
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
@@ -144,10 +147,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
   }
   const {checkBeforeSending, ...identities} = createIdentities(unguarded)
-  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, () => {
-    shownRooms = null
-    void changed()
-  })
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, roomsChanged)
   const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
     checkIsOpen(roomId)
     await checkBeforeSending(roomId)
@@ -175,10 +175,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
-    shownRooms = null
-    void changed(roomId)
-  }})
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomsChanged})
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)

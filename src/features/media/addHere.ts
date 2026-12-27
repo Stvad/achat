@@ -12,12 +12,13 @@ export const addHere = (chat: ChatApi, roomId: string, files: readonly File[]): 
   if (isDraft) composers.clear(roomId) // only now, or it could be on neither side if achat closes
 }
 
-/** Once no files are left, because they were sent, taken out or given up: what was typed for them goes back to the text box. */
-export const takeBack = (chat: ChatApi, roomId: string): void => {
+/** Once no files are left, because they were sent, taken out or given up: what was typed for them goes back to the text box,
+ *  or to the one in the room where the chat goes on. */
+export const takeBack = (chat: ChatApi, roomId: string, to: TextBox = {chat, roomId}): void => {
   const staging = stagingOf(chat)
   const {items, caption, mentions} = staging.of(roomId)
   if (items.length > 0 || !caption) return
-  composersOf(chat).restore(roomId, {body: caption, mentions}, null)
+  composersOf(to.chat).restore(to.roomId, {body: caption, mentions}, null)
   staging.setCaption(roomId, '')
 }
 
@@ -30,7 +31,7 @@ export const carryFiles = async (from: TextBox, to: TextBox): Promise<void> => {
   await here.loaded
   const {items, caption, mentions, sending} = here.of(from.roomId)
   const files = items.filter(({id}) => !carried.has(id))
-  if (sending || !files.length) return takeBack(from.chat, from.roomId)
+  if (sending || !files.length) return takeBack(from.chat, from.roomId, to)
   files.forEach(({id}) => carried.add(id))
   const kept = stagingOf(to.chat).add(to.roomId, files.map(({file}) => file), {body: caption, mentions})
   here.setCaption(from.roomId, '')

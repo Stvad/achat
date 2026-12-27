@@ -175,10 +175,10 @@ The engine keeps an edit of a message until it's sent, but doesn't say what beca
 
 Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.
 
-- **Nothing is sent into a closed room**, also not by an admin, whom the server would let: nobody reads there any more. `guardSending` refuses it at the root, and the text box makes place for a notice (`src/app/Replaced.tsx`). That's part of the shell, so no extension can take it away.
-- **Whoever may close a room can name any other one.** So before joining, the notice says who closed it, and the new room's name, id, number of people, and whether it's not encrypted. Only an id counts, not an address like `#lake:example.org`, which could lead elsewhere tomorrow.
+- **Nothing is sent into a closed room**, not even a reaction, also not by an admin, whom the server would let: nobody reads there any more. `guardSending` refuses it at the root, and the text box makes place for a notice (`src/app/Replaced.tsx`). That's part of the shell, so no extension can take it away.
+- **Whoever may close a room can name any other one.** So before anyone joins or opens it, the notice says who closed it, and the new room's name, id, and whether it's not encrypted. Only an id counts, not an address like `#lake:example.org`, which could lead elsewhere tomorrow.
 - **The old room leaves the list only if both rooms name each other**, and you're in the new one. Any room can say that it replaces any other. It stays while something is new there, or waits unsent. A search finds it, and so do the start of the new room's messages and its page "About".
-- **What's half written goes along** when someone opens the new room: words, files and a recording. In a thread, only that thread's. Until then all of it stays where it was.
+- **What's half written goes along** when someone opens the new room: words, files and a recording. In a thread, only that thread's. It goes only once the new room is in the list, because a space or a room that let nobody in has no text box, and files and a recording stay in the old one until they're kept in the new one.
 
 ## Reading a conversation
 

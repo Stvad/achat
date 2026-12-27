@@ -35,23 +35,35 @@ const BEA = {id: '@bea:x.org', name: 'Bea', me: false, picture: null}
 const NEXT = {address: '!new', via: ['x.org']}
 const CLOSED: Replacement = {next: NEXT, by: BEA, joined: false, confirmed: false}
 const FOUND: RoomPreview = {id: '!new', name: 'Garden 2', topic: '', picture: null, people: 3, encrypted: true, space: false, access: 'open'}
-const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new'}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>} = {}) => {
+const NEW = {id: '!new', name: 'Garden 2', picture: null, encrypted: true, invited: false}
+/** `arrives` is whether the new room is in the list once it was joined. */
+const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new', arrives = true, room = NEW}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>; arrives?: boolean; room?: typeof NEW} = {}) => {
+  let [version, now] = [0, closed]
+  const listeners = new Set<() => void>()
+  const come = () => act(async () => {
+    now = {...closed!, joined: true}
+    version++
+    listeners.forEach(listener => listener())
+  })
   const joining = {look: vi.fn(look), join: vi.fn(join)}
   const chat = {
-    subscribe: () => () => {}, version: () => 0, room: (id: string) => (id === '!old' ? {id, replaced: closed !== null} : null), rooms: () => [], drafts: createDevice().reopen(), threads: {here: null},
-    identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => closed, before: () => null}, joining,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version,
+    room: (id: string) => (id === '!old' ? {id, replaced: closed !== null} : id === '!new' && now?.joined ? room : null),
+    rooms: () => [], drafts: createDevice().reopen(), threads: {here: null},
+    identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => now, before: () => null}, joining,
   } as unknown as ChatApi
   const carry = vi.fn(async () => {})
   const composers = composersOf(chat)
   composers.setText('!old', 'half a thought')
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(carriersFacet.of({id: 'x', carry}))}><Conversation roomId="!old" covered={false} /></AppProvider>))
-  return {joining, carry, composers}
+  const press = async (name: string) => {
+    await clock.pass(1000)
+    await clock.tap(button(name))
+    if (name === 'Join' && arrives) await come()
+  }
+  return {joining, carry, composers, press, come}
 }
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
-const press = async (name: string) => {
-  await clock.pass(1000)
-  await clock.tap(button(name))
-}
 const isLeft = () => location.hash !== roomHref('!old')
 
 it('leaves the text box where it is while a room is open', async () => {
@@ -60,7 +72,7 @@ it('leaves the text box where it is while a room is open', async () => {
 })
 
 it('says who closed the room and where it leads before anyone joins, then takes the draft along', async () => {
-  const {joining, carry, composers} = await show(CLOSED)
+  const {joining, carry, composers, press} = await show(CLOSED)
   expect(page.querySelector('textarea')).toBeNull()
   for (const words of ['Bea', '@bea:x.org', 'Garden 2', '!new', '3 people', 'half a thought']) expect(page.textContent).toContain(words)
   expect(page.textContent).not.toContain('ncrypted')
@@ -73,7 +85,7 @@ it('says who closed the room and where it leads before anyone joins, then takes 
 })
 
 it('keeps the draft where it was when joining doesn’t work, and says why', async () => {
-  const {carry, composers} = await show(CLOSED, {look: () => Promise.reject(new Error('no')), join: () => Promise.reject(new Error('You are not invited.'))})
+  const {carry, composers, press} = await show(CLOSED, {look: () => Promise.reject(new Error('no')), join: () => Promise.reject(new Error('You are not invited.')), arrives: false})
   expect(page.textContent).toContain('The server says nothing about this room.')
   expect(page.textContent).toContain('You may need an invitation.')
   await press('Join')
@@ -81,13 +93,28 @@ it('keeps the draft where it was when joining doesn’t work, and says why', asy
   expect([isLeft(), composers.read('!old').text, carry.mock.calls.length, button('Join')?.disabled]).toEqual([false, 'half a thought', 0, false])
 })
 
-it('leaves someone alone who has gone elsewhere while it joined', async () => {
-  let joined: (id: string) => void = () => {}
-  const {composers} = await show(CLOSED, {join: () => new Promise(resolve => { joined = resolve })})
+it('takes the draft along only once the new room is there, and leaves someone alone who has gone elsewhere by then', async () => {
+  const {composers, press, come} = await show(CLOSED, {arrives: false})
   await press('Join')
-  location.hash = '#/'
-  await act(async () => joined('!new'))
-  expect([location.hash, composers.read('!old').text]).toEqual(['#/', 'half a thought'])
+  expect([isLeft(), composers.read('!old').text]).toEqual([false, 'half a thought'])
+  await act(async () => root.render(null))
+  await come()
+  expect([isLeft(), composers.read('!old').text]).toEqual([false, 'half a thought'])
+})
+
+it('keeps the draft when the new room turns out to be a space, which only somebody in it is told', async () => {
+  let isIn = false
+  const {composers, press} = await show(CLOSED, {arrives: false, look: async () => { if (!isIn) throw new Error('no'); return {...FOUND, space: true} }, join: async () => { isIn = true; return '!new' }})
+  await press('Join')
+  expect(page.textContent).toContain('That’s a space')
+  expect([isLeft(), composers.read('!old').text, button('Join')]).toEqual([false, 'half a thought', undefined])
+})
+
+it('offers to join also when the server takes long to say anything', async () => {
+  await show(CLOSED, {look: () => new Promise(() => {})})
+  expect([page.textContent.includes('Looking'), button('Join')]).toEqual([true, undefined])
+  await clock.pass(8000)
+  expect([page.textContent.includes('says nothing about this room'), !!button('Join')]).toEqual([true, true])
 })
 
 it('warns when the new room isn’t encrypted, and doesn’t offer to join a space', async () => {
@@ -98,9 +125,9 @@ it('warns when the new room isn’t encrypted, and doesn’t offer to join a spa
   expect(button('Join')).toBeUndefined()
 })
 
-it('opens the new room when you’re in it, and says so if that one doesn’t know of this', async () => {
-  const {joining, composers} = await show({...CLOSED, joined: true})
-  expect(page.textContent).toContain('doesn’t say that it belongs to this one')
+it('says which room it opens when you’re in it already, and if that one doesn’t know of this', async () => {
+  const {joining, composers, press} = await show({...CLOSED, joined: true}, {room: {...NEW, name: 'Work', encrypted: false}})
+  for (const words of ['doesn’t say that it belongs to this one', 'Work', '!new', 'Not encrypted']) expect(page.textContent).toContain(words)
   await press('Open')
   expect([location.hash, composers.read('!new').text]).toEqual([roomHref('!new'), 'half a thought'])
   expect([joining.look.mock.calls.length, joining.join.mock.calls.length]).toEqual([0, 0])

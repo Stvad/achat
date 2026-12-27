@@ -36,6 +36,7 @@ export const createReactions = (core: ChatCore): ChatApi['reactions'] => {
   return {
     canReact: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     toggle: async (message, key) => {
+      if (isClosed(core, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
       await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
     },
     recent: () => recent,

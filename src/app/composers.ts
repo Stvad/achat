@@ -126,8 +126,7 @@ const unpackDraft = (value: unknown): Draft => ({...unpackText(value), mode: unp
 export const createComposers = (drafts?: Drafts): Composers => {
   const entries = new Map<string, Entry>()
   const listeners = new Set<() => void>()
-  /** Also counts what was there from the start. */
-  let changes = 1
+  let changes = 0
   const get = (roomId: string) => entries.get(roomId) ?? EMPTY
   const set = (roomId: string, change: Partial<Entry>) => {
     const entry = {...get(roomId), ...change}
@@ -159,7 +158,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
 
   /** What `inThreads` gave, and after how many changes. Every message in a room asks on each key press. */
   const threads = new Map<string, {at: number; texts: ReadonlyMap<string, string>}>()
-  let rooms: {at: number; ids: ReadonlySet<string>} = {at: 0, ids: new Set()}
+  let rooms: {at: number; ids: ReadonlySet<string>} = {at: -1, ids: new Set()}
   const all: Composers = {
     subscribe: listener => {
       listeners.add(listener)

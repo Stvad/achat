@@ -66,7 +66,7 @@ it('takes no files by keys while a warning stands in place of the text box, wher
 
 it('takes no files by keys in a room that was replaced, where there’s no text box either', () => {
   const {chat, staged} = setUp({replaced: true})
-  expect(() => pressAttach(chat)).toThrow('goes on in a new room')
+  expect(() => pressAttach(chat)).toThrow('This chat is closed')
   expect(staged().items).toEqual([])
 })
 
@@ -81,4 +81,12 @@ it('takes files along to the room where a chat goes on, with what’s written un
   expect([names('!a'), names('!new')]).toEqual([[], ['one', 'two']])
   expect([stagingOf(chat).of('!a').caption, stagingOf(chat).of('!new')]).toMatchObject(['', {caption: '@Bob look', mentions: [bob]}])
   expect([...chat.drafts.files.places()]).toEqual(['!new'])
+})
+
+it('takes along what’s left of files that couldn’t be kept: the words that were typed for them', async () => {
+  const {chat, composers} = setUp()
+  await stagingOf(chat).loaded
+  stagingOf(chat).setCaption('!a', 'about the lake')
+  await carryFiles({chat, roomId: '!a'}, {chat, roomId: '!new'})
+  expect([composers.read('!a').text, composers.read('!new').text, stagingOf(chat).of('!a').caption]).toEqual(['', 'about the lake', ''])
 })

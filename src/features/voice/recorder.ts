@@ -40,8 +40,9 @@ export interface Recorder {
   discard(roomId: string, because?: string): void
   /** Takes what's recorded there to another room, unless that has a recording already. */
   carry(roomId: string, to: Recorder, toRoomId: string): Promise<void>
-  /** The other half of that. False if there is one already. */
-  take(roomId: string, raw: Raw): Promise<boolean>
+  /** The other half of that. False if there is one already. Resolves once nothing would be lost if achat closed: it's on
+   *  the device, sent or thrown away. */
+  take(roomId: string, raw: Raw, error?: string): Promise<boolean>
 }
 
 /** What a microphone gives, cut down to what's needed here. */
@@ -158,6 +159,13 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     states.set(roomId, state)
     listeners.forEach(listener => listener())
   }
+  const nextChange = () => new Promise<void>(resolve => {
+    const once = () => {
+      listeners.delete(once)
+      resolve()
+    }
+    listeners.add(once)
+  })
   /** The recording there that can be sent or thrown away. */
   const keptAt = (roomId: string): number | null => {
     if (active?.roomId === roomId) return active.kept
@@ -172,6 +180,16 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     return taken
   }
 
+  /** The page has the only copy of some of it. */
+  const isOnlyHere = (roomId: string, kept: number, gone = () => {}) => {
+    const letClose = stayOpen({unsent: true})
+    onlyHere.set(kept, () => {
+      letClose()
+      gone()
+    })
+    const state = of(roomId)
+    if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
+  }
   const keepPieces = (roomId: string, kept: number, capture: Capture, levels: readonly number[]) => {
     let [count, measured] = [0, 0]
     wanted.add(kept)
@@ -181,10 +199,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const isKept = await piece.arrayBuffer()
         .then(sound => !wanted.has(kept) || drafts.files.keep(PART, roomId, kept, {sound, levels: since} satisfies Piece, index))
         .catch(() => false)
-      if (isKept || !wanted.has(kept) || onlyHere.has(kept)) return
-      onlyHere.set(kept, stayOpen({unsent: true}))
-      const state = of(roomId)
-      if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
+      if (!isKept && wanted.has(kept) && !onlyHere.has(kept)) isOnlyHere(roomId, kept)
     })
   }
   const letGo = (kept: number) => {
@@ -299,21 +314,20 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     carry: async (roomId, to, toRoomId) => {
       await loaded
       await finish(roomId)
+      while (of(roomId).phase === 'finishing') await nextChange() // it began when the text box went
       const state = of(roomId)
-      if (state.phase !== 'review' || !(await to.take(toRoomId, state.recorded.raw)) || of(roomId) !== state) return
+      if (state.phase !== 'review' || !(await to.take(toRoomId, state.recorded.raw, state.error)) || of(roomId) !== state) return
       forget(roomId, state.recorded.kept)
       set(roomId, NONE)
     },
-    take: async (roomId, {webm, levels}) => {
+    take: async (roomId, {webm, levels}, error) => {
       await loaded
       if (of(roomId).phase !== 'none') return false
       const kept = drafts.files.newId()
       wanted.add(kept)
-      set(roomId, review(webm, levels, kept))
-      if (await drafts.files.keep(PART, roomId, kept, {sound: webm, levels} satisfies Piece) || !wanted.has(kept)) return true
-      onlyHere.set(kept, stayOpen({unsent: true}))
-      const state = of(roomId)
-      if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
+      set(roomId, review(webm, levels, kept, error))
+      const isKept = await drafts.files.keep(PART, roomId, kept, {sound: webm, levels} satisfies Piece)
+      if (!isKept && wanted.has(kept)) await new Promise<void>(resolve => isOnlyHere(roomId, kept, resolve))
       return true
     },
   }

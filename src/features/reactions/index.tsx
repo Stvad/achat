@@ -36,7 +36,7 @@ const Chip = ({message, reaction: {key, count, mine}, onHold}: {message: Message
   const chat = useChat()
   const hold = useHold(onHold)
   return (
-    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}>{key} {count}</button>
   )
 }
 

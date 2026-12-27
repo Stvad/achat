@@ -32,7 +32,7 @@ export const mediaFeature = [
   actionsFacet.of({
     about: 'openRoom', id: 'attach', label: 'Send files', group: 'Writing', keys: 'Mod+O',
     run: ({chat, roomId}) => {
-      if (chat.room(roomId)?.replaced) throw new Error('This chat goes on in a new room, so nothing can be sent here.')
+      if (chat.room(roomId)?.replaced) throw new Error('This chat is closed, so nothing can be sent here.')
       if (!chat.identities.mayWrite(roomId)) throw new Error('Files can’t be sent from here until you answer that warning.')
       const input = document.createElement('input')
       input.type = 'file'

@@ -18,7 +18,7 @@ export const Conversation = ({roomId, covered, textBox = true}: {roomId: string;
       <CoveredProvider value={covered}><Timeline roomId={roomId} covered={covered} /></CoveredProvider>
       {textBox && (
         <Settled>
-          {isClosed ? <Replaced roomId={roomId} /> : <Doubts roomId={roomId} />}
+          {isClosed ? <Replaced key={roomId} roomId={roomId} /> : <Doubts roomId={roomId} />}
           {(isClosed || mayWrite) && <Contributions items={statuses} props={{roomId}} />}
         </Settled>
       )}

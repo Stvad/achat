@@ -1,14 +1,15 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
-import {ROOM_ID} from './address'
+import {PERSON, ROOM_ID} from './address'
 import type {ChatApi, Person, Replacement, RoomSummary} from './api'
 import {isClosed, remembered, type ChatCore} from './core'
-import {toPerson} from './people'
+import {inTime, toPerson} from './people'
 
-const PERSON_ID = /^@[^\s:]+:(\S+)$/
+const LOOK_UP_MS = 4000
 const LONGEST_ID = 255
 
-/** Not an address like `#lake:x.org`: whoever has that could let it lead elsewhere later. */
-const roomIn = (id: unknown): string | null => (typeof id === 'string' && id.length <= LONGEST_ID && ROOM_ID.test(id) ? id : null)
+/** Not an address like `#lake:x.org`: whoever has that could let it lead elsewhere later. And nothing that can't be seen, or
+ *  that turns round what stands beside it. */
+const roomIn = (id: unknown): string | null => (typeof id === 'string' && id.length <= LONGEST_ID && ROOM_ID.test(id) && !/\p{C}/u.test(id) ? id : null)
 const fields = (value: unknown): Record<string, unknown> => Object(value) as Record<string, unknown>
 
 interface Closing {
@@ -17,7 +18,7 @@ interface Closing {
 }
 /** What's in the engine's memory about a room. It's read again once the engine says anything new of the room, and until
  *  that's there the last answer counts. */
-const lookedUp = <Answer extends object>(look: (roomId: string, tell: (answer: Answer) => void) => Promise<void>, changed: () => void) => {
+const lookedUp = <Answer,>(look: (roomId: string) => Promise<Answer | null>, changed: () => void) => {
   const known = new Map<string, {room: RoomListItemView; answer: Answer | null}>()
   return (room: RoomListItemView): Answer | null => {
     const id = room.room_id
@@ -25,8 +26,8 @@ const lookedUp = <Answer extends object>(look: (roomId: string, tell: (answer: A
     if (before?.room === room) return before.answer
     const now = {room, answer: before?.answer ?? null}
     known.set(id, now)
-    look(id, answer => {
-      if (known.get(id) !== now || JSON.stringify(answer) === JSON.stringify(now.answer)) return
+    look(id).then(answer => {
+      if (!answer || known.get(id) !== now || JSON.stringify(answer) === JSON.stringify(now.answer)) return
       now.answer = answer
       changed()
     }).catch(error => console.warn('Where a closed room goes on couldn’t be read', error))
@@ -40,29 +41,27 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, changed
   checkIsOpen(roomId: string): void
   addTo(room: RoomListItemView, summary: RoomSummary): RoomSummary
 } => {
-  const closingOf = lookedUp<Closing>(async (roomId, tell) => {
+  const closingOf = lookedUp<Closing>(async roomId => {
     const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
     const by = typeof closing?.sender === 'string' ? closing.sender : ''
-    const server = PERSON_ID.exec(by)?.[1]
-    if (!server) return
+    const server = PERSON.exec(by)?.[1]
+    if (!server) return null
     const address = roomIn(fields(closing.content).replacement_room)
     const servers = address ? await rpc.rooms.upgradeServers({room_id: roomId}).catch(() => []) : []
     const next = address && address !== roomId ? {address, via: [...new Set([server, ...servers])]} : null
-    tell({next, by: toPerson({user_id: by}, userId)})
-    // This can ask the server, so it doesn't hold up the rest.
-    tell({next, by: toPerson(await rpc.members.member({room_id: roomId, user_id: by}).catch(() => null) ?? {user_id: by}, userId)})
+    const member = await inTime(rpc.members.member({room_id: roomId, user_id: by}), null, LOOK_UP_MS)
+    return {next, by: toPerson(member ?? {user_id: by}, userId)}
   }, changed)
-  /** `room` is null for one that names none. */
-  const beforeOf = lookedUp<{room: string | null}>(async (roomId, tell) => {
+  const beforeOf = lookedUp<string>(async roomId => {
     const created = fields(await rpc.room_state.event({room_id: roomId, event_type: 'm.room.create', state_key: ''}))
-    tell({room: roomIn(fields(created.predecessor).room_id)})
+    return roomIn(fields(created.predecessor).room_id)
   }, changed)
 
   const joined = (roomId: string | undefined) => rooms().find(room => room.room_id === roomId && room.state === 'joined' && room.room_kind !== 'space')
   /** Any room can name any other, as the one it replaces or the one that replaces it. Only if both do, it's true. */
   const confirmedNext = (room: RoomListItemView): RoomListItemView | undefined => {
     const next = room.is_tombstoned ? joined(closingOf(room)?.next?.address) : undefined
-    return next && beforeOf(next)?.room === room.room_id ? next : undefined
+    return next && beforeOf(next) === room.room_id ? next : undefined
   }
   /** Only if it leads to a room that's open, or rooms that name each other in a circle would all be gone. Each names only one
    *  before it, so a circle leads back to where this began. */
@@ -81,7 +80,7 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, changed
     },
     before: roomId => rooms().find(room => room.state === 'joined' && confirmedNext(room)?.room_id === roomId)?.room_id ?? null,
     checkIsOpen: roomId => {
-      if (isClosed({rooms}, roomId)) throw new Error('This chat goes on in a new room, so nothing was sent.')
+      if (isClosed({rooms}, roomId)) throw new Error('This chat is closed, so nothing was sent.')
     },
     addTo: (room, summary) => (isLeftBehind(room) ? leftBehind(summary) : summary),
   }
