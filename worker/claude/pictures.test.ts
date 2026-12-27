@@ -112,7 +112,7 @@ describe('several pictures with one caption', () => {
     show('old')
     show('one', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
     await ask('two')
-    expect(world.briefs[0]).toMatchObject({refers_to: ['These are in the way']})
+    expect(world.briefs[0]).toMatchObject({refers_to: ['(by somebody else) These are in the way']})
     expect(passedOn()).toEqual(['one', 'two'])
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('somebody else’s words')}])
   })

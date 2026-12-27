@@ -130,7 +130,7 @@ const ChangeThis = () => {
 
 const Start = () => (
   <SettingsSection title="Change achat">
-    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner. What’s in a menu can’t be tapped: describe it instead.</p>
+    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner and the people they invited. What’s in a menu can’t be tapped: describe it instead.</p>
     <button className="chip" onClick={() => {
       pointing.set('ready')
       location.hash = roomListHref

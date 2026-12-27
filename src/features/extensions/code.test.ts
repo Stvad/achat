@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
-import {findExtension, countLines, readClaims, seen} from './code'
+import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {countLines, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
@@ -32,6 +33,9 @@ it('keeps claims short and plain', () => {
   expect(readClaims('/** @name \u202e */').name).toBeNull()
 })
 
+/** The only one, if there's just one. */
+const findExtension = (text: string) => { const all = extensionsIn(text); return all.length === 1 ? all[0] : null }
+
 describe('finding an extension in a message', () => {
   const code = '/**\n * @name Big\n */\nexport default ({change}) =>\n  change(1)\n// End'
   const block = (text: string, language = '', fence = '```') => `${fence}${language}\n${text}\n${fence}`
@@ -54,6 +58,24 @@ describe('finding an extension in a message', () => {
     const started = performance.now()
     for (const line of ['```a', '~~~', '│ ```', '@name ```']) findExtension(`@name\n${`${line}\n`.repeat(12_000)}`)
     expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('leaves the code’s own marks alone, quoted or not', () => {
+    const marked = code.replace('change(1)', 'change(`\n> a\n│ b\n> │ c\n`)')
+    expect(findExtension(block(marked))).toBe(`${marked}\n`)
+    expect(findExtension(quote(readable(block(marked))))).toBe(`${marked}\n`)
+    expect(findExtension(block(marked).replace(/^/gm, '> '))).toBe(`${marked}\n`)
+  })
+
+  it('finds each of several, and none that goes on after the quotation it began in', () => {
+    const other = code.replace('Big', 'Small')
+    expect(extensionsIn(`${block(code)}\n${quote(block(other))}\n${block(code)}`)).toEqual([`${code}\n`, `${other}\n`, `${code}\n`])
+    expect(extensionsIn(`${quote(`\`\`\`\n${code.slice(0, -6)}`)}\n// End\n\`\`\``)).toEqual([])
+  })
+
+  it('tells what a message says itself from what it quotes', () => {
+    expect(besidesQuotes(`${quote('Here it is')}\n@ann:x asked for this.`)).toBe('@ann:x asked for this.')
+    expect([besidesQuotes('Just words'), besidesQuotes(quote('Only that'))]).toEqual([null, null])
   })
 
   it('finds none in other code, in words, or where a block doesn’t end', () => {
