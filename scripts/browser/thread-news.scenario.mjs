@@ -116,7 +116,13 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await sendInThread(bob, roomId, rootId, 'said while you were away')
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => sayInPassing(`step ${sent + i}`)))
   const {event_id: lastStepId} = await sayInPassing('the last step')
+  // The request that was open already can bring the reply before the steps. So older messages wait until the last step shows.
+  const older = Promise.withResolvers()
+  gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => older.promise} : undefined)
   await page.context().setOffline(false)
+  await row(/Secret plans/).getByText('the last step').waitFor()
+  gate.meddle = null
+  older.resolve()
   await row(/Secret plans/).getByText('said while you were away').waitFor()
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
