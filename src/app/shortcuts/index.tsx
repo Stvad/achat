@@ -8,6 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
+import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 import {noteInput, noteKey} from './typing'
@@ -58,7 +59,7 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.close(), [sheets, route]) // something in it led there
+  useEffect(() => sheets.movedTo(location.hash), [sheets, route])
 
   const run = useCallback((action: KeyAction, here: Here) => {
     const from = location.hash
@@ -148,6 +149,7 @@ export const Shortcuts = () => {
         close()
         if (shown.by) wakeTextBox() // before whatever comes next
       }} /></ReachedContext>}</Sheet>}
+      <Missed />
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )
