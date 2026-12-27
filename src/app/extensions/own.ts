@@ -193,7 +193,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return null
       }
       // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
-      return told = {id: copy.follows?.id ?? crypto.randomUUID(), revision: Math.max(isOurs && now ? now.revision : 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
+      // Kept before it's sent: if achat is closed before the answer, this device would ask about its own list, and tell nobody
+      // what's decided here.
+      if (!copy.follows) set({follows: {id: crypto.randomUUID(), revision: 0}})
+      const {id, revision} = copy.follows!
+      return told = {id, revision: Math.max(isOurs && now ? now.revision : 0, revision) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
     })
     const now = told as OwnExtensionList | null
     if (!now) return
@@ -264,10 +268,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** What the person decides counts here at once. The other devices hear of it when they can. */
   const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, keepFirst = false) => {
-    const now = copy.extensions.find(each => each.id === id) ?? {id, ...UNKNOWN}
+    const known = copy.extensions.find(each => each.id === id)
+    const now = known ?? {id, ...UNKNOWN}
     waits = 0
     try {
-      set({code: {...copy.code, ...code}, extensions: [...copy.extensions.filter(each => each !== now), {...now, ...change(now)}]}, keepFirst)
+      const after = {...now, ...change(now)}
+      // In its place, because the page shows them in this order, and another would come under the finger.
+      set({code: {...copy.code, ...code}, extensions: known ? copy.extensions.map(each => (each === known ? after : each)) : [...copy.extensions, after]}, keepFirst)
     } finally {
       void sync()
     }
@@ -336,7 +343,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Null when there's nothing to agree to. */
     asking,
     isPutOff: () => copy.notNow === account()?.id,
-    putOff: () => set({notNow: account()?.id ?? null}),
+    putOff: ({id}: OwnExtensionList) => set({notNow: id}),
     /** The code of one that's asked about. */
     codeAsked: async (extension: OwnExtension) => (extension.carried ? loadCarried(chat!, extension) : chat!.ownExtensions.load(extension)),
     /** `shown` is what the person was shown, and `seen` the ids of those whose code was there. */
@@ -355,9 +362,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const at = crypto.randomUUID()
       await withCopy(source, (hash, address) => decide(id, now => ({name, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address}))
     },
-    /** `shown` is the hash of the code that the person was shown, for one that's `new` here. */
-    turnOn: (id: string, shown?: string) => decide(id, now => {
-      if (now.unseen && now.hash !== shown) throw new Error('This has changed meanwhile. Look at it again.')
+    /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
+     *  the person was shown, for one that's `new` here. */
+    turnOn: ({id, hash, rooms}: Pick<OwnExtension, 'id' | 'hash' | 'rooms'>, read?: string) => decide(id, now => {
+      if (now.hash !== hash || JSON.stringify(now.rooms) !== JSON.stringify(rooms) || (now.unseen && hash !== read)) throw new Error('This has changed meanwhile. Look at it again.')
       return {stuck: false, unseen: false, ...on(now)}
     }),
     turnOff: (id: string) => decide(id, off),

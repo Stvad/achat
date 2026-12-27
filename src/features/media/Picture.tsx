@@ -7,6 +7,7 @@ import type {Message} from '@/chat/api'
 import {usePlayer} from '../voice/usePlayer'
 import {formatDuration, formatSize} from '../format'
 import {frameOf} from './frame'
+import {OpenFile} from './OpenFile'
 import {SaveFile} from './SaveFile'
 import {altOf, pictureId} from './Viewer'
 import {useNearView} from '../useNearView'
@@ -93,7 +94,7 @@ export const Video = ({message}: {message: Message}) => {
 
 export const FileMessage = ({message}: {message: Message}) => {
   const size = message.attachment!.size
-  return <><SaveFile message={message} />{size && <small className="quiet"> {formatSize(size)}</small>}</>
+  return <><SaveFile message={message} />{size && <small className="quiet"> {formatSize(size)}</small>}<OpenFile message={message} /></>
 }
 
 /** When the last upload was cancelled. The messages are aligned at the bottom, so the one above comes under the finger. The list
