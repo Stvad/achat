@@ -4,9 +4,10 @@ import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from 
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, closeWhatSaysTooMuch, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
@@ -19,6 +20,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let wasLive = false
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
+  const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
   const follow = () => {
@@ -33,17 +35,20 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     said = JSON.stringify([...looks])
+    const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
+    const isSure = isLive && isLookedAt()
     rememberRooms(opened, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
-      return these.map(room => ({...room, ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
-    }).then(known => {
+      return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
+    }).then(async known => {
+      if (isLive) await countAgain(isSure)
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
     }).catch(e => console.warn('Rooms not saved for notifications', e))
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
-    clearReadNotifications(rooms, isLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    clearReadNotifications(rooms, isSure ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
@@ -96,14 +101,15 @@ const Notice = () => {
   const [here, setHere] = useState(false)
   if (kind === 'on' && here)
     return <aside className="banner"><span role="status">{TEXT.on}</span><button className="chip" onClick={() => setHere(false)}>OK</button></aside>
-  if (kind === 'unsupported' || kind === 'on' || ('asked' in state && state.asked)) return null
+  // Where it needs the home screen, the line about installing says so (install.tsx).
+  if (kind === 'unsupported' || kind === 'needs-home-screen' || kind === 'on' || (kind === 'off' && state.asked)) return null
   return (
     <aside className="banner">
       <span>{kind === 'off' ? 'Get notified about new messages on this device, also while achat is closed?' : TEXT[kind]}</span>
       <span className="choices">
-        {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
+        {kind === 'off' ? <button className="chip" onClick={declineMessagePush}>Not now</button>
           : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>}
+        <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>

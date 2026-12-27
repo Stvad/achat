@@ -172,8 +172,11 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       // The anchor stays the measure for as long as it's on the screen. The others are measured anew, because any of them may have
       // gone, come or moved, and once the anchor is deleted, the next one below it takes over, or else the one above.
       // A line for what happened can outlive a list that starts over, so none is added.
-      const now = here().filter(({element}) => element.matches('.message') || held.current.some(row => row.element === element))
+      let now = here().filter(({element}) => element.matches('.message') || held.current.some(row => row.element === element))
       const at = now.findIndex(({element}) => element === anchor?.element)
+      // Safari only scrolls by whole pixels. What that leaves would add up with each new measure.
+      const rounded = anchor ? topOf(anchor.element) - anchor.top : 0
+      if (Math.abs(rounded) < 1) now = now.map(({element, top}) => ({element, top: top - rounded}))
       if (at >= 0) held.current = [anchor!, ...now.slice(at + 1), ...now.slice(0, at).reverse()]
       else if (now.length) held.current = now
       rest()

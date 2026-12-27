@@ -501,6 +501,22 @@ describe('while somebody was away', () => {
     expect(goTo).toHaveBeenCalledOnce()
     expect(shown.slice(shown.indexOf(true))).not.toContain(false)
   })
+  it('goes on from a line that wasn’t sure yet, also if nothing had arrived when it opened', async () => {
+    ;[isBehind, missed] = [true, Promise.withResolvers()]
+    await draw({isAway: true})
+    await find('$third') // of those that are here
+    expect(goTo).toHaveBeenCalledOnce()
+    ;[atBottom.current, above, search] = [false, -TOP_GAP_PX, Promise.withResolvers()]
+    await draw()
+    isBehind = false
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await find('$first')
+    isOpen(true, '$first')
+    expect(goTo).toHaveBeenCalledTimes(2)
+  })
   it('goes there after a sleep that was too short to be noticed, when it comes a moment later', async () => {
     await open()
     await leave()

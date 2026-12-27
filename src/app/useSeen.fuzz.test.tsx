@@ -44,7 +44,7 @@ const step = fc.oneof(
 )
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
-const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown = true}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]; isKnown?: boolean}) => {
+const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown = true, isLiveAtFirst = true}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]; isKnown?: boolean; isLiveAtFirst?: boolean}) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
@@ -100,8 +100,13 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
     /** Those that came while nobody could look, or while nothing arrived, and that nobody has scrolled past since. */
     let owed: number[] = []
-    let isLive = true
+    let isLive = isLiveAtFirst
+    /** Somebody has only looked on since it opened. */
+    let isUntouched = true
     let link = Promise.withResolvers<boolean>()
+    /** How much there was when the page asked whether something was missed. */
+    let askedAt = 0
+    const hasCome = () => said.slice(askedAt).some(({mine}) => !mine)
     const say = (kinds: Kind[]) => {
       const from = said.length
       said.push(...kinds.slice(0, MOST - from))
@@ -124,7 +129,12 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       version: () => version, live: () => isLive, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: drawnMark}),
       history: {hasOlder: () => false, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return `${anew} ${id.slice(1)}` }, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
       reading: {
-        missed: () => (isBehind ? news.promise : isLive ? null : link.promise),
+        missed: () => {
+          if (isBehind) return news.promise
+          if (isLive) return null
+          askedAt = said.length
+          return link.promise.then(async any => (isBehind && await news.promise) || any) // it waits for that, too
+        },
         position: () => {
           const now = `${read} ${marked}`
           return later(() => now)
@@ -200,6 +210,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     let still: {shown: string; until: number} | null = null
     for (const now of steps) {
       if (visible !== 'visible' && ['scroll', 'touch', 'letGo'].includes(now.act)) continue // nobody can do that then
+      if (['scroll', 'touch', 'letGo', 'mark', 'readElsewhere', 'startOver'].includes(now.act) || (now.act === 'answer' && !now.ok)) isUntouched = false
       if (now.act === 'arrive') {
         say(now.kinds)
         change()
@@ -256,7 +267,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         change()
         if (!now.isLiveFirst) await draw()
         isLive = true
-        await act(async () => link.resolve(said.length > from))
+        await act(async () => link.resolve(hasCome()))
         await draw()
       } else if (now.act === 'readElsewhere') {
         read = Math.max(read, Math.floor(now.upTo * said.length) - 1)
@@ -282,10 +293,11 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       await draw()
       isLive = true
       await draw()
-      await act(async () => link.resolve(false))
+      await act(async () => link.resolve(hasCome()))
     }
     if (isBehind || hidden.size) {
       isBehind = true
+      await draw() // the page always hears of it before it's over
       await fill(true)
       await arrive()
     }
@@ -305,6 +317,8 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     look()
     const above = rows().filter((_, i) => (i + 1) * HEIGHT <= timeline().scrollTop).map(numberOf)
     expect(unseen().filter(n => above.includes(n)), 'the view hasn’t gone past what was missed').toEqual([])
+    const wasUnread = above.filter(n => n < before.length && isNew(n) && !seen.has(n))
+    if (isUntouched) expect(wasUnread, 'nor past what was unread when it opened').toEqual([])
     await scrollTo(timeline().scrollTop) // if it couldn't find out where to open, it waits for somebody to do something
     await calm()
     const mentions = () => Number(/of (\d+) messages/.exec(page.querySelector('.timeline-buttons [aria-label*="mention"]')?.getAttribute('aria-label') ?? '')?.[1] ?? page.querySelectorAll('.timeline-buttons [aria-label*="mention"]').length)
@@ -356,7 +370,15 @@ it.each<[string, Story]>([
     steps: [{act: 'answer', pick: 0, ok: true}, {act: 'answer', pick: 0, ok: true}, {act: 'scroll', to: .5001}, {act: 'scroll', to: 1}, {act: 'mark', answers: 0, from: 0}],
   }],
   ['a finger is down while the chat is marked as unread, and then the connection goes', {before: [mention, both, both, both, both], readAtFirst: 0, steps: [{act: 'mark', answers: 2, from: 0.2}, {act: 'touch'}, {act: 'cutOff', isDrawn: false}, {act: 'missAgain', answers: 1, missing: [both], kinds: [both], finds: 3, isFilled: false}, {act: 'answer', pick: 0, ok: false}, {act: 'arriveBetween', answers: 1, kinds: [mention, both, both, both, both]}], gap: [0, 0], isKnown: false}],
+  ['achat has just started, and more comes before it has found where to open', {
+    before: [mention, both, both, both, both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'reconnect', kinds: [], keeps: null, isLiveFirst: false}, {act: 'arrive', kinds: [mention, both], isDrawn: false}],
+  }],
+  ['the connection goes again before achat has found where to open', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'reconnect', kinds: [both, both, both, mention], keeps: null, isLiveFirst: false}, {act: 'cutOff', isDrawn: false}, {act: 'arriveBetween', answers: 1, kinds: [both, both]}, {act: 'arrive', kinds: [both, mention], isDrawn: false}],
+  }],
 ])('no mention is lost when %s', (_, story) => play(story))
 
 fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
-  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean()}), play))
+  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean(), isLiveAtFirst: fc.boolean()}), play))

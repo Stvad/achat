@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import commentHygiene from './eslint-rules/comment-hygiene.js'
 import noWaiting from './eslint-rules/no-waiting.js'
+import wholeChat from './eslint-rules/whole-chat.js'
 
 const only = (allowed, message) => ({
   'no-restricted-imports': ['error', {patterns: [{regex: allowed, message}]}],
@@ -27,8 +28,8 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
-    plugins: {tests: noWaiting},
-    rules: {'tests/no-waiting': 'error'},
+    plugins: {tests: {rules: {...noWaiting.rules, ...wholeChat.rules}}},
+    rules: {'tests/no-waiting': 'error', 'tests/whole-chat': 'error'},
     linterOptions: {reportUnusedDisableDirectives: 'error'},
   },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},

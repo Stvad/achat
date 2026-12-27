@@ -11,6 +11,7 @@ import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {forgetUploadLimit} from '@/engine/uploadLimit'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
+import {wayToInstall} from '@/features/installOffer'
 import {forgetNotifications} from '@/features/messagePush'
 import {forgetClaudesRoom} from '@/features/changeThis/room'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
@@ -19,6 +20,7 @@ import {forgetSkinTone} from '@/features/reactions/skinTone'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared, hasShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
+import {passOnArrivals} from './arrivals'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
@@ -114,6 +116,11 @@ const useQuestion = () => {
   }
 }
 
+/** There the app on the home screen has storage of its own, so whoever signs in before would have to do it all again. */
+const HomeScreenFirst = () => (
+  <p className="home-screen-first">First add achat to your home screen: tap Share, then Add to Home Screen. Open it from there and sign in. It doesn’t know what you do in this browser.</p>
+)
+
 const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account: SessionInfo; onSignIn: () => void; onErase: () => void}) => {
   const ask = useQuestion()
   const askToErase = () => ask(async () =>
@@ -138,7 +145,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat)]
+    const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat), passOnArrivals(extensions.contributed, chat)]
     return () => {
       endings.forEach(end => end())
       chat.dispose()
@@ -214,7 +221,8 @@ const mayLoadAgain = () => {
 
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
-  | {kind: 'signed-out'; engine: Engine; error?: string}
+  /** `hasKeys`: an account that the server signed out still has its messages and keys here. */
+  | {kind: 'signed-out'; engine: Engine; error?: string; hasKeys?: boolean}
   | {kind: 'running'; engine: Engine; session: SessionInfo}
   | {kind: 'rejected'; engine: Engine; account: SessionInfo}
   | {kind: 'failed'; message: string}
@@ -242,7 +250,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
-  if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
+  if (!ended || error || signIn) return {kind: 'signed-out', engine, error, hasKeys: !!ended}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes(() => true).catch(e => console.warn('Reminders may still arrive', e))
   return {kind: 'rejected', engine, account: ended}
@@ -391,11 +399,11 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         const found = await findSession(engine)
         setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
-      return <SignIn initialError={phase.error} onPassword={signIn}><UnsentHere /></SignIn>
+      return <SignIn initialError={phase.error} onPassword={signIn}>{!phase.hasKeys && wayToInstall() === 'by-hand' && <HomeScreenFirst />}<UnsentHere /></SignIn>
     }
     case 'rejected':
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
-        onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))} />
+        onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine, hasKeys: true}))} />
     case 'running':
       return <AskAfterBadEnding><Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} /></AskAfterBadEnding>
   }

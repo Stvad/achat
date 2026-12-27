@@ -16,7 +16,7 @@ vi.mock('@/chat/engineChat', () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
-    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null},
+    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}},
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
@@ -25,7 +25,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
+const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
 /** Another tab wants its place. */
 const takeOver = vi.hoisted(() => ({now: () => {}}))
@@ -41,7 +41,7 @@ vi.mock('@/engine/engine', () => ({
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
         own.crash!(broken.reason) // as the real one: it says so, and the call fails too
         throw new Error(broken.reason)
-      }, listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      }, listAccounts: async () => [...(account.wasSignedOut ? [{user_id: '@me:x', needs_reauth: true}] : []), ...account.others]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
@@ -126,7 +126,7 @@ beforeEach(() => {
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
-  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
+  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission, prototype: {renotify: false}})
   vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
@@ -332,15 +332,16 @@ describe('without Settings open', () => {
 
   it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
+    const kept = () => JSON.parse(names ?? 'null', (key, value: unknown) => (key === 'counts' ? undefined : value)) as unknown
     chat.threads = {$new: 1, $quiet: 0}
     shown = ['!a:x', '!a:x $new', '!a:x $quiet', '!a:x $read', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work","person":"@w:x"}}'))
+    await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Dinner'}, '!b:x': {name: 'Work', person: '@w:x'}}))
     expect(closed).toEqual(['!a:x $quiet', '!a:x $read', '!b:x'])
     chat.threads = {}
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
+    await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Supper'}}))
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
@@ -360,6 +361,37 @@ describe('without Settings open', () => {
     await changeRooms(chat.rooms)
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
     expect(counts).toEqual([0])
+  })
+
+  it('leaves for the service worker how many are unread, once it has heard from the server, and when all of that is sure', async () => {
+    const told: unknown[] = []
+    const {serviceWorker} = navigator
+    const registration = {...await serviceWorker.getRegistration(), active: {postMessage: ({countAgain}: {countAgain?: unknown}) => { if (countAgain) told.push(countAgain) }}}
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...serviceWorker, getRegistration: async () => registration}})
+    const look = (state: string) => act(async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const now = (unread: number) => changeRooms([{id: '!a:x', name: 'Dinner', unread}])
+    const counts = () => (JSON.parse(names ?? '{}') as Record<string, {counts?: object}>)['!a:x']?.counts
+    chat.live = false
+    chat.threads = {$t: 2}
+    wantNotifications()
+    await look('hidden')
+    await open()
+    await vi.waitFor(() => expect(names).not.toBeNull())
+    expect([counts(), told]).toEqual([undefined, []])
+    chat.live = true
+    await now(5)
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false}]))
+    expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
+    await look('visible')
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false}, {isSure: true}]))
+    // Elsewhere that would show each of them on the screen again.
+    vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
+    await now(1)
+    await vi.waitFor(() => expect(counts()).toMatchObject({all: {left: 1}}))
+    expect(told).toHaveLength(2)
   })
 
   it('has the number of unread messages again after notifications were off', async () => {
@@ -439,10 +471,10 @@ describe('without Settings open', () => {
     await vi.waitFor(() => expect(names).toContain('Dinner'))
   })
 
-  it('tells an iPhone once that it needs the home screen', async () => {
+  it('tells an iPhone once, in one line, that it needs the home screen', async () => {
     useBrowser({userAgent: 'iPhone'})
     await open()
-    expect(banners()).toEqual([expect.stringContaining('home screen')])
+    expect(banners()).toEqual([expect.stringContaining('Add to Home Screen')])
     await press('OK')
     expect(banners()).toEqual([])
     await open()
@@ -565,6 +597,46 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('before signing in', () => {
+  beforeEach(() => { [account.signedIn, account.wasSignedOut] = [false, false] })
+  afterEach(() => { [account.signedIn, account.wasSignedOut] = [true, true] })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App callback={null} />))
+    await settle()
+  }
+  const homeScreenFirst = () => page.querySelector('.gate')!.textContent.includes('Add to Home Screen')
+
+  it('says on an iPhone that the home screen comes first', async () => {
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([true, expect.anything()])
+  })
+
+  it.each([['on Android', {}], ['in the app on the home screen', {userAgent: 'iPhone', standalone: true}]])('says nothing of it %s', async (_, browser) => {
+    useBrowser(browser)
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+  })
+
+  it('says nothing of it to somebody whose keys are in this browser', async () => {
+    account.wasSignedOut = true
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    await press('Sign in again')
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+  })
+
+  it('nor when the page was loaded again for that', async () => {
+    account.wasSignedOut = true
+    sessionStorage.setItem('achat.sign-in-again', 'yes')
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
   })
 })
 

@@ -13,9 +13,9 @@ export interface Registrar {
 }
 
 export type MessagePushState =
-  | {kind: 'unsupported' | 'on' | 'blocked'}
-  /** `asked` once someone has answered, or been told what it needs. */
-  | {kind: 'off' | 'needs-home-screen'; asked: boolean}
+  | {kind: 'unsupported' | 'needs-home-screen' | 'on' | 'blocked'}
+  /** `asked` once someone has answered. */
+  | {kind: 'off'; asked: boolean}
   /** Wanted, but it couldn't be set up again without the person's help. */
   | {kind: 'broken'}
 
@@ -41,7 +41,6 @@ const load = (): Saved | null => {
 const readState = (): MessagePushState => {
   const support = pushSupport()
   const saved = load()
-  if (support === 'needs-home-screen') return {kind: support, asked: !!saved}
   if (support !== 'ok') return {kind: support}
   if (!saved?.wanted) return {kind: 'off', asked: !!saved}
   return {kind: Notification.permission === 'granted' ? 'on' : 'blocked'}
@@ -165,6 +164,19 @@ export interface KnownLook {
 }
 /** From the least on, as in public/sw.js. */
 const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
+/** How much of a room somebody still wants to be told about, for the number in a notification's title. */
+export interface KnownCounts {
+  /** With its threads. */
+  all: KnownCount
+  room: KnownCount
+  /** By thread. One that's missing has nothing. */
+  threads: Record<string, KnownCount>
+}
+export interface KnownCount {
+  left: number
+  /** Messages that this number includes, the newest last. A push can come sooner than achat hears of its message, or later. */
+  heard: readonly string[]
+}
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
   id: string
@@ -176,6 +188,8 @@ export interface KnownRoom {
   look: KnownLook | null
   /** The same by extension, for the next time. */
   looks: object
+  /** Missing while achat hasn't heard from the server. */
+  counts?: KnownCounts
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
@@ -192,8 +206,8 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, ma
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
     })
-    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks}) =>
-      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks})}]))))
+    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks, counts}) =>
+      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks}), counts}]))))
     return rooms
   })
   opened.catch(() => {})
@@ -229,6 +243,11 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
   await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
+}
+/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
+ *  achat, for all that's on the screen. Only where a browser can change a notification without showing it to everyone again. */
+export const countAgain = async (isSure: boolean): Promise<void> => {
+  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure}})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {

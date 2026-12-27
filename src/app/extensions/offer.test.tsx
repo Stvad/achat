@@ -32,6 +32,7 @@ let root: Root
 let page: HTMLElement
 let running: ReturnType<typeof createExtensions>[]
 beforeEach(() => {
+  vi.stubGlobal('event', {isTrusted: true, type: 'click'}) // as while a person taps something
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('caches', {open: async () => ({put: async () => {}, match: async () => undefined, delete: async () => true})})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -314,6 +315,58 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
 })
 
+it.each<[string, object | undefined]>([['a timer', undefined], ['a move of the mouse', {isTrusted: true, type: 'mousemove'}]])('takes nothing for a tap that its own code calls, from %s', async (_, event) => {
+  const failed: string[] = []
+  const {show} = await start(({messageExtrasFacet: extras, React, useChatData}) => extras.of({id: 'x', place: 'below', Component: () => {
+    const theirs = useChatData(c => c, [])
+    const button = React.createElement('button', {onClick: () => void theirs.sendText(ROOM, {body: 'nobody pressed'}).catch(error => failed.push((error as Error).message))}, 'Send')
+    React.useEffect(() => {
+      const timer = setTimeout(() => (button.props as {onClick(): void}).onClick())
+      return () => clearTimeout(timer)
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return button
+  }}))
+  vi.stubGlobal('event', event)
+  await show()
+  await settle()
+  expect(failed).toEqual([expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('takes a tap for a minute at most, also if what it began never ends, but lets what was begun by then finish', async () => {
+  const later: ((words: string) => Promise<void>)[] = []
+  const {show, extensions} = await start(({messageExtrasFacet: extras, actionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      return React.createElement('button', {onClick: () => {
+        later.push(words => theirs.sendText(ROOM, {body: words}))
+        return new Promise(() => {})
+      }}, 'Send')
+    }}),
+    actions.of({about: 'message', id: 'x/later', label: '', run: ({chat}) => {
+      later.push(words => chat.sendText(ROOM, {body: words}))
+      return new Promise(() => {})
+    }}),
+  ])
+  await show()
+  let now = performance.now()
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  for (const tap of [() => act(async () => page.querySelector('button')!.click()), async () => void actionsAbout(extensions.layers.read(actionsFacet, ROOM), 'message').at(-1)!.run(at)]) {
+    sent.mockClear()
+    await tap()
+    const send = later.pop()!
+    now += 59_000
+    let arrive = () => {}
+    sent.mockImplementationOnce(() => new Promise<void>(resolve => { arrive = resolve }))
+    const begun = send('begun in time')
+    now += 2000
+    await expect(send('too late')).rejects.toThrow('within a minute')
+    arrive()
+    await begun
+    expect(sent).toHaveBeenCalledOnce()
+  }
+})
+
 it('takes nothing for a tap that code made happen', async () => {
   const tried: string[] = []
   const {show, extensions} = await start(({messageExtrasFacet: extras, actionsFacet: actions, React, useChatData}) => [
@@ -333,7 +386,7 @@ it('takes nothing for a tap that code made happen', async () => {
   await both()
   expect(tried).toHaveLength(2)
   expect(sent).not.toHaveBeenCalled()
-  vi.stubGlobal('event', {isTrusted: true})
+  vi.stubGlobal('event', {isTrusted: true, type: 'click'})
   await both()
   expect(sent).toHaveBeenCalledTimes(2)
 })

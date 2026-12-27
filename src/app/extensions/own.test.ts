@@ -454,6 +454,23 @@ it('runs what was turned on in a conversation on every device, once the conversa
   expect([...phone.kept.values(), ...tablet.kept.values()], 'its code is gone').toEqual(['code', 'code'])
 })
 
+it('ends what a conversation no longer has, or has another version of, also while another one is open', async () => {
+  const {page} = await turnedOn()
+  await enter(page)
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  const {carried} = account.server
+  carried.set(ROOM, [one('$2')])
+  await account.tell()
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'changed'])
+  carried.set(ROOM, [one()])
+  await account.tell()
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  carried.set(ROOM, [])
+  await account.tell()
+  expect(page.runs(ROOM)).toEqual(['code'])
+  carried.clear()
+})
+
 it('asks on every device about a new version, until one of them has the answer', async () => {
   const {phone, page} = await turnedOn()
   await enter(page, '$2')

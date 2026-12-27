@@ -2,6 +2,7 @@ import type {Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
 import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeAround, readingAround, summaryAround, type AroundIn} from './around'
+import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createCalls} from './calls'
@@ -199,7 +200,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return null
     },
   }
-  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
+  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded)
   const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
     ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
       // With a `send_state`, it hasn't come back from the server, and its time is this device's.
@@ -364,6 +365,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),
+    arrivals: createArrivals(core),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),

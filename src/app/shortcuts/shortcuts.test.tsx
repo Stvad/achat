@@ -8,7 +8,8 @@ import type {Composers} from '../composers'
 import {AppProvider, useSheets, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {leaveOlderPlace} from '../leave'
-import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
+import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref, useRoute} from '../route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '../settled.testing'
 import {Sheet} from '../Sheet'
 import {createSheets, type Sheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
@@ -79,14 +80,17 @@ let sheets: Sheets
 const Page = ({sheet}: {sheet: boolean}) => {
   sheets = useSheets()
   useShownRooms().current = [ROOM, NEXT]
+  const {roomId, threadId} = useRoute()
   return (
     <>
       <nav><ul className="rooms"><li><a href={roomHref(ROOM)}>A</a></li><li><a href={roomHref(NEXT)}>B</a></li></ul></nav>
-      <section className="conversation">
-        <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
-        <footer className="composer"><textarea /></footer>
-      </section>
-      <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
+      <div className="room" data-room={roomId ?? undefined} data-thread={threadId ?? undefined}>
+        <section className="conversation">
+          <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
+          <footer className="composer"><textarea /></footer>
+        </section>
+        <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
+      </div>
       {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
       <Shortcuts />
     </>
@@ -117,6 +121,7 @@ const write = (isReal = true) => act(async () => {
 })
 
 beforeEach(async () => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -182,6 +187,7 @@ it('Escape leaves older messages, and marks nothing as read there', async () => 
   await press('Escape')
   expect(done.mock.calls).toEqual([['newest']])
   leaveOlderPlace()
+  passTime(HALF_TO_HALF_MS)
   await press('Escape')
   expect(done.mock.calls, 'the second half of a double press').toEqual([['newest']])
 })
@@ -557,8 +563,7 @@ it('doesn’t stay longer for an action that goes on and on, and a second tap do
   const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
   await offer('First')
   await later(8000)
-  const now = performance.now()
-  vi.spyOn(performance, 'now').mockImplementation(() => now + 8000)
+  passTime(8000)
   await offer('Second')
   expect(line()!.textContent).toContain('Second')
   await pressLine(0)

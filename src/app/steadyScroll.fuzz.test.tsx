@@ -22,7 +22,7 @@ let edge = 0
 let places: {id?: string; top: number; bottom: number}[] = []
 
 /** jsdom has no layout, so this is one: rows below each other. */
-const layOut = (scroller: HTMLElement) => {
+const layOut = (scroller: HTMLElement, rounds: boolean) => {
   let top = 0
   const rows = () => [...scroller.querySelectorAll<HTMLElement>('li')]
   const heightOf = (some: HTMLElement[]) => some.reduce((sum, row) => sum + Number(row.dataset.height), 0)
@@ -30,7 +30,7 @@ const layOut = (scroller: HTMLElement) => {
   Object.defineProperties(scroller, {
     clientHeight: {get: () => view},
     scrollHeight: {get: () => heightOf(rows())},
-    scrollTop: {get: () => (top = inside(top)), set: (to: number) => { top = inside(to) }},
+    scrollTop: {get: () => (top = inside(top)), set: (to: number) => { top = rounds ? Math.trunc(inside(to)) : inside(to) }},
   })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this === scroller) return new DOMRect(0, edge, 300, view)
@@ -40,7 +40,7 @@ const layOut = (scroller: HTMLElement) => {
 }
 
 /** Where the view is after these steps, and whether it offers to go to the newest message. */
-const after = async (steps: readonly Step[], {atOnce, follows, lines = false, endsWithLine = false}: {atOnce: boolean; follows?: boolean; lines?: boolean; endsWithLine?: boolean}) => {
+const after = async (steps: readonly Step[], {atOnce, follows, lines = false, endsWithLine = false, rounds = false}: {atOnce: boolean; follows?: boolean; lines?: boolean; endsWithLine?: boolean; rounds?: boolean}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class {
     constructor(told: () => void) { settle = told }
@@ -59,7 +59,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
     steady = useSteadyScroll(scroller, rows, follows, isAway)
     const place = (found: HTMLDivElement | null) => {
       scroller.current = found
-      if (found && !element) layOut(element = found)
+      if (found && !element) layOut(element = found, rounds)
     }
     return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
   }
@@ -197,6 +197,16 @@ it('notices that the list started over also when a line that came into sight out
   // 34 to 38 are on the screen, and the line only once two of them are gone.
   const steps: Step[] = [{act: 'scroll', by: -250}, {act: 'tell'}, {act: 'remove', ids: [35, 36]}]
   expect((await after([...steps, {act: 'startOver'}], {atOnce: true, endsWithLine: true})).lost).not.toBeNull()
+})
+it('doesn’t add up what the browser rounds, as Safari does, when notices above come and go', async () => {
+  const start: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: 10}, {act: 'tell'}]
+  // Each time another message is the first one in sight, and so the measure.
+  const comeAndGo: Step[] = Array.from({length: 24}, (_, i) => ({act: 'barGoes', by: i % 2 ? 86.4 : -86.7}))
+  const topOf24 = async (steps: Step[]) => {
+    await after(steps, {atOnce: true, rounds: true})
+    return places.find(({id}) => id === '$24')!.top
+  }
+  expect(Math.abs(await topOf24([...start, ...comeAndGo]) - await topOf24(start))).toBeLessThan(1)
 })
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
