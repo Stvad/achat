@@ -600,6 +600,18 @@ describe('starting in a browser whose process for the storage ends meanwhile, so
     }
   })
 
+  it('stays on the same page when the browser was only too busy to say in time that it can draw', async () => {
+    window.name = 'achat.could-not-draw'
+    vi.stubGlobal('MessageChannel', class {
+      port1 = {onmessage: () => {}}
+      asked = 0
+      port2 = {postMessage: () => { if (++this.asked > 1) this.port1.onmessage() }}
+    })
+    await start()
+    await until(() => expect(window.name).toBe(''))
+    expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([0, 0])
+  })
+
   it.each([null, 'The engine didn’t start'])('stays on the same page in any other browser, and may do it by itself again later: %s', async reason => {
     broken.reason = reason
     window.name = 'achat.could-not-draw'

@@ -280,8 +280,10 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const arrive = async (next: Phase) => {
       const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
       show(next)
-      if (await draws) window.name = ''
+      // A busy page can answer late, so it's asked twice.
+      if (await draws || await canStillDraw()) window.name = ''
       else if (!stopped && !erasing.current && mayLoadAgain()) {
+        console.warn('React can’t draw any more, so the page is loaded again')
         leaving.current = true
         await stop() // the login may be being saved
         location.reload()
