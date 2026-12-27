@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {doesApply, runAction} from '../actions'
-import {actionsFacet, mainShortcutsFacet, shortcutKeysFacet, shortcutsFacet, type Action, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {actionsAbout, doesApply, runAction} from '../actions'
+import {actionsFacet, mainShortcutsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -15,7 +15,7 @@ export type {Bound} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
 
-const ofAction = (action: Action): Shortcut => {
+const ofAction = (action: MessageAction): Shortcut => {
   const at = ({message, chat, compose}: ShortcutPlace) => ({message: message!, chat, compose})
   return {
     id: action.id, label: action.label, keys: action.keys ?? [], group: 'On a message', where: 'message',
@@ -37,8 +37,8 @@ export const useShortcuts = (): readonly Bound[] => {
   const [actions, shortcuts, keys] = [useApart(actionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
   return useMemo(() => bind(
     main,
-    {shortcuts: [...actions.own.map(ofAction), ...shortcuts.own], keys: keys.usual},
-    {shortcuts: [...actions.ofRoom.map(ofAction), ...shortcuts.ofRoom], keys: keys.ofRoom},
+    {shortcuts: [...actionsAbout(actions.own, 'message').map(ofAction), ...shortcuts.own], keys: keys.usual},
+    {shortcuts: [...actionsAbout(actions.ofRoom, 'message').map(ofAction), ...shortcuts.ofRoom], keys: keys.ofRoom},
   ), [main, actions, shortcuts, keys])
 }
 
