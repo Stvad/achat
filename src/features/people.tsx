@@ -1,5 +1,5 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
-import {menuOf, runAction, useActions} from '@/app/actions'
+import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, panelsFacet, shortcutsFacet, type Subjects} from '@/app/extensionPoints'
@@ -194,7 +194,7 @@ const About = ({roomId}: {roomId: string}) => {
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
       {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
-      {leaving && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>}
+      {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>}
     </div>
   )
 }

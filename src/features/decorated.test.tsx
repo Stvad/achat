@@ -1,8 +1,11 @@
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {AppProvider, RoomProvider} from '@/app/context'
 import {actionsFacet, change, panelsFacet, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {createGuard} from '@/app/extensions/guard'
+import {createLayers} from '@/app/extensions/layers'
+import type {Extensions} from '@/app/extensions/running'
 import {MessageList} from '@/app/MessageList'
 import {RoomList} from '@/app/RoomList'
 import {roomHref} from '@/app/route'
@@ -44,9 +47,13 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   document.body.replaceChildren()
+  extensions = null
   vi.unstubAllGlobals()
 })
-const show = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}>{what}</AppProvider>))
+let extensions: Extensions | null = null
+const show = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomProvider value={ROOM}>{what}</RoomProvider></AppProvider>))
+/** In the list, which isn't in any conversation. */
+const showList = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={null} /></AppProvider>))
 const press = (name: string) => act(async () => [...document.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent).startsWith(name))!.click())
 const showMessages = () => show(<><section className="conversation"><div className="timeline"><ol><MessageList roomId={ROOM} messages={[message]} /></ol></div></section><Shortcuts /></>)
 const row = () => document.querySelector<HTMLElement>('.message')!
@@ -78,7 +85,7 @@ it('with keys', async () => {
 })
 
 it('from the menu of a conversation', async () => {
-  await show(<RoomList selected={null} />)
+  await showList()
   await press('Options for Lake')
   await press('Go')
   expect(done.mock.calls.flat()).toEqual(['before', 'left'])
@@ -88,4 +95,25 @@ it('with a button of its own', async () => {
   await show(<About roomId={ROOM} argument={null} onClose={() => {}} />)
   await press('Leave this room')
   expect(done.mock.calls.flat()).toEqual(['before', 'left'])
+})
+
+const leaves = () => [...document.querySelectorAll('button')].filter(({textContent}) => ['Go', 'Leave this room'].includes(textContent)).length
+it('also if an extension changes it only in that conversation, in the list as well as inside', async () => {
+  const layers = createLayers(runtime)
+  extensions = {layers, subscribe: () => () => {}, version: () => 0} as unknown as Extensions
+  const inBoth = async () => {
+    await show(<About roomId={ROOM} argument={null} onClose={() => {}} />)
+    const inside = leaves()
+    await showList()
+    const menu = document.querySelector<HTMLElement>('[aria-label="Options for Lake"]')
+    if (menu) await act(async () => menu.click())
+    return [inside, leaves()]
+  }
+  expect(await inBoth()).toEqual([1, 1])
+  const doesNotApply = (original: object) => ({...original, applies: () => false})
+  for (const [i, how] of [() => null, doesNotApply].entries()) {
+    layers.set(`${i}`, {kind: 'person', rooms: [ROOM]}, {contributions: [], changes: [{point: actionsFacet, which: 'leave', how, guard: createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), tell: () => {}}]})
+    expect(await inBoth()).toEqual([0, 0])
+    layers.drop(`${i}`)
+  }
 })

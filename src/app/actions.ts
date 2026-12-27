@@ -1,5 +1,5 @@
 import type {SheetAction} from './ActionSheet'
-import {useFacet} from './context'
+import {useFacet, useRoomFacet} from './context'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
 
@@ -9,6 +9,8 @@ export const actionsAbout = <Of extends About>(actions: readonly Action[], about
   actions.filter((action): action is ActionAbout<Of> => action.about === about)
 /** Those there are where it's drawn, with everything that others made of them. Not kept anywhere, or it would miss a change. */
 export const useActions = <Of extends About>(about: Of): readonly ActionAbout<Of>[] => actionsAbout(useFacet(actionsFacet), about)
+/** For something about a room that isn't drawn inside it. An extension can be for that one only. */
+export const useActionsIn = <Of extends About>(roomId: string, about: Of): readonly ActionAbout<Of>[] => actionsAbout(useRoomFacet(actionsFacet, roomId), about)
 
 export const doesApply = <Of extends About>(action: ActionOn<Of>, at: Subjects[Of]): boolean => judge(() => action.applies?.(at) ?? true)
 export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of]): string => (typeof label === 'function' ? label(at) : label)
