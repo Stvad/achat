@@ -19,7 +19,7 @@ interface Levels extends Record<string, unknown> {
   users_default?: unknown
 }
 
-export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSettings'] => {
+export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
   /** The last change of a role in each room. */
   const lastRole = new Map<string, Promise<void>>()
@@ -74,6 +74,7 @@ export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSet
       const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
       return (member?.power_level ?? usual) >= needed
     },
+    isOpenToAll: roomId => !['invite', 'private', 'knock'].includes(rooms().find(({room_id}) => room_id === roomId)?.join_rule ?? ''),
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {
       await rpc.room_state.setName({room_id: roomId, name: name || null})

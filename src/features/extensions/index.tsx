@@ -7,7 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {Answering, SentBy} from './Answering'
 import {readClaims} from './code'
 import {OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -70,7 +70,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
-      {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} />}
+      {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : <Code source={source} />}
       {hasNewer ? (
@@ -79,7 +79,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           <button className="secondary" onClick={() => { setShown(null); void load() }}>Show the new version</button>
         </div>
       ) : <>
-        {source !== null && !isOn && <p>If you turn it on, this code runs inside achat, on all of your devices. {DANGER} It runs only as you see it here. A new version asks again.</p>}
+        {source !== null && !isOn && <><Danger /><p>It runs only as you see it here. A new version asks again.</p></>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
           {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off on all devices' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}

@@ -20,6 +20,13 @@ export interface ChatCore {
   onDispose(act: () => void): void
 }
 
+export const fields = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
+/** What the sender put into an event, decrypted, also one that isn't loaded. */
+export const contentOf = async (engine: Engine, roomId: string, eventId: string): Promise<Record<string, unknown>> => {
+  const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+  return fields(fields(JSON.parse(source)).content)
+}
+
 /** When an event was sent, also one that isn't loaded. 0 if it doesn't say. */
 export const sentAt = async (engine: Engine, roomId: string, eventId: string): Promise<number> => {
   const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})

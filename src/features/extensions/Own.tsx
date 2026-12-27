@@ -8,7 +8,8 @@ import type {OwnExtension, OwnExtensionList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
 import {readClaims} from './code'
-import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {useRoomNames} from './roomNames'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
 /** Of a room, for those that it carries. */
@@ -27,19 +28,6 @@ export const Untold = () => {
 }
 
 const EVERYWHERE = 'In all of achat'
-const useRoomNames = () => {
-  const rooms = useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), [])
-  const isAmbiguous = (name: string) => rooms.filter(room => room.name === name).length > 1
-  return {
-    rooms,
-    /** With the id, where the name could be another room's. */
-    nameOf: (id: string) => {
-      const room = rooms.find(each => each.id === id)
-      return room ? isAmbiguous(room.name) ? `${room.name} (${id})` : room.name : 'a conversation you’re not in any more'
-    },
-  }
-}
-
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   const {nameOf} = useRoomNames()
   return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} /></> : EVERYWHERE}</p>
@@ -73,8 +61,6 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const REACH = `This code runs inside achat on all of your devices. ${DANGER}`
-
 const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
   const {busy, error, attempt} = useAttempt()
@@ -98,7 +84,7 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
       <Notes state={state} />
       {!isOn && own.hasRun(id) && <StillRuns />}
       <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
-      <Answering key={hash} id={id} name={name} />
+      <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
@@ -135,7 +121,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
-      <p>{REACH}</p>
+      <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff())}>Not on this device</button>}
@@ -176,7 +162,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       <Code source={source} />
-      <p>{REACH}</p>
+      <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={() => setLooking(false)}>Back</button>

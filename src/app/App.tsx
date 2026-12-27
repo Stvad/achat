@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
 import {createEngineChat} from '@/chat/engineChat'
@@ -24,7 +24,7 @@ import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
 import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {createAnswerLimit} from './extensions/answering'
-import {forgetExtensions} from './extensions/code'
+import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
@@ -171,7 +171,7 @@ const SLOW_MS = 15_000
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
-const Waiting = ({what}: {what: string}) => {
+const Waiting = ({what, more}: {what: string; more?: ReactNode}) => {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SLOW_MS)
@@ -180,6 +180,7 @@ const Waiting = ({what}: {what: string}) => {
   return (
     <main className="gate">
       <p className="quiet">{what}</p>
+      {more}
       {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
     </main>
   )
@@ -337,7 +338,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <Waiting key="starting" what="Starting…" />
+      return <Waiting key="starting" what="Starting…" more={mayAnyStart() && <a className="chip" href="/?safe">Without extensions</a>} />
     case 'erasing':
       return <Waiting key="erasing" what="Erasing this device’s messages and keys…" />
     case 'elsewhere':

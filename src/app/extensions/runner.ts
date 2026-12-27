@@ -35,9 +35,9 @@ const fromServiceWorker: Load = address => import(/* @vite-ignore */ address) as
  * Starts and stops extensions. It runs only what is on this device already, because the person agreed to it.
  *
  * They run in the page and can reach what the page can. Only what they contribute is limited to their `reach`.
- * `mayAnswer` gives the name of one that may answer by itself in a room.
+ * `answersAs` gives the name of one that may answer by itself in a room.
  */
-export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, mayAnswer: (key: string, roomId: string) => string | null = () => null) => {
+export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, answersAs: (key: string, roomId: string) => string | null = () => null) => {
   const watch = createWatch()
   const layers = createLayers(runtime)
   const listeners = new Set<() => void>()
@@ -86,7 +86,7 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
         queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
       }
       const guard = createGuard({
-        onlyIn: kind === 'room' ? rooms![0] : null, isOn: isWanted, mayAnswer: roomId => mayAnswer(key, roomId), watched: watched(key), tell,
+        onlyIn: kind === 'room' ? rooms![0] : null, isOn: isWanted, answersAs: roomId => answersAs(key, roomId), watched: watched(key), tell,
         onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
       })
       layers.set(key, run.reach, bring(extension, kind, guard, tell, rooms))

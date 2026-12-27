@@ -8,6 +8,8 @@
 /* Mostly it's told a moment later. */
 .extensions .untold { animation: appear .2s 3s backwards; }
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+.extensions .danger { display: grid; gap: .6rem; padding: .8rem 1rem; border: 2px solid var(--error); border-radius: 10px; }
+.extensions .danger p { margin: 0; }
 .extensions .quiet, .extensions figcaption { font-size: .85rem; }
 .extensions [role=status] { font-weight: 600; }
 .extensions .choices { flex-wrap: wrap; margin: 0; }

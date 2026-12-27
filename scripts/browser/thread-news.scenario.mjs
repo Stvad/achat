@@ -115,9 +115,10 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'said while you were away').waitFor()
-  await rowIn(thread, 'the last step').scrollIntoViewIfNeeded() // it opens at the first new one
-  await onScreen(rowIn(thread, 'the last step'))
-  await until('all of it to count as read', async () => (await receiptsIn(alice, roomId))[lastStepId]?.['m.read']?.[alice.getUserId()]?.thread_id === rootId)
+  await until('all of it to count as read', async () => {
+    await rowIn(thread, 'the last step').scrollIntoViewIfNeeded() // it goes to the first new one, once it has them all
+    return (await receiptsIn(alice, roomId))[lastStepId]?.['m.read']?.[alice.getUserId()]?.thread_id === rootId
+  })
   await back(thread)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))

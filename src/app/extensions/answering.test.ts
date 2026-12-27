@@ -13,6 +13,8 @@ it('lets extensions answer ten times an hour in a conversation, also after achat
   const count = createAnswerLimit('@me:x')
   expect(() => count('!a:x')).toThrow('at most 10')
   count('!b:x')
+  vi.setSystemTime(10 * HOUR - 1000)
+  expect(() => count('!a:x'), 'when the clock is put back').toThrow('at most 10')
   vi.setSystemTime(11 * HOUR - 1)
   expect(() => count('!a:x')).toThrow('at most 10')
   vi.setSystemTime(11 * HOUR + 1)
@@ -26,16 +28,16 @@ it('sends nothing that it can’t count', () => {
 })
 
 const start = (name: string | null = 'Away') => {
-  const [send, tell] = [vi.fn(async () => {}), vi.fn()]
+  const [send, tell] = [vi.fn(async (_: string, __: string, check: () => void) => check()), vi.fn()]
   let may = name
-  return {send, tell, answer: answerOnce({roomId: '!a:x'}, send, {mayAnswer: () => may, tell}), forbid: () => { may = null }}
+  return {send, tell, answer: answerOnce({roomId: '!a:x'}, send, {answersAs: () => may, tell}), forbid: () => { may = null }}
 }
 
 it('answers a message once, by its name', async () => {
   const {answer, send} = start()
   await answer('at six')
   await expect(answer('or seven')).rejects.toThrow('once')
-  expect(send.mock.calls).toEqual([['at six', 'Away']])
+  expect(send.mock.calls).toEqual([['at six', 'Away', expect.any(Function)]])
 })
 
 it('answers nothing without being allowed to, and says so', async () => {
@@ -46,6 +48,18 @@ it('answers nothing without being allowed to, and says so', async () => {
   later.forbid()
   await expect(later.answer('at six')).rejects.toThrow('may not answer')
   expect([send, later.send].flatMap(({mock}) => mock.calls)).toEqual([])
+})
+
+it('can’t finish an answer once that isn’t allowed any more, or it’s too late', async () => {
+  for (const late of [false, true]) {
+    const {answer, send, forbid} = start()
+    send.mockImplementation(async (_, __, check) => {
+      if (late) vi.setSystemTime(Date.now() + 60_001)
+      else forbid()
+      check()
+    })
+    await expect(answer('at six')).rejects.toThrow(late ? 'too late' : 'may not answer')
+  }
 })
 
 it('answers only soon, and only with words', async () => {

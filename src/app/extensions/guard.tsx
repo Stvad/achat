@@ -29,12 +29,12 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, watched, tell, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, watched, tell, onSlow, onBroken}: {
   onlyIn: string | null
   /** Once it's off, what it started can go on, but it can't send any more. */
   isOn?: () => boolean
   /** Its name if it may answer by itself in that room, or null. */
-  mayAnswer?: (roomId: string) => string | null
+  answersAs?: (roomId: string) => string | null
   watched: <Answer>(act: () => Answer) => Answer
   /** Says what it did that has no effect, for the person and the author. */
   tell: (problem: string) => void
@@ -57,11 +57,12 @@ export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, 
   let sending: Promise<unknown>[] = []
   /** What it was called with, by what it really got. */
   const wholes = new WeakMap<object, unknown>()
+  /** By what it heard of. */
+  const answers = new WeakMap<object, (text: string) => Promise<void>>()
   const limitedChats = new WeakMap<object, object>()
   /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
-  const byTap = (chat: ChatApi): ChatApi | RoomChat => {
-    const only = onlyIn === null ? chat : onlyRoom(chat, onlyIn)
+  const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
     const limited = onlyByTap(only, send => {
@@ -72,8 +73,8 @@ export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, 
         sent.catch(() => {}) // or the browser would complain, too
         return sent
       }
-      tell('It tried to send something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+      tell('It tried to send or change something by itself. That works only when you tap or press something.')
+      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done.')
     })
     limitedChats.set(only, limited)
     return limited
@@ -99,7 +100,7 @@ export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, 
   }
   const guard: Guard = {
     onlyIn,
-    limit: (given, more = each => each) => withChat(given, byTap).map((each, i) => {
+    limit: (given, more = each => each) => withChat(given, chat => byTap(onlyIn === null ? chat : onlyRoom(chat, onlyIn))).map((each, i) => {
       const {compose} = (each ?? {}) as {compose?: unknown}
       const theirs = more(typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each)
       if (typeof theirs === 'object' && theirs !== null && theirs !== given[i]) wholes.set(theirs, given[i])
@@ -141,10 +142,15 @@ export const createGuard = ({onlyIn, isOn = () => true, mayAnswer = () => null, 
       // Without a place to wait of its own, one that waits for something would hold up all of achat.
       return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
     },
-    answer: (to, send) => answerOnce(to, send, {mayAnswer: roomId => (isOn() ? mayAnswer(roomId) : null), tell}),
+    answer: (to, send) => {
+      const known = answers.get(to) ?? answerOnce(to, send, {answersAs: roomId => (isOn() ? answersAs(roomId) : null), tell})
+      answers.set(to, known)
+      return known
+    },
+    // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), wholeOf)) : value]
+      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))) : value]
     })) as typeof original,
   }
   return {

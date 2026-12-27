@@ -45,13 +45,13 @@ it('lets an extension answer where the person allowed it, by its name, and count
   const {engine, emit} = fakeEngine({})
   const [send, count, tell] = [vi.fn(async () => {}), vi.fn(), vi.fn()]
   const layers = createLayers(resolveFacetRuntimeSync([]))
-  const guard = createGuard({onlyIn: null, mayAnswer: roomId => (roomId === ROOM ? 'Away' : null), watched: act => act(), tell, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, answersAs: roomId => (roomId === ROOM ? 'Away' : null), watched: act => act(), tell, onSlow: () => {}, onBroken: () => {}})
   const tried: string[] = []
   layers.set('one', {kind: 'person', rooms: null}, bring(({newMessagesFacet: arrivals}) => arrivals.of({id: 'one', hear: ({text}, {answer}) => { void answer(`You said ${text}`).then(() => tried.push('sent'), (e: Error) => tried.push(e.message)) }}), 'person', guard, () => {}))
   passOnArrivals(layers, {arrivals: createArrivals({engine} as unknown as ChatCore), answers: {...answers, send}}, count)
   for (const room_id of [ROOM, OTHER]) emit({type: 'notification', notification: {...news, room_id}} as never)
   await vi.waitFor(() => expect(tried).toHaveLength(2))
-  expect(send.mock.calls).toEqual([[expect.objectContaining({roomId: ROOM, eventId: '$1'}), 'You said hello', 'Away']])
+  expect(send.mock.calls).toEqual([[expect.objectContaining({roomId: ROOM, eventId: '$1'}), 'You said hello', 'Away', expect.any(Function)]])
   expect(count.mock.calls).toEqual([[ROOM]])
   expect(tell).toHaveBeenCalledOnce()
   count.mockImplementation(() => { throw new Error('too many') })
@@ -64,7 +64,7 @@ it('doesn’t let code answer that was stopped since it heard the message', asyn
   const {engine, emit} = fakeEngine({})
   const send = vi.fn(async () => {})
   let isOn = true
-  const guard = createGuard({onlyIn: null, isOn: () => isOn, mayAnswer: () => 'Away', watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, isOn: () => isOn, answersAs: () => 'Away', watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   let late: (text: string) => Promise<void> = async () => {}
   const layers = createLayers(resolveFacetRuntimeSync([]))
   layers.set('one', {kind: 'person', rooms: null}, bring(({newMessagesFacet: arrivals}) => arrivals.of({id: 'one', hear: (_, {answer}) => { late = answer }}), 'person', guard, () => {}))
@@ -73,4 +73,22 @@ it('doesn’t let code answer that was stopped since it heard the message', asyn
   isOn = false
   await expect(late('hello')).rejects.toThrow('may not answer')
   expect(send).not.toHaveBeenCalled()
+})
+
+it('answers a message once, whatever an extension brings, and only where it was written', async () => {
+  const {engine, emit} = fakeEngine({})
+  const send = vi.fn(async () => {})
+  const guard = createGuard({onlyIn: null, answersAs: roomId => (roomId === ROOM ? 'Away' : null), watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const failed: string[] = []
+  const hear = (arrival: Arrival, {answer}: {answer: (text: string) => Promise<void>}) => {
+    try { arrival.roomId = OTHER } catch { failed.push('can’t be changed') }
+    answer('hi').catch((e: Error) => failed.push(e.message))
+  }
+  const layers = createLayers(resolveFacetRuntimeSync([]))
+  layers.set('one', {kind: 'person', rooms: null}, bring(({newMessagesFacet: arrivals}) => [arrivals.of({id: 'x', hear}), arrivals.of({id: 'y', hear})], 'person', guard, () => {}))
+  passOnArrivals(layers, {arrivals: createArrivals({engine} as unknown as ChatCore), answers: {...answers, send}}, () => {})
+  emit({type: 'notification', notification: news} as never)
+  await vi.waitFor(() => expect(failed).toHaveLength(3))
+  expect(failed.at(-1)).toContain('once')
+  expect(send.mock.calls).toEqual([[expect.objectContaining({roomId: ROOM, eventId: '$1'}), 'hi', 'Away', expect.any(Function)]])
 })
