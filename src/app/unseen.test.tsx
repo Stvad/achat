@@ -499,6 +499,19 @@ it('knows of a mention also when the first unread message is found only after so
   expect(shown()).toEqual(['@'])
 })
 
+it('has nothing count as read when somebody touches it before the first unread message is found', async () => {
+  const late = Promise.withResolvers<string>()
+  unreadFrom = late.promise
+  await open(lines(100))
+  await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
+  await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+  await pause()
+  expect([isOnScreen(99), told]).toEqual([true, []])
+  await act(async () => late.resolve('$20'))
+  await pause()
+  expect(told.at(-1)).toBe(true)
+})
+
 it('one that comes while somebody is at the end is seen at once', async () => {
   await open(lines(20))
   await load(lines(21, [20]))
