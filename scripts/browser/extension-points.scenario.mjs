@@ -5,7 +5,7 @@ import {menuOf, openRoom} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
 const SENDS = `/** @name Sends */
-export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
+export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
   const later = () => new Promise(resolve => setTimeout(resolve, 1000))
   // Once, before anything is pressed: while what somebody pressed goes on, it may send.
   let hasTried = false
@@ -29,7 +29,7 @@ export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h,
         h('button', {ref: button, onClick: () => void send('code pressed')}, 'Pressed by code'),
         h('form', {ref: form, onSubmit: event => { event.preventDefault(); send('code submitted') }}))
     }}),
-    messageActionsFacet.of({id: 'sends/slowly', label: 'Say it slowly', run: async ({roomId}, {chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
+    actionsFacet.of({about: 'message', id: 'sends/slowly', label: 'Say it slowly', run: async ({message: {roomId}, chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
   ]
 }`
 const BREAKS = `/** @name Breaks */

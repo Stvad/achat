@@ -4,12 +4,12 @@
  */
 
 // docs/architecture.md, “Extensions that a room carries”, says what an extension is called with.
-export default ({messageActionsFacet, roomStatusFacet, messageRenderersFacet, change, React: {createElement: h}, useChatData}) => [
+export default ({actionsFacet, roomStatusFacet, messageRenderersFacet, change, React: {createElement: h}, useChatData}) => [
   // Adds something to what's there.
-  messageActionsFacet.of({
-    id: 'example/thanks', label: 'Say thanks',
-    applies: message => !message.mine,
-    run: ({roomId, senderName}, {chat}) => chat.sendText(roomId, {body: `Thanks, ${senderName}!`}),
+  actionsFacet.of({
+    about: 'message', id: 'example/thanks', label: 'Say thanks',
+    applies: ({message}) => !message.mine,
+    run: ({message: {roomId, senderName}, chat}) => chat.sendText(roomId, {body: `Thanks, ${senderName}!`}),
   }),
 
   // Shows something, and keeps it up to date.
@@ -28,5 +28,5 @@ export default ({messageActionsFacet, roomStatusFacet, messageRenderersFacet, ch
   })),
 
   // Switches something off.
-  change(messageActionsFacet, 'copy', () => null),
+  change(actionsFacet, 'copy', () => null),
 ]

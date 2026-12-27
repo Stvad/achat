@@ -3,6 +3,7 @@ import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} f
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {inOrder} from './inOrder'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
@@ -18,15 +19,18 @@ export interface Point<Item extends {id: string} = {id: string}> extends Facet<I
   openTo: OpenTo
   check: Check<Item>
 }
-const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>): Point<Item> =>
-  ({...defineFacet<Item>({id, combine: dedupById(id)}), openTo, check})
+type Arrange<Item> = (items: readonly Item[]) => readonly Item[]
+const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, arrange: Arrange<Item> = items => items): Point<Item> => {
+  const once = dedupById<Item>(id)
+  return {...defineFacet<Item>({id, combine: items => arrange(once(items))}), openTo, check}
+}
 /** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
  *  safe, shows whether to trust something, or isn't only about the room it's shown in. */
 export interface Fixed {
   fixed?: true
 }
-const listFacet = <Item extends {id: string}>(id: string, openTo: OpenTo, parts: Omit<Shape<Item & Fixed>, 'id' | 'fixed'>) =>
-  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: onlyOurs} as Shape<Item & Fixed>))
+const listFacet = <Item extends {id: string}>(id: string, openTo: OpenTo, parts: Omit<Shape<Item & Fixed>, 'id' | 'fixed'>, arrange?: Arrange<Item & Fixed>) =>
+  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: onlyOurs} as Shape<Item & Fixed>), arrange)
 
 /** Draws the inside of a message. The last matching contribution wins, unless one that's `fixed` matches, so an extension
  *  registered later can take over a kind, or only one room's messages of that kind. */
@@ -66,24 +70,43 @@ const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as u
   return each
 })
 
-/** Something to do with one message, in the menu it opens. */
-export interface MessageAction {
+/** What an action on a message can use. */
+export interface MessagePlace {
+  message: Message
+  /** In a thread, it's the thread's. */
+  chat: ChatApi
+  /** Puts the text box in a mode, such as replying. */
+  compose(mode: ComposerMode): void
+}
+/** Something people can do. It's described once, and menus, swiping and keys are ways to it. */
+export interface Action {
   id: string
+  /** What it's done to, which says what it gets. An extension can't change it. */
+  about: 'message'
   label: string
-  /** Shown in the colour for things that can't be undone. */
+  /** Shown in the colour for things that can't be undone, and after all others. It has to ask by itself, in `run`. */
   destructive?: boolean
+  /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
+  before?: string
+  after?: string
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
   /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
   keys?: Keys | readonly Keys[]
-  applies?(message: Message, chat: ChatApi): boolean
-  /** If it rejects, the menu shows the reason. */
-  run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
+  applies?(at: MessagePlace): boolean
+  /** Call it with `runAction`. If it rejects, the person sees the reason. */
+  run(at: MessagePlace): void | Promise<void>
 }
-export const messageActionsFacet = listFacet<MessageAction>('message-actions', 'room', {
-  label: text, destructive: maybe(flag), swipeIcon: maybe(text), keys: maybe(keys), applies: maybe(asks(yes, false)), run: acts,
-})
+/** For what an extension brings: only what it may have. */
+const atMessage = <Answer>(check: Check<(at: MessagePlace) => Answer>): Check<(at: MessagePlace) => Answer> => (value, guard, before) => {
+  const ask = check(value, guard, before)
+  return ({message, chat, compose}) => ask({message, chat, compose})
+}
+export const actionsFacet = listFacet<Action>('actions', 'room', {
+  about: word('message'), label: text, destructive: maybe(flag), before: maybe(text), after: maybe(text), swipeIcon: maybe(text), keys: maybe(keys),
+  applies: maybe(atMessage(asks(yes, false))), run: atMessage(acts as Check<(at: MessagePlace) => Promise<void>>),
+}, inOrder)
 
 const isMessage: Check<Message> = value => {
   const {roomId, eventId, senderId} = (value ?? {}) as Partial<Record<keyof Message, unknown>>
@@ -389,7 +412,7 @@ export interface ShortcutKeys {
 export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys', 'room', {keys})
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
-const judge = (check: () => boolean): boolean => {
+export const judge = (check: () => boolean): boolean => {
   try {
     return check()
   } catch (error) {
