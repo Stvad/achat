@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {messageActionsFacet, shortcutsFacet} from '../extensionPoints'
-import {readRoute, recoveryHref, roomHref} from '../route'
+import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
@@ -121,6 +121,19 @@ it('Escape lets go of a message also where a warning stands in place of the text
   expect(done).not.toHaveBeenCalled()
   await press('Escape')
   expect(done.mock.calls).toEqual([['read']])
+})
+
+it('Escape closes what’s over the conversation, but not over something that’s written in there', async () => {
+  const over = panelHref(ROOM, 'about')
+  location.hash = over
+  const field = document.body.appendChild(document.createElement('input'))
+  field.focus()
+  field.value = 'Lunch'
+  expect(await press('Escape')).toBe(false)
+  expect(location.hash).toBe(over)
+  field.value = ''
+  expect(await press('Escape')).toBe(true)
+  expect(location.hash).toBe(roomHref(ROOM))
 })
 
 it('does it once for as long as the keys are held', async () => {
