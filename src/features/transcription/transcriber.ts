@@ -29,7 +29,7 @@ export interface Transcriber {
   download(): Promise<boolean>
   /** Loads the model if it's on this device, because a recording will probably follow. */
   getReady(): Promise<void>
-  /** Frees the memory now, unless it's in use. */
+  /** Frees the memory now, or after what it's in use for, unless more is asked for meanwhile. */
   rest(): void
   /** For good. What's still running ends as failed, and then this resolves. */
   stop(): Promise<void>
@@ -59,6 +59,7 @@ export const createTranscriber = ({open, onLoaded, inBackground = () => false}: 
   let model: SpeechModel | null = null
   let idle: ReturnType<typeof setTimeout> | undefined
   let inUse = false
+  let restAfter = false
   let stopped = false
 
   const set = (id: string, work: Work | null) => {
@@ -70,7 +71,7 @@ export const createTranscriber = ({open, onLoaded, inBackground = () => false}: 
     clearTimeout(idle)
     model?.dispose()
     model = null
-    onLoaded(false)
+    if (!stopped) onLoaded(false) // or it would speak for the one that came after it
   }
 
   const goOn = () => {
@@ -100,13 +101,14 @@ export const createTranscriber = ({open, onLoaded, inBackground = () => false}: 
     } finally {
       inUse = false
       clearTimeout(idle)
-      if (model) idle = setTimeout(free, inBackground() ? 0 : IDLE_MS)
+      if (model) idle = setTimeout(free, restAfter || inBackground() ? 0 : IDLE_MS)
     }
   }
 
   /** Not when only the model is being loaded, because that's for whoever asks next. */
   const isBehindAnother = () => [...running.keys()].some(id => id !== READY)
   const start = (id: string, act: () => Promise<string | null>) => {
+    restAfter = false
     const already = running.get(id)
     if (already) return already
     set(id, {phase: isBehindAnother() ? 'waiting' : 'preparing'})
@@ -141,13 +143,18 @@ export const createTranscriber = ({open, onLoaded, inBackground = () => false}: 
       })
     },
     download: async () => (await start(MODEL, () => useModel(MODEL, true, async () => ''))) !== null,
-    getReady: async () => void (await start(READY, () => useModel(READY, false, async () => ''))),
+    getReady: async () => void (await start(READY, async () => {
+      if (!inBackground()) return useModel(READY, false, async () => '')
+      set(READY, null)
+      return null
+    })),
     rest: () => {
-      if (!inUse) free()
+      if (inUse) restAfter = true
+      else free()
     },
     stop: () => {
-      stopped = true
       free()
+      stopped = true
       return line.then(() => {})
     },
   }

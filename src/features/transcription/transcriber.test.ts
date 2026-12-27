@@ -129,8 +129,12 @@ it('frees the memory when told to while a recording is still being fetched, and 
 })
 
 it('frees the memory right after its work in the background', async () => {
-  const transcriber = create({inBackground: () => true})
-  await transcriber.getReady()
+  let hidden = false
+  const transcriber = create({inBackground: () => hidden})
+  const ready = transcriber.getReady()
+  await Promise.resolve().then(() => {})
+  hidden = true
+  await ready
   await vi.advanceTimersByTimeAsync(0)
   expect(models[0].dispose).toHaveBeenCalledOnce()
   expect(onLoaded).toHaveBeenLastCalledWith(false)
@@ -171,7 +175,7 @@ it('puts limits on what nobody asked for', async () => {
   expect(await transcriber.run('c', async () => large)).toBe('Hello there.')
 })
 
-it('rests when told to, but not while it works', async () => {
+it('rests when told to, but not before its work is done', async () => {
   const transcriber = create()
   hear = async () => {
     transcriber.rest()
@@ -179,8 +183,44 @@ it('rests when told to, but not while it works', async () => {
   }
   expect(await transcriber.run('a', load)).toBe('done')
   expect(models[0].dispose).not.toHaveBeenCalled()
-  transcriber.rest()
+  await vi.advanceTimersByTimeAsync(0)
   expect(models[0].dispose).toHaveBeenCalledOnce()
+})
+
+it('stays when more is asked for after it was told to rest', async () => {
+  const transcriber = create()
+  hear = async () => {
+    transcriber.rest()
+    void transcriber.getReady()
+    return 'done'
+  }
+  await transcriber.run('a', load)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models[0].dispose).not.toHaveBeenCalled()
+})
+
+it('doesn’t load a model to be ready when achat went to the background before its turn', async () => {
+  let hidden = false
+  const transcriber = create({inBackground: () => hidden})
+  let fail: (error: Error) => void = () => {}
+  void transcriber.run('a', () => new Promise((_, reject) => (fail = reject)))
+  const ready = transcriber.getReady()
+  hidden = true
+  fail(new Error('No connection.'))
+  await ready
+  expect(models).toHaveLength(0)
+})
+
+it('says nothing about memory any more once it was stopped, because another may have it', async () => {
+  let opened: (model: SpeechModel) => void = () => {}
+  const transcriber = create({open: () => new Promise(resolve => (opened = resolve))})
+  const result = transcriber.run('a', load)
+  await vi.advanceTimersByTimeAsync(0)
+  const ended = transcriber.stop()
+  onLoaded.mockClear()
+  opened(fakeModel())
+  await Promise.all([result, ended])
+  expect(onLoaded).not.toHaveBeenCalled()
 })
 
 it('drops a model that was still opening when it was stopped, before saying it has ended', async () => {
