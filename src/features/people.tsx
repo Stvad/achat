@@ -202,6 +202,7 @@ const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => vo
 
 const About = ({roomId}: {roomId: string}) => {
   const room = useChatData(c => c.room(roomId), [roomId])
+  const before = useChatData(c => c.replaced.before(roomId), [roomId])
   const panels = useFacet(panelsFacet)
   const {known, error} = useRoomPeople(roomId)
   const [problem, setProblem] = useState('')
@@ -217,6 +218,7 @@ const About = ({roomId}: {roomId: string}) => {
           <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
+            {before && <a className="chip" href={roomHref(before)}>Older messages</a>}
             {known?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>

@@ -32,6 +32,7 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createSentAs} from './sentAs'
+import {createReplaced} from './replaced'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
@@ -86,6 +87,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   let ready = false
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
+  const roomsChanged = (messagesIn?: string) => {
+    shownRooms = null
+    void changed(messagesIn)
+  }
 
   let wasLive = true
   const stopListening = engine.onEvent(event => {
@@ -101,8 +106,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
-    shownRooms = null
-    void changed()
+    roomsChanged()
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
@@ -149,7 +153,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
   }
   const {checkBeforeSending, ...identities} = createIdentities(unguarded)
-  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
+  const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, roomsChanged)
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
+    checkIsOpen(roomId)
+    await checkBeforeSending(roomId)
+  })}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>; happenings: ReturnType<typeof createHappenings>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
@@ -173,10 +181,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
-    shownRooms = null
-    void changed(roomId)
-  }})
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomsChanged})
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
@@ -222,10 +227,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
-  const withNews = (room: RoomListItemView) => {
+  const summaryOf = (room: RoomListItemView) => {
     const said = lastSaid.addTo(room, summary(room)) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
-    return news.addTo(said, message && !message.own ? message.eventId : null)
+    return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
@@ -236,10 +241,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(withNews)),
+    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? handOut(withNews(room)) : null
+      return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
@@ -264,6 +269,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     identities,
     verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
+    replaced,
     ownExtensions: createOwnExtensions(core),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),

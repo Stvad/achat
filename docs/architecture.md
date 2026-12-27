@@ -61,6 +61,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
 | `composerActionsFacet` | A control beside the text box |
+| `carriersFacet` | How something beside the text that isn't sent yet, such as files, gets to another room when a chat goes on there. Only for achat itself |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
@@ -189,6 +190,15 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 `chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
+
+## Rooms that were replaced
+
+Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.
+
+- **Nothing new is sent into a closed room**, not even a reaction, also not by an admin, whom the server would let: nobody reads there any more. `guardSending` refuses it at the root, and the text box makes place for a notice (`src/app/Replaced.tsx`). That's part of the shell, so no extension can take it away. What already waited for a connection is up to the server: an admin's gets there, and what it refuses can be kept as a draft.
+- **Whoever may close a room can name any other one.** So before anyone joins or opens it, the notice says who closed it, and the new room's name, id, and whether it's not encrypted. Only an id counts, not an address like `#lake:example.org`, which could lead elsewhere tomorrow.
+- **The old room leaves the list only if both rooms name each other**, and you're in the new one. Any room can say that it replaces any other. It stays while something is new there, or waits unsent. A search finds it, and so do the start of the new room's messages and its page "About".
+- **What's half written goes along** when someone opens the new room: words, files and a recording. In a thread, only that thread's. It goes only once the new room is in the list, because a space or a room that let nobody in has no text box, and files and a recording stay in the old one until they're kept in the new one.
 
 ## Reading a conversation
 

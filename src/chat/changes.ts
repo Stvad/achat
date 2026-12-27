@@ -1,5 +1,5 @@
 import type {ChatApi, Message, OutgoingText} from './api'
-import {eventIdOf, type ChatCore} from './core'
+import {eventIdOf, isClosed, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
@@ -9,7 +9,8 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
+export const createChanges = (core: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
+  const {engine, item} = core
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
     const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
@@ -62,12 +63,12 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     })
   }
   return {
-    canEdit: message => message.mine && message.kind === 'm.text' && message.status === 'sent',
+    canEdit: message => !isClosed(core, message.roomId) && message.mine && message.kind === 'm.text' && message.status === 'sent',
     losesFormatting,
     edit: async (message, text) => {
       await change(message, text)
     },
-    canCaption: message => message.mine && !!message.attachment && message.kind !== 'm.sticker' && message.status === 'sent',
+    canCaption: message => !isClosed(core, message.roomId) && message.mine && !!message.attachment && message.kind !== 'm.sticker' && message.status === 'sent',
     setCaption: async (message, text) => {
       await change(message, text ?? {body: ''}, {media_caption: true})
     },

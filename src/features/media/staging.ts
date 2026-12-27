@@ -35,6 +35,8 @@ type Caption = Pick<OutgoingText, 'body' | 'mentions'>
 
 export interface Staging {
   subscribe(listener: () => void): () => void
+  /** Resolves once those from before achat closed are there. */
+  loaded: Promise<void>
   /** A caption without files is one whose files were taken out or couldn't be kept. It belongs in the text box. */
   of(roomId: string): Stage
   /** `caption` goes under what's written there already. Resolves once nothing would be lost if achat closed:
@@ -54,7 +56,8 @@ export interface Staging {
 }
 
 const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, error: ''}
-const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
+export const CAPTION = 'caption'
+const [FILES, MENTIONS] = ['files', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 
@@ -169,7 +172,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** The newest sending of each room. An older one can have been cancelled. */
   const sendings = new Map<string, symbol>()
 
-  drafts.files.all(FILES).catch(error => {
+  const loaded = drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
     return []
   }).then(kept => {
@@ -187,6 +190,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    loaded,
     of,
     add: async (roomId, files, caption) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))

@@ -45,6 +45,10 @@ export interface RoomSummary {
   preview: string
   /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
   unsent: boolean
+  /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
+  replaced: boolean
+  /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
+  leftBehind: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -258,6 +262,18 @@ export interface Invitation {
   /** Whether you share a room with whoever sent it. */
   known: boolean
   reason: string
+}
+
+/** What was said when a room was closed for a newer one. */
+export interface Replacement {
+  /** Null if that names no room. */
+  next: Pick<RoomAddress, 'address' | 'via'> | null
+  /** Who said so. Anyone who may close a room can name any other one. */
+  by: Person
+  /** Whether you're in the new one already. */
+  joined: boolean
+  /** Whether the new one says that it replaces this one. Null while you're in it and that isn't known yet. */
+  confirmed: boolean | null
 }
 
 /** A small program that a room carries for everyone in it. */
@@ -678,6 +694,13 @@ export interface ChatApi {
     join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
+  }
+  /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
+  replaced: {
+    /** What the one who closed it says. Null if it's open, and until it's known. */
+    by(roomId: string): Replacement | null
+    /** The room that goes on in this one: both say so, and you're in both. */
+    before(roomId: string): string | null
   }
   /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
   ownProfile: {
