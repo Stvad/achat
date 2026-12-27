@@ -113,13 +113,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     open.set(place, timeline)
-    if (threadId === null) moderating.follow(roomId)
+    if (threadId === null) moderating.look(roomId)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
     const [oldest] = open.keys()
     if (open.size > KEPT_OPEN) {
       open.get(oldest)!.close()
-      moderating.leave(oldest)
       open.delete(oldest)
       readers.delete(oldest)
       shown.delete(oldest)

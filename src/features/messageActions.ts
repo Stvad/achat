@@ -29,12 +29,15 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
   return editing ? {message, editing} : null
 }
 
-/** In a name, these could turn round the rest of the question. */
-const REORDERING = /[\u202A-\u202E\u2066-\u2069]/g
-/** Always with the id, because anyone can take any name. */
+/** They can't be seen, and could turn round the rest of the question or push it out of sight. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+const LONGEST_NAME = 60
+/** Always with the whole id, because anyone can take any name, also one that has the id of somebody else in it. */
 const whoWrote = ({senderName, senderId}: Message) => {
-  const name = plainName(senderName.replace(REORDERING, ''))
-  return name.includes(senderId) ? name : `${name} (${senderId})`
+  const name = senderName.endsWith(`(${senderId})`) ? senderName.slice(0, -senderId.length - 2) : senderName
+  if (name === senderId) return senderId
+  const letters = [...plainName(name.replace(INVISIBLE, ''))]
+  return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${senderId})`
 }
 
 export const messageActionsFeature = [

@@ -14,33 +14,30 @@ const setUp = (...answers: (boolean | Error | Promise<boolean>)[]) => {
     if (answer instanceof Error) throw answer
     return {can_redact_others: answer}
   })
-  const unsubscribe = vi.fn(async () => null)
-  const {engine, emit, listeners} = fakeEngine({members: {permissions, subscribe: async () => ({subscription: 7, members: []})}, timeline: {unsubscribe}})
+  const {engine, emit, listeners} = fakeEngine({members: {permissions}})
   let gap: (roomId: string) => void = () => {}
   const [changed, endings] = [vi.fn(async () => {}), [] as (() => void)[]]
   const core = {engine, changed, onGap: (act: typeof gap) => { gap = act }, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore
-  return {moderating: createModerating(core), permissions, unsubscribe, changed, listeners, emit, gap: (id: string) => gap(id), end: () => endings.forEach(act => act())}
+  return {moderating: createModerating(core), permissions, changed, listeners, emit, gap: (id: string) => gap(id), end: () => endings.forEach(act => act())}
 }
 
 it('knows whether you may delete what others wrote, once the room is open', async () => {
   const {moderating, changed} = setUp(true)
   expect(moderating.mayDeleteOthers(ROOM)).toBe(false)
-  moderating.follow(ROOM)
+  moderating.look(ROOM)
   await vi.waitFor(() => expect(moderating.mayDeleteOthers(ROOM)).toBe(true))
   expect(changed).toHaveBeenCalledOnce()
   expect(moderating.mayDeleteOthers('!other:x')).toBe(false)
 })
 
 it.each<[string, (now: ReturnType<typeof setUp>) => void]>([
-  ['roles change', ({emit}) => emit({type: 'members_changed', subscription: 7})],
+  ['roles change', ({emit}) => emit({type: 'power_levels_changed', room_id: ROOM})],
   ['more happened than one sync brings', ({gap}) => gap(ROOM)],
   ['the connection comes back', ({emit}) => emit({type: 'sync_status', state: 'live'})],
 ])('asks again when %s', async (_, happen) => {
-  const now = setUp(true, true, false)
-  now.moderating.follow(ROOM)
-  await vi.waitFor(() => expect(now.permissions).toHaveBeenCalledTimes(2)) // at once, and when changes are followed
-  await settle()
-  expect(now.moderating.mayDeleteOthers(ROOM)).toBe(true)
+  const now = setUp(true, false)
+  now.moderating.look(ROOM)
+  await vi.waitFor(() => expect(now.moderating.mayDeleteOthers(ROOM)).toBe(true))
   happen(now)
   await vi.waitFor(() => expect(now.moderating.mayDeleteOthers(ROOM)).toBe(false))
   expect(now.changed).toHaveBeenCalledTimes(2)
@@ -49,27 +46,25 @@ it.each<[string, (now: ReturnType<typeof setUp>) => void]>([
 it('goes by the newest question, whichever answer comes last', async () => {
   let late: (may: boolean) => void = () => {}
   const {moderating, permissions} = setUp(new Promise(resolve => { late = resolve }), false)
-  moderating.follow(ROOM)
-  await vi.waitFor(() => expect(permissions).toHaveBeenCalledTimes(2))
+  moderating.look(ROOM)
+  moderating.look(ROOM)
+  expect(permissions).toHaveBeenCalledTimes(2)
   await settle()
   late(true)
   await settle()
   expect(moderating.mayDeleteOthers(ROOM)).toBe(false)
 })
 
-it('keeps what it knew when it can’t ask, and forgets it with the room', async () => {
-  const {moderating, emit, unsubscribe, listeners, end} = setUp(true, true, new Error('no'))
+it('keeps what it knew when it can’t ask, and asks again when the room is opened again', async () => {
+  const {moderating, emit, listeners, end} = setUp(true, new Error('no'), false)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  moderating.follow(ROOM)
-  moderating.follow(ROOM)
+  moderating.look(ROOM)
   await settle()
   emit({type: 'sync_status', state: 'live'})
   await settle()
   expect(moderating.mayDeleteOthers(ROOM)).toBe(true)
-  const before = listeners.size
-  moderating.leave(ROOM)
-  await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledExactlyOnceWith({subscription: 7}))
-  expect([moderating.mayDeleteOthers(ROOM), listeners.size]).toEqual([false, before - 1])
+  moderating.look(ROOM)
+  await vi.waitFor(() => expect(moderating.mayDeleteOthers(ROOM)).toBe(false))
   end()
   expect(listeners.size).toBe(0)
   vi.restoreAllMocks()
