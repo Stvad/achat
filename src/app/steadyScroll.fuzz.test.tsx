@@ -79,9 +79,11 @@ const after = async (steps: readonly Step[], {atOnce}: {atOnce: boolean}) => {
         view += step.by
         void element!.scrollTop // WebKit moves the view before it tells of its new height
       } else if (step.act === 'barGoes') {
-        await tell() // browsers do, before they tell of a new size
+        // Then the browser moves the view to the end, and nobody can know any more that somebody scrolled.
+        if (element!.scrollHeight - element!.clientHeight - element!.scrollTop <= step.by) await tell()
         edge -= step.by
         view += step.by
+        await tell() // browsers do, before they tell of a new size: of their own move to the end too, if there's less below now
         await act(async () => settle())
       } else if (step.act === 'pageScrolls') {
         edge -= step.by
@@ -129,6 +131,15 @@ describe('what’s being read stays where it is in the window when something abo
   it.each([['goes', 86], ['comes', -86]])('%s', async (_, by) => {
     const {topOf20} = await after(start, {atOnce: true})
     expect(await after([...start, {act: 'barGoes', by}], {atOnce: true})).toMatchObject({topOf20})
+  })
+  it.each([81, 85])('goes while somebody reads just above the end, %d px from it', async below => {
+    const near: Step[] = [{act: 'scroll', by: -below}, {act: 'tell'}]
+    expect(await after([...near, {act: 'barGoes', by: 86}], {atOnce: true})).toMatchObject({below, away: true})
+  })
+  it.each([86, -86])('changes just when somebody scrolls away from where they were sent, by %d px', async by => {
+    const scrolled: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: -200}]
+    const {topOf20} = await after(scrolled, {atOnce: true})
+    expect(await after([...scrolled, {act: 'barGoes', by}], {atOnce: false})).toMatchObject({topOf20})
   })
   it('goes right after somebody went to a message', async () => {
     const {topOf20} = await after([start[0]], {atOnce: true})

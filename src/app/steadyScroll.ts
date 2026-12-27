@@ -76,7 +76,9 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   /** For scroll events. They come a moment after the view was moved from here, and by then something may have grown:
    *  remembering that would take it for somebody scrolling away. */
   const onScroll = useCallback(() => {
-    if (rested.current && Math.abs(scroller.current!.scrollTop - rested.current.top) < 1) return
+    const {scrollTop, clientHeight} = scroller.current!
+    // With a new height the browser may have moved the view itself. `settle` comes right after, and tells them apart.
+    if (rested.current && (Math.abs(scrollTop - rested.current.top) < 1 || clientHeight !== rested.current.height)) return
     goal.current = null
     remember()
   }, [scroller, remember])
@@ -88,7 +90,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const up = rested.current.top - el.scrollTop
     // The browser moves the view up by itself too: to the end, when there's less below or the view gets taller.
     // Something new may already be below that.
-    if (Math.abs(up) < 1 || (up > 0 && belowOf(el) < 1) || el.clientHeight !== rested.current.height) return false
+    const upToEnd = el.clientHeight - rested.current.height - rested.current.below
+    if (Math.abs(up) < 1 || (up > 0 && (belowOf(el) < 1 || Math.abs(up - upToEnd) < 1))) return false
     goal.current = null
     atBottom.current = rested.current.below + up < NEAR_BOTTOM_PX
     held.current = held.current.map(({element, top}) => ({element, top: top + up}))
