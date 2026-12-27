@@ -1,5 +1,8 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
+import {mkdtempSync, rmSync, truncateSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname, join} from 'node:path'
 import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
 import {jpeg as fromParis, png, pngText} from '../../src/chat/photos.testing.ts'
 
@@ -206,6 +209,38 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const {file: sentPoster} = await until('Bob to get the poster', () => [...received('m.image'), ...received('m.file')].find(({body}) => body === 'poster.psd'))
   assert.ok((await decrypted(bob, sentPoster)).equals(poster))
   step('a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes')
+
+  // Looking through a large video takes a while on a phone.
+  await page.evaluate(() => {
+    const {arrayBuffer} = Blob.prototype
+    const held = new Promise(resolve => { window.goOnReading = resolve })
+    Blob.prototype.arrayBuffer = async function () {
+      await held
+      return arrayBuffer.call(this)
+    }
+  })
+  const hike = {name: 'hike.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([Buffer.from('\0\0\0\x10ftypisom\0\0\0\0', 'latin1'), Buffer.alloc(5e6, 1)])}
+  await chooseFiles(page, [hike])
+  await staging.getByRole('status').getByText('Checking…').waitFor()
+  await shot('checking')
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  await staging.getByRole('button', {name: 'Sending…'}).waitFor()
+  await shot('checking-to-send')
+  await staging.getByRole('button', {name: 'Cancel'}).click()
+  await staging.waitFor({state: 'hidden'})
+  await page.evaluate(() => window.goOnReading())
+  const film = join(mkdtempSync(join(tmpdir(), 'achat-')), 'film.mp4')
+  writeFileSync(film, '')
+  truncateSync(film, 3e9) // it takes no space
+  await chooseFiles(page, film)
+  await staging.getByRole('alert').getByText(/film.mp4 is too large. This server takes up to \d+ MB/).waitFor()
+  assert.equal(await staging.getByText('Checking…').count(), 0)
+  await shot('too-large')
+  await staging.getByRole('button', {name: 'Cancel'}).click()
+  await staging.waitFor({state: 'hidden'})
+  rmSync(dirname(film), {recursive: true})
+  assert.ok(![...received('m.video'), ...received('m.file')].some(({body}) => /hike|film/.test(body)), 'a cancelled file must not arrive')
+  step('while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large')
 
   const letUpload = hold(gate, 'uploadsHeld')
   await chooseFiles(page, [jpeg('regret.jpg', wide)])

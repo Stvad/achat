@@ -218,7 +218,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
-  void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
+  void forgetReminderPushes(() => true).catch(e => console.warn('Reminders may still arrive', e))
   return {kind: 'rejected', engine, account: ended}
 }
 

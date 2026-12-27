@@ -11,7 +11,7 @@ const send = vi.fn()
 const chat = {
   subscribe: () => () => {}, version: () => 0, ready: () => true, sendText,
   rooms: () => [room('a'), room('b', {encrypted: false}), room('c', {invited: true}), room('d', {lowPriority: true})],
-  attachments: {location: {look: async () => 'none'}, send},
+  attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send},
 } as unknown as ChatApi
 
 /** What was shared, by its key. */

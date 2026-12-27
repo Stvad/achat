@@ -7,8 +7,11 @@ export interface Staged {
   file: File
   /** For a picture or video, to show it. */
   url: string | null
-  /** Whether it says where it was taken. Found out a moment after it's added. */
+  /** Whether it says where it was taken. `none` until it was looked through. */
   place: PlaceIn
+  isChecked: boolean
+  /** Why the server won't take it, in words to show. */
+  refused: string | null
   /** Someone decided to send it although its place is `unclear`. */
   evenWithPlace: boolean
   unkept: Unkept | null
@@ -23,6 +26,8 @@ export interface Stage {
   /** Whom the caption mentions. */
   mentions: readonly Mention[]
   sending: boolean
+  /** Sending waits until the files were looked through. Until then, they can still be taken out. */
+  checking: boolean
   error: string
 }
 
@@ -35,6 +40,7 @@ export interface Staging {
   /** `caption` goes under what's written there already. Resolves once nothing would be lost if achat closed:
    *  each file is on the device, sent or taken out. */
   add(roomId: string, files: readonly File[], caption?: Caption): Promise<void>
+  /** Not while they go out, which is when `sending` but not `checking`. */
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   /** The answer about the files that are there now and whose place is `unclear`. */
@@ -47,7 +53,7 @@ export interface Staging {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, error: ''}
 const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
@@ -68,13 +74,22 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const listeners = new Set<() => void>()
   /** What to do when a file goes that couldn't be kept on the device. */
   const onlyHere = new Map<number, () => void>()
-  /** Done when it's known whether the file with this id says where it was taken. */
-  const looks = new Map<number, Promise<void>>()
+  /** Done when it's known whether the server takes the file with this id. */
+  const limits = new Map<number, Promise<void>>()
+  const askLimit = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
+    const refused = await attachments.refusal(file)
+    if (!refused) return
+    looks.get(id)?.stop.abort()
+    update(roomId, id, {refused})
+  }
+  /** Done when that's known, and whether it says where it was taken. */
+  const looks = new Map<number, {done: Promise<void>; stop: AbortController}>()
   const look = (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
-    const done = attachments.location.look(file).then(place => {
-      if (place !== 'none') update(roomId, id, {place})
-    }, () => { looks.delete(id) }) // it's looked at again before it's sent
-    looks.set(id, done)
+    const stop = new AbortController()
+    const done = Promise.all([limits.get(id), attachments.location.look(file, stop.signal).then(place => update(roomId, id, {place}))])
+      .then(() => {}, () => { looks.delete(id) }) // it's looked at again before it's sent
+      .then(() => update(roomId, id, {isChecked: true}))
+    looks.set(id, {done, stop})
     return done
   }
   const stages = new Map<string, Stage>()
@@ -107,18 +122,23 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     const {items} = of(roomId)
     items.forEach(({id, url}) => ids.includes(id) && url && URL.revokeObjectURL(url))
     ids.forEach(id => {
+      looks.get(id)?.stop.abort()
       looks.delete(id)
+      limits.delete(id)
       void drafts.files.drop(FILES, roomId, id)
       onlyHere.get(id)?.()
       onlyHere.delete(id)
     })
-    change(roomId, {items: items.filter(({id}) => !ids.includes(id))})
+    change(roomId, {error: '', items: items.filter(({id}) => !ids.includes(id))})
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, evenWithPlace: false, unkept: null}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null}))
     const {items} = of(roomId)
     show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
-    added.forEach(one => void look(roomId, one))
+    added.forEach(one => {
+      limits.set(one.id, askLimit(roomId, one))
+      void look(roomId, one)
+    })
   }
 
   /** Resolves once it wouldn't be lost if achat closed. */
@@ -132,12 +152,22 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     letClose()
   }
 
-  /** Those among `items` that someone has to decide about first. */
-  const undecided = async (roomId: string, items: readonly Staged[]): Promise<readonly Staged[]> => {
-    await Promise.all(items.map(item => looks.get(item.id) ?? look(roomId, item)))
-    const asked = of(roomId).items.filter(({id, place, evenWithPlace}) => place === 'unclear' && !evenWithPlace && items.some(item => item.id === id))
-    return asked.length && !await attachments.location.isKept(roomId) ? asked : []
+  /** Those that someone has to decide about first. `left` are the ones that nobody has taken out by then. */
+  const undecided = async (roomId: string, left: () => readonly Staged[]): Promise<readonly Staged[]> => {
+    if (await attachments.location.isKept(roomId)) return []
+    await Promise.all(left().map(item => {
+      const known = looks.get(item.id)
+      if (known) return known.done
+      update(roomId, item.id, {isChecked: false})
+      return look(roomId, item)
+    }))
+    if (await attachments.location.isKept(roomId)) return [] // since then
+    return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
   }
+
+  const listed = (items: readonly Staged[]) => items.map(({file}) => file.name).join(', ')
+  /** The newest sending of each room. An older one can have been cancelled. */
+  const sendings = new Map<string, symbol>()
 
   drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
@@ -172,12 +202,22 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {
-      const {items, caption, mentions, sending} = of(roomId)
+      const {items: chosen, caption, mentions, sending} = of(roomId)
       if (sending) return
-      change(roomId, {sending: true, error: ''})
+      const mine = Symbol('sending')
+      sendings.set(roomId, mine)
+      change(roomId, {sending: true, checking: true, error: ''})
+      /** Those that nobody has taken out since. */
+      const left = () => of(roomId).items.filter(({id}) => chosen.some(item => item.id === id))
       try {
-        const asked = await undecided(roomId, items)
-        if (asked.length) throw new Error(`Nothing was sent. First decide about ${asked.map(({file}) => file.name).join(', ')} below.`)
+        await Promise.all(chosen.map(({id}) => limits.get(id)))
+        const refused = left().filter(item => item.refused)
+        if (refused.length) throw new Error(`Nothing was sent. First take out ${listed(refused)}.`)
+        const asked = await undecided(roomId, left)
+        if (sendings.get(roomId) !== mine) return
+        if (asked.length) throw new Error(`Nothing was sent. First decide about ${listed(asked)} below.`)
+        const items = left()
+        change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.length - 1
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
           await attachments.send(roomId, {file, evenWithPlace, ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
@@ -188,7 +228,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       } catch (error) {
         change(roomId, {error: (error as Error).message})
       }
-      change(roomId, {sending: false})
+      change(roomId, {sending: false, checking: false})
     },
   }
 }
