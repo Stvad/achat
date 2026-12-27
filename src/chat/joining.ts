@@ -7,14 +7,13 @@ import {personIn} from './rooms'
 
 type Rpc = ChatCore['engine']['rpc']
 interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
-const memberIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)
+const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
 
 /** Whether nobody would read what's written there to this person. Asked of the server, because the engine's memory may be
  *  from before they left. */
 const isGone = async (rpc: Rpc, member: {room_id: string; user_id: string}): Promise<boolean> => {
   const state = await rpc.room_state.fullState({room_id: member.room_id}).catch(() => null) as StateEvent[] | null
-  const membership = state ? memberIn(state, member.user_id)?.content?.membership ?? 'leave' : (await rpc.members.member(member).catch(() => null))?.membership
-  return membership === 'leave'
+  return (state ? membershipIn(state, member.user_id) : (await rpc.members.member(member).catch(() => null))?.membership) === 'leave'
 }
 
 /** How far the clocks of the server and the device may be apart. If it's more, trying again makes another room. */
@@ -60,7 +59,7 @@ const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
   const {findHalfMade, make, worked} = createRetries(rpc, userId, rooms)
   return async ({name, people, encrypted}) => {
     const halfMade = await findHalfMade({people, encrypted, mayBe: room => room.name === name && !room.is_direct})
-    if (halfMade) for (const user_id of people) if (!memberIn(halfMade.state, user_id)) await rpc.rooms.invite({room_id: halfMade.room_id, user_id})
+    if (halfMade) for (const user_id of people) if (membershipIn(halfMade.state, user_id) === 'leave') await rpc.rooms.invite({room_id: halfMade.room_id, user_id})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true}))
     worked()
     return roomId
