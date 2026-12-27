@@ -1,6 +1,6 @@
 import type {ChatCore} from './core'
 import {mayTellPlace} from './placeMarks'
-import {asText, changePng, isPng, type PngChanges} from './pngText'
+import {asText, changePng, isPng, joined, type PngChanges} from './pngText'
 
 /** Whether a file says where it was taken. `known` can be taken out. `unclear` means that it may say so
  *  in a way that achat can't read, so it can't be taken out either. */
@@ -61,13 +61,17 @@ const blank = (bytes: Uint8Array, all: FindAll, pattern: RegExp): boolean => {
   return found.length > 0
 }
 
+const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+
+/** What stands before a place and says how to read it is no longer. */
+const BEFORE = 16
 /** Where the EXIF that begins at `start` ends. What comes after can be the picture. */
 const exifEnd = (bytes: Uint8Array, text: string, start: number): number => {
   if (start === 0) return bytes.length // a raw photo
-  const before = text.slice(Math.max(0, start - 16), start)
+  const before = text.slice(Math.max(0, start - BEFORE), start)
   const sized = SIZED.find(({before: pattern}) => pattern.test(before))
   if (!sized) return start + MAX_EXIF
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+  const view = viewOf(bytes)
   return Math.max(start, start - sized.from + sized.read(view, start - sized.size))
 }
 
@@ -116,7 +120,7 @@ interface GpsList extends Span {
 /** Throws if any of it makes no sense, before anything is changed: a wrong number in there must not lead to
  *  writing over the picture. */
 const findGps = (exif: Uint8Array): GpsList[] => {
-  const view = new DataView(exif.buffer, exif.byteOffset, exif.length)
+  const view = viewOf(exif)
   const little = view.getUint8(0) === 0x49
   const found: GpsList[] = []
   const lists = allEntries(view, little).filter(entry => view.getUint16(entry, little) === GPS_TAG).map(entry => view.getUint32(entry + 8, little))
@@ -151,7 +155,7 @@ const LATITUDE = 2
 const PLACE_TAGS = [0, 1, LATITUDE, 3, 4, 5, 6]
 /** EXIF that says nothing but the place in `exif`. Null if there's none. */
 const onlyPlace = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
-  const from = new DataView(exif.buffer, exif.byteOffset, exif.length)
+  const from = viewOf(exif)
   const little = exif[0] === 0x49
   for (const {from: list, values} of findGps(exif)) {
     const entries = PLACE_TAGS.flatMap(tag => entriesOf(from, list, little).find(entry => from.getUint16(entry, little) === tag) ?? [])
@@ -186,8 +190,6 @@ const onlyPlace = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
  *  letters by chance, which happens in files as large as raw photos. */
 const MAX_BOX = 4096
 
-const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
-
 /** The boxes that begin with `name`, from their name on. */
 const boxesOf = (bytes: Uint8Array, all: FindAll, name: RegExp, smallest: number): Uint8Array[] => {
   const view = viewOf(bytes)
@@ -213,7 +215,7 @@ const blankPlaceBoxes = (bytes: Uint8Array, all: FindAll): boolean => {
 const blankCanonLists = (bytes: Uint8Array, all: FindAll): boolean =>
   boxesOf(bytes, all, /CMT4(?=II\*\0|MM\0\*)/g, 20).filter(box => {
     const tiff = box.subarray(4)
-    const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.length)
+    const view = viewOf(tiff)
     const little = view.getUint8(0) === 0x49
     try {
       if (entriesOf(view, view.getUint32(4, little), little).every(entry => view.getUint16(entry, little) === 0)) return false
@@ -355,11 +357,9 @@ const fromPicture = async (file: Blob): Promise<Cleaned> => {
 }
 
 /** How much of a video is read at once. */
-const PIECE = 2 ** 22
-/** What stands before a place and says how to read it. */
-const BEFORE = 16
+export const PIECE = 2 ** 22
 /** What begins in the last of a piece is left for the next one, or it could be cut off. EXIF is the longest. */
-const LAST = 2 ** 17
+export const LAST = 2 ** 17
 
 /** Looks through all of it, the pictures and sound as well: programs that save while they record leave what was
  *  the beginning of the file in there. */
@@ -369,10 +369,7 @@ const fromVideo = async (file: Blob, isSound: boolean): Promise<Cleaned> => {
   /** The end of the last piece, with what was overwritten there. `isNew` if that's so. */
   let [kept, isNew] = [new Uint8Array(), false]
   for (let at = 0; at < file.size; at += PIECE) {
-    const read = await file.slice(at, at + PIECE).arrayBuffer()
-    const bytes = new Uint8Array(kept.length + read.byteLength)
-    bytes.set(kept)
-    bytes.set(new Uint8Array(read), kept.length)
+    const bytes = joined(kept, new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer()))
     const until = at + PIECE < file.size ? bytes.length - LAST : bytes.length
     const look = mayTellPlace(bytes) ? blankPlaces(bytes, {until}) : null
     const [from, start] = [at === 0 ? 0 : BEFORE, at - kept.length]
@@ -384,24 +381,23 @@ const fromVideo = async (file: Blob, isSound: boolean): Promise<Cleaned> => {
     ;[kept, isNew] = [bytes.slice(until - BEFORE), !!look?.found]
   }
   // No camera writes a file with nothing but sound, so there it's chapters.
-  if (hasTextTrack) unclear ||= !isSound || await mentionsPlace(file)
+  if (hasTextTrack) unclear ||= !isSound || await mentions(file, PLACE)
   return {parts: found ? parts : null, unclear}
 }
 
-/** Words about a place, each long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes.
- *  Then a photo that came along, and what's compressed, such as subtitles in MKV, unless it's only that the same
- *  start of each picture is left out (3). In what's called latin1, \u20ac is 0x80. */
-const PLACE = new RegExp([
-  COORDINATES.source, String.raw`location|geo:(?:lat|long)|gps[ _-]?(?:lat|lon|pos|coord)|gps ?\(-?\d|latitude|longt?itude`,
-  String.raw`Exif\0\0(?:II\*\0|MM\0\*)`, String.raw`m\u20ac[^]{1,8}b@[^]{1,30}P4(?![^]{1,12}BT\x81\x03)`,
-].join('|'), 'i')
+/** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
+const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps[ _-]?(?:lat|lon|pos|coord)|gps ?\\(-?\\d|latitude|longt?itude`, 'i')
+/** What can't be read as words in MKV: a photo that came along, and what's compressed, such as subtitles. Leaving out what all
+ *  pictures of a track begin with (3) counts as that too, and is no harm. In what's called latin1, \u20ac is 0x80. */
+const UNREAD_PART = new RegExp(String.raw`Exif\0\0(?:II\*\0|MM\0\*)|m\u20ac[^]{1,8}b@[^]{1,30}P4(?![^]{1,12}BT\x81\x03)`)
 /** Longer than any of these. */
 const OVERLAP = 128
 /** For WebM, which browsers record the screen in, and MKV. No camera writes them, but a program that makes one from a phone's
  *  video takes the place along in plain words. */
-const mentionsPlace = async (file: Blob): Promise<boolean> => {
+const mentions = async (file: Blob, ...patterns: RegExp[]): Promise<boolean> => {
   for (let at = 0; at < file.size; at += PIECE) {
-    if (PLACE.test(asText(new Uint8Array(await file.slice(at, at + PIECE + OVERLAP).arrayBuffer())))) return true
+    const text = asText(new Uint8Array(await file.slice(at, at + PIECE + OVERLAP).arrayBuffer()))
+    if (patterns.some(pattern => pattern.test(text))) return true
   }
   return false
 }
@@ -416,19 +412,21 @@ const RAW = /^(?:II\*\0|MM\0\*|IIR[OS]|MMOR|IIU\0|FUJIFILMCCD-RAW|[^]{4}ftypcrx 
 /** Pictures that can say where they were taken, but not in a way that's known here: Photoshop, Sigma, Minolta,
  *  old ones from Canon, very large TIFF, JPEG XR, JPEG XL and JPEG 2000. */
 const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^](?:JXL|jP) )/
+const VIDEO_BOX = 'moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx'
 /** The boxes that MP4 and MOV begin with. */
-const VIDEO = /^[^]{4}(?:ftyp|moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx)/
+const VIDEO = new RegExp(`^[^]{4}(?:ftyp|${VIDEO_BOX})`)
 /** Those that no other file begins with: “free” can be a word, after its length. */
 const SURELY_VIDEO = new RegExp(String.raw`^(?:[\0-\x1f][^]{3}(?:ftyp|moov|mdat)|\0{3}\x08wide)`)
-/** From 512 MB on, the size before it can be letters too. But no text is that large, nor what's left of one that was cut off. */
+/** From 512 MB on, the size before it can be letters too. */
 const LARGE_VIDEO = /^[^]{4}(?:ftyp|moov|mdat)/
+/** No text is that large. Less than 512 MB, because the file can have been cut off. */
 const LARGE = 2 ** 26
 const MATROSKA = /^[^]E\xdf\xa3/
 /** AVI, WMV, FLV, MPG, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes,
  *  in some with four more before it. Text has no zeros. */
 const UNREAD_VIDEO = new RegExp(String.raw`^(?!GIF8)(?:RIFF[^]{4}AVI |0&\xb2u|FLV\x01|\0\0\x01\xba|(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)`)
 /** No pictures, whatever the file is called. An HEIC can say that it's of a kind videos are too, but then lists its own after it. */
-const NO_PICTURE = new RegExp(String.raw`${MATROSKA.source}|${UNREAD_VIDEO.source}|^[^]{4}(?:moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx|ftyp(?:iso|mp4|avc1|M4V|3g|qt |MSNV|XAVC))(?![^]{0,200}(?:mi[fa]|msf1|hei|hev|avi[fs]))`)
+const NO_PICTURE = new RegExp(String.raw`${MATROSKA.source}|${UNREAD_VIDEO.source}|^[^]{4}(?:${VIDEO_BOX}|ftyp(?:iso|mp4|avc1|M4V|3g|qt |MSNV|XAVC))(?![^]{0,200}(?:mi[fa]|msf1|hei|hev|avi[fs]))`)
 const SOUND = /^[^]{4}ftypM4[AB] /
 const HEAD = 512
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
@@ -446,7 +444,7 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const isVideo = !isPicture && (is('video/', VIDEO_NAMES) || is('image/', PICTURE_NAMES) || begins(SURELY_VIDEO, MATROSKA, UNREAD_VIDEO)
     || (file.size > LARGE && begins(LARGE_VIDEO)))
   if (isVideo) {
-    if (begins(MATROSKA)) return {parts: null, unclear: await mentionsPlace(file)}
+    if (begins(MATROSKA)) return {parts: null, unclear: await mentions(file, PLACE, UNREAD_PART)}
     return begins(VIDEO) ? fromVideo(file, begins(SOUND)) : {parts: null, unclear: file.size > 0}
   }
   if (!isPicture && !begins(UNREAD)) return NOTHING

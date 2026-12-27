@@ -34,7 +34,8 @@ AFTER_DIGITS.forEach(code => {
   DIGITS.forEach(digit => { ENDS[(digit << 8) | code] = 1 })
 })
 
-/** False only if `location.ts` would find nothing in there, neither a place nor something to ask about. */
+/** False only if `location.ts` would find nothing in there, neither a place nor something to ask about. Except for names in a mix
+ *  of large and small letters that no program writes. */
 export const mayTellPlace = (bytes: Uint8Array): boolean => {
   for (let end = LENGTH - 1; end < bytes.length;) {
     const further = FURTHER[bytes[end]]

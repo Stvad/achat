@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
+import {createLocation, hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceOf} from './location'
 import type {ChatCore} from './core'
 import {exif, fragmentedMov, fragmentedMp4, heic, hex, joined, jpeg, latin1, png, pngChunk, pngText, uint32, unclearHeic} from './photos.testing'
 
@@ -587,8 +587,6 @@ const huge = (size: number, head: Uint8Array<ArrayBuffer>, name: string, type = 
   return {file, read}
 }
 
-/** Most that is read at once. */
-const PIECE = 2 ** 22
 it('looks through a video of any size in pieces, also one that was cut off or has much unused room', async () => {
   const GB = 2 ** 30
   const ftyp = box('ftyp', 'isom')
@@ -645,7 +643,7 @@ it('finds a place wherever it is in a large video, and keeps the rest', async ()
   const around = new Uint8Array(size).fill(0x81)
   const head = joined(box('ftyp', 'isom'), uint32(size + length + 8), latin1('mdat'))
   // What's read at once ends at a multiple of PIECE. What begins shortly before that is looked at with the next piece.
-  const ends = [PIECE, PIECE - 2 ** 17, 2 * PIECE - 2 ** 17]
+  const ends = [PIECE, PIECE - LAST, 2 * PIECE - LAST]
   await Promise.all([0, size, ...ends.flatMap(end => [-19, -18, -17, -9, -1, 0, 1].map(by => end + by - head.length))].map(async at => {
     const file = (inside: string) => new File([head, around.subarray(0, at), inside, around.subarray(at)], 'a.mp4')
     const after = await withoutLocation(file('+48.8582+002.2945/'))
@@ -714,6 +712,7 @@ it('asks about a sound with chapters only if they say something about a place', 
   const sound = (said: string, brand = 'M4A ') => new File([box('ftyp', brand), box('mdat', `\0\x03${said}`), box('moov', inside(handler('soun'), handler('text')))], 'a.m4a', {type: 'audio/mp4'})
   for (const brand of ['M4A ', 'M4B ']) expect(await mayStillTell(sound('One', brand))).toBe(false)
   expect(await mayStillTell(sound('GPS (2.2945, 48.8582, 15)'))).toBe(true)
+  expect(await mayStillTell(sound('Exif\0\0MM\0*')), 'its cover, which was looked at').toBe(false)
   expect(await mayStillTell(sound('One', 'isom')), 'what can be a video').toBe(true)
 })
 

@@ -15,7 +15,7 @@ const MOST_UNPACKED = 4_000_000
  *  aren't always the bytes: what's called latin1 here has others for 0x80 to 0x9f. */
 export const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
 
-const joined = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
+export const joined = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
   const all = new Uint8Array(parts.reduce((sum, {length}) => sum + length, 0))
   let at = 0
   for (const part of parts) {

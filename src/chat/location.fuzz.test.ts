@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
 import type {ChatCore} from './core'
-import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
+import {createLocation, hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceOf} from './location'
 import {exif, heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
@@ -158,7 +158,7 @@ const telling = (bytes: Uint8Array, ...secrets: string[]): Telling => {
   return {bytes, secrets}
 }
 const readable = ['+48.8582+002.2945/', '+48.8582+2.2945/', '+48.8582+002.2945', '+48.8582+002.2945+035.000/', '+4851.49+00217.67/', '+485129.5+0021740.2/', '+48.8582+2.2945CRSWGS_84/', '+48+002/', '+4851+00217/']
-const unreadable = ['48.8582, 2.2945', 'N48.8582 E2.2945', '+48.8582+2.2945', '48°51′29″ 2°17′40″', '+48.8582 +2.2945/', '+48+2/', [...'+48.8582+002.2945/'].map(letter => `\0${letter}`).join('')].map(place => place.replace(/[′″]/g, "'"))
+const unreadable = ['48.8582, 2.2945', 'N48.8582 E2.2945', '+48.8582+2.2945', '48°51\'29\' 2°17\'40\'', '+48.8582 +2.2945/', '+48+2/', [...'+48.8582+002.2945/'].map(letter => `\0${letter}`).join('')]
 const valueBox = (value: string) => box('data')(latin1(`\0\0\0\x01\0\0\0\0${value}`))
 const xyz = (value: string) => box('\xa9xyz')(latin1(`\0${String.fromCharCode(value.length)}\x15\xc7${value}`))
 /** Names, and then what each says. The place is at `at`. */
@@ -209,7 +209,6 @@ fuzz('says that a place is out only once it is, wherever it was in a video', 300
     await checkTelling(new File([box('ftyp')(latin1('isom')), ...boxes.map(bytes => Uint8Array.from(bytes))], name, {type}), all.flatMap(([, [, {secrets}]]) => secrets))
   }))
 // What's read at once ends there, and what begins in the last of it is looked at with the next.
-const [PIECE, LAST] = [2 ** 22, 2 ** 17]
 const filler = new Uint8Array(PIECE).fill(0x81)
 fuzz('says so also where one part of a video that’s read at once ends', 12, fc.asyncProperty(anywhere, fc.constantFrom(PIECE, PIECE - LAST), fc.integer({min: -400, max: 40}), async ({bytes, secrets}, end, by) =>
   checkTelling(new File([box('ftyp')(latin1('isom')), filler.subarray(0, end + by), Uint8Array.from(bytes), filler.subarray(0, 1000)], 'a.mp4'), secrets)))
