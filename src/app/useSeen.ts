@@ -120,6 +120,8 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       // If it's before all that's here, all of that is unread.
       else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
     }
+    // Where it opened is known already. Somebody can go to the end and leave before there's an answer.
+    if (!tracker.get().read && unreadFrom !== null) learn(readBefore(chat.messages(roomId), unreadFrom))
     void ask()
     return () => {
       stale = true

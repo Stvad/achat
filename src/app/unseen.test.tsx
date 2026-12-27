@@ -301,6 +301,14 @@ it('goes by where the conversation opened while nobody can say more', async () =
   expect([shown(), told.at(-1)]).toEqual([['@'], '$59'])
 })
 
+it.each([[[], true], [[60], '$59']])('goes by it also before there’s an answer, because somebody may leave (mentions: %j)', async (mentions, upTo) => {
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$20').mockReturnValue(Promise.withResolvers<string | null>().promise)
+  await open(lines(100, mentions))
+  expect(told.at(-1)).not.toBe(upTo)
+  await press('↓')
+  expect(told.at(-1)).toBe(upTo)
+})
+
 it('asks again before it gives up on what a list that started over lacks', async () => {
   await open(lines(20))
   isOffline = true
