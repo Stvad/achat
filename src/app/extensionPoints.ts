@@ -88,23 +88,20 @@ export interface MessageExtra {
 }
 export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below'), Component: component})
 
-/** A stretch of a line that achat says. What others chose, such as a name, is apart: it's shown so that nobody takes it
- *  for achat's own words. */
+/** A stretch of a line that achat says. What others chose, such as a name, has to be `theirs`: it's shown in quotes, so that
+ *  nobody takes it for achat's own words. */
 export type LinePart = string | {theirs: string}
-/** What the quiet line between messages says of one kind of thing that happened. Without any for it, that kind isn't shown.
- *  The last one counts, unless one is `fixed`. */
+/** What the quiet line between messages says of one kind of thing that happened. Without any for it, that kind isn't shown. */
 export interface HappeningWords {
-  id: string
-  kind: Happening['kind']
+  id: Happening['kind']
   /** Gets several if they were in a row and one sentence can say them: people who joined, or whom the same person removed. */
   say(happened: readonly Happening[]): readonly LinePart[]
 }
 const linePart: Check<LinePart> = (value, guard) => (typeof value === 'string' ? value : shape<{theirs: string}>({theirs: text})(value, guard))
-export const happeningWordsFacet = listFacet<HappeningWords>('happening-words', 'room', {
-  kind: word('joined', 'left', 'removed', 'banned', 'named', 'encrypted'), say: asks(list(linePart), []),
-})
-export const pickWords = (words: readonly (HappeningWords & Fixed)[], kind: Happening['kind']): HappeningWords | undefined =>
-  words.findLast(each => each.fixed && each.kind === kind) ?? words.findLast(each => each.kind === kind)
+const KINDS = {joined: 1, unclear: 1, left: 1, removed: 1, banned: 1, named: 1, encrypted: 1} satisfies Record<Happening['kind'], 1>
+export const happeningWordsFacet = point<HappeningWords & Fixed>('happening-words', 'room', exactly<HappeningWords & Fixed>({
+  id: word(...Object.keys(KINDS) as Happening['kind'][]), say: asks(list(linePart), []), fixed: onlyOurs,
+}))
 
 /** One or several, copied, so that they stay what they were. */
 const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {

@@ -4,9 +4,9 @@ const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before, below the day that stays at the top. */
 export const TOP_GAP_PX = 60
 
-/** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
-export const rowsAt = (scroller: Element, y: number) => {
-  const rows = scroller.querySelectorAll<HTMLElement>('.message')
+/** The messages' rows, or others, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
+export const rowsAt = (scroller: Element, y: number, which = '.message') => {
+  const rows = scroller.querySelectorAll<HTMLElement>(which)
   let [from, to] = [0, rows.length]
   while (from < to) {
     const middle = (from + to) >> 1
@@ -66,7 +66,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const el = scroller.current!
     atBottom.current = belowOf(el) < NEAR_BOTTOM_PX
     const {top: edge, bottom} = el.getBoundingClientRect()
-    const {rows, first} = rowsAt(el, edge)
+    const {rows, first} = rowsAt(el, edge, '.message, .happened')
     held.current = []
     for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
       if (rows[i].getBoundingClientRect().top > bottom) break

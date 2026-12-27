@@ -16,7 +16,7 @@ const show = async (room: Partial<RoomSummary>, ...senders: string[]) => showFro
 /** Without drawing those before `first`. */
 const showFrom = async (first: number, room: Partial<RoomSummary>, ...senders: string[]) => {
   const all = senders.map(from)
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, happenings: () => [], drafts: createDevice().reopen()} as unknown as ChatApi
   const page = document.createElement('div')
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={all.slice(first)} rest={all.slice(0, first)} /></AppProvider>))

@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {pickWords, happeningWordsFacet} from '@/app/extensionPoints'
+import {happeningWordsFacet} from '@/app/extensionPoints'
 import type {Happening, HappeningPerson} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {happeningsFeature} from './happenings'
@@ -8,7 +8,7 @@ const [ann, bea, cem, me] = ['Ann', 'Bea', 'Cem', 'Me'].map((name): HappeningPer
 const words = resolveFacetRuntimeSync([happeningsFeature]).read(happeningWordsFacet)
 /** With what others chose in brackets. */
 const say = (kind: Happening['kind'], people: HappeningPerson[], by: HappeningPerson | null = null, name: string | null = null) =>
-  pickWords(words, kind)!.say(people.map((person, i) => ({id: `${i}`, kind, at: 1, person, by: by ?? person, name, after: null}))).map(part => (typeof part === 'string' ? part : `[${part.theirs}]`)).join('')
+  words.find(({id}) => id === kind)!.say(people.map((person, i) => ({id: `${i}`, kind, at: 1, person, by: by ?? person, name, after: null}))).map(part => (typeof part === 'string' ? part : `[${part.theirs}]`)).join('')
 
 it('says who came and went, each once', () => {
   expect(say('joined', [ann])).toBe('[Ann] joined')
@@ -24,11 +24,11 @@ it('says who made somebody go', () => {
 })
 
 it('says what the conversation is called now', () => {
-  expect(say('named', [ann], null, 'Lake')).toBe('[Ann] named this conversation “[Lake]”')
+  expect(say('named', [ann], null, 'Lake')).toBe('[Ann] named this conversation [Lake]')
   expect(say('named', [me])).toBe('You took away this conversation’s name')
   expect(say('encrypted', [ann])).toBe('[Ann] turned on encryption')
 })
 
 it('keeps extensions from hiding who can read along', () => {
-  expect(words.filter(({fixed}) => fixed).map(({kind}) => kind)).toEqual(['joined', 'encrypted'])
+  expect(words.filter(({fixed}) => fixed).map(({id}) => id)).toEqual(['joined', 'unclear', 'encrypted'])
 })

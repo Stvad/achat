@@ -30,6 +30,7 @@ const chat = {
   },
   version: () => version,
   messages: () => messages,
+  happenings: () => [],
   room: () => null,
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: () => place.promise},
   reading: {firstUnread: async () => '$200', missed: () => missed && missed.promise, markRead: async () => {}},

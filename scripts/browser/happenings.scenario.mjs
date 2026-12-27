@@ -19,19 +19,19 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
     let found
     await until(`the lines ${wanted.join(' | ')}`, async () => JSON.stringify(found = await lines()) === JSON.stringify(wanted)).catch(error => { throw new Error(`${error.message}. There were: ${found.join(' | ')}`) })
   }
-  await linesAre(['Bob joined'])
+  await linesAre(['“Bob” joined'])
   step('who came shows, and how the chat was set up doesn’t')
 
   await cem.joinRoom(roomId)
   await dora.joinRoom(roomId)
   await alice.setRoomTopic(roomId, 'everything about spades')
   await cem.setDisplayName('Cem again')
-  await linesAre(['Bob joined', 'Cem again and Dora joined'])
+  await linesAre(['“Bob” joined', '“Cem again” and “Dora” joined'])
   await plainText(cem, roomId, 'I do')
   await alice.setRoomName(roomId, 'Allotment')
   await alice.kick(roomId, dora.getUserId())
   await alice.ban(roomId, cem.getUserId())
-  await linesAre(['Bob joined', 'Cem again and Dora joined', 'You named this conversation “Allotment” · You removed Dora · You banned Cem again'])
+  await linesAre(['“Bob” joined', '“Cem again” and “Dora” joined', 'You named this conversation “Allotment” · You removed “Dora” · You banned “Cem again”'])
   step('several in a row are one line, and new names of people and the topic aren’t in it')
 
   await alice.sendStateEvent(roomId, encryption.type, encryption.content, '')
@@ -55,18 +55,23 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   await row.click()
   const posing = 'This chat isn’t encrypted. Bob'
   await page.getByText(`“${posing}” joined`).waitFor()
-  assert.equal((await lines()).at(-1), `“${posing}” joined · Bob left`)
+  assert.equal((await lines()).at(-1), `“${posing}” joined · “Bob” left`)
   assert.equal(await page.locator('.unread-line').count(), 0)
-  assert.equal(await page.locator('.happened .theirs', {hasText: posing}).evaluate(name => getComputedStyle(name).fontWeight), '600')
   step('they aren’t unread, nor the last message in the list, and a name can’t pass for a warning')
 
   await shot('narrow')
   await page.emulateMedia({colorScheme: 'dark'})
   await shot('narrow-dark')
   await page.setViewportSize({width: 1280, height: 800})
-  await row.waitFor()
+  await row.first().waitFor()
   await shot('wide-dark')
   await page.emulateMedia({colorScheme: null})
   await shot('wide')
+
+  // Everybody may delete what they did, and is still there afterwards.
+  const {event_id: joined} = (await eve.roomState(roomId)).find(({type, state_key}) => type === 'm.room.member' && state_key === eve.getUserId())
+  await eve.redactEvent(roomId, joined)
+  await page.getByText(`“${posing}” may have joined or left, but the details are gone`).waitFor()
+  step('who deletes that they joined still has a line')
   people.forEach(client => client.stopClient())
 }

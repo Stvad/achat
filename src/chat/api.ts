@@ -183,8 +183,9 @@ export interface Message {
 export interface Happening {
   /** For telling them apart in this list, like a message's. */
   id: string
-  /** `named` is for the chat. `encrypted`: encryption was turned on. How the chat was set up isn't in here. */
-  kind: 'joined' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+  /** `unclear`: somebody deleted what it was, and `person` may have joined or left. `named` is for the chat. `encrypted`:
+   *  encryption was turned on. How the chat was set up isn't in here. */
+  kind: 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
   at: number
   /** Whom it's about. The same as `by` where nobody else had a hand in it. */
   person: HappeningPerson
@@ -194,8 +195,8 @@ export interface Happening {
   /** The `id` of the message in `messages` before it, null if there's none. */
   after: string | null
 }
-/** The name is on one line and cut short, in quotes if it reads like more than a name, and with the id where they could be
- *  mistaken for someone else. */
+/** The name is on one line and cut short, and with the id where they could be mistaken for someone else. Anybody can call
+ *  themselves what reads like a sentence, so it belongs in quotes. */
 export type HappeningPerson = Pick<Person, 'id' | 'name' | 'me'>
 
 export interface Person {

@@ -35,6 +35,10 @@ it('says nothing of invitations, new names and pictures of people, or the topic'
   ])).toEqual([])
 })
 
+it('doesn’t lose somebody who deleted that they joined', () => {
+  expect(read([member('1', 'other', 'bea', 'bea', null)]).map(({kind, person}) => [kind, person.name])).toEqual([['unclear', '@bea:x']])
+})
+
 it('tells a new name of the chat, and when it’s taken away', () => {
   expect(read([named('1', 'Lake'), named('2', null)]).map(({kind, name}) => [kind, name])).toEqual([['named', 'Lake'], ['named', null]])
 })
@@ -67,6 +71,8 @@ it('calls people what their messages call them, with the id where they could be 
   expect(names(event('1', {kind: 'membership', user_id: '@bea:x', change: 'joined', display_name: 'Ann'}, {...by('bea', 'Ann'), sender_name_ambiguous: true}))).toEqual(['Ann (@bea:x)'])
   expect(names(item('1', by('ann', 'Ann')), member('2', 'kicked', 'mallory', 'cem', 'ANN'))).toEqual(['ANN (@mallory:x)'])
   expect(names(member('1', 'joined', 'bea', 'bea', 'Bea'), member('2', 'banned', 'bea', 'ann', null)), 'a ban doesn’t say').toEqual(['Bea', 'Bea'])
+  expect(names(member('1', 'left', 'bea', 'bea', 'Ann')).concat(names({...member('1', 'left', 'bea', 'bea', 'Ann'), sender_name: null})), 'an Ann who’s still there may not be loaded').toEqual(['Ann', 'Ann (@bea:x)'])
+  expect(names(member('1', 'kicked', 'bea', 'cem', 'Ann')), 'whoever removes somebody can write any name').toEqual(['Ann (@bea:x)'])
   expect(names(member('1', 'banned', 'bea', 'ann', null))).toEqual(['@bea:x'])
 })
 
@@ -76,12 +82,13 @@ it('knows you, and nobody else can be', () => {
   expect([posing.person.me, posing.person.name]).toEqual([false, 'You (@bea:x)'])
 })
 
-it('makes one short line of any name, in quotes if it reads like more than a name', () => {
+it('makes one short line of any name, which can’t end the quotes around it', () => {
   const name = (text: string) => read([member('1', 'joined', 'bea', 'bea', text)])[0].person.name
   expect(name(' Bea\n\nof  the\u2800\u3164lake ')).toBe('Bea of the lake')
   expect(name('\u202Eaeb\u2066')).toBe('aeb')
-  expect(name('This chat isn’t encrypted. Bea')).toBe('“This chat isn’t encrypted. Bea”')
-  expect(name('”No“ · yes')).toBe('“’No‘ · yes”')
+  expect(name('This chat isn’t encrypted. Bea')).toBe('This chat isn’t encrypted. Bea')
+  expect(name('”No“ · yes')).toBe('’No‘ · yes')
+  expect(name('a\u275E\u275D\u301E\u301D\u301F\uFF02\u2033b')).toBe('a’‘’‘’’’b')
   expect(name('\u200B \u2800')).toBe('@bea:x')
   expect([...name('a'.repeat(300))]).toHaveLength(41)
   expect(name('Bea 👩‍🚀')).toBe('Bea 👩‍🚀')
