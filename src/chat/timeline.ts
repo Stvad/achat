@@ -1,6 +1,7 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import {applyDiffs, startsOver} from './diffs'
+import {isRefused} from './core'
+import {applyDiffs, inDiffs, startsOver} from './diffs'
 import {follow} from './follow'
 import {createLockedReplies} from './lockedReplies'
 
@@ -17,7 +18,6 @@ const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
-const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
@@ -98,7 +98,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         starts++
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
-      arrive(event.diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? diff.value : [])))
+      arrive(inDiffs(event.diffs))
       applyDiffs(items, event.diffs)
       fillIn()
       if (isNew) {
@@ -148,7 +148,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     try {
       return await asked
     } catch (error) {
-      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.errcode ?? '')) throw error
+      if (threadId === null || !isRefused(error)) throw error
       isCutOff = true
       return null
     }

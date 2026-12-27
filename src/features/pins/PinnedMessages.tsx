@@ -1,6 +1,7 @@
+import {useEffect} from 'react'
 import {useChat, useChatData, useJump} from '@/app/context'
 import {QuoteWarning} from '@/app/QuoteWarning'
-import {useSettled} from '@/app/settled'
+import {settle, useSettled} from '@/app/settled'
 import type {Quote} from '@/chat/api'
 import {LoadQuotes} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -12,9 +13,11 @@ const Pinned = ({roomId, quote, mayChange}: {roomId: string; quote: Quote; mayCh
   const [row, isNear] = useNearView<HTMLLIElement>()
   const {busy, error, attempt} = useAttempt()
   const {id, state, senderName, text, trustIssue} = quote
+  // Its words can take more lines, and that moves the other buttons.
+  useEffect(() => settle(row.current!.parentElement!), [row, state, text])
   return (
     <li ref={row}>
-      {isNear && <LoadQuotes message={{roomId, replyTo: null, linked: [quote]}} quotes={[quote]} />}
+      {isNear && <LoadQuotes roomId={roomId} quotes={[quote]} />}
       {state === 'gone' ? <p className="quiet">This message isn’t available</p> : (
         <button className="pinned-message" onClick={() => void jump(roomId, id)}>
           <b>{senderName ?? '…'}{trustIssue && <QuoteWarning issue={trustIssue} />}</b>

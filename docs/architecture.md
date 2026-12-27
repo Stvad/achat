@@ -202,7 +202,7 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 “Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
 
-What's pinned in a room (`src/chat/pins.ts`) is a list of ids that anyone with the right can write, and it's never encrypted. So each is shown as a quote, with its own warning, never as something achat vouches for. The engine sends the whole list with every change, made from what it has heard so far. That's why achat changes one pin at a time and waits until it hears of it. Somebody else's change in that same moment can still be lost, as in any Matrix app.
+What's pinned in a room (`src/chat/pins.ts`) is a list of ids that anyone with the right can write, and it's never encrypted. So each is shown as a quote, with its own warning, never as something achat vouches for. Every change sends the whole list, and the engine's own call makes it from what it last heard, which would undo what others pinned since. So achat asks the server for the list right before, as for roles. Only somebody else's change between those two requests can still be lost.
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 

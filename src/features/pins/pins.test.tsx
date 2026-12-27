@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
+import {startTapping} from '@/app/settled.testing'
 import type {ChatApi, Message, Quote} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pinsFeature} from '.'
@@ -49,6 +50,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   page.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -66,7 +69,7 @@ it('shows nothing where nothing is pinned, and still follows what is', async () 
 it('shows the newest pin with who wrote it, its warning, and the way to all only if there are others', async () => {
   list = [quote('$b', {trustIssue: {text: 'Not encrypted', level: 'warning'}})]
   await show('line')
-  expect(page.textContent).toBe('Bea: words of $bNot encrypted')
+  expect(page.textContent).toBe('Beawords of $bNot encrypted')
   list = [...list, quote('$a')]
   await show('line')
   expect(page.querySelector('a')?.textContent).toBe('All 2')
@@ -87,17 +90,36 @@ it('says that something is pinned also when none of it can be shown', async () =
 })
 
 it('lists all of them, and lets only who may unpin, also what’s gone', async () => {
+  const clock = startTapping()
   list = [quote('$b'), quote('$a', gone)]
   await show('panel')
   expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual(['Beawords of $bUnpin', 'This message isn’t availableUnpin'])
-  await act(async () => { page.querySelectorAll<HTMLElement>('li .chip')[1].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})) })
+  const button = page.querySelectorAll('li .chip')[1]
+  await clock.tap(button)
   expect(unpin, 'too soon after they came').not.toHaveBeenCalled()
-  await new Promise(resolve => setTimeout(resolve, 450))
-  await act(async () => page.querySelectorAll<HTMLElement>('li .chip')[1].click())
+  await clock.pass(500)
+  await clock.tap(button)
   expect(unpin).toHaveBeenCalledWith({roomId: ROOM, eventId: '$a'})
   mayChange = false
   await show('panel')
   expect(page.textContent).not.toContain('Unpin')
+})
+
+it('drops a tap right after words came that moved the buttons, and says why unpinning failed', async () => {
+  const clock = startTapping()
+  list = [quote('$b', unknown), quote('$a', {trustIssue: {text: 'Not encrypted', level: 'warning'}})]
+  await show('panel')
+  expect(page.textContent).toContain('Not encrypted')
+  await clock.pass(500)
+  list = [quote('$b'), list[1]]
+  await show('panel')
+  const [button] = page.querySelectorAll('li .chip')
+  await clock.tap(button)
+  expect(unpin).not.toHaveBeenCalled()
+  await clock.pass(500)
+  unpin.mockRejectedValueOnce(new Error('No connection'))
+  await clock.tap(button)
+  expect(page.querySelector('[role=alert]')?.textContent).toBe('No connection')
 })
 
 it('says how to pin only to who may', async () => {

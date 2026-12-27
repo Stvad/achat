@@ -17,38 +17,28 @@ const ToMessage = ({roomId, quote: {id, senderName, text, trustIssue}}: {roomId:
   return (
     <button onClick={() => void jump(roomId, id)}>
       <Pin />
-      <span className="pinned-words">{senderName ? <><b>{senderName}:</b> {text}</> : 'Pinned message'}</span>
+      {/* Apart, so that nobody's name can pass for the words, or push them out. */}
+      <span className="pinned-words">{senderName ? <><b>{senderName}</b><span>{text}</span></> : <span>Pinned message</span>}</span>
       {trustIssue && <QuoteWarning issue={trustIssue} />}
     </button>
   )
 }
 
-/** The newest one that can be shown, and the way to all of them. */
-const Newest = ({roomId, pins}: {roomId: string; pins: readonly Quote[]}) => {
-  const newest = pins.find(({state}) => state !== 'gone')
-  // That can also be because this device can't decrypt them yet.
-  const isAlone = newest !== undefined && pins.length === 1
-  return (
-    <section className="pinned-line" aria-label="Pinned">
-      {newest ? <ToMessage roomId={roomId} quote={newest} /> : <p className="quiet"><Pin />Pinned, but can’t be shown here</p>}
-      {!isAlone && <a className="chip" href={panelHref(roomId, PANEL)} aria-label={`All pinned messages: ${pins.length}`}>All {pins.length}</a>}
-    </section>
-  )
-}
-
-/** It's there with every room, so that the menus of messages know what's pinned and who may change that. */
+/** The newest one that can be shown, and the way to all of them. It's there with every room, so that the menus of messages
+ *  know what's pinned and who may change that. */
 const Line = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   useEffect(() => chat.pins.watch(roomId), [chat, roomId])
   const pins = useChatData(c => c.pins.list(roomId), [roomId])
   if (!pins?.length) return null
-  // Those after it only once it's known that this one is gone.
-  const wanted = pins.filter(({state}) => state !== 'gone').slice(0, 1)
+  const newest = pins.find(({state}) => state !== 'gone')
   return (
-    <>
-      {wanted.length > 0 && <LoadQuotes message={{roomId, replyTo: null, linked: wanted}} quotes={wanted} />}
-      <Newest roomId={roomId} pins={pins} />
-    </>
+    <section className="pinned-line" aria-label="Pinned">
+      {newest
+        ? <><LoadQuotes roomId={roomId} quotes={[newest]} /><ToMessage roomId={roomId} quote={newest} /></>
+        : <p className="quiet"><Pin />Pinned, but can’t be shown here</p>}
+      {!(newest && pins.length === 1) && <a className="chip" href={panelHref(roomId, PANEL)} aria-label={`All ${pins.length} pinned messages`}>All {pins.length}</a>}
+    </section>
   )
 }
 

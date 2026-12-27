@@ -475,7 +475,7 @@ export interface ChatApi {
   /** The messages that somebody pinned in a room, for everyone in it (src/chat/pins.ts). */
   pins: {
     /** The newest pin first. The same list until something in it changes. Null until it's known, which takes `watch`. A quote stays
-     *  `unknown` until `replies.load` is called with it as one of `linked`. */
+     *  `unknown` until `replies.load` is called with it as one of `linked`, which only achat's own parts can do so far. */
     list(roomId: string): readonly Quote[] | null
     /** Keeps all of this up to date for a room, until the returned function is called. */
     watch(roomId: string): () => void

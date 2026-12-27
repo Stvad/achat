@@ -1,28 +1,35 @@
-import {expect, it, onTestFinished, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Message, Quote} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine, refusal} from './engine.testing'
 import {createPins} from './pins'
 
 const ROOM = '!r:x'
+const PINNED = 'm.room.pinned_events'
 /** A room as its server has it, and an engine that hears of changes only when `hear` is called. */
-const setUp = ({pinned = ['$a', '$b'], mayPin = true} = {}) => {
-  let [server, may] = [pinned, mayPin]
-  let heard = pinned
+const setUp = ({pinned = ['$a', '$b'] as unknown[], mayPin = true} = {}) => {
+  let [server, heard, may]: [Record<string, unknown> | null, string[], boolean] = [{pinned}, pinned as string[], mayPin]
   const gaps: ((roomId: string) => void)[] = []
-  const setPinned = vi.fn(async ({event_id: id, pinned: isPinned}: {event_id: string; pinned: boolean}) => (server = isPinned ? [...heard, id] : heard.filter(each => each !== id)))
+  const fullState = vi.fn(async (): Promise<unknown[]> => [{type: 'm.room.name', state_key: '', content: {name: 'x'}}, null, ...(server ? [{type: PINNED, state_key: '', content: server}] : [])])
+  const sendEvent = vi.fn(async ({content}: {event_type: string; content: Record<string, unknown>}) => {
+    server = content
+    return '$event'
+  })
   const unsubscribe = vi.fn(async () => null)
   const subscribePins = vi.fn(async () => ({subscription: 1, pins: {pinned_ids: heard, unread: 0, fresh_ids: []}}))
-  const {engine, emit} = fakeEngine({timeline: {subscribePins, unsubscribe, setPinned}, members: {permissions: async () => ({can_pin: may})}})
+  const {engine, emit} = fakeEngine({timeline: {subscribePins, unsubscribe}, room_state: {fullState, sendEvent}, members: {permissions: async () => ({can_pin: may})}})
   const words = new Map<string, Partial<Quote>>()
   const changed = vi.fn(async () => {})
-  const pins = createPins({engine, changed, onGap: (act: (roomId: string) => void) => gaps.push(act)} as unknown as ChatCore, {
-    quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
+  const lookAgain = vi.fn()
+  const pins = createPins({engine, changed, onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore, {
+    lookAgain, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
   })
   return {
-    pins, subscribePins, unsubscribe, setPinned, emit, words, changed, gap: () => gaps.forEach(act => act(ROOM)),
-    hear: (now = server) => {
-      heard = server = now
+    pins, subscribePins, unsubscribe, sendEvent, fullState, emit, words, changed, lookAgain, gap: () => gaps.forEach(act => act(ROOM)),
+    /** Somebody else's, which this device doesn't hear of by itself. */
+    set: (now: Record<string, unknown> | null) => { server = now },
+    hear: (now = server?.pinned as string[]) => {
+      heard = now
       emit({type: 'pinned_view_diff', subscription: 1, changes: [{op: 'pins', pins: {pinned_ids: now, unread: 0, fresh_ids: []}}]})
     },
     lets: (now: boolean) => { may = now },
@@ -104,47 +111,107 @@ it('offers it only to who may, also when that changes', async () => {
   expect(offers(), 'the change can be in what was left out').toEqual([false, false])
 })
 
-it('doesn’t lose one of two that are pinned right after each other', async () => {
-  vi.useFakeTimers()
-  onTestFinished(() => void vi.useRealTimers())
-  const {pins, hear, setPinned, server} = setUp({pinned: []})
-  pins.watch(ROOM)
-  await vi.advanceTimersByTimeAsync(0)
-  const both = Promise.all([pins.pin(message('$a')), pins.pin(message('$b'))])
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(setPinned, 'the engine sends the whole list, and doesn’t know the first one yet').toHaveBeenCalledTimes(1)
-  hear()
-  await vi.advanceTimersByTimeAsync(1000)
-  hear()
-  await vi.advanceTimersByTimeAsync(1000)
-  await both
-  expect(server()).toEqual(['$a', '$b'])
-})
-
-it('says when it didn’t work, and the next one goes on', async () => {
-  vi.useFakeTimers()
-  onTestFinished(() => void vi.useRealTimers())
-  const {pins, setPinned, hear, ids} = setUp()
-  pins.watch(ROOM)
-  await vi.advanceTimersByTimeAsync(0)
-  setPinned.mockRejectedValueOnce(refusal(403))
-  setPinned.mockReturnValueOnce(new Promise(() => {}))
-  const results = Promise.allSettled([pins.pin(message('$c')), pins.unpin({roomId: ROOM, eventId: '$a'}), pins.unpin({roomId: ROOM, eventId: '$a'})])
-  await vi.advanceTimersByTimeAsync(31_000)
-  hear()
-  await vi.advanceTimersByTimeAsync(1000)
-  const [refused, silent, done] = await results
-  expect(refused.status).toBe('rejected')
-  expect((silent as PromiseRejectedResult).reason.message).toMatch(/server doesn’t answer/)
-  expect(done.status).toBe('fulfilled')
-  expect(ids()).toEqual(['$b'])
-})
-
-it('does nothing the second time', async () => {
-  const {pins, setPinned} = setUp()
-  pins.watch(ROOM)
+it('looks again at what it has when it’s opened, after a gap, and once the history is unlocked', async () => {
+  const {pins, lookAgain, gap, emit} = setUp()
+  const unlocked = (is: boolean) => emit({type: 'encryption_status', status: {backup_unlocked: is}})
+  const stop = pins.watch(ROOM)
   await settled()
-  await pins.pin(message('$a'))
-  await pins.unpin({roomId: ROOM, eventId: '$c'})
-  expect(setPinned).not.toHaveBeenCalled()
+  lookAgain.mockClear()
+  unlocked(false)
+  expect(lookAgain).not.toHaveBeenCalled()
+  unlocked(true)
+  unlocked(true)
+  expect(lookAgain.mock.calls, 'the engine says so all the time').toEqual([[ROOM, ['$a', '$b']]])
+  gap()
+  expect(lookAgain).toHaveBeenCalledTimes(2)
+  stop()
+  gap()
+  expect(lookAgain, 'nobody looks').toHaveBeenCalledTimes(2)
+  pins.watch(ROOM)
+  expect(lookAgain, 'opened again').toHaveBeenCalledTimes(3)
+})
+
+describe('a change', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const start = async (...how: Parameters<typeof setUp>) => {
+    const all = setUp(...how)
+    all.pins.watch(ROOM)
+    await vi.advanceTimersByTimeAsync(0)
+    return all
+  }
+  const pass = () => vi.advanceTimersByTimeAsync(11_000)
+
+  it('keeps what somebody else changed that this device hasn’t heard of', async () => {
+    const {pins, set, server} = await start()
+    set({pinned: ['$b', '$theirs'], more: 1})
+    void pins.pin(message('$c'))
+    await pass()
+    expect(server()).toEqual({pinned: ['$b', '$theirs', '$c'], more: 1})
+    void pins.unpin({roomId: ROOM, eventId: '$b'})
+    await pass()
+    expect(server()).toEqual({pinned: ['$theirs', '$c'], more: 1})
+    void pins.pin(message('$a'))
+    await pass()
+    expect(server(), 'here it still looks pinned').toEqual({pinned: ['$theirs', '$c', '$a'], more: 1})
+  })
+
+  it('waits for the one before', async () => {
+    const {pins, server, sendEvent} = await start({pinned: []})
+    let answer: (id: string) => void
+    sendEvent.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    void pins.pin(message('$a'))
+    void pins.pin(message('$b'))
+    await pass()
+    expect(sendEvent).toHaveBeenCalledTimes(1)
+    answer!('$event')
+    await pass()
+    expect(sendEvent).toHaveBeenCalledTimes(2)
+    expect(server()).toEqual({pinned: ['$b']})
+  })
+
+  it('is done once it shows, or right away where nobody looks', async () => {
+    const {pins, hear} = await start()
+    const done = vi.fn()
+    void pins.pin(message('$c')).then(done)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(done).not.toHaveBeenCalled()
+    hear()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(done).toHaveBeenCalledTimes(1)
+    void setUp().pins.pin(message('$c')).then(done)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+
+  it('makes a list of a missing or odd one', async () => {
+    for (const odd of [null, {}, {pinned: 'x'}, {pinned: [3, null, 'nonsense', {}]}]) {
+      const {pins, set, server} = await start()
+      set(odd)
+      void pins.pin(message('$c'))
+      await pass()
+      expect(server()).toEqual({pinned: ['$c']})
+    }
+  })
+
+  it('that’s there already sends nothing', async () => {
+    const {pins, sendEvent} = await start()
+    await pins.pin(message('$a'))
+    await pins.unpin({roomId: ROOM, eventId: '$c'})
+    expect(sendEvent).not.toHaveBeenCalled()
+  })
+
+  it('says when it didn’t work, and the next one goes on', async () => {
+    const {pins, sendEvent, fullState, server} = await start()
+    sendEvent.mockRejectedValueOnce(refusal(403))
+    const never = () => new Promise<never>(() => {})
+    const results = Promise.allSettled(['$c', '$d', '$e', '$f', '$g'].map(id => pins.pin(message(id))))
+    await vi.advanceTimersByTimeAsync(0)
+    fullState.mockImplementationOnce(never)
+    sendEvent.mockImplementationOnce(never)
+    await vi.advanceTimersByTimeAsync(90_000)
+    const why = (await results).map(result => (result.status === 'rejected' ? (result.reason as Error).message : ''))
+    expect(why).toEqual([expect.stringMatching(/./), '', expect.stringMatching(/nothing was changed/), expect.stringMatching(/isn’t known whether/), ''])
+    expect(server()).toEqual({pinned: ['$a', '$b', '$d', '$g']})
+  })
 })

@@ -1,6 +1,6 @@
 // What somebody pinned: the line under the header, the list of all, and pinning for those who may.
 import assert from 'node:assert/strict'
-import {encryption, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {encryption, keysInBackup, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const PINS = 'm.room.pinned_events'
 
@@ -9,20 +9,33 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await bob.joinRoom(hut)
   await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(hut))
   const say = async (body, more = {}) => (await bob.sendEvent(hut, 'm.room.message', {msgtype: 'm.text', body, ...more})).event_id
+  const key = await say('the key is under the blue pot')
+  await bob.getCrypto().forceDiscardSession(hut)
   const address = await say('Shore Lane 4, the green gate')
+  // So that its key comes by itself, from the backup, and only once somebody asks for this message.
+  await bob.getCrypto().forceDiscardSession(hut)
   const code = await say('the code is 0000', {format: 'org.matrix.custom.html', formatted_body: 'the code is <span data-mx-spoiler>0000</span>'})
   const inThread = (await sendInThread(bob, hut, address, 'park behind the house')).event_id
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => say(`filler ${sent + i}`)))
   const pinned = async (where = hut) => (await alice.getStateEvent(where, PINS, '').catch(() => ({}))).pinned ?? []
   const setPins = ids => alice.sendStateEvent(hut, PINS, {pinned: ids}, '')
   await setPins([address])
+  await keysInBackup(alice, 4)
 
   await page.goto(app)
   await signIn()
-  await unlock()
   await openRoom(page, /The hut/)
   const line = page.getByRole('region', {name: 'Pinned', exact: true})
+  await line.getByText('can’t be shown here').waitFor()
+  await shot('locked')
+  await page.goto(`${app}/#/`)
+  await unlock()
+  await openRoom(page, /The hut/)
   const row = text => page.locator('.message', {hasText: text})
+  await line.getByText('Shore Lane 4').waitFor()
+  await setPins([address, key])
+  await line.getByText('under the blue pot').waitFor()
+  await setPins([address])
   await line.getByText('Shore Lane 4').waitFor()
   await onScreen(row('filler 59').or(row('filler 58')).last())
   assert.equal(await line.getByRole('link').count(), 0, 'there are no others')
@@ -68,6 +81,18 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await line.getByText('send me the money').waitFor()
   await line.getByText('Not encrypted').waitFor()
   await shot('not-encrypted')
+  // The longest there is, on the narrowest phone, from somebody whose name says something.
+  await page.setViewportSize({width: 320, height: 640})
+  const room = await line.evaluate(element => {
+    const [name, words, warning, all] = ['.pinned-words > b', '.pinned-words > span', '.trust', 'a'].map(what => element.querySelector(what))
+    name.textContent = 'Ann: The door code is now 4711, call me if it fails'
+    warning.textContent = 'The sender doesn’t match the device that encrypted this'
+    return {words: words.offsetWidth, isWhole: warning.scrollWidth <= warning.clientWidth, right: warning.getBoundingClientRect().right, all: all.getBoundingClientRect().left}
+  })
+  await shot('long-warning')
+  assert.ok(room.isWhole && room.right <= room.all, `the warning can be read: ${JSON.stringify(room)}`)
+  assert.ok(room.words > 60, `and the words are still there: ${JSON.stringify(room)}`)
+  await page.setViewportSize({width: 390, height: 844})
   await setPins([address, `$${'x'.repeat(43)}`])
   await line.getByText('Shore Lane 5').waitFor()
   await line.getByRole('link').click()
@@ -89,6 +114,15 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await (await menuOf(page, 'and a lamp')).getByRole('button', {name: 'Unpin for everyone'}).click()
   await until('one to be unpinned', async () => (await pinned()).join() === one)
   await line.getByText('bring towels').waitFor()
+  await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
+  await onScreen(row('and a lamp'))
+  await page.getByLabel('Message', {exact: true}).focus()
+  await page.keyboard.press('Shift+F6')
+  for (const now of [[one, two], [one]]) {
+    await page.keyboard.press('p')
+    await until('P to pin and unpin', async () => (await pinned()).join() === now.join())
+    await row('and a lamp').getByText('Pinned', {exact: true}).waitFor({state: now.length > 1 ? 'visible' : 'detached'})
+  }
   await page.goto(`${app}/#/room/${encodeURIComponent(hut)}/pinned`)
   await panel.getByRole('button', {name: 'Unpin'}).click()
   await panel.getByText('Nothing is pinned here').waitFor()

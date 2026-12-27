@@ -1,8 +1,7 @@
-import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
-import {eventIdOf, remembered, type ChatCore} from './core'
+import {eventIdOf, isRefused, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
@@ -93,10 +92,10 @@ const changedBy = ({content}: TimelineItemView): unknown => {
   return about?.rel_type === 'm.replace' ? about.event_id : null
 }
 
-/** Also when it's from before this person joined. */
-const isNotThere = (error: unknown) => error instanceof EngineError && (error.code === 'not_found' || error.code === 'denied')
-
 const ANSWER_MS = 30_000
+/** The engine fetches a message's key from the backup only once it couldn't decrypt it, so a look too early finds nothing to read. */
+const KEY_COMES_WITHIN_MS = [1000, 4000]
+const isLocked = (found: Found | null) => found !== null && parse(found.source).type === 'm.room.encrypted'
 /** The engine sets no limit to a request in a browser. */
 const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })])
@@ -160,21 +159,20 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
-  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
+  const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null; isLocked: boolean}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
     const found = await fetch(eventId).catch(error => {
-      if (isNotThere(error)) return null
+      if (isRefused(error)) return null // also when it's from before this person joined
       throw error
     })
-    if (!found) return {original: GONE, editId: null}
-    const said = readSource(found.source)
-    if (!said) return {original: GONE, editId: null}
+    const said = found && readSource(found.source)
+    if (!said) return {original: GONE, editId: null, isLocked: isLocked(found)}
     if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
     const editId = editOf(parse(found.source))
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
     const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
-    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId}
+    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId, isLocked: isLocked(edit)}
   }
 
   /** The latest edit of each. Deleting that brings the words before it back. */
@@ -183,12 +181,22 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const deletions = new Map<string, number>()
   /** One at a time for each. */
   const looking = new Map<string, Promise<void>>()
-  const look = (roomId: string, eventId: string): Promise<void> => {
+  const waiting = new Set<ReturnType<typeof setTimeout>>()
+  core.onDispose(() => waiting.forEach(clearTimeout))
+  const look = (roomId: string, eventId: string, tries = 0): Promise<void> => {
     const key = keyOf(roomId, eventId)
     const work = async () => {
       const before = deletions.get(key)
-      const {original, editId} = await inTime(lookUp(roomId, eventId))
+      const {original, editId, isLocked: mayOpen} = await inTime(lookUp(roomId, eventId))
       if (deletions.get(key) !== before) return // it may still have the words
+      if (mayOpen && tries < KEY_COMES_WITHIN_MS.length) {
+        const timer = setTimeout(() => {
+          waiting.delete(timer)
+          look(roomId, eventId, tries + 1).catch(error => console.warn('A quote may be out of date', error))
+        }, KEY_COMES_WITHIN_MS[tries])
+        waiting.add(timer)
+        if (original === GONE) return // that isn't certain yet
+      }
       lookedUp.set(key, original)
       editIds.set(key, editId)
       await core.changed(roomId)
@@ -240,6 +248,10 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     },
     /** One by its id alone. */
     quote: (roomId: string, id: string, loaded: Loaded): Quote => (areEdits.has(keyOf(roomId, id)) ? {id, ...GONE} : quoteOf(roomId, id, loaded)),
+    /** Looks up those again that aren't loaded and were looked up before, for when that may have another answer. */
+    lookAgain: (roomId: string, ids: readonly string[]) => {
+      for (const id of ids) if (lookedUp.has(keyOf(roomId, id)) && !isLoaded(roomId, id)) look(roomId, id).catch(error => console.warn('A quote may be out of date', error))
+    },
     /** Those it links to. */
     linkedIn: (roomId: string, item: TimelineItemView, loaded: Loaded): readonly Quote[] =>
       linkedOf(roomId, item).filter(id => !areEdits.has(keyOf(roomId, id))).map(id => quoteOf(roomId, id, loaded)),

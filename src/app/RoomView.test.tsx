@@ -6,6 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {peopleFeature} from '@/features/people'
 import {AppProvider} from './context'
+import {roomLinesFacet} from './extensionPoints'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
 import {panelHref} from './route'
@@ -39,7 +40,7 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>})])} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
@@ -91,4 +92,11 @@ it.each([
 ])('says on the page about the chat what it means that it %s', async (_, encrypted, words) => {
   await show({encrypted}, {panel: 'about'})
   expect(about()).toEqual([expect.stringMatching(words)])
+})
+
+it('has lines under the header, but not for an invitation', async () => {
+  await show({})
+  expect(page.querySelector('.conversation header + p')?.textContent).toBe('a line')
+  await show({invited: true})
+  expect(page.textContent).not.toContain('a line')
 })
