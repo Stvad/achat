@@ -44,7 +44,9 @@ const setUp = () => {
     put: async (request, response) => {
       const [body, headers] = [await response.arrayBuffer(), new Headers(response.headers)]
       await works()
-      if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
+      const isEngine = path => path.endsWith('.wasm')
+      const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && [...stored.keys()].some(path => isEngine(path) && path !== pathOf(request))
+      if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
@@ -241,23 +243,59 @@ fuzz('opens what’s out at the second start, and without a connection no older 
   vi.restoreAllMocks()
 }))
 
+fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 200, fc.asyncProperty(fc.array(fc.constantFrom('open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'ten days pass', 'end the worker'), {maxLength: 14, size: 'max'}), async steps => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, sayTo, stored, end} = setUp()
+  world.fitsOneEngine = true
+  const start = async (isOnline = true) => {
+    world.isOnline = isOnline
+    const version = await open()
+    await turns(40)
+    world.isOnline = true
+    return version
+  }
+  await start()
+  for (const act of steps) {
+    if (act.startsWith('deploy')) world.version++
+    if (act === 'deploy an engine') world.engine++
+    if (act === 'ten days pass') world.now += 11 * DAY
+    if (act === 'end the worker') end()
+    if (act === 'keep the newest') await sayTo('keep-newest').catch(() => {}).then(() => turns(40))
+    if (act === 'open') expect(await start()).not.toBeNull()
+    if (act === 'open offline') expect(await start(false)).not.toBeNull()
+    expect([...stored.keys()].filter(path => path.endsWith('.wasm')).length).toBeLessThanOrEqual(1)
+  }
+  world.urgent = world.engine
+  for (let i = 0; i < 2; i++) expect(await start()).toBe(world.version)
+  expect(await start(false)).toBe(world.version)
+  vi.restoreAllMocks()
+}))
+
 const loss = fc.record({how: fc.constantFrom('the cache', 'an entry', 'a body', 'a body', 'what’s in one', 'all bodies'), which: fc.nat(20), after: fc.oneof(fc.constant(0), fc.nat(40))})
 /** With the pauses, a download can end long after another one of the same part began. */
 const visits = fc.array(fc.record({
-  act: fc.constantFrom('open', 'open', 'open', 'deploy', 'deploy an engine'),
+  act: fc.constantFrom('open', 'open', 'open', 'open', 'deploy', 'deploy an engine', 'take back', 'lose the page', 'a newer one runs'),
   fate: fc.array(fc.oneof({weight: 3, arbitrary: fc.constant('works')}, {weight: 2, arbitrary: fc.constantFrom('stalls', 'crawls and breaks off', 'stalls and breaks off', 'crawls')}), {maxLength: 5}),
   pause: fc.nat(60),
 }), {maxLength: 8, size: 'max'})
 
 const keepsEveryPart = async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {world, open, stored} = setUp()
+  const {world, open, stored, sayStarted} = setUp()
   world.isWritingSlow = true
+  const engines = [1]
   const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
   for (const {act, fate, pause} of steps) {
+    if (act === 'take back') [world.version, world.engine] = [Math.max(1, world.version - 1), engines[Math.max(0, world.version - 2)]]
+    else if (act.startsWith('deploy')) {
+      engines.push(act === 'deploy' ? world.engine : Math.max(...engines) + 1)
+      Object.assign(world, {version: engines.length, engine: engines.at(-1)})
+    } else if (act === 'lose the page') stored.delete('/')
+    // In a tab that was loaded past the service worker.
+    else if (act === 'a newer one runs') void sayStarted(engines.length, engines.at(-1)).catch(() => {})
     if (act !== 'open') {
-      world.version++
-      if (act !== 'deploy') world.engine++
+      await turns(act === 'a newer one runs' ? pause : 0)
+      expect(await lacks()).toEqual([])
       continue
     }
     world.fate = [...fate]
@@ -948,6 +986,86 @@ describe('while a new engine is on its way', () => {
     phone.world.now += DAY
     await phone.sayTo('keep-newest')
     expect([asked.length, await isKept(phone)]).toEqual([1, true])
+  })
+
+  describe('with room for one engine only', () => {
+    const LATER = Date.parse('2027-02-01')
+    const enginesOn = ({stored}) => [...stored.keys()].filter(path => path.endsWith('.wasm'))
+    const beginFull = async () => {
+      const phone = await begin()
+      phone.world.fitsOneEngine = true
+      expect(await phone.open(), 'the one before may go on').toBe(1)
+      await turns(30)
+      return phone
+    }
+
+    it('keeps the one before for as long as that may open, also without a connection', async () => {
+      const phone = await beginFull()
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(1)
+      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+    })
+
+    it('puts the new one in its place once that runs, on the same day, and says only once that there was no room', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
+      expect(phone.told.filter(news => news === 'no-room')).toHaveLength(1)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(2)
+    })
+
+    it('also when nothing leads to the one before any more', async () => {
+      const phone = await beginFull()
+      phone.stored.delete('/')
+      phone.end()
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
+    })
+
+    it('loads one that doesn’t fit even then no more than a page asks for it, until a day has passed', async () => {
+      const phone = await beginFull()
+      Object.assign(phone.world, {urgent: 2, isFullFor: 'wasm'})
+      const asked = []
+      phone.world.asked = path => path.includes('wasm') && asked.push(path)
+      const askedAtStart = []
+      for (let i = 0; i < 3; i++) {
+        expect(await phone.open()).toBe(2)
+        await turns(30)
+        askedAtStart.push(asked.splice(0).length)
+      }
+      expect(askedAtStart).toEqual([2, 1, 1])
+      expect(phone.told.filter(news => news === 'no-room')).toHaveLength(1)
+    })
+
+    it('deletes nothing that a version on its way here counts on, although yet another is out by now', async () => {
+      const phone = await begin()
+      phone.stored.delete('/')
+      Object.assign(phone.world, {version: 3, fate: ['works', 'works', 'takes very long']})
+      await phone.ask('/', 'navigate')
+      await turns(10)
+      expect(phone.stored.has('/assets/index-3.js')).toBe(true)
+      Object.assign(phone.world, {version: 4, fate: ['works', 'hangs', 'hangs']}) // the engine is the same
+      void phone.sayTo('keep-newest')
+      await turns(10)
+      void phone.sayStarted(2)
+      await turns(120)
+      const page = await phone.stored.get('/').clone().text()
+      expect(page).toMatch(/^page 3/)
+      expect(page.match(/\/assets\/[^"\s]+/g).filter(path => !phone.stored.has(path))).toEqual([])
+    })
+
+    it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {
+      const phone = await beginFull()
+      phone.world.now = LATER
+      phone.world.isWifiPage = true
+      await phone.sayStarted(3, 3).catch(() => {})
+      await turns(30)
+      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+    })
   })
 
   it('keeps the new version also when there’s no room to note the one before', async () => {
