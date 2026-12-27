@@ -99,7 +99,7 @@ describe('a ✅ merges nothing', () => {
     await world.openPull()
     const [{offer_id: offer, reported}] = world.rows('SELECT offer_id, reported FROM claude_proposals') as {offer_id: string; reported: string}[]
     const id = world.put(OWNER, {'m.relates_to': {rel_type: 'm.annotation', event_id: offer, key: '✅'}}, 'm.reaction')
-    const about = reported.replace(/-\w+$/, '')
+    const about = reported.replace(/-passkey-\w+$/, '')
     await world.env.DB.prepare('INSERT INTO claude_approvals (id, pull, message_id, person, at, about) VALUES (?, 12, ?, ?, ?, ?)').bind(id, offer, OWNER, Date.now(), about).run()
     await world.env.DB.prepare('UPDATE claude_proposals SET reported = ?').bind(`${about}-approved`).run()
     await everythingElse()

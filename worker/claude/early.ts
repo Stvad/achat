@@ -27,7 +27,12 @@ export type State = 'passed' | 'failed' | 'conflict' | null
 /** Stands for all that somebody approves. */
 export const keyOf = ({sha, changes, words}: Approved) => [sha, changes, words].join('-')
 
-/** The owner's approval of exactly this, as long as the message that asked for it counts. */
+/** How we note what a message that asks for approval says. The messages of the version that asked for a ✅ are noted
+ *  without the word in the middle, so each is said anew at the next look. */
+export const askedOf = (now: Approved, outcome: 'running' | 'approved' | 'passed') => `${keyOf(now)}-passkey-${outcome}`
+
+/** The owner's approval of exactly this, as long as the message that asked for it counts. That is compared, because
+ *  an older version, if we go back to it for a while, ends messages and leaves this. */
 export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id: offer}: Proposal, now: Approved): Promise<Signature | null> => {
   const signature = offer === null ? null : await proposals.signature(number)
   return signature?.about === keyOf(now) && signature.message_id === offer ? signature : null

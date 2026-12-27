@@ -715,6 +715,57 @@ it('doesn’t merge a description that changes in the last moment', async () => 
   expect(world.merges).toEqual([])
 })
 
+it.each([
+  ['fails', () => Promise.reject(new Error('away'))], ['doesn’t answer', () => new Promise<Response>(() => {})],
+])('needs no homeserver to merge once the checks have passed, also when that %s', async (_, answer) => {
+  await offered()
+  world.checks = 'success'
+  const page = (await world.openPage())!
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.includes('/messages?') ? answer() : world.fakeFetch(url, init)))
+  expect(await world.sign(page)).toBeNull()
+  expect(world.merges).toHaveLength(1)
+})
+
+it('keeps nothing while they run if the homeserver doesn’t show the room', async () => {
+  await offered()
+  const page = (await world.openPage())!
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.includes('/messages?') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+  await expect(world.sign(page)).rejects.toThrow('room')
+  expect(kept()).toEqual([])
+})
+
+// A version before this one could have ended that message, if somebody went back to it for a while.
+it('goes by no approval that was given on another message', async () => {
+  await approved()
+  world.rows("UPDATE claude_signed SET message_id = '$another' RETURNING *")
+  await world.finishChecks('success')
+  expect(world.merges).toEqual([])
+})
+
+describe('a message from the version that asked for a ✅ is said anew', () => {
+  /** As that version noted it. */
+  const from = (outcome: string) => void world.rows(`UPDATE claude_proposals SET reported = replace(replace(reported, '-passkey-passed', '-${outcome}'), '-passkey-running', '-${outcome}') RETURNING *`)
+
+  it.each(['passed', 'look'])('when the checks had passed (%s)', async outcome => {
+    world.checks = 'success'
+    await world.openPull()
+    const {id} = world.last()
+    from(outcome)
+    const said = await since(async () => { await look(); await look() })
+    expect(said.map(({body}) => body)).toEqual([expect.stringContaining('It needs the owner’s approval')])
+    expect(world.last().id).not.toBe(id)
+    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER]})
+  })
+
+  it('in its place while they run', async () => {
+    const id = await offered()
+    from('running')
+    const edits = world.said.length
+    expect(await since(look)).toEqual([])
+    expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
+  })
+})
+
 it('can be merged on the page if GitHub didn’t answer when the checks passed', async () => {
   await approved()
   world.mergeAnswers = [502]

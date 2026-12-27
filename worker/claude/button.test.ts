@@ -164,7 +164,7 @@ describe('a signature', () => {
       await world.webhook('pull_request', {pull_request: {number: 12}})
       return response
     }
-    const refuses = () => new Response('{}', {status: 409})
+    const refuses = () => new Response('{}', {status: 405})
     let asked = 0
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (!url.endsWith('/pulls/12/merge')) return world.fakeFetch(url, init)
@@ -247,6 +247,35 @@ describe('a signature', () => {
     expect(world.merges).toEqual([])
   })
 
+  /** Has something happen after the Worker has looked up what merging changes, and before it merges. */
+  const afterLooking = (happens: () => void) => {
+    let isDone = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (!isDone && init?.method === 'DELETE') {
+        isDone = true
+        happens()
+      }
+      return response
+    })
+  }
+
+  it('merges nothing else when the main branch moves in the last moment', async () => {
+    await ready()
+    const approved = await read()
+    afterLooking(() => Object.assign(world, {main: 'main-1', files: SERVER}))
+    expect(await press(approved)).toContain('something else than you read')
+    expect(world.titles).toEqual([])
+  })
+
+  it('merges all the same when the main branch moves, and it still does the same', async () => {
+    await ready()
+    const approved = await read()
+    afterLooking(() => { world.main = 'main-1' })
+    expect(await press(approved)).toBeNull()
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('isn’t passed on to GitHub for one that was closed in the last moment', async () => {
     await ready()
     const approved = await read()
@@ -285,7 +314,7 @@ describe('a signature', () => {
   it('that GitHub refused isn’t named when the same commit is merged later on GitHub', async () => {
     await ready()
     for (const [status, why] of [[409, 'has changed'], [405, 'refused']] as const) {
-      world.mergeAnswers = [status]
+      world.mergeAnswers = status === 409 ? [409, 409] : [status] // the first is tried once more
       expect(await press()).toContain(why)
     }
     Object.assign(world.pull!, MERGED)
