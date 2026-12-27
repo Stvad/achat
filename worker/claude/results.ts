@@ -117,18 +117,18 @@ const sayMerged = async (desk: Desk, run: Run, {number, offer_id: offer, reporte
   await showInstead(desk, offer!, `${run.id}-${number}-merged`, body)
 }
 
-const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
+const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null = null): Promise<void> => {
   const {proposal, run} = found
   const state = pull.state === 'merged' && pull.isOurs ? 'merged' : 'closed' // not if it was merged into some other branch
   if (proposal.state === state) return
   // Before anything can fail, because it may be open again by the next time.
   if (run && proposal.offer_id && state === 'closed') found.proposal = await end(desk, run, proposal, 'the pull request was closed')
   // Asked now, because it was noted before GitHub merged it, but maybe after `proposal` was read.
-  const signed = state === 'merged' ? await desk.proposals.signerOf(pull.number, pull.sha) : null
+  const signed = state === 'merged' ? device ?? await desk.proposals.signerOf(pull.number, pull.sha) : null
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
+  if (state === 'merged') await tell(desk, found, `${pull.number}-merged${signed ? `-${signed}` : ''}`, `${signed ? `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
   else if (run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
   else await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
@@ -148,12 +148,14 @@ const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null 
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const outcome = await desk.github.merge(pull, device ? 'Approved with the owner’s passkey.' : found.run ? 'Asked for in the group chat.' : 'Approved in the group chat.')
+  // Again, because another signature for the same commit can have replaced the note, or taken it back. If the rest
+  // fails, whoever looks next has to know.
+  if (outcome === 'merged' && device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
-  if (after?.state === 'merged') await finish(desk, found, after)
+  if (after?.state === 'merged') await finish(desk, found, after, outcome === 'merged' ? device : null)
   else if (outcome !== 'merged') {
-    // Only its own: another approval of the same commit may be on its way.
-    if (device !== null) await desk.proposals.sign(pull.number, pull.sha, null)
+    if (device !== null) await desk.proposals.unsign(pull.number, pull.sha, device)
     return outcome
   }
   return null

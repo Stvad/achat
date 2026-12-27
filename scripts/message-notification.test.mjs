@@ -134,6 +134,7 @@ it.each([
   ['Photo: At the lake', {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg'}],
   ['Voice message', {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}],
   ['Location', {msgtype: 'm.location', body: 'geo:1,2'}],
+  ['Wants to compare emoji', {msgtype: 'm.key.verification.request', body: 'Your client does not support this.'}],
   ['Yes!', {msgtype: 'm.text', body: '> <@ann:x> Are you coming?\n> Or not?\n\nYes!', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['', {msgtype: 'm.text', body: '> <@ann:x> a quote so long that the gateway cut it', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],

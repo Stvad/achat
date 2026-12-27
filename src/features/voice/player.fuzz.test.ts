@@ -10,7 +10,7 @@ import {createPlayer, type Track} from './player'
 const TRACKS = ['a', 'b', 'c', 'd']
 const step = fc.record({
   act: fc.constantFrom('toggle', 'toggle', 'toggle', 'answer', 'answer', 'answer', 'pause', 'stop', 'seek', 'reach', 'end', 'error', 'phonePauses', 'breaks', 'sent'),
-  id: fc.constantFrom(...TRACKS), pick: fc.nat(12), ok: mostly,
+  id: fc.constantFrom(...TRACKS), pick: fc.nat(12), seconds: fc.integer({min: -10, max: 12}), ok: mostly,
 })
 
 fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
@@ -34,12 +34,12 @@ fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.as
       next: () => { const next = TRACKS[TRACKS.indexOf(id) + 1]; return next ? track(next) : null },
     })
     const settle = () => new Promise(resolve => setImmediate(resolve))
-    for (const {act, id, pick, ok} of steps) {
+    for (const {act, id, pick, seconds, ok} of steps) {
       if (act === 'toggle') player.toggle(track(id))
       else if (act === 'answer') answer(pick, ok)
       else if (act === 'pause') player.pause()
       else if (act === 'stop') player.stop()
-      else if (act === 'seek') player.seek(names.get(id)!, pick)
+      else if (act === 'seek') player.seek(names.get(id)!, seconds) // 10 back from second 2 is before the beginning
       else if (act === 'sent') {
         const before = names.get(id)!
         names.set(id, `${before}+`)

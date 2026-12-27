@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
+import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
@@ -231,6 +231,25 @@ export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu', 'person', {
   label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
 })
 
+/** Something to do with someone in a room, in the menu they open in the list of its people. */
+export interface PersonAction {
+  id: string
+  label(person: RoomPerson, where: PersonPlace): string
+  destructive?: boolean
+  applies?(person: RoomPerson, where: PersonPlace): boolean
+  /** If it rejects, the menu shows the reason. The list follows by itself. */
+  run(person: RoomPerson, where: PersonPlace): void | Promise<void>
+}
+export interface PersonPlace {
+  chat: ChatApi
+  room: RoomSummary
+  /** What you may do there. */
+  allowed: Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
+}
+export const personActionsFacet = listFacet<PersonAction>('person-actions', 'person', {
+  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
+})
+
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {
   id: string
@@ -280,7 +299,7 @@ export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], me
   return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
 }
 
-/** Those that apply to a message or room. */
-export const pickActions = <Subject, Action extends {applies?(subject: Subject, chat: ChatApi): boolean}>(
-  actions: readonly Action[], subject: Subject, chat: ChatApi,
-): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, chat) ?? true))
+/** Those that apply to a message, room or person. `where` is the chat, and for a person also the room. */
+export const pickActions = <Subject, Where, Action extends {applies?(subject: Subject, where: Where): boolean}>(
+  actions: readonly Action[], subject: Subject, where: Where,
+): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, where) ?? true))

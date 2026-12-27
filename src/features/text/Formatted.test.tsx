@@ -43,6 +43,7 @@ it('says where a link really goes when its words claim something else', () => {
   expect(shown('<a href="https://bank.example/a.html">see bank.example/a.html</a>')).toMatch(/<\/a>$/)
   for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>', 'bank\u200D.example', 'bank\u034F.example', 'bank\u2024example', 'evil.example@bank.example', 'evil.example or bank.example', 'bank.example://evil.example'])
     expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
+  expect(shown('<a href="https://gro.knab.example/">\u202Egro.knab.example</a>'), 'which reads elpmaxe.bank.org').toContain('(gro.knab.example)')
 })
 
 it('says where a link goes when something else looks like the dot in another address, or stands beside it', () => {

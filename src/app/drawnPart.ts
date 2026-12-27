@@ -36,7 +36,15 @@ export const useDrawnPart = (all: readonly Message[]) => {
   const [more, setMore] = useState<Wish | null>(null)
   const beginning = useMemo(() => beginningOf(all, drawn.current, [target, more]), [all, target, more])
   const part = useMemo(() => (beginning === 0 ? all : all.slice(beginning)), [all, beginning])
-  useLayoutEffect(() => { drawn.current = part }, [part])
+  useLayoutEffect(() => {
+    const before = new Set(drawn.current.map(({id}) => id))
+    drawn.current = part
+    if (before.size === 0 || part.some(({id}) => before.has(id))) return
+    // The list has started anew. An old wish would draw everything up to there again, once that's loaded. One for
+    // something in this list is drawn by now.
+    setMore(null)
+    setTarget(null)
+  }, [part])
   const [rest, setRest] = useState<readonly Message[]>([])
   const isSame = rest.length === beginning && rest.every((message, i) => message === all[i])
   // So that a new message doesn't go through thousands of others.
