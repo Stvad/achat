@@ -3,7 +3,7 @@ import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
-import type {FileOf, Message} from '@/chat/api'
+import type {FileOf, Message, TrustIssue} from '@/chat/api'
 import {captionOf} from '@/chat/words'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
@@ -108,7 +108,7 @@ const ForwardButton = ({message, onError}: {message: Message; onError: (why: str
 /** For somebody who can't see it. */
 export const altOf = (message: Pick<Message, 'body' | 'caption' | 'content'>) => captionOf(message) || message.body
 
-type Viewable = FileOf & Pick<Message, 'id' | 'eventId' | 'transactionId' | 'body' | 'caption' | 'senderName' | 'sentAt' | 'trustIssue'>
+type Viewable = FileOf & Pick<Message, 'id' | 'eventId' | 'transactionId' | 'body' | 'caption' | 'senderName' | 'sentAt'> & {/** Undefined until it's known. */ trustIssue: TrustIssue | null | undefined}
 /** The one of `pictures` that `argument` names, by its `pictureId`, and ways to the others. `children` are buttons for it. */
 export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {pictures: readonly Viewable[]; argument: string | null; hrefOf: (id: string) => string; onClose: () => void; children?: ReactNode}) => {
   const chat = useChat()
@@ -144,11 +144,11 @@ export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {
           {message.caption && <span>{captionOf(message) || 'Hidden words'}</span>}
           {/* The shell's own label is in the conversation, which this covers, and swiping gets here without passing it. */}
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
-          <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
+          <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}{message.trustIssue === undefined && ' · checking…'}</small>
         </span>
         {children}
         {/* Not the action, which loads the file first: a phone opens its share sheet only right after a tap. */}
-        <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
+        <button className="chip" disabled={!full.blob || message.trustIssue === undefined} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>
   )

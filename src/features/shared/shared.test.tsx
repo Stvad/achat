@@ -13,7 +13,10 @@ let known: SharedItem[]
 let answers: (() => void)[]
 let isHeld: boolean
 let version = 0
-let changed: () => void
+/** What the chat shows. */
+let messages: object[]
+const listeners = new Set<() => void>()
+const changed = () => listeners.forEach(listener => listener())
 let chat: ChatApi
 let shown: ReturnType<typeof useShared>
 let root: Root
@@ -36,8 +39,9 @@ beforeEach(async () => {
   known = upTo(200)
   answers = []
   isHeld = false
+  messages = []
   chat = {
-    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, search: {index: () => ({messages: version})},
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => messages, search: {index: () => ({messages: version})},
     shared: {list: async (_room: string, _kind: string, limit: number) => {
       const now = {items: known.slice(0, limit), more: known.length > limit}
       if (isHeld) await new Promise<void>(resolve => answers.push(resolve))
@@ -48,17 +52,20 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-it('reads one page more for each wish, however often that’s said meanwhile', async () => {
+it('reads twice as many for each wish, however often that’s said meanwhile', async () => {
+  known = upTo(300)
   await show()
   expect(shown).toMatchObject({items: {length: 60}, more: true, depth: 60})
   await act(async () => { shown!.grow(); shown!.grow() })
+  expect(shown!.items).toHaveLength(120)
   await grow()
-  expect(shown!.items).toHaveLength(180)
+  expect(shown!.items).toHaveLength(240)
   await grow()
-  expect(shown).toMatchObject({items: {length: 200}, more: false})
+  expect(shown).toMatchObject({items: {length: 300}, more: false})
 })
 
 it('shows what this device learns meanwhile, also older ones, and keeps what was read', async () => {
@@ -93,13 +100,32 @@ it('has the same list at once for who comes back', async () => {
   isHeld = true
   await show()
   expect(shown!.items).toHaveLength(120)
+  await answer(0)
+  expect(shown!.items).toHaveLength(120)
 })
 
-it('says why it can’t be read, and keeps what was', async () => {
+it('reads again a moment after the chat changed, because the engine lists it later', async () => {
+  vi.useFakeTimers()
   await show()
+  await act(async () => vi.advanceTimersByTime(5000))
+  messages = [{}]
+  version++
+  await act(async () => changed())
+  known = upTo(201)
+  expect(shown!.items[0].id).toBe('$200')
+  await act(async () => vi.advanceTimersByTime(1000))
+  expect(shown!.items[0].id).toBe('$201')
+})
+
+it('says why it can’t be read, keeps what was, and tries again when asked', async () => {
+  await show()
+  const {list} = chat.shared
   chat.shared.list = async () => { throw new Error('No storage') }
-  await learn(known)
+  await grow()
   expect(shown).toMatchObject({items: {length: 60}, error: 'No storage'})
+  chat.shared.list = list
+  await act(async () => shown!.retry())
+  expect(shown).toMatchObject({items: {length: 120}, error: null})
 })
 
 it('puts those of one month together, and the same month of another year apart', () => {

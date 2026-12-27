@@ -291,7 +291,7 @@ The engine keeps an index of message text on the device, because no server can s
 
 `chat.shared` (`src/chat/shared.ts`) lists them for one room, the newest first. The engine reads them from the messages it has stored, so that needs no connection, and what's further back arrives while it fills the index for the search.
 
-- **It doesn't say whether a message was encrypted.** So nothing on the page (`src/features/shared/`) can be used without passing a place that does: files and links lead to their message, and a photo is looked up (`shared.trustIssue`) once it's opened large. That asks the server for the one message, and offline it says that it couldn't check. Looking up all of them would be a request for each.
+- **It doesn't say whether a message was encrypted.** So nothing on the page (`src/features/shared/`) can be used without passing a place that does: files and links lead to their message, and a photo is looked up (`shared.trustIssue`) once it's opened large, and can't be saved before that's done. That asks the server for the one message, and offline it says that it couldn't check. The server could answer with any other message, so the answer counts only if it has the same file by the same person. Looking up all of them would be a request for each.
 - Voice messages are left out by their usual name, because the engine calls them files like any other sound.
 - Links to people and rooms (matrix.to) are left out: every mention has one.
 

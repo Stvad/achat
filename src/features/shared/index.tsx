@@ -37,7 +37,7 @@ export const byMonth = (items: readonly SharedItem[]): readonly {name: string; i
 
 const Tile = ({item}: {item: SharedItem}) => {
   const chat = useChat()
-  const [ref, near] = useNearView<HTMLAnchorElement>()
+  const [ref, near] = useNearView<HTMLAnchorElement>({leaves: true})
   const {url, error} = useBlobUrl(near ? item.id : null, () => chat.attachments.preview(item), {online: true})
   const [broken, setBroken] = useState(false)
   const isVideo = item.kind === 'm.video'
@@ -68,13 +68,16 @@ const End = ({grow}: {grow: () => void}) => {
   return <p className="quiet pad" ref={ref}>Loading more…</p>
 }
 
+const Failed = ({error, retry}: {error: string; retry: () => void}) => (
+  <p className="error pad" role="alert">{error} <button className="chip" onClick={retry}>Try again</button></p>
+)
+
 const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
   const page = useShared(roomId, kind)
   if (!page) return <p className="quiet pad">Loading…</p>
-  const {items, more, depth, grow, error} = page
+  const {items, more, depth, grow, error, retry} = page
   return (
     <>
-      {error && <p className="error pad" role="alert">{error}</p>}
       {byMonth(items).map(({name, items: those}) => (
         <section key={name}>
           <h3>{name}</h3>
@@ -82,7 +85,7 @@ const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
         </section>
       ))}
       {!items.length && !more && !error && <p className="quiet pad">{KINDS[kind].none}</p>}
-      {more && <End key={depth} grow={grow} />}
+      {error ? <Failed error={error} retry={retry} /> : more && <End key={depth} grow={grow} />}
     </>
   )
 }
@@ -107,38 +110,39 @@ const SharedPage = ({roomId, argument}: {roomId: string; argument: string | null
         ))}
       </div>
       <Reach answered />
-      <List key={kind} roomId={roomId} kind={kind} />
+      <List roomId={roomId} kind={kind} />
     </KeepsPlace>
   )
 }
 
-/** All photos of the chat, not only those that are loaded in it. */
+/** All photos of the chat, not only those that are loaded in it. Each is a panel of its own, so nothing here is of the one before. */
 const SharedPhoto = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
   const page = useShared(roomId, 'photos')
   const photos = (page?.items ?? []).filter(({kind}) => kind === 'm.image').toReversed()
   const at = photos.findIndex(({id}) => id === argument)
-  const {more = false, grow} = page ?? {}
+  const {more = false, grow, error, retry} = page ?? {}
   // Also if it isn't there yet, as after opening its address anew.
   useEffect(() => { if (at <= 0 && more) grow?.() }, [at, more, grow])
   const photo = photos[at] as SharedItem | undefined
-  const [checked, setChecked] = useState<{id: string; issue: TrustIssue | null} | null>(null)
+  const [trustIssue, setTrustIssue] = useState<TrustIssue | null>()
   const latest = useRef(photo)
   useEffect(() => void (latest.current = photo))
   const id = photo?.id
   useEffect(() => {
     if (id === undefined) return
-    let left = false
-    void chat.shared.trustIssue(latest.current!).then(issue => left || setChecked({id, issue}))
-    return () => { left = true }
+    void chat.shared.trustIssue(latest.current!).then(setTrustIssue)
   }, [chat, id])
-  if (!photo && (!page || more)) return <p className="quiet pad viewer">Loading…</p>
+  if (!photo) {
+    if (error) return <div className="viewer"><Failed error={error} retry={retry!} /></div>
+    return <p className="quiet pad viewer">{!page || more ? 'Loading…' : 'This photo isn’t in the chat any more.'}</p>
+  }
   return (
     <PictureViewer
-      pictures={photos.map(item => ({...item, eventId: item.id, transactionId: null, caption: null, trustIssue: checked?.id === item.id ? checked.issue : null}))}
+      pictures={photos.map(item => ({...item, eventId: item.id, transactionId: null, caption: null, trustIssue}))}
       argument={argument} hrefOf={next => panelHref(roomId, PHOTO, next, chat.threads.here)} onClose={onClose}
     >
-      {photo && <a className="chip" href={messageHref(roomId, photo.eventId)}>Show in chat</a>}
+      <a className="chip" href={messageHref(roomId, photo.eventId)}>Show in chat</a>
     </PictureViewer>
   )
 }

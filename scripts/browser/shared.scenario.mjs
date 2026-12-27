@@ -1,6 +1,6 @@
 // All photos, files and links of a chat, also those far back that the chat hasn't loaded.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, until} from './fixture.mjs'
+import {inConversation, openRoom, until, uploadEncrypted} from './fixture.mjs'
 
 /** A picture of a sky, each `hue` another one. */
 const sky = (page, hue) => page.evaluate(async hue => {
@@ -21,12 +21,12 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const [url] = urls
   const photo = (body, i = 0) => ({msgtype: 'm.image', body, url: urls[i % 6], info: {w: 400, h: 300, mimetype: 'image/png'}})
   // More than one page of them, and the first is the oldest.
-  for (let i = 1; i <= 70; i++) await send(photo(`lake ${i}.png`, i))
+  for (let i = 1; i <= 210; i++) await send(photo(`lake ${i}.png`, i)) // the engine gives 200 at once
   await send({msgtype: 'm.file', body: 'plan of the garden.pdf', url, info: {size: 12_000, mimetype: 'application/pdf'}})
   await send({msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg'}, 'org.matrix.msc3245.voice': {}})
   await bob.sendTextMessage(roomId, 'the boat: https://www.example.com/boat')
   const {event_id: root} = await bob.sendTextMessage(roomId, 'who has pictures?')
-  await send(photo('in a thread.png'), {'m.relates_to': {rel_type: 'm.thread', event_id: root}})
+  await send({...photo('in a thread.png'), url: undefined, file: await uploadEncrypted(bob, await sky(page, 200))}, {'m.relates_to': {rel_type: 'm.thread', event_id: root}})
   const {event_id: deleted} = await send(photo('deleted.png'))
   await bob.redactEvent(roomId, deleted)
   await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/slipped-in`, {
@@ -47,12 +47,19 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const tiles = list.locator('.tiles a')
   await until('the photos to be found while the history is being read', async () => await tiles.count() >= 60, 60_000)
   const drawn = () => list.locator('.tiles img').evaluateAll(images => images.filter(image => image.naturalWidth > 0).length)
-  await until('some to be drawn', async () => await drawn() > 5)
+  await until('some to be drawn, also below what’s visible', async () => await drawn() > await tiles.evaluateAll(all => all.filter(each => each.getBoundingClientRect().top < innerHeight).length))
   await shot('photos')
   await until('all of them after going to the end', async () => {
     await list.locator('.shared-files').evaluate(element => { element.scrollTop = element.scrollHeight })
-    return await tiles.count() === 72
-  }, 60_000)
+    return await tiles.count() === 212
+  }, 90_000)
+  await until('those far above to be let go', async () => await tiles.first().locator('img').count() === 0)
+  await list.locator('.shared-files').evaluate(element => { element.scrollTop = 0 })
+  const {event_id: passing} = await send(photo('passing.png'))
+  await until('a new one', async () => await tiles.count() === 213)
+  await bob.redactEvent(roomId, passing)
+  await until('it to leave again', async () => await tiles.count() === 212)
+  await list.locator('.shared-files').evaluate(element => { element.scrollTop = element.scrollHeight })
   step('all photos of a chat are in one place, also those that the chat hasn’t loaded, without the deleted one')
 
   const viewer = page.getByRole('region', {name: 'Photo', exact: true})
@@ -70,17 +77,20 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   step('one opens large, leads to the ones around it, and back to the same place')
 
   await list.locator('.shared-files').evaluate(element => { element.scrollTop = 0 })
+  let answer = null
+  const held = new Promise(resolve => { answer = resolve })
+  gate.meddle = ({path}) => (/\/rooms\/[^/]+\/event\//.test(path) ? {before: () => held} : undefined)
   await tiles.first().click()
-  await viewer.getByText('Not encrypted').waitFor()
+  await opened.waitFor()
   assert.equal(await opened.getAttribute('alt'), 'slipped in.png')
-  const lookedUp = []
-  gate.meddle = ({path, ended}) => { if (/\/rooms\/[^/]+\/event\//.test(path)) lookedUp.push(ended) }
+  await viewer.getByText('checking…').waitFor()
+  assert(await viewer.getByRole('button', {name: 'Save'}).isDisabled(), 'nobody saves it before that’s known')
+  gate.meddle = null
+  answer()
+  await viewer.getByText('Not encrypted').waitFor()
   await page.keyboard.press('ArrowLeft')
   await until('the one in the thread', async () => await opened.getAttribute('alt') === 'in a thread.png')
-  await until('it to be looked up', () => lookedUp.length > 0)
-  await Promise.all(lookedUp)
-  gate.meddle = null
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done, 100))))
+  await until('it to be looked up', () => viewer.getByRole('button', {name: 'Save'}).isEnabled())
   assert.equal(await viewer.locator('.trust').count(), 0, 'an ordinary one has no warning')
   await viewer.getByRole('link', {name: 'Show in chat'}).click()
   await page.getByRole('region', {name: 'Thread', exact: true}).locator('.message .photo').waitFor()
