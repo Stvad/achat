@@ -50,7 +50,12 @@ const change = async (...written: Parameters<typeof input>) => {
   await input(...written)
   await act(later)
 }
-const press = (key: string) => act(async () => void box().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})))
+/** Whether something was done with it, so that the browser and the shortcuts leave it alone. */
+const press = async (key: string, held: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...held})
+  await act(async () => void box().dispatchEvent(event))
+  return event.defaultPrevented
+}
 
 it('takes what’s to be taken at once, and goes on writing after it', async () => {
   await change('a :party:', ' z')
@@ -149,6 +154,25 @@ it('puts in the one that was picked, with the cursor after it', async () => {
   expect(box().value).toBe('hey @Bob !')
   expect(box().selectionStart).toBe('hey @Bob '.length)
   expect(options()).toEqual([])
+})
+
+it.each([
+  ['Enter', {shiftKey: true}], ['Tab', {shiftKey: true}], ['ArrowDown', {altKey: true}], ['ArrowUp', {ctrlKey: true}], ['ArrowDown', {metaKey: true}],
+])('leaves %s to what it does with %o', async (key, held) => {
+  await change('hey @')
+  expect(await press(key, held)).toBe(false)
+  expect([box().value, page.querySelector('[aria-selected=true]')?.textContent?.trim()]).toEqual(['hey @', 'Ann'])
+  expect(await press(key)).toBe(true)
+})
+
+it('leaves Shift and Enter to a new line also while it looks for others', async () => {
+  await change(':party', '', 'insertFromPaste')
+  answer = () => new Promise(() => {})
+  await change('hey @')
+  await input('a :party:')
+  expect(options()).toHaveLength(3)
+  expect(await press('Enter', {shiftKey: true})).toBe(false)
+  expect(await press('Enter')).toBe(true)
 })
 
 it('keeps the marked one in sight', async () => {

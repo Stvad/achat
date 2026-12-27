@@ -85,7 +85,8 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     },
     /** True when the key was for the suggestions. */
     onKey: (event: KeyboardEvent): boolean => {
-      if (!offer) return false
+      const {shiftKey, altKey, ctrlKey, metaKey} = event
+      if (!offer || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
       if (!current) { // The ones on screen are about to be replaced. Sending now would send half a name.
         if (!['Enter', 'Tab', 'Escape'].includes(event.key)) return false
         event.preventDefault()
