@@ -13,3 +13,11 @@ it('finds people by any part of their name, but not me', () => {
 it('tells two people with one name apart', () => {
   expect(suggestPeople(people, 'sam').map(({text, label}) => [text, label])).toEqual([['@sam1:x ', 'Sam (@sam1:x)'], ['@sam2:x ', 'Sam (@sam2:x)']])
 })
+
+it('tells someone about the message whose name is a space, ends in one, or looks like code or an address', () => {
+  const textFor = (name: string) => suggestPeople([person('@ann:x', name)], '')[0].mention!.text
+  expect(textFor('Ann ')).toBe('@Ann')
+  expect(textFor(' ')).toBe('@ann:x')
+  expect(textFor('An`n`')).toBe('@ann:x')
+  expect(textFor('Ann https://x.org')).toBe('@ann:x')
+})
