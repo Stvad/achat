@@ -73,20 +73,20 @@ const Actions = ({offered, asks, onPick}: Entries) => offered.map(one => (
 ))
 /** Rows of a kind that Enter leaves out. What it takes comes after them, and has to be in sight. */
 const FEW = 3
-const Few = ({offered, onPick, which = ''}: Entries & {which?: string}) => {
+const Few = ({offered, onPick, more = 'More'}: Omit<Entries, 'asks'> & {more?: string}) => {
   /** The list, once all of it is wanted. */
-  const [open, setOpen] = useState<Element | null>(null)
+  const [opened, setOpened] = useState<Element | null>(null)
   useLayoutEffect(() => {
-    if (!open) return
+    if (!opened) return
     // One of the rest takes the place of the button, and the second half of a double tap or of two Enters isn't for that.
-    settle(open)
-    open.children[FEW - 1].querySelector('button')!.focus()
-  }, [open])
-  const shown = open || offered.length <= FEW ? offered.length : FEW - 1
+    settle(opened)
+    opened.children[FEW - 1].querySelector('button')!.focus()
+  }, [opened])
+  const shown = opened || offered.length <= FEW ? offered.length : FEW - 1
   return (
     <ul onClickCapture={event => { if (isTooSoon(event.currentTarget, event)) event.stopPropagation() }}>
       <Actions offered={offered.slice(0, shown)} asks onPick={onPick} />
-      {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => setOpen(currentTarget.closest('ul'))}>{offered.length - shown} more{which}</button></li>}
+      {shown < offered.length && <li><button className="jump-to" data-asks onClick={({currentTarget}) => setOpened(currentTarget.closest('ul'))}>{more}</button></li>}
     </ul>
   )
 }
@@ -125,13 +125,15 @@ export const Jump = ({close}: {close: () => void}) => {
   // Not those for what was typed before: a busy section still shows them.
   const choices = () => [...results.current!.querySelectorAll<HTMLElement>('a[href], button')].filter(choice => !choice.closest('[aria-busy=true]'))
 
+  /** What Enter takes from the text box, which stands for it: the arrows go on from there, up to those that Enter leaves out. */
+  const firstOf = (all: readonly HTMLElement[]) => all.find(choice => !choice.dataset.asks)
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || event.metaKey || event.ctrlKey || event.altKey) return
     const all = choices()
     const isInBox = !all.includes(document.activeElement as HTMLElement)
     const move = {ArrowDown: 1, ArrowUp: -1}[event.key]
-    /** What Enter takes from the text box, which stands for it: the arrows go on from there, up to those that Enter leaves out. */
-    const first = all.find(choice => !choice.dataset.asks)
+    const first = firstOf(all)
     if (move) {
       event.preventDefault()
       const places = first ? all.map(choice => (choice === first ? box.current! : choice)) : [box.current!, ...all]
@@ -155,6 +157,7 @@ export const Jump = ({close}: {close: () => void}) => {
     }}>
       <input className="search" type="search" ref={box} autoFocus placeholder="A conversation, person, message or action" aria-label="Go to a conversation, person or message, or find an action"
         autoCapitalize="off" autoCorrect="off" spellCheck={false} value={text} onChange={event => setText(event.target.value)}
+        onFocus={() => { if (results.current) firstOf(choices())?.scrollIntoView({block: 'nearest'}) }} // the arrows may have led away from it
         aria-describedby={hasMore ? HINT : undefined} />
       {hasMore && <p id={HINT} className="unseen">Enter doesn’t take what can’t be undone or comes from the conversation’s extensions. Go to it with the arrow keys.</p>}
       <div className="jump-results" ref={results}>
@@ -170,7 +173,7 @@ export const Jump = ({close}: {close: () => void}) => {
         </ul>
         <FromExtensions title="From your extensions" offered={mineUsual} onPick={pick} />
         {/* These come before what's still being looked for. Nothing that arrives later can move them under someone's finger. */}
-        <Few key={`for good ${query}`} offered={[...forGood, ...mineForGood]} which=" that can’t be undone" onPick={pick} />
+        <Few key={`for good ${query}`} offered={[...forGood, ...mineForGood]} more="More that can’t be undone" onPick={pick} />
         <FromExtensions key={`theirs ${query}`} title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
         <ul className="jump-later">
           {others.map(person => (

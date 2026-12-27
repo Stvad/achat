@@ -335,9 +335,11 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
   step('words that an extension writes late don’t take the focus from where somebody writes')
 
+  const size = page.viewportSize()
+  await page.setViewportSize({width: size.width, height: 600}) // as on a small laptop, where six entries fill the list
   await keyboard.press(`${mod}+k`)
   await keyboard.type('on my way')
-  await inJump('4 more').waitFor()
+  await inJump(/On my way by bus/).waitFor()
   const taken = jump.getByRole('link', {name: /on my way/}).first()
   await taken.waitFor()
   await shot('jump-few', page)
@@ -345,7 +347,10 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
     const [{top, bottom}, seen] = [link.getBoundingClientRect(), link.closest('.jump-results').getBoundingClientRect()]
     return top >= seen.top && bottom <= seen.bottom
   }), 'what Enter takes has to be in sight, whatever extensions add')
+  await inJump('More').click()
+  await inJump(/On my way by boat/).waitFor()
   await keyboard.press('Escape')
+  await page.setViewportSize(size)
   step('many entries of an extension leave in sight what Enter takes')
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})

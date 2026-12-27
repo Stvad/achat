@@ -276,10 +276,10 @@ it('shows few of those that Enter leaves out, so that what it takes stays in sig
   await openOnMessage({layers} as unknown as Extensions)
   await type('hello')
   const names = () => [...document.querySelectorAll('.jump-results .jump-to')].map(each => each.querySelector('.room-name')?.textContent ?? each.textContent)
-  const few = ['hello gone 1', 'hello gone 2', '3 more that can’t be undone', 'hello theirs 1', 'hello theirs 2', '4 more']
+  const few = ['hello gone 1', 'hello gone 2', 'More that can’t be undone', 'hello theirs 1', 'hello theirs 2', 'More']
   expect(names()).toEqual(few)
   for (let i = 0; i < 4; i++) await press('ArrowUp')
-  expect(document.activeElement!.textContent).toBe('3 more that can’t be undone')
+  expect(document.activeElement!.textContent).toBe('More that can’t be undone')
   await act(async () => (document.activeElement as HTMLElement).click())
   expect(names()).toEqual(['hello gone 1', 'hello gone 2', 'hello gone 3', 'hello gone 4', 'hello gone 5', ...few.slice(3)])
   expect(document.activeElement!.textContent, 'the arrows go on from there').toContain('hello gone 3')
@@ -290,9 +290,13 @@ it('shows few of those that Enter leaves out, so that what it takes stays in sig
   await tapFocused(0)
   expect(done, 'the second half of a double tap was for the button').not.toHaveBeenCalled()
   const more = [...document.querySelectorAll<HTMLElement>('button.jump-to')].at(-1)!
-  expect(more.textContent).toBe('4 more')
+  expect(more.textContent).toBe('More')
   await act(async () => more.click())
   expect(names()).toHaveLength(11)
+  const seen: (string | null)[] = []
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { seen.push(this.textContent) })
+  document.querySelector('input')!.focus()
+  expect(seen, 'what Enter takes, after going elsewhere').toEqual(['Found'])
   await type('hell')
   expect(names()).toEqual(few)
   document.querySelector('input')!.focus()
@@ -344,6 +348,7 @@ it('switches off an extension that takes long for all of its actions together', 
   const applies = vi.fn(() => { now += 150; return true })
   layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => Array.from({length: 20}, (_, i) => actions.of({about: 'openRoom', id: `x/${i}`, label: 'Slow', applies, run: () => {}})), 'room', guard, () => {}))
   await openOnMessage({layers} as unknown as Extensions)
+  vi.mocked(performance.now).mockRestore()
   expect(onSlow).toHaveBeenCalledOnce()
   expect(applies.mock.calls.length).toBeLessThan(6)
 })
