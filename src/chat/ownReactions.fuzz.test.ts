@@ -20,11 +20,18 @@ const step = fc.record({
   ms: fc.constantFrom(0, 5, 30, 100, 400, 2000),
 })
 /** This person's reaction as the engine's list has it. */
-type Own = {is: 'waiting' | 'sending' | 'arrived'; nr: number} | {is: 'known'; nr: number}
+interface Own {is: 'waiting' | 'sending' | 'known'; nr: number}
+interface Ways {
+  /** Whether the server refuses every reaction. */
+  refuses?: boolean
+  /** Whether the room has loaded the message. If only a thread has, the engine asks the server each time, and its list hears of it by sync. */
+  isInRoom?: boolean
+  /** How long the engine takes to answer after it has done it. */
+  answersAfter?: number
+}
 
-const play = async (steps: readonly {act: string; key: Key; ms: number}[], refuses: boolean) => {
+const play = async (steps: readonly {act: string; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0}: Ways) => {
   vi.useFakeTimers()
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     let nr = 0
     const own = new Map<Key, Own>()
@@ -48,6 +55,13 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], refus
     let now: TimelineItemView = item('m', {event_id: ID})
     const {engine, emit} = fakeEngine({messages: {react: async ({key}: {key: Key}) => {
       await new Promise(resolve => setTimeout(resolve, 3))
+      if (!isInRoom) {
+        const found = [...there].find(([, one]) => one === key)
+        await new Promise(resolve => setTimeout(resolve, answersAfter))
+        if (found) there.delete(found[0])
+        else there.set(++nr, key)
+        return null
+      }
       const mine = own.get(key)
       if (!mine) {
         own.set(key, {is: 'waiting', nr: ++nr})
@@ -64,6 +78,7 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], refus
         own.delete(key)
       }
       show()
+      await new Promise(resolve => setTimeout(resolve, answersAfter))
       return null
     }}})
     const show = () => {
@@ -102,8 +117,8 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], refus
     }
 
     const endings: (() => void)[] = []
-    const reactions = createOwnReactions({engine, userId: ME, item: () => now, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
-    const message = {eventId: ID, roomId: ROOM} as Message
+    const reactions = createOwnReactions({engine, userId: ME, item: ({threadId}: Message) => (isInRoom || threadId !== null ? now : null), changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
+    const message = {eventId: ID, roomId: ROOM, threadId: '$t'} as Message
     const shown = (key: Key) => reactions.shown(now).reactions.find(one => one.key === key)?.senders ?? []
     const wanted = new Map<Key, boolean>(KEYS.map(key => [key, false]))
     /** Since when it's clicked fast: another click came within ten seconds. */
@@ -154,5 +169,7 @@ const play = async (steps: readonly {act: string; key: Key; ms: number}[], refus
   }
 }
 
-fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(fc.array(step, {maxLength: 30}), steps => play(steps, false)))
-fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(fc.array(step, {maxLength: 20}), steps => play(steps, true)))
+fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(fc.array(step, {maxLength: 30}), steps => play(steps, {})))
+fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.constantFrom(200, 1000, 5000), (steps, answersAfter) => play(steps, {answersAfter})))
+fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.constantFrom(0, 100, 1500), (steps, answersAfter) => play(steps, {isInRoom: false, answersAfter})))
+fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(fc.array(step, {maxLength: 20}), steps => play(steps, {refuses: true})))

@@ -1,7 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Reaction} from './api'
 import {isClosed, type ChatCore} from './core'
-import type {createOwnReactions} from './ownReactions'
 
 export const toReactions = ({reactions}: TimelineItemView, me: string): Reaction[] =>
   reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me), by: senders}))
@@ -15,7 +14,7 @@ const toRecent = (content: unknown): string[] => {
   return Array.isArray(list) ? list.map(entry => (entry as {emoji?: unknown} | null)?.emoji).filter(emoji => typeof emoji === 'string') : []
 }
 
-export const createReactions = (core: ChatCore, own: Pick<ReturnType<typeof createOwnReactions>, 'toggle'>): ChatApi['reactions'] => {
+export const createReactions = (core: ChatCore, toggle: ChatApi['reactions']['toggle']): ChatApi['reactions'] => {
   const {engine, changed, onDispose} = core
   const {messages, account} = engine.rpc
   let recent: readonly string[] | null = null
@@ -38,7 +37,7 @@ export const createReactions = (core: ChatCore, own: Pick<ReturnType<typeof crea
     canReact: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     toggle: async (message, key) => {
       if (isClosed(core, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
-      await own.toggle(message, key)
+      await toggle(message, key)
     },
     recent: () => recent,
     frequent: () => messages.frequentReactions({}),

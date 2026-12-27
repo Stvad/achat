@@ -10,9 +10,14 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 /** `ignores` says which calls do nothing, by their number. What the others do shows after `late`. */
-const start = ({ignores = () => false, isLoaded = true, late = 0}: {ignores?: (call: number) => boolean; isLoaded?: boolean; late?: number} = {}) => {
+const start = ({ignores = () => false, isLoaded = true, late = 0}: {ignores?: (call: number) => boolean; isLoaded?: boolean | 'in a thread'; late?: number} = {}) => {
   let isThere = false
-  const now = () => item('m', {event_id: '$m', reactions: (isThere ? [{key: '👍', senders: ['@me:x']}] : []) satisfies ReactionGroup[]})
+  let content: object = {}
+  const now = () => item('m', {event_id: '$m', ...content, reactions: (isThere ? [{key: '👍', senders: ['@me:x']}] : []) satisfies ReactionGroup[]})
+  const remove = () => {
+    [content, isThere] = [{content: {kind: 'redacted'}}, false]
+    emit({type: 'timeline_diff', subscription: 1, diffs: []})
+  }
   const elsewhere = () => {
     isThere = !isThere
     emit({type: 'timeline_diff', subscription: 1, diffs: []})
@@ -25,8 +30,8 @@ const start = ({ignores = () => false, isLoaded = true, late = 0}: {ignores?: (c
   })
   const {engine, emit, listeners} = fakeEngine({messages: {react}})
   const [endings, changed]: [(() => void)[], ReturnType<typeof vi.fn>] = [[], vi.fn()]
-  const own = createOwnReactions({engine, userId: '@me:x', item: () => (isLoaded ? now() : null), changed, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
-  return {own, react, elsewhere, changed, listeners, isThere: () => isThere, shown: () => own.shown(now()).reactions.length > 0, end: () => endings.forEach(act => act())}
+  const own = createOwnReactions({engine, userId: '@me:x', item: ({threadId}: Message) => (isLoaded === true || (isLoaded && threadId !== null) ? now() : null), changed, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
+  return {own, react, elsewhere, remove, changed, listeners, isThere: () => isThere, shown: () => own.shown(now()).reactions.length > 0, end: () => endings.forEach(act => act())}
 }
 
 it('tells the engine once of a single click, also where the message isn’t loaded', async () => {
@@ -74,6 +79,86 @@ it('gives up when the engine never does it, says so, and shows how it is', async
   expect([shown(), react.mock.calls.length]).toEqual([true, 7])
 })
 
+it('doesn’t wait with the second click for the answer to the first, which can take long after it’s done', async () => {
+  const {own, react, isThere} = start()
+  const now = react.getMockImplementation()!
+  react.mockImplementation(async () => {
+    await now()
+    return new Promise(() => {})
+  })
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(50)
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(0)
+  expect([react.mock.calls.length, isThere()]).toEqual([2, false])
+})
+
+it.each([['at once', 0], ['after the list has changed, and it changes back', 500]])('doesn’t repeat what fails %s', async (_, ms) => {
+  const {own, react, elsewhere, shown} = start()
+  await own.toggle(message, '👍')
+  react.mockImplementation(async () => {
+    if (ms) {
+      elsewhere()
+      await new Promise(resolve => setTimeout(resolve, ms))
+      elsewhere()
+    }
+    throw new Error('offline')
+  })
+  const settled = vi.fn()
+  const second = own.toggle(message, '👍').catch((error: Error) => error.message).finally(settled)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(settled, 'at once').toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([react.mock.calls.length, shown()]).toEqual([2, true])
+  expect(await second).toBe(ms ? undefined : 'offline') // it had looked right
+})
+
+it('goes on after a failure if it was clicked again meanwhile', async () => {
+  const {own, react, isThere} = start()
+  const {promise, reject} = Promise.withResolvers<null>()
+  react.mockReturnValueOnce(promise)
+  const first = own.toggle(message, '👍').catch(() => {})
+  void own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  reject(new Error('offline'))
+  await first
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([react.mock.calls.length, isThere()]).toEqual([2, true])
+})
+
+it('tells it once where only a thread has the message, because the list hears of it late', async () => {
+  const {own, react, elsewhere} = start({isLoaded: 'in a thread', ignores: () => true})
+  void own.toggle({...message, threadId: '$t'}, '👍')
+  await vi.advanceTimersByTimeAsync(5000)
+  elsewhere()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(react).toHaveBeenCalledTimes(1)
+})
+
+it('gives the engine a moment when it changes again after fast clicks', async () => {
+  const {own, react, elsewhere, isThere} = start()
+  await own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(1000)
+  elsewhere()
+  await vi.advanceTimersByTimeAsync(200)
+  elsewhere()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([react.mock.calls.length, isThere()]).toEqual([1, true])
+})
+
+it('lets go when the message is deleted', async () => {
+  const {own, react, remove, shown} = start()
+  await own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  remove()
+  expect(shown()).toBe(false)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([react.mock.calls.length, shown()]).toEqual([1, false])
+})
+
 it('does so after a single click, too, but not once it has worked: then somebody may take it back elsewhere', async () => {
   const {own, react, isThere, elsewhere} = start({ignores: call => call === 1})
   void own.toggle(message, '👍')
@@ -101,8 +186,14 @@ it('fails like the engine does after a single click, and leaves nothing behind',
   const {own, react, listeners, end} = start()
   react.mockRejectedValueOnce(new Error('offline'))
   await expect(own.toggle(message, '👍')).rejects.toThrow('offline')
+  react.mockResolvedValue(null)
   void own.toggle(message, '👍')
+  const second = own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(100)
+  const told = react.mock.calls.length
   end()
-  await vi.advanceTimersByTimeAsync(0)
-  expect([listeners.size, vi.getTimerCount()]).toEqual([0, 0])
+  await second
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([listeners.size, vi.getTimerCount(), react.mock.calls.length]).toEqual([0, 0, told])
 })
