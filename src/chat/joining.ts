@@ -1,7 +1,7 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
-import {addressIn} from './address'
+import {addressIn, messageLink} from './address'
 import type {ChatApi} from './api'
-import type {ChatCore} from './core'
+import {eventIdOf, type ChatCore} from './core'
 import {toPerson} from './people'
 import {personIn} from './rooms'
 
@@ -108,6 +108,8 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
 
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] => ({
   addressIn,
+  // This account is in the room, so its server knows it.
+  linkTo: message => messageLink(message.roomId, eventIdOf(message), userId.slice(userId.indexOf(':') + 1)),
   direct: createDirect(rpc, userId, rooms),
   group: createGroups(rpc, userId, rooms),
   invitation: async roomId => {
