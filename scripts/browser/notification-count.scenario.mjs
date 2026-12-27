@@ -20,7 +20,10 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await signIn()
   await unlock()
   await page.getByRole('link', {name: /Lake house/}).waitFor()
-  await until('the room’s name to be kept', () => page.evaluate(async () => !!(await (await caches.open('achat-room-names-v1')).match('/rooms'))))
+  await until('what notifications need to know of the room', () => page.evaluate(async roomId => {
+    const known = await (await (await caches.open('achat-room-names-v1')).match('/rooms'))?.json()
+    return known?.[roomId]?.name === 'Lake house' && known[roomId].encrypted === false
+  }, id))
 
   const devtools = await context.newCDPSession(page)
   const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
@@ -30,10 +33,24 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const [worker] = context.serviceWorkers()
+  // Chromium forgets a notification if it's asked for all of them just while it shows that one.
+  await worker.evaluate(() => {
+    const show = self.registration.showNotification.bind(self.registration)
+    self.shown = 0
+    self.registration.showNotification = async (...given) => {
+      await show(...given)
+      self.shown++
+    }
+  })
+  let expectedToShow = 0
+  const untilShown = () => until(`${++expectedToShow} to have been shown`, () => worker.evaluate(count => self.shown >= count, expectedToShow))
   /** By place, whatever is on the screen about this room. */
   const shown = () => worker.evaluate(async roomId => Object.fromEntries((await self.registration.getNotifications()).filter(({data}) => data?.roomId === roomId)
     .map(({title, body, data: {threadId}}) => [threadId ? 'thread' : 'room', [title, body]]).sort()), id)
-  const shows = expected => until(`the notifications to be ${JSON.stringify(expected)}`, async () => JSON.stringify(await shown()) === JSON.stringify(expected))
+  const shows = async expected => {
+    await untilShown()
+    assert.deepEqual(await shown(), expected)
+  }
   /** What the homeserver and our gateway would make of it (worker/matrixPush.ts). */
   const push = async (eventId, body, threadId = null) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify({
     type: 'message', roomId: id, eventId, unread: 1, threadId, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})})
@@ -41,6 +58,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: JSON.stringify({thread_id: threadId})})
 
   await page.goto('about:blank')
+  await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
   const sent = []
   for (const body of ['I do.', 'Or not.', 'Who can?']) {
     const {event_id: eventId} = await (await plainText(bob, id, body)).json()
@@ -51,8 +69,9 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   for (const body of ['a small one', 'a big one']) {
     const {event_id: eventId} = await sendInThread(bob, id, root, body)
     await push(eventId, body, root)
+    await untilShown()
   }
-  await until('the thread to have one too', async () => (await shown()).thread?.[0] === 'Thread in Lake house (2)')
+  assert.equal((await shown()).thread?.[0], 'Thread in Lake house (2)')
   step('the title says how many there are, in the room and in a thread')
 
   assert.equal((await read(sent[1], 'main')).status, 200)
