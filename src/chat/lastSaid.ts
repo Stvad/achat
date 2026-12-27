@@ -134,11 +134,13 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     const itself: Found = {view, isStep: false, said: {id: latestId, eventId: latestId, own: view.latest_event!.own, shown: shownIn(room)}}
     const isLatest = ({id}: {id: string}) => id === latestId
     const newest = (await stored(room.id, 1)).find(isLatest)
-    if (newest?.byExtension && !newest.isStep) return {view, isStep: true, said: {...itself.said!, shown: {...shownIn(room), preview: toPreview(view.latest_event!, true)}}}
-    if (newest?.isStep === false || view.latest_event!.own) return itself
+    if (newest && !newest.isStep && !newest.byExtension) return itself
     const events = await stored(room.id, NEARBY)
+    const latest = events.find(isLatest)
+    if (latest?.byExtension && !latest.isStep) return {view, isStep: true, said: {...itself.said!, shown: {...shownIn(room), preview: toPreview(view.latest_event!, true)}}}
+    if (view.latest_event!.own) return itself
     // After missing some, the device can have only what came after it, such as an edit of something else.
-    if (!(events.find(isLatest)?.isStep ?? isInPassing(await itemOf(room.id, latestId)))) return itself
+    if (!(latest?.isStep ?? isInPassing(await itemOf(room.id, latestId)))) return itself
     const before = found.get(room.id)
     const withNames = view.latest_event?.sender_label != null
     const message = events.find(({isSaid}) => isSaid)
@@ -200,9 +202,11 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   /** What was said last, if the engine's latest message is a step. */
   const saidBefore = ({room_id: roomId, latest_event: latest}: RoomListItemView): Said | null => {
     const known = found.get(roomId)
-    // What this person just wrote shows at once. It's never a step.
-    const isAbout = !latest?.own || known?.view.latest_event?.event_id === latest.event_id
-    return latest && canBeStep(latest) && known?.isStep && isAbout ? known.said : null
+    if (!latest || !canBeStep(latest) || !known?.isStep) return null
+    const before = known.view.latest_event?.event_id
+    // Only a step can be followed by another. What this person writes, and what follows an extension's answer, shows at once.
+    const canGoOn = !latest.own && known.said?.id !== before
+    return canGoOn || before === latest.event_id ? known.said : null
   }
   return {
     /** The same summary, with what was said last. The same object as long as nothing changes. */

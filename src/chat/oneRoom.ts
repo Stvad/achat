@@ -162,7 +162,7 @@ export const SCOPE = {
     isOpenToAll: {not: true}, allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
     rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
   },
-  roomExtensions: 'never', ownExtensions: 'never', arrivals: 'never', answers: 'never',
+  roomExtensions: 'never', ownExtensions: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
