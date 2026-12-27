@@ -17,10 +17,9 @@ const Extras = ({message, place}: {message: Message; place: MessageExtra['place'
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[isChanging ? 'sending' : status] ?? formatTime(sentAt)}`
 
-const MessageRow = memo(({message, startsGroup, isNamed, isInGroup}: {message: Message; startsGroup: boolean; isNamed: boolean; isInGroup: boolean}) => {
+const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const hasBeside = useFacet(messageExtrasFacet).some(({place}) => place === 'beside') && isInGroup && !message.mine
   const at = {message, chat}
   const meansNow = useMeans(message.roomId)
   const actions = useActions('message').filter(action => doesApply(action, at))
@@ -57,17 +56,15 @@ const MessageRow = memo(({message, startsGroup, isNamed, isInGroup}: {message: M
 
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
-/** Whether a message begins a new group, and so says who it's from. */
-export const useGroups = () => {
-  const reasons = useFacet(messageGroupsFacet)
-  return (previous: Message | undefined, message: Message): boolean =>
-    !previous || previous.senderId !== message.senderId || dayOf(previous) !== dayOf(message) || reasons.some(({begins}) => begins(previous, message))
-}
+/** Then a message always begins a new group, and so says who it's from. For the rest there's `messageGroupsFacet`. */
+export const isApart = (previous: Message | undefined, message: Message): boolean =>
+  !previous || previous.senderId !== message.senderId || dayOf(previous) !== dayOf(message)
 
 /** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
  *  id of the first unread one. `rest` are those before them that aren't drawn. Goes inside a list. */
 export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {roomId: string; messages: readonly Message[]; rest?: readonly Message[]; unreadFrom?: string | null}) => {
-  const startsGroup = useGroups()
+  const reasons = useFacet(messageGroupsFacet)
+  const startsGroup = (previous: Message | undefined, message: Message) => !previous || isApart(previous, message) || reasons.some(({begins}) => begins(previous, message))
   const person = useChatData(chat => chat.room(roomId)?.personId, [roomId])
   const isOther = ({mine, senderId}: Message) => !mine && senderId !== person
   /** Not in a chat with one person, unless somebody else wrote there too: one can join, or be a bot. */
@@ -77,6 +74,7 @@ export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {r
   /** A chat with one person needn't be marked as one. */
   const isAlone = useChatData(chat => one !== undefined && isNamed && chat.identities.isAloneWith(roomId, one), [roomId, one, isNamed])
   const isInGroup = isNamed && (!isAlone || messages.some(isAnother) || rest.some(isAnother))
+  const hasBeside = useFacet(messageExtrasFacet).some(({place}) => place === 'beside') && isInGroup
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
   return messages.flatMap((message, i) => {
@@ -86,7 +84,7 @@ export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {r
     return [
       newDay && <li key={`day-${message.id}`} className="day"><Day at={message.sentAt} /></li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
-      <MessageRow key={message.id} message={message} isNamed={isNamed} isInGroup={isInGroup}
+      <MessageRow key={message.id} message={message} isNamed={isNamed} hasBeside={hasBeside && !message.mine}
         startsGroup={unread || startsGroup(previous ?? rest.at(-1), message)} />,
     ]
   })

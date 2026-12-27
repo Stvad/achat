@@ -11,8 +11,8 @@ export interface SheetAction {
   run(close: () => void): void | Promise<void>
 }
 
-/** The destructive ones come last, away from what's used every day. `onDone` is called after one that worked. */
-export const ActionList = ({actions, onDone}: {actions: readonly SheetAction[]; onDone: () => void}) => {
+/** The destructive ones come last, away from what's used every day. `onDone` is called after one that worked, which may have led elsewhere by then. */
+export const ActionList = ({actions, onDone = () => {}}: {actions: readonly SheetAction[]; onDone?: () => void}) => {
   const [error, setError] = useState('')
   const ordered = actions.toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
   const run = async (action: SheetAction) => {
@@ -26,7 +26,7 @@ export const ActionList = ({actions, onDone}: {actions: readonly SheetAction[]; 
   }
   return (
     <>
-      <ul>
+      <ul className="actions">
         {ordered.map(action => (
           <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action)}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
         ))}

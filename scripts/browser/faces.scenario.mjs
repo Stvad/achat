@@ -61,6 +61,12 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ho
   await inConversation(page, 'the stove').waitFor()
   step('a tap on a face or a name opens that person, and leads back to where it was')
 
+  await page.locator('.conversation .face').last().click()
+  await about.getByRole('button', {name: 'Send a message'}).click()
+  await page.locator('.conversation > .bar h2', {hasText: 'Jonas Feld'}).waitFor()
+  await until('him to be asked', () => jonas.getRooms().some(each => each.getMyMembership() === 'invite'))
+  step('writing to that person leads to a chat with them, not back to the group')
+
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Secret plans/)
   await inConversation(page, 'written before achat existed').waitFor()

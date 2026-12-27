@@ -132,7 +132,8 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
   )
 }
 
-export const ROLE = {admin: 'Admin', moderator: 'Moderator'}
+const ROLE = {admin: 'Admin', moderator: 'Moderator'}
+export const standingOf = ({banned, invited, role}: RoomPerson): string | null => (banned ? 'Banned' : invited ? 'Invited' : role && ROLE[role])
 
 const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
@@ -144,7 +145,7 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
   }
   const rowOf = (person: RoomPerson) => (
     <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
-      <span className="role"><TrustSign personId={person.id} />{person.banned ? 'Banned' : person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
+      <span className="role"><TrustSign personId={person.id} />{standingOf(person)}</span>
     </PersonRow>
   )
   // Of no use to whoever can't let them back in.
@@ -186,9 +187,8 @@ const About = ({roomId}: {roomId: string}) => {
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
   const leaving = useActions('room').find(({id}) => id === LEAVE)
-  const {known: loaded, error: failed} = useRoomPeople(roomId)
+  const {known, error} = useRoomPeople(roomId)
   const [problem, setProblem] = useState('')
-  const error = problem || failed
   const {editing, edit} = useEditing(roomId)
   if (!room) return null
   return (
@@ -201,13 +201,13 @@ const About = ({roomId}: {roomId: string}) => {
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
-            {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
+            {known?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>
       )}
       <Notifications room={room} />
-      {error && <p className="error pad" role="alert">{error}</p>}
-      {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
+      {(problem || error) && <p className="error pad" role="alert">{problem || error}</p>}
+      {known ? <RoomPeople room={room} {...known} /> : !error && <p className="quiet pad">Loading…</p>}
       {leaving && doesApply(leaving, {room, chat}) && <button className="leave" onClick={() => void runAction(leaving, {room, chat}).catch((e: Error) => setProblem(e.message))}>Leave this room</button>}
     </div>
   )

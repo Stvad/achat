@@ -1,7 +1,7 @@
 import {memo, useEffect, useRef} from 'react'
 import {flushSync} from 'react-dom'
 import type {Message} from '@/chat/api'
-import {useGroups} from './MessageList'
+import {isApart} from './MessageList'
 
 /** React knows `hidden` only as true or false. */
 const untilFound = (el: HTMLElement | null) => el?.setAttribute('hidden', 'until-found')
@@ -26,7 +26,6 @@ const Words = memo(({message, named}: {message: Message; named: boolean}) =>
  *  hears them. `onFound` has to draw the message, and gets the server's id. */
 export const Undrawn = memo(({messages, onFound}: {messages: readonly Message[]; onFound: (eventId: string) => void}) => {
   const all = useRef<HTMLLIElement>(null)
-  const startsGroup = useGroups()
   const isEmpty = messages.length === 0
   useEffect(() => {
     const el = all.current
@@ -45,7 +44,7 @@ export const Undrawn = memo(({messages, onFound}: {messages: readonly Message[];
   // Inside one row, or the space between rows would add up.
   return !isEmpty && (
     <li ref={all} role="presentation">
-      {messages.map((message, i) => <Words key={message.id} message={message} named={!message.mine && startsGroup(messages[i - 1], message)} />)}
+      {messages.map((message, i) => <Words key={message.id} message={message} named={!message.mine && isApart(messages[i - 1], message)} />)}
     </li>
   )
 })

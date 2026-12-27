@@ -1,9 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {AppProvider} from './context'
+import type {Message} from '@/chat/api'
 import {Undrawn, wordsOf} from './Undrawn'
 
 const message = (words: Partial<Message>) => ({id: '1', eventId: '$1', senderId: '@a', senderName: 'Ada', sentAt: 0, mine: false, kind: 'm.text', body: '', caption: null, content: {}, ...words}) as Message
@@ -32,18 +30,15 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const chat = {subscribe: () => () => {}, version: () => 0} as unknown as ChatApi
-const draw = (what: React.ReactNode) => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{what}</AppProvider>)
-
 it('says who wrote it only where the row would', async () => {
   const all = [message({id: '1', body: 'one'}), message({id: '2', body: 'two'}), message({id: '3', body: 'three', mine: true, senderId: '@me', senderName: 'Me'})]
-  await act(async () => draw(<Undrawn messages={all} onFound={() => {}} />))
+  await act(async () => root.render(<Undrawn messages={all} onFound={() => {}} />))
   expect([...page.querySelectorAll('[data-undrawn]')].map(each => each.textContent)).toEqual(['Ada one', 'two', 'three'])
 })
 
 it('is out of sight before the browser would show it, and has the message drawn by then', async () => {
   const found = vi.fn()
-  await act(async () => draw(<Undrawn messages={[message({body: 'one'})]} onFound={found} />))
+  await act(async () => root.render(<Undrawn messages={[message({body: 'one'})]} onFound={found} />))
   const words = page.querySelector<HTMLElement>('[data-undrawn]')!
   expect(words.getAttribute('hidden')).toBe('until-found')
   act(() => { words.dispatchEvent(new Event('beforematch', {bubbles: true})) })
