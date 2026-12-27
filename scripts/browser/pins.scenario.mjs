@@ -104,6 +104,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await setPins([])
   await line.waitFor({state: 'detached'})
+  await setPins(['$a:b c']) // The engine can't read a list with this. The next change leaves it out.
   const [one, two] = [await say('bring towels'), await say('and a lamp')]
   await row('and a lamp').waitFor()
   await (await menuOf(page, 'bring towels')).getByRole('button', {name: 'Pin for everyone'}).click()
@@ -137,6 +138,39 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.context().setOffline(false)
   await line.getByText('Shore Lane 5').waitFor({timeout: 40_000})
   step('it hears of a pin that was made meanwhile')
+
+  // Going there would count everything before it as read.
+  await onScreen(row('and a lamp'))
+  await page.goto(`${app}/#/`)
+  // By Bob, because whoever changes something has read everything before that, for the server.
+  await alice.setPowerLevel(hut, bob.getUserId(), 50)
+  await say('first of many')
+  for (let sent = 0; sent < 30; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => say(`more ${sent + i}`)))
+  const below = await say('the new address is on the fridge')
+  await say('last of many')
+  await until('Bob to know that he may', () => bob.getRoom(hut).currentState.maySendStateEvent(PINS, bob.getUserId()))
+  await bob.sendStateEvent(hut, PINS, {pinned: [address, below]}, '')
+  const hasRead = id => {
+    const events = bob.getRoom(hut).getLiveTimeline().getEvents().map(event => event.getId())
+    return events.indexOf(bob.getRoom(hut).getReadReceiptForUserId(alice.getUserId(), true, 'm.read')?.eventId) >= events.indexOf(id)
+  }
+  await openHut(page, app, hut)
+  await line.getByText('on the fridge').waitFor()
+  await onScreen(row('first of many'))
+  await line.getByRole('button').click()
+  await panel.getByText('on the fridge').waitFor()
+  await panel.getByRole('button', {name: /on the fridge/}).click()
+  await panel.getByText('You haven’t read everything before this message').waitFor()
+  await shot('not-yet')
+  await panel.getByRole('button', {name: /Shore Lane 5/}).click()
+  await onScreen(row('Shore Lane 5'))
+  assert.equal(hasRead(below), false, 'nothing unseen counts as read')
+  await page.getByRole('button', {name: 'Go to the newest message'}).click()
+  await until('all to be read', () => hasRead(below))
+  await page.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
+  await line.getByRole('button').click()
+  await onScreen(row('on the fridge'))
+  step('it doesn’t lead past what’s unread')
 
   // In a room where somebody else decides.
   const {room_id: his} = await bob.createRoom({name: 'His rules', invite: [alice.getUserId()], initial_state: [encryption]})

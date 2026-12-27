@@ -15,7 +15,7 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
   const {api, quoteIn, linkedIn, quote: byId, lookAgain} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
   const linked = (roomId = '!r:x') => linkedIn(roomId, answer, new Map())
-  return {byId: (id = '$q') => byId('!r:x', id, new Map()), lookAgain: (...ids: string[]) => lookAgain('!r:x', ids), quote, linked, loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: linked()} as never)}
+  return {byId: (id = '$q') => byId('!r:x', id, new Map()), lookAgain: (...ids: string[]) => lookAgain('!r:x', ids), quote, linked, loadIds: (ids: string[]) => api.load({roomId: '!r:x', replyTo: null, linked: ids.map(id => byId('!r:x', id, new Map()))} as never), loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: linked()} as never)}
 }
 
 it('quotes a loaded original as it is now, with its own warning', () => {
@@ -133,6 +133,48 @@ it('says whose words they are when two people have one name', async () => {
     await load()
     expect(quote()?.senderName).toBe('Bea (@b:x)')
   }
+})
+
+it('doesn’t ask again for what isn’t there, but does for what it had no key for', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const gone = vi.fn(async (): Promise<object> => { throw refusal(404) })
+  const locked = vi.fn(async (): Promise<object> => ({source: JSON.stringify({type: 'm.room.encrypted', sender: '@b:x'}), encrypted: true, encryption: null}))
+  for (const [eventSource, times] of [[gone, 0], [locked, 3]] as const) {
+    const {byId, load, lookAgain} = setUp({eventSource})
+    await load()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(byId().state).toBe('gone')
+    for (const again of [load, () => lookAgain('$q')]) {
+      eventSource.mockClear()
+      await again()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(eventSource).toHaveBeenCalledTimes(times)
+    }
+  }
+})
+
+it('asks for a few at a time, and first for what was wanted last', async () => {
+  const asked: string[] = []
+  const answers: (() => void)[] = []
+  const eventSource = ({event_id}: {event_id: string}) => new Promise<object>((_, reject) => {
+    asked.push(event_id)
+    answers.push(() => reject(refusal(404)))
+  })
+  const {loadIds, byId} = setUp({eventSource})
+  const ids = Array.from({length: 9}, (_, i) => `$${i}`)
+  const loading = loadIds(ids)
+  await vi.waitFor(() => expect(asked).toEqual(['$0', '$1', '$2', '$3']))
+  answers[0]()
+  await vi.waitFor(() => expect(asked).toEqual(['$0', '$1', '$2', '$3', '$8']))
+  for (let i = 1; i < ids.length; i++) {
+    await vi.waitFor(() => expect(answers.length).toBeGreaterThan(i))
+    answers[i]()
+  }
+  await loading
+  expect(ids.map(id => byId(id).state)).toEqual(ids.map(() => 'gone'))
+  void loadIds(['$x', '$y'])
+  await vi.waitFor(() => expect(asked.slice(9), 'the places are free again').toEqual(['$x', '$y']))
 })
 
 it('looks again each time a quote is shown, because the original may have been deleted', async () => {

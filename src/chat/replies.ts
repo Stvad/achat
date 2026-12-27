@@ -1,6 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
+import {atMost} from './atMost'
 import {eventIdOf, isRefused, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
@@ -94,6 +95,8 @@ const changedBy = ({content}: TimelineItemView): unknown => {
 }
 
 const ANSWER_MS = 30_000
+/** Others decide how many messages there are to look up, by what they pin, quote and link to. */
+const AT_ONCE = 4
 /** The engine fetches a message's key from the backup only once it couldn't decrypt it, so a look too early finds nothing to read. */
 const KEY_COMES_WITHIN_MS = [1000, 4000]
 const isLocked = (found: Found | null) => found !== null && parse(found.source).type === 'm.room.encrypted'
@@ -147,6 +150,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const lookedUp = new Map<string, Original>()
   /** Those that are an edit themselves. Its words can be of a message that was deleted since, or edited again. */
   const areEdits = new Set<string>()
+  /** Those that are gone only for want of a key, which can still come. */
+  const locked = new Set<string>()
   const keyOf = (roomId: string, eventId: string) => `${roomId} ${eventId}`
 
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
@@ -184,6 +189,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const deletions = new Map<string, number>()
   /** One at a time for each. */
   const looking = new Map<string, Promise<void>>()
+  const inTurn = atMost(AT_ONCE)
   const waiting = new Set<ReturnType<typeof setTimeout>>()
   core.onDispose(() => waiting.forEach(clearTimeout))
   const look = (roomId: string, eventId: string, tries = 0): Promise<void> => {
@@ -201,10 +207,12 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
         if (original === GONE) return // that isn't certain yet
       }
       lookedUp.set(key, original)
+      if (mayOpen && original === GONE) locked.add(key)
+      else locked.delete(key)
       editIds.set(key, new Set(editId === null ? [] : [editId]))
       await core.changed(roomId)
     }
-    const done = looking.get(key) ?? work().finally(() => looking.delete(key))
+    const done = looking.get(key) ?? inTurn(work).finally(() => looking.delete(key))
     looking.set(key, done)
     return done
   }
@@ -229,11 +237,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     }
   }))
 
+  /** Neither what's loaded, nor what turned out to be gone for good. */
+  const isWorthALook = (roomId: string, id: string) => !isLoaded(roomId, id) && (lookedUp.get(keyOf(roomId, id)) !== GONE || locked.has(keyOf(roomId, id)))
+
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo, linked}) => {
       const quotes = replyTo ? [replyTo, ...linked] : linked
-      await Promise.all(quotes.filter(({id}) => !isLoaded(roomId, id)).map(({id}) => look(roomId, id)))
+      await Promise.all(quotes.filter(({id}) => isWorthALook(roomId, id)).map(({id}) => look(roomId, id)))
     },
   }
   type Loaded = ReadonlyMap<string | null, TimelineItemView>
@@ -253,7 +264,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     quote: (roomId: string, id: string, loaded: Loaded): Quote => (areEdits.has(keyOf(roomId, id)) ? {id, ...GONE} : quoteOf(roomId, id, loaded)),
     /** Looks up those again that aren't loaded and were looked up before, for when that may have another answer. */
     lookAgain: (roomId: string, ids: readonly string[]) => {
-      for (const id of ids) if (lookedUp.has(keyOf(roomId, id)) && !isLoaded(roomId, id)) look(roomId, id).catch(error => console.warn('A quote may be out of date', error))
+      for (const id of ids) if (lookedUp.has(keyOf(roomId, id)) && isWorthALook(roomId, id)) look(roomId, id).catch(error => console.warn('A quote may be out of date', error))
     },
     /** Those it links to. */
     linkedIn: (roomId: string, item: TimelineItemView, loaded: Loaded): readonly Quote[] =>

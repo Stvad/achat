@@ -12,7 +12,7 @@
 .pinned-mark .pin { width: 13px; height: 13px; }
 .pinned-messages li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
 .pinned-messages li > :first-child { flex: 1; min-width: 0; }
-.pinned-messages .error { flex: 1 1 100%; }
+.pinned-messages li > :is([role=alert], [role=status]) { flex: 1 1 100%; }
 .pinned-message { display: grid; gap: .1rem; min-height: 44px; padding: .2rem 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
 .pinned-message > b { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .4rem; font-weight: 600; }
 .pinned-message > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }

@@ -1,21 +1,26 @@
 import {useEffect} from 'react'
-import {useChat, useChatData, useJump} from '@/app/context'
+import {useChat, useChatData} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {panelHref} from '@/app/route'
 import type {Message, Quote} from '@/chat/api'
 import {LoadQuotes} from '../replies'
+import {useGoToPin} from './goTo'
 import {PinnedMessages} from './PinnedMessages'
 import './pins.css'
 
 const PANEL = 'pinned'
+/** So many of the newest are tried for one to show. Whoever may pin can pin thousands that don't exist. */
+const TRIED = 5
 
 const Pin = () => <svg className="pin" viewBox="0 0 16 16" aria-hidden><path d="M5.5 1.75h5M6.25 1.75v5L4 9.5h8L9.75 6.75v-5M8 9.5v4.75" /></svg>
 
 const ToMessage = ({roomId, quote: {id, senderName, text, trustIssue}}: {roomId: string; quote: Quote}) => {
-  const jump = useJump()
+  const goTo = useGoToPin(roomId)
+  // The list has its words, and says why it isn't gone to.
+  const open = async () => { if (!await goTo(id)) location.hash = panelHref(roomId, PANEL) }
   return (
-    <button onClick={() => void jump(roomId, id)}>
+    <button onClick={() => void open()}>
       <Pin />
       {/* Apart, so that nobody's name can pass for the words, or push them out. */}
       <span className="pinned-words">{senderName ? <><b>{senderName}</b><span>{text}</span></> : <span>Pinned message</span>}</span>
@@ -31,7 +36,7 @@ const Line = ({roomId}: {roomId: string}) => {
   useEffect(() => chat.pins.watch(roomId), [chat, roomId])
   const pins = useChatData(c => c.pins.list(roomId), [roomId])
   if (!pins?.length) return null
-  const newest = pins.find(({state}) => state !== 'gone')
+  const newest = pins.slice(0, TRIED).find(({state}) => state !== 'gone')
   return (
     <section className="pinned-line" aria-label="Pinned">
       {newest
