@@ -11,7 +11,7 @@ import {createLooks, settleLooks, together} from './notificationLooks'
 const FOLLOWS = 'notifications-follow-rooms'
 
 const room = (id: string) => ({id, name: id, direct: false}) as RoomSummary
-const NONE = {looks: {}, unsaid: []}
+const NONE = {looks: {}, running: [], unsaid: []}
 const [A, B] = [room('!a:x'), room('!b:x')]
 const start = () => {
   const layers = createLayers(resolveFacetRuntimeSync([]))
@@ -32,7 +32,7 @@ it('asks about a room again only when something about it or an extension changed
   expect(looksOf([A, B]).get(A.id)).toEqual(NONE)
   const look = vi.fn(({name}: RoomSummary) => ({title: `${name}!`}))
   add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look}), [A.id])
-  expect([...looksOf([A, B])]).toEqual([[A.id, {looks: {one: expect.objectContaining({title: '!a:x!'})}, unsaid: []}], [B.id, NONE]])
+  expect([...looksOf([A, B])]).toEqual([[A.id, {looks: {one: expect.objectContaining({title: '!a:x!'})}, running: ['one'], unsaid: []}], [B.id, NONE]])
   looksOf([A, B])
   expect(look).toHaveBeenCalledOnce()
   expect(looksOf([{...A, name: 'New'}, B]).get(A.id)?.looks.one.title).toBe('New!')
@@ -42,7 +42,7 @@ it.each<[string, () => unknown]>([['fails', () => { throw new Error('no') }], ['
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {looksOf, add} = start()
   add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: look as () => null}))
-  expect(looksOf([A]).get(A.id), 'and isn’t taken for one that wants nothing').toEqual({looks: {}, unsaid: ['one']})
+  expect(looksOf([A]).get(A.id), 'and isn’t taken for one that wants nothing').toEqual({looks: {}, running: ['one'], unsaid: ['one']})
   vi.restoreAllMocks()
 })
 
@@ -94,6 +94,12 @@ it('keeps what those wanted that can’t say so now, and nothing of others', () 
   expect(now({})).toEqual(now())
 })
 
+it('keeps nothing of somebody else who was signed in here before, also while one’s own don’t run yet', () => {
+  const {looksOf, state} = start()
+  state.waiting = ['own mine']
+  expect(settleLooks(looksOf([A]).get(A.id)!, {'own theirs': {show: 'nothing', silent: true}, 'own theirs\nown other': {title: 'Lake'}})).toEqual({look: null, looks: {}})
+})
+
 it('keeps what one made of another’s wish, whichever of the two doesn’t run', () => {
   const [calls, hides]: Extension[] = [
     ({notificationLooksFacet: looks}) => looks.of({id: 'name', look: () => ({title: 'Lake'})}),
@@ -112,6 +118,9 @@ it('keeps what one made of another’s wish, whichever of the two doesn’t run'
     state.waiting = []
     expect(settleLooks(looksOf([A]).get(A.id)!, looks).look?.show, `${waiting} is off`).toBeUndefined()
   }
+  const {looksOf, state} = start()
+  state.waiting = ['own b']
+  expect(settleLooks(looksOf([A]).get(A.id)!, looks), 'without the one that added it, there’s nothing to change').toEqual({look: null, looks: {}})
 })
 
 it('is only for a person’s own', () => {

@@ -115,7 +115,7 @@ export interface HappeningWords {
   say(happened: readonly Happening[]): readonly LinePart[]
 }
 const linePart: Check<LinePart> = (value, guard) => (typeof value === 'string' ? value : shape<{theirs: string}>({theirs: text})(value, guard))
-const KINDS = {joined: 1, unclear: 1, left: 1, removed: 1, banned: 1, named: 1, encrypted: 1} satisfies Record<Happening['kind'], 1>
+const KINDS = {called: 1, joined: 1, unclear: 1, left: 1, removed: 1, banned: 1, named: 1, encrypted: 1} satisfies Record<Happening['kind'], 1>
 export const happeningWordsFacet = point<HappeningWords & Fixed>('happening-words', 'room', exactly<HappeningWords & Fixed>({
   id: word(...Object.keys(KINDS) as Happening['kind'][]), say: asks(list(linePart), []), fixed: onlyOurs,
 }))
@@ -391,6 +391,14 @@ export interface RoomBanner {
   Component: ComponentType<{roomId: string}>
 }
 export const roomBannersFacet = listFacet<RoomBanner>('room-banners', 'room', {Component: component})
+
+/** Something under the room's header that stays there, such as what's pinned. The conversation gets that much less room, so it should
+ *  be one line. */
+export interface RoomLine {
+  id: string
+  Component: ComponentType<{roomId: string}>
+}
+export const roomLinesFacet = listFacet<RoomLine>('room-lines', 'room', {Component: component})
 
 /** A screen over the conversation, with its own address, so the phone's back button closes it. */
 export interface Panel {

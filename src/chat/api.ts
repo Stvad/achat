@@ -194,13 +194,15 @@ export interface Message {
   content: Readonly<Record<string, unknown>>
 }
 
-/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never unread, and never the last one. */
+/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never the first unread one, nor the
+ *  last one. In the list of rooms, the engine counts a call between two people as unread. */
 export interface Happening {
   /** For telling them apart in this list, like a message's. */
   id: string
   /** `unclear`: somebody deleted what it was, and `person` may have joined or left. `named` is for the chat. `encrypted`:
-   *  encryption was turned on. How the chat was set up isn't in here. */
-  kind: 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+   *  encryption was turned on. `called`: from another app, because achat can't take or make calls. How the chat was set up
+   *  isn't in here. */
+  kind: 'called' | 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
   at: number
   /** Whom it's about. The same as `by` where nobody else had a hand in it. */
   person: HappeningPerson
@@ -336,6 +338,7 @@ export interface FoundMessage {
   /** The server's id for it. */
   id: string
   roomId: string
+  /** Empty for a chat that isn't in the list. */
   roomName: string
   /** Who wrote it, for beside the name of its chat: "You", or null if that chat is only with this person and has their name. */
   from: string | null
@@ -509,7 +512,8 @@ export interface ChatApi {
     failed(roomId: string): boolean
     /** The messages that began the room's threads, the most recently answered first. Asks the server. */
     list(roomId: string): Promise<ThreadPage>
-    /** Counts everything in the room's threads as read. */
+    /** Marks as read what was counted as new in the room's threads (`unread`), not what has come since. Also what can't be decrypted at
+     *  the end of the room and turns out to be in a thread. */
     markAllRead(roomId: string): Promise<void>
   }
   /** src/chat/drafts.ts */
@@ -519,7 +523,22 @@ export interface ChatApi {
     canReply(message: Message): boolean
     /** Fetches what a message replies to and links to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
-    load(message: Message): Promise<void>
+    load(message: Pick<Message, 'roomId' | 'replyTo' | 'linked'>): Promise<void>
+  }
+  /** The messages that somebody pinned in a room, for everyone in it (src/chat/pins.ts). */
+  pins: {
+    /** The newest pin first. The same list until something in it changes. Null until it's known, which takes `watch`. A quote stays
+     *  `unknown` until `replies.load` is called with it as one of `linked`, which only achat's own parts can do so far. */
+    list(roomId: string): readonly Quote[] | null
+    /** Keeps all of this up to date for a room, until the returned function is called. */
+    watch(roomId: string): () => void
+    isPinned(message: Pick<Message, 'roomId' | 'eventId'>): boolean
+    /** Whether this person may pin and unpin there. False until it's known. */
+    mayChange(roomId: string): boolean
+    /** Whether it's something they could pin now. */
+    canPin(message: Message): boolean
+    pin(message: Message): Promise<void>
+    unpin(message: Pick<Message, 'roomId' | 'eventId'>): Promise<void>
   }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {

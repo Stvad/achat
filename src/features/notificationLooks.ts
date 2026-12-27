@@ -2,11 +2,13 @@ import {askTogether} from '@/app/shortcuts'
 import {notificationLooksFacet, type Contributed, type NotificationLook, type NotificationLooks} from '@/app/extensionPoints'
 import type {RoomSummary} from '@/chat/api'
 
-/** By the keys of the extensions that had a hand in it, one per line. */
+/** By the keys of the extensions that had a hand in it, one per line. The first one added it. */
 export type Looks = Readonly<Record<string, NotificationLook>>
 /** What was said about a room. */
 export interface Said {
   looks: Looks
+  /** The keys of those that run, and add something for this room. */
+  running: readonly string[]
   /** The keys of those that may want something, and can't say so now. */
   unsaid: readonly string[]
 }
@@ -43,20 +45,24 @@ export const createLooks = (points: Pick<Contributed, 'read' | 'broughtBy' | 'wa
         unsaid.push(...hands)
       }
     }
-    const now = {by, looks, unsaid}
+    const now = {by, looks, running: by.flatMap(one => points.broughtBy(one).slice(0, 1)), unsaid}
     known.set(room, now)
     return now
   }
   return (rooms: readonly RoomSummary[]): ReadonlyMap<string, Said> => askTogether(() => new Map(rooms.map(room => {
-    const {looks, unsaid} = ask(room)
-    return [room.id, {looks, unsaid: [...unsaid, ...points.waiting(room.id)]}]
+    const {looks, running, unsaid} = ask(room)
+    return [room.id, {looks, running, unsaid: [...unsaid, ...points.waiting(room.id)]}]
   })))
 }
 
 /** What counts of a room, with what was wanted `before` by those that can't say now whether that has changed. Or a notification
  *  that comes just while achat starts would show what it shouldn't. */
-export const settleLooks = ({looks, unsaid}: Said, before: Looks = {}): {look: NotificationLook | null; looks: Looks} => {
-  const isWaiting = (key: string) => key.split('\n').some(hand => unsaid.includes(hand))
+export const settleLooks = ({looks, running, unsaid}: Said, before: Looks = {}): {look: NotificationLook | null; looks: Looks} => {
+  /** If the one that added it is off, whatever others made of it goes, too. */
+  const isWaiting = (key: string) => {
+    const hands = key.split('\n')
+    return hands.some(hand => unsaid.includes(hand)) && [...running, ...unsaid].includes(hands[0])
+  }
   const keys = [...new Set([...Object.keys(looks), ...Object.keys(before).filter(isWaiting)])].sort()
   const settled = Object.fromEntries(keys.flatMap(key => {
     const look = together([(isWaiting(key) && before[key]) || null, looks[key] ?? null])

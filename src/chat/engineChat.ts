@@ -3,6 +3,7 @@ import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protoc
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
+import {createCalls} from './calls'
 import {createChanges} from './changes'
 import {createNewestEdits} from './newestEdits'
 import {remembered, type ChatCore} from './core'
@@ -24,6 +25,7 @@ import {createOutbox} from './outbox'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
+import {createPins} from './pins'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
@@ -120,7 +122,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const own = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
+    const own = openTimeline(engine, roomId, atOnce => {
+      // Not one that was closed meanwhile.
+      if (threadId === null && open.get(place) === own) calls.follow(roomId, own)
+      return changed(place, atOnce)
+    }, threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) moderating.look(roomId)
@@ -132,6 +138,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.delete(oldest)
       readers.delete(oldest)
       shown.delete(oldest)
+      calls.forget(oldest)
     }
     return timeline
   }
@@ -183,7 +190,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomsChanged})
+  /** What a program says in passing in a thread doesn't change it. */
+  const saidLast = (roomId: string): string | null => {
+    const room = rooms.find(({room_id}) => room_id === roomId)
+    return (room && lastSaid.messageOf(room)?.eventId) ?? null
+  }
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, tellAgain: reading.tellAgain, wasHeard: reading.wasHeard, saidLast, changed: roomsChanged})
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
@@ -192,6 +204,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts)
   const moderating = createModerating(core)
   const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const calls = createCalls(core)
   const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
   /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */
   const withSendersApart = (items: readonly TimelineItemView[]) => {
@@ -220,7 +233,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
       return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], isChanging: edits.isWaiting(eventId)}} : []
     })))
-    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(items, new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
+    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(calls.in(roomId, items, timeline.reachedStart), new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
     shown.set(place, now)
     return now
   }
@@ -259,6 +272,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts,
     replies: replies.api,
+    pins: createPins(core, {
+      quotesOf: (roomId, ids) => {
+        const wanted = new Set<string | null>(ids)
+        const loaded = new Map((open.get(roomId)?.items ?? []).filter(({event_id}) => wanted.has(event_id)).map(item => [item.event_id, edits.shown(item)]))
+        return ids.map(id => replies.quote(roomId, id, loaded))
+      },
+      lookAgain: replies.lookAgain,
+    }),
     outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits}),
     reactions: createReactions(core),
     reminders: createReminders(core),
@@ -282,7 +303,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   return {
     ...chat,
-    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], markRead: reading.markRead})),
+    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], threadOf: async (roomId, item) => await open.get(roomId)?.threadOf(item) ?? null, marking: reading.marking, readHere: reading.readHere})),
     dispose: () => {
       stopListening()
       roomList.stop()
