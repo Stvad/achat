@@ -146,6 +146,12 @@ describe('words that something changes before they’re sent', () => {
     expect(went).toEqual(['a → b', 'nothing to change'])
   })
 
+  it('are shown with what can’t be seen in them', async () => {
+    await show(typed => typed.replace('there', 'the\u200bre'))
+    await type('over there')
+    expect([shown(), page.querySelector('.instead mark b')?.textContent]).toEqual(['over theU+200Bre', 'U+200B'])
+  })
+
   it('can be sent as typed', async () => {
     await show()
     await type('a -> b')

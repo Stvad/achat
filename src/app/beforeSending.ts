@@ -41,6 +41,11 @@ const compare = (typed: string, words: string, from: number): Piece[] => {
     {words: words.slice(0, start), typedTo: null}, {words: words.slice(start, words.length - end), typedTo: from + typed.length - end}, {words: words.slice(words.length - end), typedTo: null},
   ].filter(piece => piece.typedTo !== null || piece.words)
 }
+/** In words nothing is hidden about accents, or about what holds an emoji of several parts together. */
+const HIDDEN = /((?![\n\t ]|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d(?=\p{Extended_Pictographic})|(?<=[\p{Extended_Pictographic}0-9#*])\ufe0f)[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}])/u
+/** Cut so that each second part is a character that can't be seen, or looks like another. */
+export const cutAtHidden = (words: string): readonly string[] => words.split(HIDDEN)
+
 /** What differs, line by line if there are as many as before, or else from the first difference to the last. */
 export const piecesOf = (typed: string, words: string): readonly Piece[] => {
   const [before, after] = [typed, words].map(text => text.split('\n'))

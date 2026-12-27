@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import type {Mention} from '@/chat/api'
-import {piecesOf, wordsToSend} from './beforeSending'
+import {cutAtHidden, piecesOf, wordsToSend} from './beforeSending'
 
 const at = {roomId: '!a:x', threadId: null, isAnswer: false}
 const [ANN, ZED]: Mention[] = [{userId: '@ann:x', text: '@Ann'}, {userId: '@zed:x', text: '@Zed...'}]
@@ -39,3 +39,9 @@ it('marks whole words where they differ, in each line, with where that was typed
   expect(marked('one\ntwo', 'one, two, three')).toBe('[one, two, three]7')
   expect(marked('same', 'same')).toBe('same')
 })
+
+it.each([
+  ['a\u200bb', ['a', '\u200b', 'b']], ['\u202eab', ['', '\u202e', 'ab']], ['Oh\u00a0!', ['Oh', '\u00a0', '!']], ['\u3164\u2800', ['', '\u3164', '', '\u2800', '']], ['a\u200db', ['a', '\u200d', 'b']],
+  ['👍\u200d', ['👍', '\u200d', '']], ['a\ufe0f', ['a', '\ufe0f', '']], ['a\u{e0041}', ['a', '\u{e0041}', '']], ['e\u034f', ['e', '\u034f', '']],
+  ['e\u0301 नमस्ते สวัสดี\tb\n…', ['e\u0301 नमस्ते สวัสดี\tb\n…']], ['👩🏽\u200d🚀 ❤️\u200d🔥 ❤️ 1️⃣ 🇳🇱', ['👩🏽\u200d🚀 ❤️\u200d🔥 ❤️ 1️⃣ 🇳🇱']], ['', ['']],
+])('finds what’s hidden in %j', (words, parts) => expect(cutAtHidden(words)).toEqual(parts))

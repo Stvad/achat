@@ -194,6 +194,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .mode q { display: block; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; quotes: none; }
 .mode.instead q { position: relative; max-height: 5lh; overflow-y: auto; white-space: pre-wrap; }
 .instead mark { border-radius: 4px; background: var(--mine); color: inherit; }
+.instead b { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); font-size: .85em; }
 /* Words that are gone, and nothing instead. */
 .instead mark:empty::before { content: '…'; }
 
