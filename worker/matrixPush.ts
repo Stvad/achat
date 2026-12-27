@@ -66,9 +66,11 @@ const partsOf = (type: string, content: Fields): Fields => {
 const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
   const placed: MessagePush = isId(type) ? {...ids, threadId: threadIn(fields(content))} : ids
   const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
-  const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
+  const event = isId(type) ? {type, content: partsOf(type, fields(content))} : undefined
+  const whole: MessagePush = {...named, event}
+  const toNobody: MessagePush = {...named, event: event && {...event, content: {...event.content, 'm.mentions': undefined}}}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD
-  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
+  return [whole, toNobody, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
 }
 
 export const notify = async (

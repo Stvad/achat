@@ -64,6 +64,12 @@ describe('the Matrix push gateway', () => {
     for (const nobody of [{}, null, 'x', {user_ids: '@ann:x'}, {user_ids: []}]) expect(await mentions(nobody)).toBeUndefined()
   })
 
+  it('leaves out who is mentioned before what was said, if both are too long for a push', async () => {
+    const long = Array.from({length: 10}, (_, i) => `@${i}${'x'.repeat(240)}:x`)
+    const {event} = await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: '字'.repeat(500), 'm.mentions': {user_ids: long}}})
+    expect(event!.content).toEqual({msgtype: 'm.text', body: '字'.repeat(500)})
+  })
+
   it('passes on an encrypted message as it is, for the device to read', async () => {
     const content = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
     expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, threadId, sender, room, event: {type: 'm.room.encrypted', content}})

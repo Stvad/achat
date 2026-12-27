@@ -910,6 +910,21 @@ describe('the number of messages in the title', () => {
     expect([shown.size, history.length]).toEqual([2, 1])
   })
 
+  it('counts by itself, and shows every message, whatever is in place of what the app keeps', async () => {
+    const counts = [null, 7, 'x', [], {}, {all: 1, room: 1, heard: ['$two']}, {room: null, threads: null}, {room: {left: 1}, threads: {$t: {left: 1}}}, {room: {left: 1, heard: 7}, threads: {$t: null}}, {room: {left: 'x', heard: ['$two', '$b']}, threads: {$t: {left: {}, heard: ['$two', '$b']}}}]
+    for (const odd of counts) {
+      const {push, now, act, tell} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], counts: odd}, [CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+      await sayNamed(push, 'one', 'two')
+      for (const body of ['a', 'b']) await push({threadId: '$t', ...named(body)})
+      const says = [['Dinner (2)', from('Bob', 'one', 'two')], ['Thread in Dinner (2)', from('Bob', 'a', 'b')]]
+      expect([now(GROUP), now(GROUP, '$t')], JSON.stringify(odd)).toEqual(says)
+      // Another conversation is still corrected.
+      for (const body of ['c', 'd']) await push({roomId: CHAT, ...named(body)})
+      await act(() => tell(CHAT, ['$d'], 1))
+      expect([now(GROUP), now(GROUP, '$t'), now(CHAT)], JSON.stringify(odd)).toEqual([...says, ['Bob', 'd']])
+    }
+  })
+
   it('counts on from a notification of the version before', async () => {
     const {push, now, shown} = device()
     await say(push, 'one', 'two')
@@ -947,6 +962,33 @@ describe('a message that mentions this person', () => {
     const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
     await push({roomId: CHAT, ...mention('Yes!', ME)})
     expect(now(CHAT)).toEqual(['Bob', 'Yes!'])
+    await push({roomId: CHAT, sender: ANN, ...mention('And you?', ME)})
+    expect(now(CHAT)[1], 'by a third person').toBe(`${LINE}\nBob: Yes!\nAnn: And you?`)
+  })
+
+  it('stays the one that it was when it’s sent again, and isn’t made of one before by what doesn’t count', async () => {
+    const {push, now, tell} = device({decryptMessage: async ({content}) => content})
+    await push({eventId: '$1', ...mention('Can you cook?', ME)})
+    await push({eventId: '$2', ...text('Or not.')})
+    await push({eventId: '$1', ...mention('Can you cook?', ME)})
+    expect(now(GROUP)[1]).toContain(LINE)
+    await tell(GROUP, ['$2'], 1)
+    expect(now(GROUP)[1]).toBe('Bob: Or not.')
+    await push({event: {type: 'm.room.encrypted', content: {type: 'm.call.hangup', content: {'m.mentions': {user_ids: [ME]}}}}})
+    expect(now(GROUP)[1]).not.toContain(LINE)
+  })
+
+  it('can’t be claimed by an invitation or whoever joins, which are never encrypted', async () => {
+    const {push, now} = device()
+    for (const membership of ['invite', 'join']) await push({roomId: SECRET, ...event({membership, 'm.mentions': {user_ids: [ME]}}, 'm.room.member')})
+    expect(now(SECRET)[1]).not.toContain(LINE)
+  })
+
+  it('leaves room for the newest message on a phone that shows ten lines', async () => {
+    const {push, now} = device()
+    for (const body of ['1\n2\n3\n4\n5', '6\n7\n8\n9\nlast']) await push(mention(body, ME))
+    const shown = now(GROUP)[1].split('\n')
+    expect([shown[0], shown.at(-1).trim(), shown.length <= 10]).toEqual([LINE, 'last', true])
   })
 
   it('isn’t one where others are, or where that’s not for the notification to say', async () => {

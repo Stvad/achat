@@ -448,8 +448,9 @@ const openWindows = () => self.clients.matchAll({type: 'window', includeUncontro
 
 /** What a message says, and whether it mentions this person. An answer to them counts as that, too. */
 const toldOf = async (type, content) => {
-  const [me, mentioned] = [await stored(KEPT, '/me', 'id'), content?.['m.mentions']?.user_ids]
-  return {text: self.words.describe(type, content), isForMe: Array.isArray(mentioned) && mentioned.includes(me)}
+  const me = await stored(KEPT, '/me', 'id')
+  const mentioned = content?.['m.mentions']?.user_ids
+  return {text: self.words.describe(type, content), isForMe: type !== 'm.room.member' && Array.isArray(mentioned) && mentioned.includes(me)}
 }
 /** What can be told of a message. Undefined, after a second at most, if that's nothing or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
@@ -511,12 +512,15 @@ const knownOf = async roomId => {
 const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt}) => {
   const {newest, toBody} = self.words
   const unread = newest(lines, count)
-  return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body: [...(mentionedAt > had - count ? ['You were mentioned'] : []), toBody(unread, unread.some(({who}) => who !== titled))].join('\n')}
+  return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body: toBody(unread, unread.some(({who}) => who !== titled), mentionedAt > had - count ? ['You were mentioned'] : [])}
 }
 
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
- *  src/features/messagePush.ts). */
-const knownIn = (counts, threadId) => (threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads[threadId]) ?? {left: counts && 0, heard: []}
+ *  src/features/messagePush.ts). Another version of achat may have kept something else, and that must not keep a message from being shown. */
+const knownIn = (counts, threadId) => {
+  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads && (counts.threads[threadId] ?? {left: 0, heard: []})
+  return Array.isArray(known?.heard) ? known : {heard: []}
+}
 /** How many messages of a notification aren't read. The app's number can lack its newest one, or include others whose own push comes yet:
  *  then it's only good for lowering, or for nothing, unless it `isSure` to have heard of all. */
 const unreadOf = ({count, had, arrived}, {left, heard}, isSure = false) => {
@@ -552,8 +556,8 @@ const compose = ({roomId, eventId, sender, ...push}, {room, told, show = 'nothin
       titled: titleSaysWho ? who : null,
       /** All messages that were ever in it, and how many of them aren't read. */
       had: newest.had, count: unreadOf(newest, knownIn(room.counts, threadId)),
-      /** Which of them mentioned this person last. In a chat with one person each answer does. */
-      mentionedAt: isForMe && !isRepeated && !room.person ? newest.had : mentionedAt,
+      /** Which of them mentioned this person last. In a chat with one person each of their answers does. */
+      mentionedAt: isForMe && added && sender?.id !== room.person ? newest.had : mentionedAt,
     },
   }
 }
