@@ -524,8 +524,8 @@ export interface ChatApi {
      *  about that, and what's sent there goes into it. So whatever works for a room works for a thread.
      *  Always the same object for the same thread. Any message in the room can be the first of one. */
     in(roomId: string, threadId: string): ChatApi
-    /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, or can't be found soon. */
-    of(roomId: string, eventId: string): Promise<string | null>
+    /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, undefined when that can't be found out soon. */
+    of(roomId: string, eventId: string): Promise<string | null | undefined>
     /** How many replies are new to you, in one thread or in all of the room's. `mayBeFewer` says whether that's a number to show. */
     unread(roomId: string, threadId?: string): number
     /** Whether what a program said in passing may be among those, which isn't new. Until achat can tell, there's no number to show. */

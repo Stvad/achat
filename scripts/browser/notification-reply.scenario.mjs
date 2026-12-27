@@ -24,7 +24,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
     await page.goto(`${app}/${address(...parts)}`)
   }
 
-  await start('write', root)
+  await start('write')
   await hasCursor(inRoom)
   await isAt()
   await page.keyboard.type('Me too')
@@ -32,7 +32,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await inRoom.press('Enter')
   step('“Reply” starts achat in the room, ready for typing')
 
-  for (const [parts, how] of [[['write', answer], 'without knowing it'], [['thread', root, 'write', answer], 'that it knows']]) {
+  for (const [parts, how] of [[['write', answer], 'without knowing it'], [['thread', root, 'write'], 'that it knows']]) {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({width, height})
       await start(...parts)
@@ -59,17 +59,25 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await tap('reply', {threadId: root, arrived: answer})
   await hasCursor(inThread)
   await isAt('thread', root)
-  await inThread.evaluate(box => box.blur())
+  await thread.getByRole('button', {name: 'Photos, files and more'}).click()
+  await page.getByRole('dialog').waitFor()
+  const steps = await page.evaluate(() => history.length)
   await tap('reply', {threadId: root, arrived: answer})
   await hasCursor(inThread)
+  assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => history.length)], [0, steps], 'a sheet would lie over the text box')
   await tap('reply', {threadId: null, arrived: root})
   await hasCursor(inRoom)
   assert.equal(await inRoom.inputValue(), 'half a sen')
   step('while achat is open it leads there too, and what was being written stays')
 
+  const isWriting = () => page.evaluate(() => document.activeElement?.matches('textarea'))
   await inRoom.evaluate(box => box.blur())
   await tap('', {threadId: root, arrived: answer})
   await inThread.waitFor()
-  assert.equal(await inThread.evaluate(box => box === document.activeElement), false, 'or a phone would show its keyboard')
+  assert.equal(await isWriting(), false, 'or a phone would show its keyboard')
+  await tap('', {threadId: undefined, arrived: root})
+  await inRoom.waitFor()
+  await isAt()
+  assert.equal(await isWriting(), false)
   step('a tap on the notification itself doesn’t ask for the keyboard')
 }

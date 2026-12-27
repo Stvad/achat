@@ -566,9 +566,9 @@ self.addEventListener('message', event => {
 const openApp = async ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   const [open] = await openWindows()
   // As `messageHref`, `threadHref`, `arrivedHref` and `writeHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
-  const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', arrived] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
+  const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite})})
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})})
   return open.focus()
 }
 

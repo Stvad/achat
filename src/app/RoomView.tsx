@@ -9,8 +9,9 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, leadsOn, messageIn, panelHref, readRoute, roomListHref, threadHref, writeIn} from './route'
+import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, threadHref} from './route'
 import {useSettled} from './settled'
+import {closeSheets} from './Sheet'
 import {focusAt, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
@@ -52,21 +53,23 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   useEffect(() => (isIn ? chat.identities.watch(roomId) : undefined), [chat, roomId, isIn])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
-  const [asked, arrived, toAnswer] = [messageIn, arrivedIn, writeIn].map(within => within({panel, argument}))
+  const [asked, arrived, toWrite] = [messageIn({panel, argument}), arrivedIn({panel, argument}), isToWrite({panel})]
   useEffect(() => {
     if (asked) return void jump(roomId, asked, {replace: true})
-    const eventId = arrived ?? toAnswer
-    if (!eventId) return
+    if (!arrived && !toWrite) return
     let left = false
-    const goOn = (thread: string | null) => {
+    const goOn = (thread: string | null | undefined) => {
       if (left) return
-      const [from, to] = [location.hash, threadHref(roomId, thread)]
+      const [from, to] = [location.hash, threadHref(roomId, thread ?? null)]
       goInstead(to)
-      if (toAnswer) focusAt(readRoute(to), readRoute(from))
+      if (!toWrite || thread === undefined) return // or what's meant for a thread could be written to the whole room
+      closeSheets()
+      focusAt(readRoute(to), readRoute(from))
     }
-    void (threadId === null ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
+    const eventId = arrived ?? argument
+    void (eventId ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
-  }, [chat, jump, roomId, threadId, asked, arrived, toAnswer])
+  }, [chat, jump, roomId, threadId, argument, asked, arrived, toWrite])
   const isPassing = leadsOn({panel, argument})
   const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()

@@ -1,13 +1,13 @@
 import {useEffect, useRef} from 'react'
-import {readRoute, type Route} from '../route'
+import {leadsOn, readRoute, routeNow, type Route} from '../route'
 
 /** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
-let isExpected = false
-export const expectFocus = () => { isExpected = true }
-/** True once. */
+let isMeant: ((now: Route) => boolean) | null = null
+export const expectFocus = (at: (now: Route) => boolean = () => true) => { isMeant = at }
+/** True once, and only where it was meant. There may have been nothing to write in. */
 export const takeFocus = () => {
-  const taken = isExpected
-  isExpected = false
+  const taken = isMeant?.(routeNow()) ?? false
+  isMeant = null
   return taken
 }
 
@@ -136,7 +136,7 @@ export const focusSection = (by: 1 | -1) => {
 
 /** Call it once `to` is the address: gives the focus to the text box there, or to what opens over it. */
 export const focusAt = (to: Route, from: Route) => {
-  expectFocus()
+  expectFocus(now => leadsOn(to) || (now.roomId === to.roomId && now.threadId === to.threadId))
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
   const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
