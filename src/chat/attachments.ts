@@ -103,27 +103,27 @@ export const createAttachments = (core: ChatCore): Attachments => {
     limit = undefined
     return null
   }))
-  const tooLarge = async ({name, size}: File) => {
-    const max = await uploadLimit()
-    return max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null
-  }
-  const refuseTooLarge = async (file: File) => {
-    const why = await tooLarge(file)
-    if (why) throw new Error(why)
-  }
+  const tooLarge = ({name, size}: File, max: number | null) =>
+    max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null
   const location = createLocation(core)
   return {
     location,
-    refusal: async file => (isHeic(file) ? null : tooLarge(file)), // that one gets smaller on the way
+    refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, voice, replyTo, threadId}) => {
       const redrawn = await showable(chosen)
-      await refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
+      // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
+      const max = await uploadLimit()
+      const refuseTooLarge = (one: File) => {
+        const why = tooLarge(one, max)
+        if (why) throw new Error(why)
+      }
+      refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
       const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
       const {file, unclear} = redrawn !== chosen // then it says nothing any more
         ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
         : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
-      if (file !== redrawn) await refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
+      refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
       await engine.sendAttachment({
