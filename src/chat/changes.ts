@@ -1,6 +1,7 @@
 import type {ChatApi, Message, OutgoingText} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
+import type {NewestEdits} from './newestEdits'
 import {inTime} from './people'
 import {toOutgoing} from '../../shared/markdown'
 
@@ -8,7 +9,7 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
+export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
     const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
@@ -38,10 +39,16 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
     return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
-  const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => inTurn(message, async now => {
-    await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
-    return text.body
-  })
+  const change = async (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
+    const failed = begin(message, text)
+    await inTurn(message, async now => {
+      await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
+      return text.body
+    }).catch((error: unknown) => {
+      failed()
+      throw error
+    })
+  }
   return {
     canEdit: message => message.mine && message.kind === 'm.text' && message.status === 'sent',
     losesFormatting,

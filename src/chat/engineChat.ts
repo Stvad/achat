@@ -4,6 +4,7 @@ import type {ChatApi, Message, RoomSummary, ThreadSummary} from './api'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
+import {createNewestEdits} from './newestEdits'
 import type {ChatCore} from './core'
 import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
@@ -162,6 +163,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const edits = createNewestEdits(core)
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -172,13 +174,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const items = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
+    const items = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items).map(edits.shown)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
     const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
-    const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
+    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
@@ -223,7 +225,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     outbox: createOutbox(core),
     reactions: createReactions(core),
     reminders: createReminders(core),
-    changes: createChanges(core),
+    changes: createChanges(core, edits),
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),
