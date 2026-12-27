@@ -1,6 +1,7 @@
-import {useEffect, useState, type KeyboardEvent} from 'react'
+import {useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
+import {replace} from './shortcuts/place'
 
 interface Offer {
   /** The text before the cursor that these are for. */
@@ -9,15 +10,42 @@ interface Offer {
   suggestions: readonly ComposerSuggestion[]
 }
 
-/** What to offer for the text before `cursor`. `moveTo` puts the cursor somewhere after a pick. */
-export const useSuggestions = (roomId: string, cursor: number, moveTo: (cursor: number) => void) => {
+export interface Cursor {
+  at: number
+  /** The whole text, if the cursor is there because someone typed a letter. Null after anything else: undoing, moving the cursor, pasting. */
+  typed: string | null
+}
+
+/** What to offer for the text before the cursor. */
+export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElement | null>, {at, typed}: Cursor) => {
   const chat = useChat()
   const composers = useComposers()
   const suggesters = useFacet(composerSuggestersFacet)
   const {text} = useDraft(roomId)
-  const before = text.slice(0, cursor)
+  const before = text.slice(0, at)
   const [offer, setOffer] = useState<Offer | null>(null)
   const [marked, setMarked] = useState(0)
+
+  /** Not a reason to look again: after Escape, that would offer the same again. */
+  const isTyped = useRef(false)
+  /** The text once something in it was replaced, if somebody had typed on by then. What they typed still counts as typed. */
+  const typedOn = useRef<string | null>(null)
+  useEffect(() => { isTyped.current = typed === text || typedOn.current === text })
+
+  /** The text before the cursor in which a suggestion took the place of something. */
+  const taken = useRef('')
+  const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
+    if (!box.current?.value.startsWith(before)) return
+    if (mention) composers.mention(roomId, mention)
+    taken.current = before
+    const {value, selectionStart} = box.current
+    const more = Math.max(selectionStart - before.length, 0) // someone can have typed on
+    typedOn.current = more && isTyped.current ? before.slice(0, from) + words + value.slice(before.length) : null
+    const cursor = from + words.length + more
+    // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
+    replace(box.current, from, before.length, words)
+    box.current.setSelectionRange(cursor, cursor)
+  }, [box, composers, roomId])
 
   useEffect(() => {
     let stale = false
@@ -25,41 +53,45 @@ export const useSuggestions = (roomId: string, cursor: number, moveTo: (cursor: 
     const find = async (): Promise<Offer | null> => {
       for (const {trigger, suggest} of suggesters.toReversed()) {
         const match = trigger.exec(before)
-        const suggestions = match ? await suggest(match, roomId, chat).catch(() => []) : []
+        const all = match ? await suggest(match, roomId, chat).catch(() => []) : []
+        const suggestions = isTyped.current ? all : all.filter(({atOnce}) => !atOnce)
         if (stale || suggestions.length) return match && {before, from: match.index, suggestions}
       }
       return null
     }
     void find().then(found => {
       if (stale) return
+      const whole = found?.suggestions.find(({atOnce}) => atOnce)
       setMarked(0)
-      setOffer(found)
+      setOffer(whole ? null : found)
+      // Not while the browser is still busy with the letter: in Safari, undo would then take back everything that was typed.
+      if (whole) setTimeout(() => { if (document.activeElement === box.current) take(found!, whole) })
     })
     return () => { stale = true }
-  }, [chat, roomId, suggesters, before])
+  }, [chat, roomId, suggesters, before, box, take])
 
   // The ones for what was there before would replace the wrong text.
   const current = offer?.before === before ? offer : null
-  const pick = ({text: words, mention}: ComposerSuggestion) => {
-    if (!current) return
-    if (mention) composers.mention(roomId, mention)
-    composers.setText(roomId, text.slice(0, current.from) + words + text.slice(cursor))
-    moveTo(current.from + words.length)
-  }
+  const pick = (suggestion: ComposerSuggestion) => { if (current) take(current, suggestion) }
   return {
     list: offer && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">
         {offer.suggestions.map((suggestion, i) => (
           // Pressing must not take the focus from the text box, or a phone's keyboard closes.
-          <li key={suggestion.id} role="option" aria-selected={i === marked} onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => pick(suggestion)}>
+          <li key={suggestion.id} ref={i === marked ? showWhole : undefined} role="option" aria-selected={i === marked} onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => pick(suggestion)}>
             {suggestion.label} {suggestion.detail && <small className="quiet">{suggestion.detail}</small>}
           </li>
         ))}
       </ul>
     ),
+    /** Browsers give back what was replaced as a selection, and the next letter would write over it. */
+    onUndo: ({value, selectionStart, selectionEnd}: HTMLTextAreaElement) => {
+      if (selectionStart < selectionEnd && value.slice(0, selectionEnd) === taken.current) box.current!.setSelectionRange(selectionEnd, selectionEnd)
+    },
     /** True when the key was for the suggestions. */
     onKey: (event: KeyboardEvent): boolean => {
-      if (!offer) return false
+      const {shiftKey, altKey, ctrlKey, metaKey} = event
+      if (!offer || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
       if (!current) { // The ones on screen are about to be replaced. Sending now would send half a name.
         if (!['Enter', 'Tab', 'Escape'].includes(event.key)) return false
         event.preventDefault()
@@ -76,3 +108,5 @@ export const useSuggestions = (roomId: string, cursor: number, moveTo: (cursor: 
     },
   }
 }
+
+const showWhole = (option: HTMLElement | null) => option?.scrollIntoView({block: 'nearest'})

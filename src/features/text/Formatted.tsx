@@ -2,6 +2,7 @@ import {createElement, Fragment, useMemo, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import {personHref, useRoute} from '@/app/route'
 import type {Mention} from '@/chat/api'
+import {mentionedUser, parseFormatted} from '@/chat/words'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */
@@ -38,36 +39,12 @@ const SAME = new Set([
   'b', 'strong', 'i', 'em', 'u', 'del', 's', 'sub', 'sup', 'code', 'pre', 'blockquote', 'p', 'ul', 'li',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'thead', 'tbody', 'tr', 'th', 'td',
 ])
-const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
 const DEEPEST = 40
-
-/** Leaves in the document only words that will be shown, so that its text is what the reader sees. */
-const parse = (html: string) => {
-  const {body} = new DOMParser().parseFromString(html, 'text/html')
-  body.querySelectorAll(DROPPED).forEach(element => element.remove())
-  // Pictures in the text are custom emoji, which would have to be loaded. Their names will do.
-  body.querySelectorAll('img').forEach(image => image.replaceWith(image.getAttribute('alt') || image.getAttribute('title') || ''))
-  return body
-}
 
 export const safeLink = (href: string): URL | null => {
   try {
     const url = new URL(href)
     return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url : null
-  } catch {
-    return null
-  }
-}
-
-/** Senders write these too, and what looks like a sentence of achat's own must not stand in place of one. */
-const PERSON_ID = /^(?=.{1,255}$)@[^\s\p{C}:]+:[^\s\p{C}/]+$/u
-/** The person a link stands for, in either of the two ways Matrix writes that. */
-export const mentionedUser = (href: string): string | null => {
-  try {
-    const [, id] = /^https:\/\/matrix\.to\/#\/([^/?]+)/.exec(href) ?? []
-    const [, name] = /^matrix:u\/([^/?]+)/.exec(href) ?? []
-    const user = id ? decodeURIComponent(id) : name ? `@${decodeURIComponent(name)}` : ''
-    return PERSON_ID.test(user) ? user : null
   } catch {
     return null
   }
@@ -116,7 +93,7 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
 }
 
 /** `words` are what the reader takes for its words. If they name another address, it says where it really goes. */
-const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
+export const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
   <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
 
 /** No name of a computer is longer. A sender can write a word as long as a message. */
@@ -222,6 +199,9 @@ const drawText = (text: string, parts: readonly Part[]): ReactNode => {
 
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
+/** There a mention would look like a button, and lead where the link does. A parser takes a link within a link, in a table for example. */
+const isInLink = (node: Element) => !!node.parentElement?.closest('a')
+
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
   if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.parts.get(node) ?? [])
   if (depth > DEEPEST) return node.textContent
@@ -237,12 +217,13 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
     case 'table': return <div className="wide"><table>{children()}</table></div>
     case 'span':
       // The engine marks the word, whoever wrote it. Without the right to it, or in a quote, it told nobody.
-      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote')) return <span className="mention me">{children()}</span>
+      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote') && !isInLink(node)) return <span className="mention me">{children()}</span>
       if (node.hasAttribute('data-mx-spoiler')) return <Spoiler>{children()}</Spoiler>
       return node.hasAttribute('data-plain-body') ? <span className="as-typed">{children()}</span> : children()
     case 'a': {
       const href = node.getAttribute('href') ?? ''
       const user = mentionedUser(href)
+      if (user && isInLink(node)) return node.textContent || user
       if (user) return <MentionLink roomId={look.roomId} user={user} isMe={user === look.me}>{node.textContent || user}</MentionLink>
       const url = safeLink(href)
       if (!url) return children()
@@ -256,7 +237,7 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 export const Formatted = ({roomId, html, find = NONE, isLoud = false}: {roomId: string; html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
-    const body = parse(html)
+    const body = parseFormatted(html)
     return drawAll(body, {roomId, me, isLoud, ...lookAt(body, find)}, 0)
   }, [roomId, html, me, find, isLoud])
 }
@@ -267,7 +248,7 @@ export const Plain = ({text, find}: {text: string; find: FindLinks}) =>
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>
-  [...parse(html).querySelectorAll('a:not([data-bare-user-id])')].flatMap(link => {
+  [...parseFormatted(html).querySelectorAll('a:not([data-bare-user-id])')].flatMap(link => {
     const userId = mentionedUser(link.getAttribute('href') ?? '')
     return userId && link.textContent ? {userId, text: link.textContent} : []
   })

@@ -1,12 +1,14 @@
 import type {Address} from './api'
 
-const PERSON = /^@[^\s:]+:[^\s/]+$/
+/** Anyone can write one, and it's shown among achat's own words. So it has no gaps, not even from signs that only look empty, nothing that
+ *  turns the direction around, and the length that Matrix allows. */
+export const PERSON_ID = /^(?=.{1,255}$)@[^\s\p{C}\p{Default_Ignorable_Code_Point}\u2800:]+:[^\s\p{C}\p{Default_Ignorable_Code_Point}\u2800/]+$/u
 const ALIAS = /^#[^\s:]+:[^\s/]+$/
 /** Newer rooms have ids without a server. */
 const ROOM_ID = /^![^\s/]+$/
 
 const read = (id: string, messageId: string | null, via: string[]): Address | null => {
-  if (PERSON.test(id)) return {kind: 'person', id}
+  if (PERSON_ID.test(id)) return {kind: 'person', id}
   if (ALIAS.test(id) || ROOM_ID.test(id)) return {kind: 'room', address: id, via, messageId}
   return null
 }

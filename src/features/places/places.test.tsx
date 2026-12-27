@@ -5,6 +5,7 @@ import {AppProvider, useComposers, useDraft} from '@/app/context'
 import type {ChatApi, Message, SharedPlace} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {PlaceMessage} from './PlaceMessage'
+import {Sheet} from '@/app/Sheet'
 import {SharePlace} from './SharePlace'
 
 const BRIDGE = {latitude: 37.8199, longitude: -122.4783, accuracy: 12}
@@ -88,7 +89,7 @@ it('shows by itself that a live location has ended', async () => {
 
 const Sharing = () => {
   const [open, setOpen] = useState(false)
-  return <><button onClick={() => setOpen(true)}>Open</button>{open && <SharePlace roomId="!r:x" onClose={() => setOpen(false)} />}</>
+  return <><button onClick={() => setOpen(true)}>Open</button>{open && <Sheet label="Send your location" onClose={() => setOpen(false)}>{close => <SharePlace roomId="!r:x" threadId={null} close={close} />}</Sheet>}</>
 }
 
 it('sends the best place it knows, and stops asking the device', async () => {

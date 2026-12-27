@@ -37,15 +37,16 @@ export const ActionList = ({actions, onDone = () => {}}: {actions: readonly Shee
 }
 
 /** Things to do with something, at the bottom of a phone's screen where a thumb reaches. */
-export const ActionSheet = ({label, heading, top, actions, onClose}: {
+export const ActionSheet = ({label, describedBy, heading, top, actions, onClose}: {
   label: string
+  describedBy?: string
   heading?: ReactNode
   /** Shown above the actions. */
   top?: (close: () => void) => ReactNode
   actions: readonly SheetAction[]
   onClose: () => void
 }) => (
-  <Sheet label={label} onClose={onClose}>{close => (
+  <Sheet label={label} describedBy={describedBy} onClose={onClose}>{close => (
     <>
       {heading && <div className="sheet-heading">{heading}</div>}
       {top?.(close)}

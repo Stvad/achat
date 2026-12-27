@@ -75,6 +75,9 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   const rooms = watchArrival(arrives => report(arrives ? 'fine' : 'failing'))
   const last = new Map<string, Asked>()
   let sending = 0
+  /** The `Request`s that are out, each with those it was made from. WebKit loses an abort once any of them was collected as
+   *  garbage, and neither `fetch` nor their signals keep them. */
+  const held = new Set<readonly unknown[]>()
   /** Rooms are asked for, and not all of them are there yet. */
   let isLoading = false
   const waiting = new Set<() => void>()
@@ -163,8 +166,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), NO_ANSWER_MS)
     }
     waitForMore()
+    const sent = new Request(request, {signal: ending.signal})
+    const all = [input, request, sent]
+    held.add(all)
     try {
-      const response = await send(new Request(request, {signal: ending.signal}))
+      const response = await send(sent)
       tookMs = performance.now() - began // here, because a large answer takes a while itself
       const parts = response.clone().body?.getReader() // it can still break off, or stall
       while (parts && !(await parts.read()).done) waitForMore()
@@ -175,6 +181,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       if (isForRooms && !request.signal.aborted) refused()
       throw error
     } finally {
+      held.delete(all)
       clearTimeout(unanswered)
       tookMs ||= performance.now() - began
       asked.ended = performance.now()

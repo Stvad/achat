@@ -1,6 +1,7 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
-import {Formatted, isOnlyWords, mentionedUser, mentionsOf} from './Formatted'
+import {mentionedUser} from '@/chat/words'
+import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
 const route = vi.hoisted(() => ({threadId: null as string | null}))
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
@@ -81,7 +82,7 @@ it('shows people as people, and me differently', () => {
 
 it('takes only what looks like an id for a person, because their page shows it', () => {
   const link = (id: string) => `https://matrix.to/#/${encodeURIComponent(id)}`
-  for (const id of ['@', '@bob', '@bob:', '@:x.org', '@Your session has expired: go to x.org', '@a\nb:x.org', '@bob\u202E:x.org', '@bob:x.org\u200B', `@${'b'.repeat(300)}:x.org`])
+  for (const id of ['@', '@bob', '@bob:', '@:x.org', '@Your session has expired: go to x.org', '@a\nb:x.org', '@bob\u202E:x.org', '@bob:x.org\u200B', '@bob\u2800:x.org', '@bob:x\u3164.org', `@${'b'.repeat(300)}:x.org`])
     expect(mentionedUser(link(id)), id).toBeNull()
   for (const id of ['@bob:x.org', '@b=2f/ob+1.2_3-x:x.org:8448', '@Bob:[::1]', '@jürgen:x.org']) expect(mentionedUser(link(id)), id).toBe(id)
 })
@@ -90,6 +91,23 @@ it('opens the person who’s mentioned over the thread that’s open', () => {
   route.threadId = '$t'
   expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toContain('href="#/room/!r/thread/%24t/person/%40bob%3Ax.org"')
   route.threadId = null
+})
+
+it('draws no mention in a link, where it would look like a button', () => {
+  const [outer, inner] = [document.createElement('a'), document.createElement('a')]
+  outer.href = 'https://x.org/a'
+  inner.href = 'https://matrix.to/#/@me:x.org'
+  inner.append('Me')
+  outer.append(inner)
+  // As browsers read it with a table between them. The parser here takes the links apart.
+  vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementationOnce(() => {
+    const page = document.implementation.createHTMLDocument('')
+    page.body.append(outer)
+    return page
+  })
+  const link = (inside: string) => `<a href="https://x.org/a" title="https://x.org/a" target="_blank" rel="noreferrer noopener">${inside}</a>`
+  expect(shown('nested')).toBe(link('Me'))
+  expect(renderToStaticMarkup(<Formatted roomId="!r" html={'<a href="https://x.org/a"><span data-mx-room-mention>@room</span></a>'} isLoud />)).toBe(link('@room'))
 })
 
 it('shows @room as a mention to those it told', () => {
