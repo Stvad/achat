@@ -47,7 +47,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
   const threadOf = event => (event.getWireContent()['m.relates_to']?.rel_type === 'm.thread' ? event.getWireContent()['m.relates_to'].event_id : null)
 
-  /** Which takes a moment in a thread that wasn't opened before. */
+  /** Whoever goes back at the very moment that it shows can be faster than achat, and then it stays new. */
   const readInThread = (id, threadId) => until('it to count as read in the thread', async () => (await receiptsIn(alice, roomId))[id]?.['m.read']?.[alice.getUserId()]?.thread_id === threadId)
 
   await openRoom(page, /Secret plans/)
@@ -80,7 +80,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const {event_id: otherId} = await bob.sendTextMessage(roomId, 'when do we meet?')
   await openRoom(page, /Secret plans/)
   await rowIn(room, 'when do we meet?').waitFor()
-  await sendInThread(bob, roomId, rootId, 'and the dressing')
+  const {event_id: dressingId} = await sendInThread(bob, roomId, rootId, 'and the dressing')
   const {event_id: noonId} = await sendInThread(bob, roomId, otherId, 'at noon')
   await page.getByRole('link', {name: 'Threads, 2 new', exact: true}).click()
   const [salad, meeting] = [list.getByRole('link', {name: /who brings what\?/}), list.getByRole('link', {name: /when do we meet\?/})]
@@ -88,6 +88,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await shot('list')
   await salad.click()
   await rowIn(thread, 'and the dressing').waitFor()
+  await readInThread(dressingId, rootId)
   await back(thread)
   await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
   await meeting.getByText('New', {exact: true}).waitFor() // the list can take a moment to be there again
@@ -112,22 +113,24 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('the other room to be above it still', async () => /Long read/.test(await page.locator('.rooms a').first().innerText()))
   await openRoom(page, /Secret plans/)
   await sendInThread(bob, roomId, rootId, 'I bring a bowl')
-  await sayInPassing('looking for spoons')
+  const {event_id: spoonsId} = await sayInPassing('looking for spoons')
   await start.getByText('looking for spoons').waitFor()
   await start.getByText('1 new').waitFor() // with the other two it would be 3
   await shot('in-passing')
   await start.click()
   await rowIn(thread, 'looking for spoons').waitFor()
+  await readInThread(spoonsId, rootId)
   await back(thread)
   await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
   await sayInPassing('looking for plates')
   await start.getByText('looking for plates').waitFor()
   await toList()
-  await sendInThread(bob, roomId, rootId, 'found everything')
+  const {event_id: foundId} = await sendInThread(bob, roomId, rootId, 'found everything')
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'found everything').waitFor()
+  await readInThread(foundId, rootId)
   await back(thread)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
@@ -158,7 +161,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   step('it doesn’t hide a reply that came before much of that while the device was offline')
 
-  await sendInThread(bob, roomId, rootId, 'I bring the knives')
+  const {event_id: knivesId} = await sendInThread(bob, roomId, rootId, 'I bring the knives')
   const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
   await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
   const [anywhere, inItself, inItsThread] = [roomId, `${roomId} room`, `${roomId} ${rootId}`] // `tagOf` in public/sw.js
@@ -173,6 +176,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'I bring the knives').waitFor()
+  await readInThread(knivesId, rootId)
   await back(thread)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
