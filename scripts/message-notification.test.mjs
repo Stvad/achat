@@ -1,12 +1,9 @@
 // @vitest-environment node
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
-import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {clearReadNotifications, closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
+import {closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
+import {BOB, CHAT, device, GROUP, ROOMS, SECRET} from './notificationDevice.mjs'
 
-const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
-const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
-const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
 beforeEach(() => void vi.useFakeTimers())
@@ -15,81 +12,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
-  const kept = {'/rooms': rooms, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
-  const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
-  const shown = new Map()
-  const history = []
-  const setAppBadge = vi.fn()
-  const listeners = {}
-  const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
-    registration: {
-      showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
-        await before(tag)
-        history.push({title, body, icon, silent, renotify, actions})
-        const one = {tag, title, body, data, actions, close: () => shown.get(tag) === one && shown.delete(tag)}
-        shown.set(tag, one)
-        await after()
-      },
-      getNotifications: async ({tag} = {}) => {
-        const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
-        await slowly(tag)
-        return found
-      },
-    },
-  }
-  const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
-  load('/sw.js')
-  self.decryptMessage = decryptMessage
-  let sent = 0
-  const push = async (over, wait = 0) => {
-    let done
-    const event = {type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
-    listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
-    done.catch(() => {}) // the test hears of it from what's returned
-    await vi.advanceTimersByTimeAsync(wait)
-    return done
-  }
-  /** What it shows about the room itself or one of its threads. */
-  const now = (roomId, threadId = null) => {
-    const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
-    return found && [found.title, found.body]
-  }
-  /** What the app does once it knows what is unread. */
-  const read = async (rooms, before) => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    await clearReadNotifications(rooms, before)
-  }
-  /** Which also takes down what's there (`showInNotifications` in src/features/messagePush.ts). */
-  const choose = what => {
-    kept['/show'] = {show: what}
-    shown.clear()
-  }
-  const signOut = () => {
-    delete kept['/show']
-    delete kept['/rooms']
-    shown.clear()
-  }
-  /** Something that the app does. */
-  const act = async does => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    await does()
-  }
-  /** What the app does once it has heard of messages, or of what was read: how many are unread in the room itself and in threads. */
-  const tell = async (roomId, heard, room, {threads = {}, isSure = false} = {}) => {
-    rooms[roomId].counts = {
-      all: {left: Object.values(threads).reduce((sum, {left}) => sum + left, room), heard: [...Object.values(threads).flatMap(({heard}) => heard), ...heard]},
-      room: {left: room, heard}, threads,
-    }
-    let done
-    listeners.message({data: {countAgain: {isSure}}, waitUntil: promise => (done = promise)})
-    await vi.advanceTimersByTimeAsync(0)
-    return done
-  }
-  return {push, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
-}
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
 const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.custom.html', formatted_body: '…'})
@@ -814,6 +736,26 @@ describe('the number of messages in the title', () => {
     expect(late.now(GROUP), 'the last is missing from what the app knows').toEqual(['Dinner (4)', from('Bob', '1', '2', '3', '4')])
     await late.tell(GROUP, ['$3', '$4'], 2)
     expect(late.now(GROUP)).toEqual(['Dinner (2)', from('Bob', '3', '4')])
+  })
+
+  it('brings back nothing that was read when a message comes that achat has long heard of', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two')
+    await tell(GROUP, ['$two'], 1)
+    await tell(GROUP, ['$two', '$three', '$five'], 4)
+    await sayNamed(push, 'three')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'two', 'three')])
+  })
+
+  it('stays when a message is sent again, whatever else the app has heard of by then', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two', 'three')
+    await tell(GROUP, ['$three'], 1)
+    await tell(GROUP, ['$three', '$four'], 2)
+    await sayNamed(push, 'three')
+    expect(now(GROUP), 'nothing that was read comes back').toEqual(['Dinner', 'Bob: three'])
+    await sayNamed(push, 'four')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'three', 'four')])
   })
 
   it('goes by the app also for a message that it hasn’t heard of by its id, while somebody looks at it', async () => {

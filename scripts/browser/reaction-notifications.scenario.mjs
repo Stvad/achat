@@ -57,6 +57,16 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const [worker] = context.serviceWorkers()
+  // Chromium forgets a notification if it's asked for all of them just while it shows that one.
+  await worker.evaluate(() => {
+    const show = self.registration.showNotification.bind(self.registration)
+    self.shown = 0
+    self.registration.showNotification = async (...given) => {
+      await show(...given)
+      self.shown++
+    }
+  })
+  const untilShown = count => until(`${count} to have been shown`, () => worker.evaluate(count => self.shown >= count, count))
   const shown = () => worker.evaluate(async () => (await self.registration.getNotifications()).filter(({tag}) => tag.includes(' reactions ')).map(({title, body}) => [title, body]).sort(([a], [b]) => (a < b ? -1 : 1)))
 
   /** Bob reacts, and what the homeserver and our gateway would make of it arrives (worker/matrixPush.ts). */
@@ -72,14 +82,15 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await react(secret, sealed, '🎉')
   await react(quiet, atWork, '🤫', {isPushed: false})
   await react(lake, bobs, '👀', {to: bob.getUserId(), isPushed: false})
-  await until('both', async () => (await shown()).length === 2)
+  await untilShown(2)
   assert.deepEqual(await shown(), [['Lake house', 'Bob reacted 👍\n“I bring the boat”'], ['Secret plans', 'Bob reacted 🎉\n“nobody knows”']])
   step('they say who reacted, with what, and to which message, as it reads now, encrypted or not')
 
   await until('the server to have told of them', async () => (await toldIn(lake)).length && (await toldIn(secret)).length)
   assert.deepEqual([await toldIn(lake), await toldIn(quiet)], [['👍'], []])
   await react(lake, reply, '❤️')
-  await until('the third', async () => (await shown()).length === 3)
+  await untilShown(3)
+  assert.equal((await shown()).length, 3)
   await page.goto(app)
   const badge = name => page.getByRole('link', {name}).locator('.badge')
   const {event_id: last} = await (await plainText(bob, lake, 'See you there')).json()
