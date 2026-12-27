@@ -180,6 +180,7 @@ it('takes an answer that there’s nothing, and does without one that’s no use
   const answers = [{text: '3', label: 'three'}, null, undefined, {text: 3}, 'three']
   const {contributions} = bring(({backSignsFacet: signs}) => answers.map((answer, i) => signs.of({id: `${i}`, sign: () => answer as never})), 'person', guard, () => {})
   expect(contributions.map(({value}) => (value as BackSign).sign(ROOM, chat))).toEqual([{text: '3', label: 'three'}, null, null, null, null])
+  expect(() => bring(({backSignsFacet: signs}) => signs.of({id: 'x', sign: () => null}), 'room', guard, () => {}), 'it’s about other chats').toThrow('Only your own extensions')
 })
 
 it('lets a changed one say nothing where the original has something to say', () => {

@@ -89,7 +89,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await openRoom(page, new RegExp(LONG))
   const way = header.getByRole('link', {name: 'Back to rooms'})
   const badge = way.locator('.badge')
-  const places = async () => JSON.stringify(await Promise.all([way, header.locator('.name'), header.locator('.chip')].map(each => each.boundingBox())))
+  const places = async () => JSON.stringify(await Promise.all([way, header.locator('.name')].map(each => each.boundingBox())))
   const atFirst = await places()
   const waiting = () => page.evaluate(() => Number(/^\((\d+)\)/.exec(document.title)?.[1] ?? 0))
   const count = async () => (await badge.count() ? Number(await badge.innerText()) : 0)

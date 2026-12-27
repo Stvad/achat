@@ -224,7 +224,7 @@ export const roomActionsFacet = listFacet<HeaderControl>('room-actions', 'room',
  *  that have something to say, the last one shows. It's for what's outside of the chat, so a chat's own extensions can't use it. */
 export interface BackSign {
   id: string
-  /** Asked again after every change. `text` has room for three characters, and `label` says it to a screen reader. */
+  /** Asked again after every change. `text` has room for three characters, and is cut off after that, and `label` says it to a screen reader. */
   sign(roomId: string, chat: ChatApi): {text: string; label: string} | null
 }
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
