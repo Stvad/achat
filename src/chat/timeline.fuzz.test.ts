@@ -13,8 +13,8 @@ import {openTimeline} from './timeline'
 //
 // The engine here keeps messages as the real one does (`event_cache` in matrix-rust-sdk, with our patches): only
 // the newest are in memory, the others are saved, and gaps are among them. Its limits are smaller, so that short
-// conversations get to them. Left out: messages of one's own, deleted ones, and pages that overlap, which the real
-// one can put in the wrong order.
+// conversations get to them. Left out: messages of one's own, deleted ones, and that two answers
+// can overlap, which the library's own random test has (`threads/refresh.rs`).
 
 /** Really 128, 20 and 50. */
 const [SAVED_TOGETHER, SHOWN_AT_FIRST, FROM_STORE] = [4, 3, 4]
