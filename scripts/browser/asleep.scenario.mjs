@@ -114,6 +114,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await look('visible')
     await longEnough()
     assert.ok(Math.abs((await reading.boundingBox()).y - y) < 3, 'somebody who had scrolled up stays there')
+    assert.equal(await here.newer.getAttribute('aria-label'), 'Go to the newest message, 10 new')
     assert.ok(!await here.isRead())
     await here.readAll()
     step(`${name}: somebody who had scrolled up stays where they were`)
