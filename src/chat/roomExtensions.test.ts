@@ -184,6 +184,7 @@ describe('after a gap in syncing', () => {
 it('says who sent the code and who added it, if that’s someone else', async () => {
   expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
+  expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
 
 it.each([['@cat:x', '@ann:x'], ['@ann:x', '@cat:x'], ['@left:x', '@ann:x'], ['@ann:x', '@left:x']])('says so if %s, who sent it, or %s, who added it, may not any more', async (sender, addedBy) => {
@@ -192,7 +193,7 @@ it.each([['@cat:x', '@ann:x'], ['@ann:x', '@cat:x'], ['@left:x', '@ann:x'], ['@a
 })
 
 it('warns about code that isn’t encrypted in a room that is', async () => {
-  expect((await start({encrypted: true}).extensions.load(ROOM, code)).trustIssue).toMatchObject({level: 'warning'})
+  expect(await start({encrypted: true}).extensions.load(ROOM, code)).toMatchObject({trustIssue: {level: 'warning'}, encrypted: true})
 })
 
 it('says so if you haven’t verified whoever sent the code', async () => {

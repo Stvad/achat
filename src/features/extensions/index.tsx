@@ -1,13 +1,13 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions, useKept, useStill} from '@/app/context'
+import {useChat, useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
-import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -22,6 +22,7 @@ interface Shown {
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
+  const wholeChat = useWholeChat()
   const encrypted = useStill(useChatData(c => c.room(roomId)?.encrypted, [roomId]))
   const extensions = useExtensions()
   const [loaded, setShown] = useState<Shown | null>(null)
@@ -59,7 +60,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   })
   const makeOwn = () => {
     const {writtenBy, writer, encrypted, trustIssue} = shown!.code
-    fillIn(chat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue}, insteadOf: {roomId, id: extension.id, eventId: extension.eventId}})
+    fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!}, insteadOf: {roomId, id: extension.id}})
   }
   return (
     <section>

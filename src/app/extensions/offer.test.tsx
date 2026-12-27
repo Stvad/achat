@@ -15,7 +15,7 @@ import {createExtensions} from './running'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
 const EXTENSION: RoomExtension = {id: 'one', eventId: '$1', addedBy: '@bob:x'}
-const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const message = {id: '1', eventId: '$m', senderId: '@bob:x', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
 const sent = vi.fn(async (..._: unknown[]) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const listeners = new Set<() => void>()
@@ -295,13 +295,13 @@ it('sends only what the person asked for, by a tap or while that goes on', async
       React.useEffect(() => void send('by itself'), []) // eslint-disable-line react-hooks/exhaustive-deps
       return React.createElement('button', {onClick: async () => {
         await send('pressed')
-        await new Promise(resolve => setTimeout(resolve, 20))
+        await new Promise(resolve => setTimeout(resolve))
         await send('and later')
-        void new Promise(resolve => setTimeout(resolve, 20)).then(() => send('when that’s over'))
+        void new Promise(resolve => setTimeout(resolve)).then(() => send('when that’s over'))
       }}, 'Send')
     }}),
     actions.of({about: 'message', id: 'x/later', label: '', run: async app => {
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await new Promise(resolve => setTimeout(resolve))
       await app.chat.sendText(ROOM, {body: 'chosen'})
     }}),
   ])
@@ -369,11 +369,11 @@ it('takes nothing for the person’s wish that one extension does with what anot
       ...original,
       applies: (theirs: Subjects['message']) => {
         void attempt(theirs)
-        later = new Promise(resolve => setTimeout(resolve, 5)).then(() => attempt(theirs))
+        later = new Promise(resolve => setTimeout(resolve)).then(() => attempt(theirs))
         return true
       },
       run: async (theirs: Place<'message'>) => {
-        await new Promise(resolve => setTimeout(resolve, 5))
+        await new Promise(resolve => setTimeout(resolve))
         await original.run(theirs)
       },
     }

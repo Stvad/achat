@@ -142,7 +142,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.mouse.move(x + width / 2, y + height / 2)
   await page.mouse.down()
   await page.getByText('Waiting for the microphone').waitFor()
-  await page.waitForTimeout(450) // a hold rather than a tap
+  await page.waitForTimeout(450) // eslint-disable-line tests/no-waiting -- a hold rather than a tap
   await page.mouse.up()
   await page.getByText('Nothing was recorded yet').waitFor()
   await page.evaluate(() => { window.testSlow = false; window.testAllow() })

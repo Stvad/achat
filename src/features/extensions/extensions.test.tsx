@@ -26,6 +26,7 @@ let sources: Record<string, string>
 let version: number
 /** The conversation. */
 let encrypted: boolean
+let trustIssue: ExtensionCode['trustIssue']
 /** The person's own, as the account has them. Undefined until that's known. */
 let account: undefined | null
 const listeners = new Set<() => void>()
@@ -38,7 +39,7 @@ const chat = {
   roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
     list: () => list,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue: null}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue}),
   },
 } as unknown as ChatApi
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -78,6 +79,7 @@ beforeEach(async () => {
   drafts = createDevice().reopen()
   version = 0
   encrypted = false
+  trustIssue = null
   account = undefined
   list = [one('b', '$1')]
   sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
@@ -102,6 +104,7 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(button('Turn on')).toBeUndefined()
   await press('Show the new version')
   expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
+  expect(page.querySelector('.danger')!.textContent, 'the owner’s words (decision 18)').toContain('Only turn on code by someone you’d trust with all of your chats, and with your name.')
   await press('Turn on')
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
 })
@@ -160,6 +163,58 @@ it('goes by how the conversation was when its code came, not by what it is since
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
 })
 
+const field = () => page.querySelector('textarea')!
+const type = (text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), text)
+  field().dispatchEvent(new Event('input', {bubbles: true}))
+})
+const showPanel = async () => {
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+}
+
+it('turns off what’s on there by then, also a newer version, and no other one', async () => {
+  await roomHas(one('b', '$1'), one('c', '$3'))
+  await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
+  await act(async () => extensions.turnOn(ROOM, one('c', '$3'), sources.$3))
+  await act(async () => extensions.turnOn('!else:x', one('b', '$1'), sources.$1))
+  await press('Make it yours')
+  await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).toContain('is turned off for you then')
+  await press('Turn on')
+  expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [[ROOM, 'c'], ['!else:x', 'b']]])
+})
+
+it('turns nothing off once there’s other code in its place', async () => {
+  sources.$1 = code('Links', `\n${'links()\n'.repeat(20)}`)
+  await showPanel()
+  await act(async () => root.render(null))
+  await showPanel()
+  await press('Turn on')
+  await press('Make it yours')
+  await goToOwn()
+  await type(code('Weather', '\nforecast()'))
+  await press('Next')
+  expect(page.textContent).not.toContain('is turned off for you then')
+  expect(page.textContent).not.toContain('a message of')
+  await press('Turn on')
+  expect(extensions.own.ofRooms.on()).toHaveLength(1)
+})
+
+it('takes the warning about its message along', async () => {
+  trustIssue = {text: 'Sent from a device its owner hasn’t verified', level: 'warning'}
+  encrypted = true
+  await act(async () => root.render(null))
+  await showPanel()
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).toContain('Sent from a device its owner hasn’t verified. Someone else could have made this')
+  expect(page.textContent).not.toContain('can’t tell who wrote this')
+})
+
 it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {
   await press('Make it yours')
   await goToOwn()
@@ -176,13 +231,26 @@ it('leaves the conversation’s one on if one’s own isn’t for there, and say
   await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
   await press('Turn on')
-  expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('failed') // on, but its code does nothing
+  expect(extensions.own.ofRooms.on()).toHaveLength(1)
+  await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x', ROOM]))
+  await act(async () => root.render(null))
+  await showPanel()
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent, 'it counts there by now').toContain('is turned off for you then')
 })
 
 it('offers that only for exactly what the conversation has', async () => {
   await press('Turn on')
   expect(button('Make it yours')).toBeDefined()
   await roomHas(one('b', '$2'))
+  expect(button('Make it yours')).toBeUndefined()
+  await roomHas(one('b', '$1'))
+  sources.$1 = sources.$2
+  await act(async () => root.render(null))
+  await showPanel()
+  expect(page.textContent).toContain('The server has other code for this by now')
   expect(button('Make it yours')).toBeUndefined()
 })
 

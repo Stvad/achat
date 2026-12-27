@@ -20,7 +20,7 @@ let root: Root
 let extensions: ReturnType<typeof createExtensions>
 let encrypted: boolean
 let trust: Identity['trust'] | null
-const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const press = async (name: string) => {
   await act(async () => button(name)!.click())
@@ -45,6 +45,11 @@ const keepCopies = () => {
   const kept = new Map<string, string>()
   vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
 }
+const type = (code: string) => act(async () => {
+  const field = page.querySelector('textarea')!
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, code)
+  field.dispatchEvent(new Event('input', {bubbles: true}))
+})
 /** Draws the message, and after its button the page about the code, up to where it can be turned on. */
 const show = async (body: string, over: Partial<Message> = {}) => {
   const chat = {
@@ -120,11 +125,7 @@ it('remembers whether the code was changed, and no half of a character in a long
   expect(extensions.own.list()[0].from).toEqual({id: '@claude:x', name: `${'a'.repeat(59)}👍`, isChanged: false, isSure: true})
   await show(block(CODE))
   await press('Back')
-  const field = page.querySelector('textarea')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, `${CODE}\n// mine`)
-    field.dispatchEvent(new Event('input', {bubbles: true}))
-  })
+  await type(`${CODE}\n// mine`)
   await press('Next')
   await press('Turn on')
   expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
@@ -140,6 +141,36 @@ it('says that a new version is from somebody else than the one it’s for, but n
   await show(block(CODE.replace('[]', '[2]')), {senderName: 'Ann', senderId: '@evil:x'})
   const warning = [...page.querySelectorAll('p')].find(({textContent}) => textContent!.includes('from somebody else'))!
   expect([warning.textContent, warning.querySelector('small')!.textContent]).toEqual(['This new version is from somebody else. The one you have is from Ann @ann:x', '@ann:x'])
+  await show(block(CODE.replace('[]', '[3]')), {senderName: 'Me', senderId: '@me:x', mine: true})
+  expect(page.textContent, 'that’s no warning about oneself').not.toContain('from somebody else')
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
+  await show(block(CODE.replace('[]', '[4]')), {senderName: 'Ann', senderId: '@ann:x'})
+  expect(page.textContent, 'written by oneself').toContain('This new version is from somebody else. The one you have isn’t from a message of theirs')
+})
+
+const LONG = `/** @name Quiet */\nexport default ({messageExtrasFacet}) => [\n${Array.from({length: 9}, (_, i) => `  messageExtrasFacet.of({id: 'part-${i}'}),`).join('\n')}\n]\n// End`
+it.each([
+  ['other code in its place', `/** @name Quiet */\nexport default ({actionsFacet}) => [\n  actionsFacet.of({id: 'loud'}),\n]\n// End`, false],
+  ['other lines around', LONG.replaceAll('  ', '\t').replace('// End', `${'// a note of mine\n'.repeat(40)}// End`), true],
+  ['one line of it gone', LONG.replace(/.*part-3.*\n/, ''), true],
+])('says whose it was after changes only while much of it is left: %s', async (_, changed, isTheirs) => {
+  keepCopies()
+  await show(block(LONG), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Back')
+  await type(changed)
+  await press('Next')
+  expect(page.textContent!.includes('You changed what was in a message of')).toBe(isTheirs)
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toEqual(isTheirs ? {id: '@ann:x', name: 'Ann', isChanged: true, isSure: true} : null)
+})
+
+it('takes a small change to code on one line for a small one', async () => {
+  const line = `/** @name Quiet */ export default () => [${'"x",'.repeat(50)}]`
+  await show(block(`${line}\n// End`), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Back')
+  await type(`${line.replace('"x"', '"y"')}\n// End`)
+  await press('Next')
+  expect(page.textContent).toContain('You changed what was in a message of')
 })
 
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
