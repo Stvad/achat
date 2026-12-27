@@ -94,7 +94,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .message.starts { margin-top: .6rem; }
 /* What stands beside a message (`beside` of `messageExtrasFacet`) takes nothing from its bubble. */
 .message.has-beside { --beside: 38px; max-width: calc(min(36rem, 85%) + var(--beside)); padding-left: var(--beside); }
-.message > .beside { position: absolute; left: 0; top: .55rem; width: 30px; }
+/* No longer than its message, or it would stand beside somebody else's. */
+.message > .beside { position: absolute; left: 0; top: .55rem; bottom: 0; width: 30px; overflow: clip; overflow-clip-margin: 4px; }
 /* Mostly it's over before anyone needs to be told. */
 .toast.waiting { animation: appear .2s .4s backwards; }
 @keyframes appear { from { opacity: 0; } }
@@ -125,6 +126,7 @@ label input { color: var(--ink); font-size: 1rem; }
   .bubble[data-menu] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   /* An iPhone would otherwise select the nearest text it can, wherever that is. */
   .timeline, .bar, .composer { -webkit-user-select: none; user-select: none; }
+  .sender, .beside { -webkit-touch-callout: none; }
   .composer textarea, .bubble:not([data-menu]) { -webkit-user-select: text; user-select: text; }
 }
 .sheet { margin: auto auto 0; width: min(26rem, 100%); max-width: none; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--ink); }

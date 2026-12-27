@@ -7,12 +7,16 @@ import {formatTime} from './dates'
 import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
 import {MessageMenu} from './MessageMenu'
-import {personHref} from './route'
+import {personHref, useRoute} from './route'
 import {TrustNote} from './TrustNote'
 import {Day} from './When'
 
 const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
   <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
+
+/** Leads to the page about that person, over the thread that's open, if any. */
+const Sender = ({roomId, senderId, senderName}: Pick<Message, 'roomId' | 'senderId' | 'senderName'>) =>
+  <a className="sender" tabIndex={-1} href={personHref(roomId, senderId, useRoute().threadId)}>{senderName}</a>
 
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[isChanging ? 'sending' : status] ?? formatTime(sentAt)}`
@@ -31,8 +35,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const swipe = useSwipe(swiped ? () => void runAction(swiped, {...at, ...meansNow()}) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
-      {startsGroup && !message.mine && (isNamed ? <a className="sender" tabIndex={-1} href={personHref(message.roomId, message.senderId, message.threadId)}>{message.senderName}</a>
-        : <span className="sender unseen">{message.senderName}</span>)}
+      {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
         <Extras message={message} place="top" />
@@ -71,9 +74,9 @@ export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {r
   const isNamed = messages.some(isOther) || rest.some(isOther)
   const one = (messages.find(({mine}) => !mine) ?? rest.find(({mine}) => !mine))?.senderId
   const isAnother = ({mine, senderId}: Message) => !mine && senderId !== one
-  /** A chat with one person needn't be marked as one. */
-  const isAlone = useChatData(chat => one !== undefined && isNamed && chat.identities.isAloneWith(roomId, one), [roomId, one, isNamed])
-  const isInGroup = isNamed && (!isAlone || messages.some(isAnother) || rest.some(isAnother))
+  /** A chat with one person needn't be marked as one. Until it's known who is there, nothing moves aside for a face. */
+  const others = useChatData(chat => (isNamed ? chat.identities.others(roomId)?.length ?? 0 : 0), [roomId, isNamed])
+  const isInGroup = isNamed && (others > 1 || messages.some(isAnother) || rest.some(isAnother))
   const hasBeside = useFacet(messageExtrasFacet).some(({place}) => place === 'beside') && isInGroup
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.

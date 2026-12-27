@@ -175,7 +175,10 @@ export const useRoomPeople = (roomId: string): {known: Known | null; error: stri
   const [error, setError] = useState('')
   useEffect(() => {
     const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
-      .then(([people, banned, allowed]) => setKnown({people, banned, allowed}), (e: Error) => setError(e.message))
+      .then(([people, banned, allowed]) => {
+        setKnown({people, banned, allowed})
+        setError('')
+      }, (e: Error) => setError(e.message))
     load()
     return chat.people.watch(roomId, load)
   }, [chat, roomId])

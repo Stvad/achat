@@ -9,7 +9,7 @@ import {POINTS} from './extensions/offer'
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', transactionId: null, roomId: '!a:x', senderId: '@b:x', senderName: 'b', senderPicture: null, mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, linked: [], threadId: null, thread: null, seenBy: [], status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id

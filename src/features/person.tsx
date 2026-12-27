@@ -14,10 +14,10 @@ const Person = ({roomId, argument: id}: {roomId: string; argument: string | null
   const room = useChatData(c => c.room(roomId), [roomId])
   const actions = useActions('person')
   const {known, error} = useRoomPeople(roomId)
-  if (error) return <p className="error pad" role="alert">{error}</p>
-  if (!room || !known) return <p className="quiet pad">Loading…</p>
+  const problem = error && <p className="error pad" role="alert">{error}</p>
+  if (!room || !known) return problem || <p className="quiet pad">Loading…</p>
   const person = [...known.people, ...known.banned].find(each => each.id === id)
-  if (!person) return <p className="quiet pad">{id} isn’t in this conversation any more.</p>
+  if (!person) return <p className="quiet pad">Nobody with this id is in this conversation now: {id}</p>
   const at = {person, room, allowed: known.allowed, chat}
   const {name, picture} = person
   const standing = person.me ? 'You' : standingOf(person)
@@ -29,6 +29,7 @@ const Person = ({roomId, argument: id}: {roomId: string; argument: string | null
         <p className="quiet">{person.id}</p>
         {standing && <p>{standing}</p>}
       </div>
+      {problem}
       <ActionList actions={menuOf(actions, at, () => at)} />
     </div>
   )

@@ -75,7 +75,7 @@ export interface Sharing {
   typing: boolean
 }
 
-/** The message a reply answers. */
+/** A message as it's shown with another, which answers it or links to it. */
 export interface Quote {
   /** The server's id for it, for `history.loadBackTo`. */
   id: string
@@ -160,6 +160,8 @@ export interface Message {
   reactions: readonly Reaction[]
   /** What it answers. That can be in another place: a thread, or the room. */
   replyTo: Quote | null
+  /** Messages of the same room that it links to, except the one it answers. Only the first few. */
+  linked: readonly Quote[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -467,7 +469,7 @@ export interface ChatApi {
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
-    /** Fetches what a message replies to, unless it's loaded. Call it each time a quote is shown,
+    /** Fetches what a message replies to and links to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
     load(message: Message): Promise<void>
   }
@@ -602,6 +604,8 @@ export interface ChatApi {
     look(personId: string): Promise<Identity>
     /** Keeps `of` up to date for the people in a room, until the returned function is called. */
     watch(roomId: string): () => void
+    /** Who else is in a watched room, as far as that was heard. Null until it's known. Nothing about trust can go by this. */
+    others(roomId: string): readonly Person[] | null
     /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
      *  alone doesn't say who is there. */
     isAloneWith(roomId: string, personId: string): boolean
@@ -635,6 +639,8 @@ export interface ChatApi {
   joining: {
     /** The person or room in a Matrix id, a room's address or a matrix.to link. */
     addressIn(text: string): Address | null
+    /** A link to a message, for `addressIn` and other Matrix apps. Only whoever is in the room can read it there. Throws until it's sent. */
+    linkTo(message: Message): string
     /** The chat you already have with this person, their invitation to one, or a new encrypted one. */
     direct(personId: string): Promise<string>
     group(details: {name: string; people: readonly string[]; encrypted: boolean}): Promise<string>

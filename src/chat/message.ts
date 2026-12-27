@@ -44,8 +44,8 @@ export const isLocked = ({content, thread_root}: TimelineItemView) => content.ki
 /** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
-/** What a message has only next to others: what it answers, the thread it began, and who has seen it. */
-export type FromOthers = Pick<Message, 'replyTo' | 'thread' | 'seenBy' | 'isChanging'>
+/** What a message has only next to others: what it answers or links to, the thread it began, and who has seen it. */
+export type FromOthers = Pick<Message, 'replyTo' | 'linked' | 'thread' | 'seenBy' | 'isChanging'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
