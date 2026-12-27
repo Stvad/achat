@@ -66,7 +66,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
-| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can lead to more about it |
+| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space |

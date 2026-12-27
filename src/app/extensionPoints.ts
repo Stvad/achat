@@ -359,7 +359,7 @@ export interface RoomFilter {
   id: string
   label: string
   matches(room: RoomSummary): boolean
-  /** Of those, the ones that come after all others. */
+  /** Of those, the ones that come after the others. Low priority stays apart. */
   isLast?(room: RoomSummary): boolean
   /** Where to read and change more about it. Leads there from the list while it's on. */
   about?: {label: string; href: string}

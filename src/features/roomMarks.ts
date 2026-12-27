@@ -1,10 +1,9 @@
+import {hasNews, notifies} from '@/app/arrangeRooms'
 import {actionsFacet, roomFiltersFacet, type RoomAction} from '@/app/extensionPoints'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 
-const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
-const hasNews = (room: RoomSummary) => isUnread(room) || room.quietNews
-/** New without a notification, as in a group on "Mentions". Whoever turned a group off doesn't want to hear of it at all. */
-const isQuietlyNew = (room: RoomSummary) => room.quietNews && room.notify !== 'none' && !isUnread(room) && !room.invited
+/** Something to mark as read, also in a group that's off. */
+const canBeRead = (room: RoomSummary) => notifies(room) || room.quietNews
 const markAllRead = async (roomId: string, {reading, threads}: ChatApi) => {
   await Promise.all([reading.markRead(roomId), threads.markAllRead(roomId)])
 }
@@ -15,7 +14,7 @@ export const roomMarksFeature = [
   actionsFacet.of({
     fixed: true, about: 'app', id: 'mark-all-read', label: 'Mark every conversation as read', group: 'Reading', keys: 'Shift+Escape',
     run: async ({chat}) => {
-      const unread = chat.rooms().filter(room => isJoined(room) && hasNews(room))
+      const unread = chat.rooms().filter(room => isJoined(room) && canBeRead(room))
       if (!unread.length || !confirm(unread.length === 1 ? `Mark “${unread[0].name}” as read?` : `Mark ${unread.length} conversations as read?`)) return
       await Promise.all(unread.map(room => markAllRead(room.id, chat)))
     },
@@ -23,14 +22,14 @@ export const roomMarksFeature = [
   roomFiltersFacet.of({
     id: 'kinds',
     choices: () => [
-      {id: 'unread', label: 'Unread', matches: room => isUnread(room) || room.invited || isQuietlyNew(room), isLast: isQuietlyNew},
+      {id: 'unread', label: 'Unread', matches: hasNews, isLast: room => !room.invited && !notifies(room)},
       {id: 'people', label: 'People', matches: room => room.direct},
       {id: 'groups', label: 'Groups', matches: room => !room.direct},
     ],
   }),
   actionsFacet.of({
-    about: 'room', id: 'unread', label: ({room}) => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies,
-    run: ({room, chat}) => (hasNews(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
+    about: 'room', id: 'unread', label: ({room}) => (canBeRead(room) ? 'Mark as read' : 'Mark as unread'), applies,
+    run: ({room, chat}) => (canBeRead(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
   }),
   actionsFacet.of({
     about: 'room', id: 'favourite', label: ({room}) => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies,

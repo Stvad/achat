@@ -12,7 +12,7 @@ const room = (name: string, over: Partial<RoomSummary> = {}) =>
 
 it('shows what is new without notifying under Unread, after what notifies, and nothing from a group that is off', () => {
   const rooms = [
-    room('Read'), room('Told', {unread: 2, quietNews: true}), room('Marked', {markedUnread: true}), room('Invited', {invited: true}),
+    room('Read'), room('Told', {unread: 2, quietNews: true}), room('Marked', {markedUnread: true}), room('Invited', {invited: true, quietNews: true}),
     room('On mentions', {notify: 'mentions', quietNews: true, lastActivity: 9}), room('Mentioned', {notify: 'mentions', unread: 1, quietNews: true}),
     room('A program said something', {quietNews: true, lastActivity: 8}), room('On mentions, read', {notify: 'mentions'}), room('Off', {notify: 'none', quietNews: true}),
   ]

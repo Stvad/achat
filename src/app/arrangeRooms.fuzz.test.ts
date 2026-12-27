@@ -20,9 +20,8 @@ fuzz('shows every room once, with nothing set apart from what comes later', 200,
   expect(low.every(room => room.lowPriority) && main.every(room => !room.lowPriority)).toBe(true)
   for (const list of [main, low]) {
     list.slice(1).forEach((room, i) => {
-      const [place, above] = [room, list[i]].map(({invited, favourite}) => (invited ? 0 : favourite ? 1 : 2))
-      const [last, lastAbove] = [isLast(room), isLast(list[i])]
-      expect(last === lastAbove ? above < place || (above === place && list[i].lastActivity >= room.lastActivity) : last).toBe(true)
+      const [here, above] = [room, list[i]].map(one => [Number(isLast(one)), one.invited ? 0 : one.favourite ? 1 : 2, -one.lastActivity])
+      expect(here.map((value, by) => value - above[by]).find(Boolean) ?? 0).toBeGreaterThanOrEqual(0)
     })
   }
 }))
