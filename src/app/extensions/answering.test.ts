@@ -21,6 +21,13 @@ it('lets extensions answer ten times an hour in a conversation, also after achat
   count('!a:x')
 })
 
+it('doesn’t keep extensions from answering for hours once a wrong clock was put right', () => {
+  const count = createAnswerLimit('@me:x')
+  for (let i = 0; i < 10; i++) count('!a:x')
+  vi.setSystemTime(8 * HOUR)
+  count('!a:x')
+})
+
 it('sends nothing that it can’t count', () => {
   vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => { throw new Error('full') }})
   expect(() => createAnswerLimit('@me:x')('!a:x')).toThrow('full')

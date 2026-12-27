@@ -3,12 +3,13 @@ import {createAnswers} from './answers'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 
-const arrival = {roomId: '!a:x', eventId: '$1', senderId: '@bob:x', text: 'when?', mention: false}
+const arrival = {roomId: '!a:x', eventId: '$1', senderId: '@bob:x', text: 'when?', mention: false, trustIssue: null}
 const start = (content: unknown = {msgtype: 'm.text', body: 'when?'}) => {
   const sendRawEvent = vi.fn(async () => 'txn')
   const eventSource = vi.fn(async () => ({source: JSON.stringify({content}), encrypted: true, original: null, encryption: null}))
   const {engine} = fakeEngine({timeline: {eventSource}, messages: {sendRawEvent}})
-  return {answers: createAnswers({engine} as unknown as ChatCore), sendRawEvent, eventSource}
+  const checkBeforeSending = vi.fn(async () => {})
+  return {answers: createAnswers({engine} as unknown as ChatCore, checkBeforeSending), sendRawEvent, eventSource, checkBeforeSending}
 }
 
 it('answers with a mark, as a program does, and mentions nobody', async () => {
@@ -26,6 +27,26 @@ it('stays in the thread', async () => {
 it.each([[{msgtype: 'm.notice', body: 'x'}], [{msgtype: 'm.text', body: 'x', 'dev.achat.by_extension': {name: 'Other'}}]])('never answers a program: %j', async content => {
   const {answers, sendRawEvent} = start(content)
   await expect(answers.send(arrival, 'hi', 'Away', () => {})).rejects.toThrow('by a program')
+  expect(sendRawEvent).not.toHaveBeenCalled()
+})
+
+it.each([[{rel_type: 'm.replace', event_id: '$0'}], [{rel_type: 'm.annotation', event_id: '$0', key: '?'}]])('answers nothing that’s about another message, such as an edit: %j', async relation => {
+  const {answers, sendRawEvent} = start({msgtype: 'm.text', body: '* when?', 'm.relates_to': relation})
+  await expect(answers.send(arrival, 'hi', 'Away', () => {})).rejects.toThrow('another message')
+  expect(sendRawEvent).not.toHaveBeenCalled()
+})
+
+it('answers nothing where it isn’t certain who wrote it: the server could have made that up', async () => {
+  const {answers, sendRawEvent} = start()
+  await expect(answers.send({...arrival, trustIssue: {text: 'Not encrypted', level: 'warning'}}, 'hi', 'Away', () => {})).rejects.toThrow('certain')
+  expect(sendRawEvent).not.toHaveBeenCalled()
+})
+
+it('sends nothing where it might go to someone else than the verified person', async () => {
+  const {answers, sendRawEvent, checkBeforeSending} = start()
+  checkBeforeSending.mockRejectedValue(new Error('someone new'))
+  await expect(answers.send(arrival, 'hi', 'Away', () => {})).rejects.toThrow('someone new')
+  expect(checkBeforeSending).toHaveBeenCalledWith('!a:x')
   expect(sendRawEvent).not.toHaveBeenCalled()
 })
 
@@ -51,10 +72,10 @@ it.each([[{}], [{algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'x'}], [null]])(
   expect(sendRawEvent).not.toHaveBeenCalled()
 })
 
-it('asks once more right before it sends, because looking at the message can take a while', async () => {
-  const {answers, sendRawEvent, eventSource} = start()
+it('asks once more right before it sends, because looking at the message and at who is there can take a while', async () => {
+  const {answers, sendRawEvent, checkBeforeSending} = start()
   const check = vi.fn(() => { throw new Error('not any more') })
   await expect(answers.send(arrival, 'hi', 'Away', check)).rejects.toThrow('not any more')
-  expect(check.mock.invocationCallOrder[0]).toBeGreaterThan(eventSource.mock.invocationCallOrder[0])
+  expect(check.mock.invocationCallOrder[0]).toBeGreaterThan(checkBeforeSending.mock.invocationCallOrder[0])
   expect(sendRawEvent).not.toHaveBeenCalled()
 })

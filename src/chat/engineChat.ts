@@ -250,7 +250,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     ownExtensions: createOwnExtensions(core),
     arrivals: createArrivals(core),
-    answers: createAnswers(core),
+    answers: createAnswers(unguarded, checkBeforeSending),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),

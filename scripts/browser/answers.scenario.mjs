@@ -1,6 +1,6 @@
 // An extension that answers by itself: only once that's allowed, marked for everyone, in the same thread, and never a program.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const code = words => `/** @name Away */
 export default ({newMessagesFacet}) => newMessagesFacet.of({id: 'away/answer', hear: ({text}, {answer}) => { if (text.endsWith('?')) answer('${words}').catch(() => {}) }})`
@@ -45,15 +45,19 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body: 'am I a program?'})
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'and I?', 'dev.achat.by_extension': {name: 'Bob’s'}})
   await page.locator('.message', {hasText: 'and I?'}).waitFor()
+  await plainText(bob, roomId, 'not encrypted?') // which the server can make up
+  await page.locator('.message', {hasText: 'not encrypted?'}).waitFor()
   const {event_id: root} = await bob.sendTextMessage(roomId, 'a thread')
-  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'here too?', 'm.relates_to': {rel_type: 'm.thread', event_id: root}})
+  const {event_id: inThread} = await sendInThread(bob, roomId, root, 'here too?')
   await until('the second answer', () => answers().length === 2)
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: '* and this?', 'm.new_content': {msgtype: 'm.text', body: 'and this?'}, 'm.relates_to': {rel_type: 'm.replace', event_id: inThread}})
   assert.equal(answers()[1].thread, root)
   await page.getByRole('link', {name: /2 replies/}).click()
   await page.getByRole('region', {name: 'Thread'}).getByText('Sent by your extension “Away”').waitFor()
+  await page.getByRole('region', {name: 'Thread'}).getByText('and this?').waitFor()
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
-  assert.equal(answers().length, 2, 'no program was answered')
-  step('it answers in the thread, and never a program')
+  assert.equal(answers().length, 2, 'and nothing else was')
+  step('it answers in the thread, and never a program, an edit, or what the server could have made up')
 
   await offer('never')
   await page.getByRole('link', {name: 'An extension of this conversation has changed'}).click()

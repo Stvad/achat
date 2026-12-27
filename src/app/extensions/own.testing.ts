@@ -19,6 +19,8 @@ export const createAccount = () => {
     meanwhile: async () => {},
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
+    /** Rooms that anyone can join. */
+    openToAll: new Set<string>(),
   }
   const listeners = new Set<() => void>()
   const shown = () => (server.shows === undefined ? lists.at(-1)! : server.shows)
@@ -67,7 +69,8 @@ export const createAccount = () => {
         return {source} as ExtensionCode
       },
     } as ChatApi['roomExtensions'],
-  } satisfies Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>
+    roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)} as ChatApi['roomSettings'],
+  } satisfies Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'roomSettings' | 'subscribe'>
 
   let close = () => {}
   let settled = async () => {}

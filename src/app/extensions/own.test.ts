@@ -490,7 +490,7 @@ it('lets one answer by itself only on this device, in that conversation, and for
   const {phone, tablet} = await sharing()
   const by = ({own}: Page, roomId = ROOM) => own.answers.as('own one', roomId)
   let page = await phone.open()
-  const allow = (source = 'code') => hashOf(source).then(hash => page.own.answers.allow('one', ROOM, {hash, name: 'Away'}))
+  const allow = (source = 'code') => hashOf(source).then(hash => page.own.answers.allow('one', ROOM, {hash, name: 'Away', isOpen: false}))
   expect(by(page)).toBeNull()
   await expect(allow('other')).rejects.toThrow('changed meanwhile')
   await allow()
@@ -512,6 +512,14 @@ it('lets one answer by itself only on this device, in that conversation, and for
   expect(by(page)).toBeNull()
   page.own.turnOn('one')
   expect(by(page), 'and that has to be allowed again').toBeNull()
+  await allow()
+  page.own.turnOff('one')
+  page.own.turnOn('one')
+  expect(by(page), 'also where it was turned off here').toBeNull()
+  await allow()
+  page = await phone.open({stuckIn: 'own one'})
+  page.own.turnOn('one')
+  expect(by(page), 'and where achat got stuck with it').toBeNull()
 
   await allow()
   await page.own.put(put('code 2'), 'one')
@@ -527,6 +535,24 @@ it('lets one answer by itself only on this device, in that conversation, and for
   expect(by(page)).toBe('Away')
   page.own.answers.stop('one', ROOM)
   expect([by(page), page.own.answers.rooms('one')]).toEqual([null, []])
+})
+
+it('doesn’t let one answer by itself any more once anyone can come in, until the person allowed that, too', async () => {
+  const {phone} = await sharing()
+  const page = await phone.open()
+  const now = () => [page.own.answers.as('own one', ROOM), page.own.answers.rooms('one')]
+  const hash = await hashOf('code')
+  page.own.answers.allow('one', ROOM, {hash, name: 'Away', isOpen: false})
+  expect(now()).toEqual(['Away', [ROOM]])
+  account.server.openToAll.add(ROOM)
+  expect(now()).toEqual([null, []])
+  expect(() => page.own.answers.allow('one', ROOM, {hash, name: 'Away', isOpen: false}), 'opened while they were asked').toThrow('changed meanwhile')
+  page.own.answers.allow('one', ROOM, {hash, name: 'Away', isOpen: true})
+  expect(now()).toEqual(['Away', [ROOM]])
+  page.own.answers.stop('one', ROOM)
+  page.own.answers.allow('one', OTHER, {hash, name: 'Away', isOpen: false})
+  expect(now()).toEqual([null, [OTHER]])
+  account.server.openToAll.delete(ROOM)
 })
 
 it('has nothing to ask a new device about when the person only said no', async () => {

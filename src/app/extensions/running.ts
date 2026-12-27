@@ -35,7 +35,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** The person's own, and what they decided about those of rooms. */
     own,
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
-    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>) => own.connect(chat),
+    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe' | 'roomSettings'>) => own.connect(chat),
     /** Call when a room opens, and whenever what it carries changes. */
     follow: (roomId: string, carried: readonly RoomExtension[]) => { if (!disposed) own.ofRooms.run(roomId, carried) },
     state, hasRun, turnOn, turnOff, approved, isSwapped,

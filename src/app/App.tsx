@@ -24,7 +24,6 @@ import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
 import {noticesFacet, overlaysFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
-import {createAnswerLimit} from './extensions/answering'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
 import {takeBadEnding} from './extensions/watch'
@@ -154,7 +153,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat, createAnswerLimit(session.user_id))]
+    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat, session.user_id)]
     return () => {
       endings.forEach(end => end())
       chat.dispose()

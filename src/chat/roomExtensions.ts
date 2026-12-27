@@ -2,7 +2,7 @@ import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
 import {createPeople} from './people'
-import {trustIssueOfSource} from './trust'
+import {trustIssueIn} from './trust'
 
 /** One state event for each extension, with its id as the key. State is never encrypted, so it only names a message. */
 const POINTER = 'dev.achat.room.extension'
@@ -40,7 +40,7 @@ interface Carried {
 }
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
-  const {engine, changed, rooms, onDispose} = core
+  const {engine, changed, onDispose} = core
   const {room_state, members, messages, timeline} = engine.rpc
   const people = createPeople(core)
   const known = new Map<string, Carried>()
@@ -131,8 +131,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       return {
         source, writtenBy: nameOf(sender), addedBy: addedBy === sender ? null : nameOf(addedBy),
         mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= (events[POINTER] ?? state_default)),
-        // Where nothing is encrypted, saying so about one message would mean nothing.
-        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
+        trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
       }
     },
     put: async (roomId, {name, source}, replacing) => {

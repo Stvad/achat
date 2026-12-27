@@ -98,8 +98,9 @@ An extension may answer a message that has just arrived, in the same conversatio
 - **It holds only on the device where it was given.** With one for all devices, each that's open would answer. Turning the extension off anywhere ends it, and so does new code.
 - **Only an answer,** once for each message and within a minute. Not at any other time, so not by a timer either. Messages that come in at once after being away are older than that, and extensions don't hear of them.
 - **Marked.** It's sent as a notice, which is what programs send in Matrix, with the extension's name. achat shows that to everyone in the conversation. Other apps may show it like any other message. By Matrix's usual rules, nobody gets a notification for a notice.
+- **Never to what nobody may have said.** Where it isn't certain who wrote a message, it isn't answered: not encrypted in an encrypted conversation, for example, which the server could have made up. The same goes for a message from a device that its owner hasn't verified. Extensions hear of these, with the reason. Edits aren't answered, either.
 - **Not without end.** A notice, a marked message, or one that can't be read is never answered. For programs that send neither there's a limit: ten answers an hour in a conversation, of all extensions together.
-- **Others can steer it.** Whoever writes there decides what it answers to. The question says so when anyone can join, or when there are more than five people.
+- **Others can steer it.** Whoever writes there decides what it answers to. The question says so when anyone can join, or when there are more than five people. If the conversation opens to everybody later, the permission no longer counts until the person is asked again.
 
 Reactions, deleting, inviting, roles, verifying people and marking as read still need a tap. As with everything here, these are rules for honest code until there's a sandbox.
 

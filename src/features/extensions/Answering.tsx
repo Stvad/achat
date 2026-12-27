@@ -28,7 +28,7 @@ const Question = ({id, name, hash, roomId, isOfRoom, onDone}: {id: string; name:
   }, [chat, roomId])
   const {busy, error, attempt} = useAttempt()
   const allow = () => attempt(async () => {
-    own.answers.allow(id, roomId, {hash, name})
+    own.answers.allow(id, roomId, {hash, name, isOpen})
     onDone()
   })
   if (people === undefined) return <p className="quiet">Loading…</p> // or “Allow” would move under a finger
@@ -66,7 +66,7 @@ export const Answering = ({id, name, only = null, isOfRoom = false}: {id: string
   const {own} = useExtensions()
   const [asked, setAsked] = useState<{roomId: string; hash: string} | null>(null)
   const [choosing, setChoosing] = useState(false)
-  const rooms = own.answers.rooms(id)
+  const rooms = useChatData(() => own.answers.rooms(id), [own, id, own.whole()])
   const ask = (roomId: string) => setAsked({roomId, hash: own.whole().find(each => each.id === id)?.hash ?? ''})
   if (!own.answers.isPossible(id) && !rooms.length) return null
   if (asked) return <Question id={id} name={name} isOfRoom={isOfRoom} {...asked} onDone={() => setAsked(null)} />

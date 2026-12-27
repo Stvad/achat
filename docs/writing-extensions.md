@@ -21,7 +21,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 3. **No JSX and no imports.** It gets `React`, `change`, `useChatData`, `panelHref` and the points, and nothing else. Hooks work only inside components.
 4. **Begin your own ids with the extension's name,** or two extensions can take each other's place.
 5. **Use achat's classes and colours** (`var(--accent)`, `var(--quiet)`), so that it fits light and dark. An extension has no stylesheet of its own: use `style`.
-6. **It can send or change something only when the person asked:** in an action, or in `onClick` and key presses, and until the promise that returns is done. Not in `onSubmit`, `onChange` or `onInput`, so put it into the button's `onClick`. The one exception is `newMessagesFacet`: with `answer(text)` it can answer a message that has just arrived, if the person allowed that.
+6. **It can send or change something only when the person asked:** in an action, or in `onClick` and key presses, and until the promise that returns is done. Not in `onSubmit`, `onChange` or `onInput`, so put it into the button's `onClick`. The one exception is `newMessagesFacet`: with `answer(text)` it can answer a message that has just arrived, if the person allowed that. `arrival.trustIssue` says when it isn't certain who wrote it. Such a message can't be answered.
 7. **It can change nothing that it gets from the chat,** and gets files and pictures only for messages, rooms and people that the chat gave it. A copy doesn't count.
 8. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
 9. **Keep it short and plain.** The person sees all of the code before turning it on.

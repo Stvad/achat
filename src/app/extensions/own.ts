@@ -18,8 +18,8 @@ interface Kept extends OwnExtension {
   /** Its code wasn't there to look at when the person agreed to the others. */
   unseen: boolean
   /** Where it may answer by itself, on this device only: with several, each would answer. Null once it's off or its code
-   *  is another. `name` is what the person was asked about. */
-  answers: {hash: string; name: string; rooms: readonly string[]} | null
+   *  is another. `name` is what the person was asked about. For `open`, they were told that anyone may come in. */
+  answers: {hash: string; name: string; rooms: readonly string[]; open: readonly string[]} | null
 }
 interface Copy {
   /** This device's name among the person's devices, for what's switched off here. */
@@ -78,7 +78,7 @@ const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${i
 export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runner: Runner; safe: boolean; isOver: () => boolean}) => {
   const place = `${PREFIX}own ${userId}`
   let copy = read(place)
-  let chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions'> | null = null
+  let chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'roomSettings'> | null = null
 
   const keyOf = (id: string) => `own ${id}`
   const wanted = (extensions: readonly Kept[], kind: Wanted['reach']['kind']) => new Map<string, Wanted>(safe ? [] : extensions
@@ -289,6 +289,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Also if it's off already: someone may have turned it on elsewhere, and that can come later. */
   const off = (now: Kept) => ({offs: switchedOff(now, copy.device)})
 
+  /** Where one may answer now. Not where anyone can come in by now, unless the person was told so. */
+  const answersIn = (id: string): readonly string[] => {
+    const {rooms = NOWHERE, open = NOWHERE} = copy.extensions.find(each => each.id === id)?.answers ?? {}
+    return rooms.filter(roomId => open.includes(roomId) || chat?.roomSettings.isOpenToAll(roomId) === false)
+  }
+
   const old = oldDecisions(userId).filter(({roomId, id}) => !lastDecision(roomId, {id}))
   try {
     if (old.length) set({
@@ -304,7 +310,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
 
   return {
-    connect: (connected: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>) => {
+    connect: (connected: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'roomSettings' | 'subscribe'>) => {
       chat = connected
       run() // from the copy, before the account's list is there
       let seen: string | undefined = ''
@@ -380,19 +386,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     answers: {
       /** The name of one that may answer by itself in that room, by its key in the runner. */
       as: (key: string, roomId: string): string | null => {
-        const answers = copy.extensions.find(({id}) => keyOf(id) === key)?.answers
-        return answers?.rooms.includes(roomId) ? answers.name : null
+        const extension = copy.extensions.find(({id}) => keyOf(id) === key)
+        return extension?.answers && answersIn(extension.id).includes(roomId) ? extension.answers.name : null
       },
       /** Whether it runs and hears of messages, so that it could answer. */
       isPossible: (id: string) => runner.layers.brings(keyOf(id), newMessagesFacet),
-      rooms: (id: string): readonly string[] => copy.extensions.find(each => each.id === id)?.answers?.rooms ?? NOWHERE,
-      /** `hash` and `name` are what the person was shown. */
-      allow: (id: string, roomId: string, {hash, name}: {hash: string; name: string}) => {
+      rooms: answersIn,
+      /** What the person was shown. */
+      allow: (id: string, roomId: string, {hash, name, isOpen}: {hash: string; name: string; isOpen: boolean}) => {
         const now = copy.extensions.find(each => each.id === id)
-        if (!now || now.hash !== hash || !mayRunHere(now)) throw new Error('This has changed meanwhile. Look at it again.')
+        if (!now || now.hash !== hash || !mayRunHere(now) || (!isOpen && chat?.roomSettings.isOpenToAll(roomId) !== false)) throw new Error('This has changed meanwhile. Look at it again.')
         if (now.rooms && !now.rooms.includes(roomId)) throw new Error('It doesn’t work in that conversation.')
-        const rooms = [...now.answers?.rooms.filter(other => other !== roomId) ?? [], roomId]
-        set({extensions: copy.extensions.map(each => (each === now ? {...now, answers: {hash, name, rooms}} : each))}, true)
+        const others = (those: readonly string[] = []) => those.filter(other => other !== roomId)
+        const answers = {hash, name, rooms: [...others(now.answers?.rooms), roomId], open: [...others(now.answers?.open), ...(isOpen ? [roomId] : [])]}
+        set({extensions: copy.extensions.map(each => (each === now ? {...now, answers} : each))}, true)
       },
       stop: (id: string, roomId: string) => set({extensions: copy.extensions.map(each => {
         const rooms = each.answers?.rooms.filter(other => other !== roomId) ?? []
