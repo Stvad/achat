@@ -116,6 +116,25 @@ it('waits for the server when there’s no kept answer', async () => {
   expect(await (await asking).json()).toEqual({'m.upload.size': 70})
 })
 
+it('gives the server’s answer when storage hangs', async () => {
+  vi.stubGlobal('caches', {open: () => new Promise(() => {})})
+  answer = () => limit(100)
+  expect(await sizeFrom()).toBe(100)
+})
+
+it('prefers the kept answer to one of the server that says no limit, however late storage is', async () => {
+  answer = () => limit(100)
+  await sizeFrom()
+  const {open} = globalThis.caches
+  const {promise: late, resolve: goOn} = Promise.withResolvers<void>()
+  vi.stubGlobal('caches', {open: async (name: string) => { await late; return open(name) }})
+  answer = () => Response.json({errcode: 'M_ANY'}, {status: 502})
+  const size = sizeFrom()
+  await new Promise(resolve => setTimeout(resolve))
+  goOn()
+  expect(await size).toBe(100)
+})
+
 it('forgets it with the login', async () => {
   answer = () => limit(100)
   await sizeFrom()
