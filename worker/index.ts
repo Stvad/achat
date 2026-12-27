@@ -25,7 +25,11 @@ const HEADERS = {
 }
 /** Not kept, or a browser that asks for a file in the seconds of a deploy, when a server can still have the version
  *  before, would never ask again. By itself it would get the headers of files that never change (public/_headers). */
-const missing = () => new Response('There’s nothing here.', {status: 404, headers: {...HEADERS, 'Content-Type': 'text/plain; charset=utf-8'}})
+const missing = () => new Response('There’s nothing here.', {status: 404, headers: {'Content-Type': 'text/plain; charset=utf-8'}})
+const lower = (headers: Record<string, string>) => Object.fromEntries(new Headers(headers))
+/** Every answer goes through here. What has rules of its own keeps them: files (public/_headers), and the page for merging. */
+const withHeaders = (response: Response): Response => response.headers.has('Permissions-Policy') ? response
+  : new Response(response.body, {status: response.status, statusText: response.statusText, headers: {...lower(HEADERS), ...Object.fromEntries(response.headers)}})
 const MAX_BODY = 4096
 /** An event has up to 64 KiB, and six times that where JSON escapes it all. A homeserver whose call is
  *  refused repeats it for a day, and holds back everything that came after it. */
@@ -82,24 +86,34 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   }
 }
 
+const respond = async (request: Request, env: Env, context: Context): Promise<Response> => {
+  const url = new URL(request.url)
+  if (url.pathname.startsWith(MERGE)) {
+    const door = openDoor(env)
+    return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
+  }
+  if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
+    const file = await env.ASSETS.fetch(request)
+    return file.status === 404 ? missing() : file
+  }
+  const {status, body} = await answer(request, env, context, url)
+  const isFile = body instanceof ReadableStream
+  return new Response(isFile ? body : body ? JSON.stringify(body) : null, {
+    status,
+    // Never a file's own type: a page from this address could read the app's keys.
+    headers: {'Content-Type': isFile ? 'application/octet-stream' : 'application/json'},
+  })
+}
+
 export default {
   async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
-    const url = new URL(request.url)
-    if (url.pathname.startsWith(MERGE)) {
-      const door = openDoor(env)
-      return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
+    try {
+      return withHeaders(await respond(request, env, context))
+    } catch (error) {
+      // Cloudflare would answer with a page of its own. Whoever sent it still hears that it can be tried again.
+      console.error('No answer', error)
+      return withHeaders(new Response(null, {status: 500}))
     }
-    if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
-      const file = await env.ASSETS.fetch(request)
-      return file.status === 404 ? missing() : file
-    }
-    const {status, body} = await answer(request, env, context, url)
-    const isFile = body instanceof ReadableStream
-    return new Response(isFile ? body : body ? JSON.stringify(body) : null, {
-      status,
-      // Never a file's own type: a page from this address could read the app's keys.
-      headers: {...HEADERS, 'Content-Type': isFile ? 'application/octet-stream' : 'application/json'},
-    })
   },
 
   scheduled: async ({cron}: {cron: string}, env: Env): Promise<void> => {
