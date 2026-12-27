@@ -221,6 +221,13 @@ it('lets only a person’s own extension take the place of what only those may u
   expect(labels(layers)).toContain('Go')
 })
 
+it('keeps achat’s action also if one extension replaced it and another adds something else with its id', () => {
+  const layers = startWithAll()
+  layers.set('a', yours, {contributions: [{...actionsFacet.of({...leave, label: 'Go'}), tell}], changes: []})
+  layers.set('b', yours, {contributions: [{...actionsFacet.of(action('leave', 'Leave it')), tell}], changes: []})
+  expect(labels(layers).filter(label => ['Go', 'Leave it'].includes(label))).toEqual(['Go', 'Leave it'])
+})
+
 it('changes by an id everything with it that the extension may change', () => {
   const after = (reach: Reach) => {
     const layers = startWithAll(actionsFacet.of(action('leave', 'Leave it')))

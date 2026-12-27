@@ -192,7 +192,7 @@ const run = async () => {
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   // As code in an extension could. Whether a window gets loose or refuses, it must never come to asking the person.
-  // An empty window and one of a `blob:` can ask (decision 15).
+  // An empty window and one of a `blob:` can ask, but not for the passkey that merges (scripts/merge-test.mjs).
   const asked = await page.evaluate(async paths => {
     const ask = place => {
       const answer = Promise.resolve(place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(8), rpId: location.hostname, timeout: 1000}}))

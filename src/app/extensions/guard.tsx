@@ -2,8 +2,8 @@ import {createElement, Suspense, type ComponentType, type ReactNode} from 'react
 import type {ChatApi} from '@/chat/api'
 import {onlyByTap, onlyRoom, takeOff, type Pass, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
-import {composerMode} from '../extensionPoints'
-import {ExtensionError, type Guard} from './shapes'
+import {composerMode, sheetToShow} from '../extensionPoints'
+import {ExtensionError, type Check, type Guard} from './shapes'
 
 /** It says that it was an extension. With several in between, once is enough. */
 class SaidAlready extends ExtensionError {}
@@ -24,6 +24,9 @@ const byCode = <Answer,>(is: boolean, act: () => Answer): Answer => {
     isByCode = before
   }
 }
+
+/** What an extension hands to these is drawn, wherever it got them. */
+const CHECKED: Readonly<Record<string, Check<unknown>>> = {compose: composerMode, show: sheetToShow}
 
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
@@ -137,8 +140,11 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
   const guard: Guard = {
     onlyIn,
     limit: (given, more = each => each) => withChat(given, chat => byTap(onlyIn === null ? chat : onlyRoom(chat, onlyIn))).map((each, i) => {
-      const {compose} = (each ?? {}) as {compose?: unknown}
-      const theirs = more(typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each)
+      const checked = Object.entries(CHECKED).flatMap(([name, check]) => {
+        const act = (each as Record<string, unknown> | null | undefined)?.[name]
+        return typeof act === 'function' ? [[name, (given: unknown) => act(check(given, guard)) as unknown] as const] : []
+      })
+      const theirs = more(checked.length ? {...each as object, ...Object.fromEntries(checked)} : each)
       if (typeof theirs === 'object' && theirs !== null && theirs !== given[i]) wholes.set(theirs, given[i])
       return theirs
     }),

@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {backgroundFacet, mainShortcutsFacet, settingsFacet, shortcutsFacet, type ShortcutPlace} from '@/app/extensionPoints'
+import {actionsFacet, backgroundFacet, settingsFacet} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {showCombination, useKeysOf} from '@/app/shortcuts'
@@ -11,16 +11,15 @@ import {noteVisits} from './visited'
 
 const LIST = 'Keyboard shortcuts'
 
-const format = (id: string, label: string, keys: string, change: (selected: Selected) => Selected) => shortcutsFacet.of({
-  id, label, keys, group: 'Writing', where: 'writing',
-  run: ({writing}: ShortcutPlace) => writing!.change(change(writing!)),
+const format = (id: string, label: string, keys: string, change: (selected: Selected) => Selected) => actionsFacet.of({
+  about: 'writing', id, label, keys, run: ({writing, rewrite}) => rewrite(change(writing)),
 })
 
 const keyboards = matchMedia('(any-hover: hover)')
 /** Not on a phone, which would hardly ever have a keyboard. */
 const Setting = () => {
   const [open, setOpen] = useState(false)
-  const keys = useKeysOf()('shortcuts')
+  const keys = useKeysOf()('app', 'shortcuts')
   if (!keyboards.matches) return null
   return (
     <SettingsSection title={LIST}>
@@ -32,12 +31,12 @@ const Setting = () => {
 }
 
 export const keyboardFeature = [
-  mainShortcutsFacet.of({
-    id: 'jump', label: 'Go to a conversation, person or message', group: 'Getting around', keys: 'Mod+K',
+  actionsFacet.of({
+    fixed: true, about: 'app', id: 'jump', label: 'Go to a conversation, person or message', keys: 'Mod+K',
     run: ({show}) => show({label: 'Go to', wide: true, Component: Jump}),
   }),
-  mainShortcutsFacet.of({
-    id: 'shortcuts', label: 'This list', group: 'Getting around', keys: ['Mod+/', 'F1'],
+  actionsFacet.of({
+    fixed: true, about: 'app', id: 'shortcuts', label: 'This list', keys: ['Mod+/', 'F1'],
     run: ({show}) => show({label: LIST, wide: true, Component: ShortcutList}),
   }),
   format('bold', 'Bold', 'Mod+B', mark('**')),
