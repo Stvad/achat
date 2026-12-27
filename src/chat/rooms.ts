@@ -8,7 +8,7 @@ import {KIND_NAME} from './words'
 const NOTIFY: Record<NotificationModeView, NotifyMode> = {all: 'all', mentions: 'mentions', mute: 'none'}
 const ENGINE_MODE: Record<NotifyMode, NotificationModeView> = {all: 'all', mentions: 'mentions', none: 'mute'}
 
-const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => {
+export const toPreview = ({kind, body, own, sender_label}: Pick<LatestEventView, 'kind' | 'body' | 'own' | 'sender_label'>): string => {
   const words = kind === 'location' ? placeWords(body) : body
   const what = kind === 'text' ? body : [KIND_NAME[kind], words].filter(Boolean).join(': ')
   const who = own ? 'You' : sender_label

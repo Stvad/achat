@@ -1,0 +1,315 @@
+import {expect, it, onTestFinished, vi} from 'vitest'
+import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
+import {remembered, type ChatCore} from './core'
+import {fakeEngine, item} from './engine.testing'
+import {createLastSaid} from './lastSaid'
+import {toRoom} from './rooms'
+
+const ROOM = '!r:x'
+const inThread = {rel_type: 'm.thread', event_id: '$start'}
+/** An event as it's stored. Its id is its text with a `$`. */
+const said = (body: string, content: object = {}) => ({event_id: `$${body}`, type: 'm.room.message', sender: '@b:x', origin_server_ts: 100, content: {msgtype: 'm.text', body, ...content}})
+const step = (body: string) => said(body, {msgtype: 'm.notice', 'm.relates_to': inThread})
+
+/** `stored` is what the device has of the room, the oldest first. `older` comes only from the server. */
+const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>[] = []) => {
+  const texts = new Map<string, string>()
+  const toItem = ({event_id, sender, content}: ReturnType<typeof said>, i = 0) => item(event_id.slice(1), {
+    is_own: sender === '@me:x',
+    timestamp: 100 + i, thread_root: 'm.relates_to' in content ? '$start' : null,
+    content: !content.msgtype ? {kind: 'redacted'} : {kind: 'message', msgtype: content.msgtype.slice(2), body: texts.get(event_id) ?? content.body, html: texts.get(event_id) ?? content.body, edited: false},
+  })
+  /** What the server has sent of `older`. */
+  const loaded: typeof stored = []
+  const events = vi.fn(async ({limit}: {limit: number}) => stored.toReversed().slice(0, limit))
+  const eventItems = vi.fn(async ({event_ids: ids}: {event_ids: string[]}): Promise<TimelineItemView[]> => [...loaded, ...stored].filter(({event_id}) => ids.includes(event_id)).map(event => toItem(event, stored.indexOf(event))))
+  const paginate = vi.fn(async () => {
+    loaded.push(...older)
+    emit({type: 'timeline_diff', subscription: 1, diffs: older.splice(0).toReversed().map(event => ({op: 'push_front', value: toItem(event)}))})
+    return {reached_end: true, added: true}
+  })
+  const unsubscribe = vi.fn(async () => null)
+  const {engine, emit} = fakeEngine({timeline: {
+    events, eventItems, paginate, unsubscribe,
+    subscribe: async () => ({subscription: 1, items: [...loaded, ...stored].map(toItem), read_marker: null}),
+  }})
+  const changed = vi.fn()
+  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, changed)
+  let view: RoomListItemView
+  const summary = remembered(toRoom)
+  const show = () => lastSaid.addTo(view, summary(view))
+  /** The engine lists the room anew, by default with the last message that's stored. */
+  const list = (latest: object = {}) => {
+    const last = stored.at(-1) ?? said('')
+    view = {
+      room_id: ROOM, display_name: 'Room', state: 'joined', direct_targets: [], tags: [], counts: {}, notification: {},
+      latest_event: {sender: last.sender, own: false, sender_label: 'Bea', kind: 'text', body: last.content.body, timestamp: 1000 + stored.length, sending: false, event_id: last.event_id, ...latest},
+    } as unknown as RoomListItemView
+    return show()
+  }
+  const settled = async (latest?: object) => {
+    list(latest)
+    for (let round = 0; round < 3; round++) {
+      await new Promise(resolve => setTimeout(resolve))
+      show() // as the interface does when it hears of a change
+    }
+    return show().preview
+  }
+  return {shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
+}
+
+it('goes by the last thing said, not by what a program says in passing in a thread', async () => {
+  const {list, show, settled, changed} = world([said('hello'), said('what now?'), step('reading'), step('testing')])
+  expect(await settled()).toBe('Bea: what now?')
+  expect(changed, 'or nobody looks').toHaveBeenCalledTimes(1)
+  expect(show()).toMatchObject({lastActivity: 100})
+  expect(show(), 'the same object, or the row is drawn again each time').toBe(show())
+  expect(list().preview, 'the engine lists the room anew').toBe('Bea: what now?')
+})
+
+it('leaves everything else as the engine has it, at the price of one stored message', async () => {
+  for (const last of [said('hello'), said('answer', {'m.relates_to': inThread}), said('added an extension', {msgtype: 'm.notice'})]) {
+    const {settled, events, eventItems, changed} = world([said('before'), last])
+    expect(await settled()).toBe(`Bea: ${last.content.body}`)
+    await settled()
+    expect([events.mock.calls.map(([{limit}]) => limit), eventItems.mock.calls, changed.mock.calls]).toEqual([[1], [], []])
+    for (const latest of [{own: true, event_id: '$mine'}, {kind: 'image', event_id: '$photo'}, {event_id: null, sending: true}, {event_id: '$call', body: ''}]) await settled(latest)
+    expect(events).toHaveBeenCalledTimes(1)
+  }
+})
+
+it('stays as it is with each further step, and asks nobody for what it has shown already', async () => {
+  const {stored, settled, list, changed, eventItems} = world([said('hello')])
+  await settled()
+  stored.push(step('reading'))
+  expect(await settled()).toBe('Bea: hello')
+  changed.mockClear()
+  for (const body of ['testing', 'writing']) {
+    stored.push(step(body))
+    expect(list().preview).toBe('Bea: hello')
+    expect(await settled()).toBe('Bea: hello')
+  }
+  expect([changed.mock.calls, eventItems.mock.calls]).toEqual([[], []])
+  stored.push(said('the result', {'m.relates_to': inThread}))
+  expect(await settled()).toBe('Bea: the result')
+  expect(changed).toHaveBeenCalledTimes(1)
+})
+
+it('shows what somebody says at once, whatever else it still waits for', async () => {
+  const {stored, settled, list, eventItems} = world([said('hello'), step('reading')])
+  eventItems.mockReturnValue(new Promise(() => {}))
+  await settled()
+  stored.push(said('help!'))
+  expect(await settled()).toBe('Bea: help!')
+  const empty = world([])
+  empty.list({body: '', event_id: null})
+  empty.stored.push(said('hello'))
+  expect(empty.list().preview, 'nor in a room that isn’t about steps at all').toBe('Bea: hello')
+  list()
+})
+
+it('shows the step rather than something old when the server doesn’t say in time', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const {stored, list, show, eventItems} = world([said('hello')])
+  list()
+  await vi.advanceTimersByTimeAsync(0)
+  stored.push(step('reading'))
+  list()
+  await vi.advanceTimersByTimeAsync(0)
+  eventItems.mockReturnValue(new Promise(() => {}))
+  stored.push(said('help!'), step('testing'))
+  list()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(show().preview).toBe('Bea: testing')
+})
+
+it('keeps the time of the last edit, so that a step doesn’t move its room down either', async () => {
+  const edit = {...said('hello, all', {'m.relates_to': {rel_type: 'm.replace', event_id: '$hello'}}), origin_server_ts: 900}
+  const {texts, settled, show} = world([said('hello'), edit, {...edit, event_id: '$forged', sender: '@c:x', origin_server_ts: 950}, step('reading')])
+  texts.set('$hello', 'hello, all')
+  expect(await settled()).toBe('Bea: hello, all')
+  expect(show().lastActivity).toBe(900)
+})
+
+it('finds what somebody said between two steps', async () => {
+  const {stored, settled} = world([said('hello'), step('reading')])
+  await settled()
+  stored.push(said('wait'), step('testing'))
+  expect(await settled()).toBe('Bea: wait')
+})
+
+it('skips what the list never shows, whatever its sender made of it', async () => {
+  const odd = [{msgtype: 'm.key.verification.request'}, {'m.relates_to': {rel_type: 'm.replace', event_id: '$hello'}}, {msgtype: undefined}, {msgtype: 5}]
+  const {settled} = world([said('hello'), ...odd.map((content, i) => said(`odd ${i}`, content)), {...said('nothing'), content: null as never}, step('reading')])
+  expect(await settled()).toBe('Bea: hello')
+})
+
+it('goes by what this person said with another app, whatever kind that is', async () => {
+  const {settled} = world([said('hello'), {...step('noted'), sender: '@me:x'}, step('reading')])
+  expect(await settled()).toBe('You: noted')
+})
+
+const LISTED = {event_id: '$reading', body: 'reading'}
+it('shows an edit of it, and no longer what was deleted', async () => {
+  const {stored, texts, settled, changed} = world([said('hello'), said('what now?'), step('reading')])
+  await settled()
+  texts.set('$what now?', 'what next?')
+  stored.push(said('what next?', {'m.relates_to': {rel_type: 'm.replace', event_id: '$what now?'}}))
+  expect(await settled(LISTED), 'the engine still lists the step').toBe('Bea: what next?')
+  changed.mockClear()
+  stored[1].content = {} as never
+  expect(await settled(LISTED)).toBe('Bea: hello')
+  expect(changed).toHaveBeenCalledTimes(1)
+})
+
+it('says of an album what the engine would, and nothing that its writer has hidden', async () => {
+  for (const [content, preview] of [
+    [{kind: 'gallery', body: 'the lake', html: 'the lake', items: []}, 'Bea: the lake'],
+    [{kind: 'message', msgtype: 'text', body: 'she says yes', html: 'she says <span data-mx-spoiler>yes</span>', edited: false}, 'Bea: she says …'],
+    [{kind: 'image', filename: 'a.jpg', caption: 'it’s a cat', html: 'it’s a <span data-mx-spoiler>cat</span>'}, 'Bea: Photo: it’s a …'],
+    [{kind: 'image', filename: 'a.jpg', caption: null, html: null}, 'Bea: Photo'],
+  ] as const) {
+    const {settled, eventItems} = world([said('hello'), said('last'), step('reading')])
+    eventItems.mockResolvedValue([item('last', {content})])
+    expect(await settled()).toBe(preview)
+  }
+})
+
+it('knows which message it shows, and whose', async () => {
+  const {stored, settled, shownMessage} = world([said('hello'), step('reading')])
+  await settled()
+  expect(shownMessage()).toMatchObject({eventId: '$hello', own: false})
+  stored.push({...said('mine'), sender: '@me:x'})
+  await settled({own: true})
+  expect(shownMessage()).toMatchObject({eventId: '$mine', own: true})
+  stored.push(step('testing'))
+  await settled()
+  expect(shownMessage()).toMatchObject({eventId: '$mine', own: true})
+  stored.push({...said('mine, edited', {'m.relates_to': {rel_type: 'm.replace', event_id: '$mine'}}), sender: '@me:x'})
+  await settled({own: true})
+  stored.push(step('writing'))
+  await settled()
+  expect(shownMessage(), 'not the edit').toMatchObject({eventId: '$mine', own: true})
+  await settled({event_id: null, sending: true, own: true})
+  expect(shownMessage()).toBeNull()
+})
+
+it('asks the server for older messages when the device has only steps, once for all that follow', async () => {
+  const {stored, settled, paginate, unsubscribe} = world([step('reading'), step('testing')], [said('hello'), said('what now?'), step('starting')])
+  expect(await settled()).toBe('Bea: what now?')
+  stored.push(step('writing'))
+  expect(await settled()).toBe('Bea: what now?')
+  expect(paginate).toHaveBeenCalledTimes(1)
+  expect(unsubscribe, 'the room doesn’t stay open').toHaveBeenCalledTimes(1)
+})
+
+it('looks for what somebody said while the device missed some', async () => {
+  const older: ReturnType<typeof said>[] = []
+  const {stored, settled} = world([said('hello'), step('reading')], older)
+  await settled()
+  older.push(...stored.splice(0), said('come now'))
+  stored.push(step('testing'))
+  expect(await settled()).toBe('Bea: come now')
+})
+
+it('waits for messages that come after the engine has said that there are no more', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const {list, show, paginate} = world([step('reading')], [said('hello')])
+  const now = paginate.getMockImplementation()!
+  paginate.mockImplementation(async () => {
+    setTimeout(now, 500)
+    return {reached_end: true, added: false}
+  })
+  list()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(show().preview).toBe('Bea: hello')
+})
+
+it('tries again by itself after a failure, less and less often, and then only with the next connection', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {list, show, paginate, emit, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show()) // as the interface does
+  const now = paginate.getMockImplementation()!
+  paginate.mockRejectedValue(new Error('offline'))
+  list()
+  await vi.advanceTimersByTimeAsync(0)
+  const tries = [paginate.mock.calls.length]
+  for (const seconds of [5, 20, 60, 3600]) {
+    await vi.advanceTimersByTimeAsync(seconds * 1000)
+    tries.push(paginate.mock.calls.length)
+  }
+  expect(tries).toEqual([1, 2, 3, 4, 4])
+  expect(show().preview).toBe('Bea: reading')
+  emit({type: 'sync_status', state: 'live'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(paginate).toHaveBeenCalledTimes(5)
+  paginate.mockImplementation(now)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(show().preview, 'and from the beginning').toBe('Bea: hello')
+})
+
+it('gives up on an answer that never comes, tries again once for all steps, and not after it was found', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const {stored, list, show, paginate, unsubscribe, events, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show())
+  paginate.mockReturnValueOnce(new Promise(() => {}))
+  list()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
+  for (const body of ['testing', 'writing']) {
+    stored.push(step(body))
+    list()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect([show().preview, paginate.mock.calls.length]).toEqual(['Bea: writing', 1])
+  await vi.advanceTimersByTimeAsync(3000)
+  expect([show().preview, paginate.mock.calls.length]).toEqual(['Bea: hello', 2])
+  const asked = events.mock.calls.length
+  await vi.advanceTimersByTimeAsync(3600_000)
+  expect(events).toHaveBeenCalledTimes(asked)
+})
+
+it('starts over with a new connection, whatever it still meant to do', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {list, show, paginate, events, emit, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show())
+  paginate.mockRejectedValueOnce(new Error('offline'))
+  list()
+  await vi.advanceTimersByTimeAsync(1000)
+  emit({type: 'sync_status', state: 'live'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(show().preview).toBe('Bea: hello')
+  const asked = events.mock.calls.length
+  await vi.advanceTimersByTimeAsync(3600_000)
+  expect(events).toHaveBeenCalledTimes(asked)
+})
+
+it('doesn’t go through a whole long room for it', async () => {
+  const {settled, paginate} = world([step('reading')])
+  paginate.mockResolvedValue({reached_end: false, added: false})
+  expect(await settled()).toBe('Bea: reading')
+  expect(paginate).toHaveBeenCalledTimes(5)
+})
+
+it('shows the step when nothing else can be found, and tries again once there’s a connection', async () => {
+  const {settled, show, paginate, emit, changed} = world([step('reading')], [said('hello')])
+  const {promise, reject} = Promise.withResolvers<never>()
+  paginate.mockReturnValueOnce(promise)
+  promise.catch(() => {})
+  await settled()
+  reject(new Error('offline'))
+  expect(await settled()).toBe('Bea: reading')
+  expect(await settled(), 'it isn’t asked again at once').toBe('Bea: reading')
+  expect(paginate).toHaveBeenCalledTimes(1)
+  changed.mockClear()
+  emit({type: 'sync_status', state: 'live'})
+  expect(changed).toHaveBeenCalled()
+  await vi.waitFor(() => expect(show().preview).toBe('Bea: hello'))
+})

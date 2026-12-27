@@ -25,6 +25,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
@@ -174,6 +175,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
+  const lastSaid = createLastSaid(core, () => {
+    shownRooms = null
+    void changed(undefined, true) // a step may be showing until then
+  })
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
   const changes = createChanges(core, edits)
@@ -213,7 +218,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
-  const withNews = (room: RoomListItemView) => news.addTo(summary(room), room.latest_event && !room.latest_event.own ? room.latest_event.event_id : null)
+  const withNews = (room: RoomListItemView) => {
+    const said = lastSaid.addTo(room, summary(room)) // first, because `messageOf` goes by it
+    const message = lastSaid.messageOf(room)
+    return news.addTo(said, message && !message.own ? message.eventId : null)
+  }
   const joining = createJoining(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
