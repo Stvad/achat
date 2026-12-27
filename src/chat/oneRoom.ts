@@ -10,6 +10,8 @@ export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms'
 
 const limited = new WeakMap<ChatApi, Map<string, RoomChat>>()
 const wholes = new WeakMap<object, ChatApi>()
+/** What was limited by `onlyByTap`, and with what. */
+const limits = new WeakMap<object, {chat: ChatApi | RoomChat; pass: Pass}>()
 
 /**
  * The chat with only one room in it. Code that runs in the page can get around this, so it's no protection.
@@ -95,7 +97,7 @@ export const ACCESS = {
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
 
 type Act = (...given: unknown[]) => unknown
-type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
+export type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
 interface Accesses {
   readonly [name: string]: Access | Accesses
 }
@@ -139,9 +141,14 @@ export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pas
     return send(roomId, text)
   }
   if ('threads' in limited) limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
-  wholes.set(limited, wholeOf(chat))
+  limits.set(limited, {chat, pass})
   return limited
 }
 
-/** For achat's own code that an extension calls with what it got. */
-export const wholeOf = (chat: ChatApi | RoomChat): ChatApi => wholes.get(chat) ?? chat as ChatApi
+/** Undoes what one extension's `pass` and its room took away, for what it calls with the chat it got. What another one's took away
+ *  stays: the one in between can be busy with something else that the person asked for. */
+export const takeOff = (chat: ChatApi | RoomChat, pass: Pass): ChatApi => {
+  const limit = limits.get(chat)
+  if (limit?.pass !== pass) return chat as ChatApi
+  return wholes.get(limit.chat) ?? limit.chat as ChatApi
+}

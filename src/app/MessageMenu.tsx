@@ -25,7 +25,7 @@ export const MessageMenu = ({message, tops, onClose}: {
   const actions = useActions('message')
   const keysOf = useKeysOf()
   const shownKeysOf = (id: string) => {
-    const keys = keysOf(id)
+    const keys = keysOf('message', id)
     return keys && showCombination(keys)
   }
   return (

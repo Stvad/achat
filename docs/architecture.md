@@ -74,7 +74,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
 
-**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`), and none can take the place of one of achat's about something else by its id. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`). Two with the same id are only the same if they're about the same: otherwise both are there, and a change by that id, or other keys for it, are for both, as far as the extension may change them. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
 
 **Changing what another feature brings.** `change(point, id, how)` in `src/app/extensionPoints.ts` is for our own features what `change` is for extensions: it puts something around a contribution, gives it other words, or takes it away. Those of features are made before those of extensions, and may change what's `fixed`.
 
@@ -111,7 +111,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | | |
 |---|---|
 | The points by their names, such as `actionsFacet` | One that isn't for it says so when it's used |
-| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. With `'*'` instead of the id it's for all there are, and with `{about: 'message'}` for all actions of that kind, as far as it could change each. An action's `label` comes as a function, `label(at)`, which also reads as words where they're always the same. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
@@ -128,7 +128,7 @@ When one doesn't work, messages show as if it weren't there:
 | can't draw something, or fails in an effect | It's off until achat starts again, and what it replaced is back |
 | fails in a function that it changed | achat's own answers instead, if it was a question, such as whether an action applies. If it was to do something, the person sees that it failed |
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
-| takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again. What it calls of achat's doesn't count |
+| takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again. What it calls of achat's doesn't count the first time |
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
 | hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 

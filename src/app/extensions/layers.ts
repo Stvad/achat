@@ -1,5 +1,5 @@
 import {combineFacetContributions, type Facet, type FacetContribution, type FacetRuntime} from '@/facets/facet.js'
-import {ALL, openToOf, wishesFacet, type Fixed, type OpenTo, type Point, type Which, type Wish} from '../extensionPoints'
+import {ALL, keyOf, openToOf, wishesFacet, type Fixed, type OpenTo, type Point, type Which, type Wish} from '../extensionPoints'
 import type {Guard} from './shapes'
 
 /** Whose extension it is. */
@@ -39,13 +39,12 @@ const mayTouch = (point: Change['point'], kind: Kind, there: Item) => !there.fix
 const isMeant = (which: Which, {id, about}: Item) => (typeof which === 'string' ? which === ALL || which === id : which.about === about)
 const nameOf = (which: Which) => (typeof which === 'string' ? which : `about: ${which.about}`)
 
-/** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed
- *  or not for such an extension, or of achat's own that's about something else. The place it asks for itself doesn't count, or it could go before what comes later. */
+/** Of two with the same id about the same, the later one takes the place of the earlier, but never of one that's fixed,
+ *  or not for such an extension. The place it asks for itself doesn't count, or it could go before what comes later. */
 const add = (kind: Kind) => (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
-  const at = all.findIndex(({value}) => value.id === one.value.id)
+  const at = all.findIndex(({value}) => keyOf(value) === keyOf(one.value))
   if (at < 0) return [...all, {...one, precedence: undefined}]
-  const isOurs = !all[at].tell
-  if (!mayTouch(pointOf(one), kind, all[at].value) || (isOurs && all[at].value.about !== one.value.about)) {
+  if (!mayTouch(pointOf(one), kind, all[at].value)) {
     one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }
@@ -71,10 +70,20 @@ export const createLayers = (base: FacetRuntime) => {
   const ofRooms = new WeakSet<object>()
 
   const make = ({how, guard, point, tell}: Change, original: Item): Item | null => {
+    const say = (error: unknown) => tell(`It couldn’t change “${original.id}”: ${(error as Error | null)?.message ?? String(error)}`)
+    const ask = (handed: object) => {
+      try {
+        return how(handed)
+      } catch (error) {
+        say(error)
+        throw error
+      }
+    }
     try {
-      const handed: Record<string, unknown> = guard.hand(original)
+      const copy: Record<string, unknown> = guard.hand(original)
+      const handed = point.toHand?.(copy) ?? copy
       const untouched = {...handed} // it may change what it's handed, too
-      const wanted = guard.ask(() => how(handed), answer => answer, () => original) as Record<string, unknown> | null
+      const wanted = guard.ask(() => ask(handed), answer => answer, () => original) as Record<string, unknown> | null
       if (wanted === original) return original
       if (wanted === null) return null
       const checked = point.check({...wanted, id: original.id, fixed: original.fixed}, guard, original) as Item
@@ -83,7 +92,7 @@ export const createLayers = (base: FacetRuntime) => {
       return {...checked, ...Object.fromEntries(same.map(part => [part, original[part]]))}
     } catch (error) {
       console.warn(`An extension couldn’t change “${original.id}”`, error)
-      tell(`It couldn’t change “${original.id}”: ${(error as Error).message}`)
+      say(error)
       return original
     }
   }

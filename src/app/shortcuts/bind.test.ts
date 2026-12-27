@@ -78,6 +78,13 @@ it('the person’s own keys for those hold in every room', () => {
   expect([pressed('Mod+t'), pressed('Mod+k')]).toEqual(['jump', null])
 })
 
+it('keys for an id are for everything with it, whatever it’s about, as far as whoever chose them may change it', () => {
+  const both = [shortcut('leave', 'F8', about('message')), shortcut('leave', 'F9', about('room'))]
+  const keysOf = (more: object) => setUp(both, more).all.map(({action, combinations}) => `${action.about} ${combinations.map(({key}) => key).join()}`).sort()
+  expect(keysOf({roomKeys: [{id: 'leave', keys: 'F2'}]})).toEqual(['message F2', 'room F9'])
+  expect(keysOf({keys: [{id: 'leave', keys: 'F2'}]})).toEqual(['message F2', 'room F2'])
+})
+
 it('a room’s come before the app’s for the same keys, and keys that someone chose before those a shortcut came with', () => {
   const all = [shortcut('bold', 'Mod+b'), shortcut('strike', 'Mod+u')]
   expect(setUp(all, {room: [shortcut('mine', 'Mod+u')]}).pressed('Mod+u')).toBe('mine of the room')

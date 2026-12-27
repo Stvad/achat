@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import type {Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {messageRenderersFacet, openToOf, panelsFacet, pickRenderer} from './extensionPoints'
+import {change, messageRenderersFacet, openToOf, panelsFacet, pickRenderer, wishesFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
 import {POINTS} from './extensions/offer'
@@ -48,10 +48,11 @@ it('leaves out a contribution that can’t judge a message, instead of failing',
 const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 
 it('has a point that says who may use it for everything features contribute, with the parts it says', () => {
-  const runtime = resolveFacetRuntimeSync(features)
+  const runtime = resolveFacetRuntimeSync([features, change(panelsFacet, 'about', about => about)])
   const points = new Map(Object.values(POINTS).map(point => [point.id, point]))
-  expect(runtime.facetIds().filter(id => !points.has(id))).toEqual([])
-  for (const id of runtime.facetIds()) {
+  const ids = runtime.facetIds().filter(id => id !== wishesFacet.id) // that one changes what's in the points
+  expect(ids.filter(id => !points.has(id))).toEqual([])
+  for (const id of ids) {
     for (const {value} of runtime.contributionsById(id)) {
       const item = {...value as {id: string}, fixed: undefined}
       const checked = points.get(id)!.check(item, guard, value)

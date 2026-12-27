@@ -19,7 +19,7 @@ const keyboards = matchMedia('(any-hover: hover)')
 /** Not on a phone, which would hardly ever have a keyboard. */
 const Setting = () => {
   const [open, setOpen] = useState(false)
-  const keys = useKeysOf()('shortcuts')
+  const keys = useKeysOf()('app', 'shortcuts')
   if (!keyboards.matches) return null
   return (
     <SettingsSection title={LIST}>

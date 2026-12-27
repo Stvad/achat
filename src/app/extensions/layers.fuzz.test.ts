@@ -66,11 +66,10 @@ fuzz('gives achat only what it can use, whatever an extension brings', 200, fc.a
     for (const roomId of [ROOM, null]) {
       const actions = layers.read(actionsFacet, roomId)
       expect(actions.find(action => action.id === 'warn')).toBe(own[1].value)
-      expect(new Set(actions.map(action => action.id)).size).toBe(actions.length)
+      expect(new Set(actions.map(action => `${action.about}/${action.id}`)).size).toBe(actions.length)
       if (!parts.some(({person}) => person)) { // then nothing touches what isn't for a room's extension
         expect(actions.filter(({about}) => about !== 'message')).toEqual([own[3].value])
       }
-      expect(actions.find(action => action.id === 'leave')?.about ?? 'room').toBe('room')
       await tryAll(actions, layers.read(textLinksFacet, roomId), layers.read(roomFiltersFacet, roomId))
     }
   } finally {
