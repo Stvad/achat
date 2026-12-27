@@ -163,7 +163,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
                 return picked
               })
               const before = new Set(items.map(({id}) => id))
-              const adding = staging.add(room, added.map(picked => pickedFile(picked, !ok, bytes => later(() => bytes).catch(() => bytes))), pick % 2 ? newWord() : undefined)
+              const adding = staging.add(room, added.map(picked => pickedFile(picked, !ok, bytes => later(() => bytes).catch(() => bytes))), pick % 2 ? {body: newWord()} : undefined)
               staging.of(room).items.filter(({id}) => !before.has(id)).forEach(({id, file}) => byId.set(id, files[Number(file.name)]))
               // For something shared by another app, this is when its only other copy goes.
               const [page] = [pages]
@@ -182,8 +182,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             } else {
               const taken = act === 'clear' ? items : [items[pick % items.length]]
               taken.forEach(({file}) => { files[Number(file.name)].is = 'thrown away' })
-              // The words go with the last file.
-              if (taken.length === items.length) wordsIn(caption).forEach(no => { words[no].is = 'thrown away' })
+              // The words stay, for the text box.
               if (act === 'clear') staging.clear(room)
               else staging.remove(room, taken[0].id)
             }
@@ -200,7 +199,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           }
           check(true)
         }
-        return {act, settle, close: device.close, stageAt, look: () => PLACES.forEach(stagingAt), isEmpty: async () => !(await createDrafts('@me:x').files.all('files')).length && !real.saved('caption').size}
+        return {act, settle, close: device.close, stageAt, look: () => PLACES.forEach(stagingAt), isEmpty: async () => !(await createDrafts('@me:x').files.all('files')).length && !real.saved('caption').size && !real.saved('caption-mentions').size}
       }
 
       let achat = await open(fails[0])

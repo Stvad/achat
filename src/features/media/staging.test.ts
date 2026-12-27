@@ -51,13 +51,12 @@ it('keeps a file added while others go out, and doesn’t send it unasked', asyn
   expect(staging.of('!a')).toMatchObject({caption: '', sending: false})
 })
 
-it('doesn’t pass a caption on to files it wasn’t written for', () => {
+it('keeps the words when the last file is taken out, for the text box', () => {
   const {staging} = setUp()
   staging.add('!a', [file('one')])
   staging.setCaption('!a', 'for the first')
   staging.remove('!a', staging.of('!a').items[0].id)
-  staging.add('!a', [file('unrelated')])
-  expect(staging.of('!a').caption).toBe('')
+  expect(staging.of('!a')).toMatchObject({items: [], caption: 'for the first'})
 })
 
 it('notices which files say where they were taken', async () => {
@@ -132,9 +131,9 @@ it('keeps a caption that came with files added while others go out', async () =>
   let letGo = () => {}
   const held = new Promise<void>(resolve => (letGo = resolve))
   const {staging, sent, names} = setUp(() => held)
-  staging.add('!a', [file('one')], 'first')
+  staging.add('!a', [file('one')], {body: 'first'})
   const sending = staging.send('!a')
-  staging.add('!a', [file('two')], 'second')
+  staging.add('!a', [file('two')], {body: 'second'})
   expect(staging.of('!a').caption).toBe('first\nsecond')
   letGo()
   await sending
@@ -187,8 +186,47 @@ it('doesn’t bring back what was taken out', async () => {
   staging.clear('!a')
   staging.add('!a', [file('three')])
   staging.clear('!a') // while it's still being read
+  staging.setCaption('!a', '')
   expect((await reopened(device)).names()).toEqual([])
   expect(device.isEmpty()).toBe(true)
+})
+
+it('keeps whom a caption mentions, and says so when it goes out', async () => {
+  const [bob, ann] = [{userId: '@bob:x', text: '@Bob'}, {userId: '@ann:x', text: '@Ann'}]
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one')], {body: '@Bob look', mentions: [bob]})
+  staging.add('!a', [file('two')], {body: '@Ann too', mentions: [ann]})
+  await new Promise(resolve => setTimeout(resolve))
+  const mentions: unknown[] = []
+  const again = setUp(async attachment => void mentions.push(attachment.mentions), device)
+  await vi.waitFor(() => expect(again.staging.of('!a')).toMatchObject({caption: '@Bob look\n@Ann too', mentions: [ann, bob]}))
+  await again.staging.send('!a')
+  expect(mentions).toEqual([undefined, [ann, bob]])
+})
+
+it.each([[7], [[null, {userId: 1, text: '@Bob'}]]])('keeps a caption without mentions that it can’t read: %j', async kept => {
+  const device = createDevice()
+  device.reopen().save('caption', '!a', 'look')
+  device.reopen().save('caption-mentions', '!a', kept)
+  expect((await reopened(device)).staging.of('!a')).toMatchObject({caption: 'look', mentions: []})
+})
+
+it('forgets whom a caption mentioned once it’s gone', async () => {
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one')], {body: '@Bob look', mentions: [{userId: '@bob:x', text: '@Bob'}]})
+  await staging.send('!a')
+  staging.add('!a', [file('two')], {body: 'typed by hand: @Bob'})
+  expect(staging.of('!a').mentions).toEqual([])
+  staging.setCaption('!a', '')
+  staging.clear('!a')
+  await vi.waitFor(() => expect(device.isEmpty()).toBe(true))
+})
+
+it('puts the caption under the first file when that answers a message', async () => {
+  const {staging, sent} = setUp()
+  staging.add('!a', [file('one'), file('two')], {body: 'here you are'})
+  await staging.send('!a', {id: '1'} as never)
+  expect(sent).toEqual([['one', 'here you are'], ['two', undefined]])
 })
 
 it('doesn’t lose a caption whose file couldn’t be kept', async () => {
@@ -219,8 +257,8 @@ const slowDevice = () => {
 it('keeps a caption from before, although achat closes again before it has found the file', async () => {
   const {device, slow} = slowDevice()
   const {staging} = setUp(undefined, device)
-  await staging.add('!a', [file('one')], 'look')
-  await setUp(undefined, slow).staging.add('!a', [file('two')], 'and this')
+  await staging.add('!a', [file('one')], {body: 'look'})
+  await setUp(undefined, slow).staging.add('!a', [file('two')], {body: 'and this'})
   const again = await reopened(device)
   expect(again.names()).toEqual(['one', 'two'])
   expect(again.staging.of('!a').caption).toBe('and this\nlook')
@@ -231,7 +269,7 @@ it('keeps words whose file couldn’t be kept, although they turn up while anoth
   device.reopen().save('caption', '!a', 'look')
   let letGo = () => {}
   const {staging, sent} = setUp(() => new Promise(resolve => (letGo = resolve)), slow)
-  await staging.add('!a', [file('one')], 'this')
+  await staging.add('!a', [file('one')], {body: 'this'})
   const sending = staging.send('!a')
   await look()
   letGo()
@@ -243,7 +281,7 @@ it('keeps words whose file couldn’t be kept, although they turn up while anoth
 
 it('leaves alone the words somebody writes in a thread, whose files the whole chat has too', async () => {
   const {device, slow, look} = slowDevice()
-  await setUp(undefined, device).staging.add('!a $t', [file('from Paris')], 'old')
+  await setUp(undefined, device).staging.add('!a $t', [file('from Paris')], {body: 'old'})
   setUp(undefined, slow) // the whole chat's
   device.reopen().save('caption', '!a $t', 'new') // the thread's
   await look()

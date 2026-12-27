@@ -28,6 +28,8 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
   views.set(chat, view)
   return view
 }
+/** The text boxes of a chat, or of a thread's, where there's no component to ask with `useComposers`. */
+export const composersOf = (chat: ChatApi): Composers => viewOf(chat).composers
 const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
@@ -76,6 +78,11 @@ export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => 
     const withFiles = [...places].flatMap(place => (place.startsWith(start) ? [place.slice(start.length)] : []))
     return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
   }, [roomId, texts, places])
+}
+/** Whether files or a recording wait unsent in a room itself. */
+export const useWaitingFiles = (roomId: string): boolean => {
+  const {files} = useWholeChat().drafts
+  return useSyncExternalStore(files.subscribe, () => files.places().has(roomId))
 }
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */

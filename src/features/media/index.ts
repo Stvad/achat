@@ -2,7 +2,7 @@ import {composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRe
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
 import {FileIcon, PhotoIcon} from './icons'
-import {stagingOf} from './staging'
+import {addHere} from './addHere'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
@@ -12,7 +12,7 @@ import './media.css'
 const kind = (...kinds: string[]) => (message: Message) => kinds.includes(message.kind)
 
 const attach = (id: string, label: string, Icon: PlusItem['Icon'], accept: string) =>
-  plusMenuFacet.of({id, label, Icon, accept, onFiles: (files, roomId, chat) => void stagingOf(chat).add(roomId, files)})
+  plusMenuFacet.of({id, label, Icon, accept, onFiles: (files, roomId, chat) => addHere(chat, roomId, files)})
 
 export const mediaFeature = [
   messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Picture}),

@@ -114,10 +114,10 @@ it('marks a recording as a voice message', async () => {
 
 it('formats what’s written with a file', async () => {
   const {attachments, engine} = setUp()
-  await attachments.send('!r:x', {file: file(10), caption: '**look**'})
+  await attachments.send('!r:x', {file: file(10), caption: '**look** @Bob', mentions: [{userId: '@bob:x', text: '@Bob'}]})
   await attachments.send('!r:x', {file: file(10), caption: 'look'})
   const sent = (engine.sendAttachment.mock.calls as unknown as [object][]).map(([request]) => request)
-  expect(sent).toMatchObject([{caption: '**look**', formatted_caption: '<strong>look</strong>'}, {caption: 'look', formatted_caption: null}])
+  expect(sent).toMatchObject([{caption: '**look** @Bob', formatted_caption: expect.stringContaining('<strong>look</strong> <a href='), mentions: ['@bob:x']}, {caption: 'look', formatted_caption: null, mentions: []}])
 })
 
 it('answers a message with a file, but not one that hasn’t been sent', async () => {
