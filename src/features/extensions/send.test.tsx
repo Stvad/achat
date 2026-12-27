@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {startTapping} from '@/app/settled.testing'
 import {Send} from './Send'
@@ -26,10 +27,10 @@ const changed = () => act(async () => { version++; listeners.forEach(listener =>
 const show = async (load: () => Promise<string | null>) => {
   const all = () => rooms.map(room => ({lastActivity: 1, unread: 0, preview: '', picture: null, ...room})) as unknown as RoomSummary[]
   let known = {version: -1, rooms: all()}
-  const chat = {
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, ready: () => true, sendText: sent,
+  const chat = standIn({
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, sendText: sent,
     rooms: () => (known.version === version ? known : known = {version, rooms: all()}).rooms, room: (id: string) => chat.rooms().find(room => room.id === id) ?? null,
-  } as unknown as ChatApi
+  })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" load={load} onClose={closed} /></AppProvider>))
 }
 beforeEach(() => {

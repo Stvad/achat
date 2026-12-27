@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {expect, it, onTestFinished, vi} from 'vitest'
 import type {Engine} from '@/engine/engine'
 import {guardSending} from './guardSending'
 
@@ -23,11 +23,14 @@ it('sends nothing that the check stops, whatever it is', async () => {
 })
 
 it('keeps the order, however long each check takes, also after one that failed', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
   const waits = [30, 20, 1]
   const {messages, sent} = setUp(() => new Promise((resolve, reject) => {
     const ms = waits.shift()!
     setTimeout(ms === 20 ? () => reject(new Error('stop')) : resolve, ms)
   }))
-  await Promise.allSettled(['one', 'two', 'three'].map(body => messages.send({room_id: '!r', body})))
+  void Promise.allSettled(['one', 'two', 'three'].map(body => messages.send({room_id: '!r', body})))
+  await vi.advanceTimersByTimeAsync(100)
   expect(sent).toEqual(['text one', 'text three'])
 })

@@ -15,7 +15,7 @@ import {settingsHref} from './route'
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
+const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget()}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
@@ -23,7 +23,7 @@ vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchI
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}}),
 }))
-vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}}))
+vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}, unsentHere: {now: () => outside.unsent, subscribe: () => () => {}}}))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
@@ -56,6 +56,8 @@ class World {
   readonly unwanted = new Set<number>()
   /** What each was asked before it began to erase, and who was signed in. */
   private readonly confirmed = new Map<Page, {question: string; login?: number | null}>()
+  /** Tabs of which achat finds that they can't draw, rightly or not. */
+  readonly blind = new Set<Page>()
   /** How often anybody was asked something. */
   questions = 0
   /** What they say to that. */
@@ -155,7 +157,11 @@ class World {
       await wait()
       return {ok: true, json: async () => (code ? {access_token: 'token'} : {user_id: `@${this.user}:x`})}
     })
-    outside.canStillDraw = () => wait().then(() => true)
+    window.name = ''
+    outside.canStillDraw = () => {
+      const page = this.browser.current!
+      return wait().then(() => !this.blind.has(page))
+    }
     outside.deleteIndex = async wanted => {
       await wait()
       if (!wanted() || this.indexOf === null) return
@@ -375,7 +381,7 @@ class FakeEngine implements Runner {
 }
 
 const WEIGHTS = {
-  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1, comeBack: 3, stuck: 3,
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1, comeBack: 3, stuck: 3, blind: 2,
 }
 type Kind = keyof typeof WEIGHTS | 'loseNote'
 const happening = (weights: Partial<Record<Kind, number>>) => fc.record({
@@ -454,6 +460,7 @@ const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) =>
       if (pick % 3) await visit(world, -1)
       return pick % 3 === 2 ? getStuck(world, -1) : undefined
     case 'stuck': return getStuck(world, pick)
+    case 'blind': return void (page && world.blind.add(page))
     case 'handOver': return void await handOver(world, pick)
     case 'eraseInstead': {
       const there = await handOver(world, pick)
@@ -604,6 +611,29 @@ it('erases a login although the note about it gets lost, whenever that is', asyn
     expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
   })
   expect(lost).toBeGreaterThan(5)
+})
+
+it.each(['before', 'after'])('doesn’t stop halfway when somebody signs out just %s this tab finds that it can’t draw, although the note about it gets lost', async order => {
+  let stopped = 0
+  for (let when = 0; when < 12; when++) for (let lost = 0; lost < 6; lost++) await inWorld(async world => {
+    const usual = outside.canStillDraw
+    let answer: (() => void) | null = null
+    outside.canStillDraw = () => new Promise(resolve => { answer = () => resolve(false) })
+    const {page, button} = (await visit(world, 0))!
+    outside.canStillDraw = usual
+    const acts = [() => world.click(page, button), () => world.browser.as(page, answer!)]
+    const [first, second] = order === 'before' ? acts : acts.reverse()
+    await first()
+    for (let i = 0; i < when; i++) await world.step(0)
+    if (page.ended) return
+    stopped++
+    await second()
+    for (let i = 0; i < lost; i++) await world.step(0)
+    world.loseNote()
+    for (let i = 0; i < 200; i++) await world.step(0)
+    if (world.unwanted.size) expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
+  })
+  expect(stopped).toBeGreaterThan(5)
 })
 
 const says = (world: World, page: Page) => world.views.get(page)!.element.textContent

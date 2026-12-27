@@ -1,21 +1,22 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, RoomProvider} from './context'
 import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
 import {MessageList} from './MessageList'
 import {roomHref} from './route'
 import {SECOND_TAP_MS} from './settled'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
 import {focusRow} from './shortcuts/focus'
 import {shellShortcuts} from './shortcuts/shell'
 
 const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
 const all = ['one', 'two'].map(message)
-const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, happenings: () => [], replaced: {before: () => null}, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const chat = standIn({messages: () => all, room: () => null, happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}})
 const run = vi.fn()
 let isLate = false
 let fail: (error: Error) => void
@@ -30,6 +31,7 @@ const runtime = resolveFacetRuntimeSync([
 let page: HTMLElement
 let root: Root
 beforeEach(async () => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = roomHref('!r')
   page = document.body.appendChild(document.createElement('div'))
@@ -85,13 +87,14 @@ it('doesn’t come up while a hand trembles between two clicks', async () => {
   const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', clientX: at})))
   await point('.timeline')
   await click()
+  passTime(HALF_TO_HALF_MS)
   await point('[data-id=two] .bubble')
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble', {clientX: at += 20})
   expect(inBar()[0], 'on its way elsewhere').toBe('two')
   await leave('two')
   await click()
-  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)) // a timer can be a little early
+  passTime(SECOND_TAP_MS)
   await point('[data-id=two] .bubble')
   expect(inBar()[0], 'later').toBe('two')
 })

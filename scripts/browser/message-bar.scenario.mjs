@@ -106,7 +106,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     await chipOf('😂').evaluate(async (element, [clicks, pause]) => {
       for (let i = 0; i < clicks; i++) {
         element.click()
-        await new Promise(resolve => setTimeout(resolve, pause))
+        await new Promise(resolve => setTimeout(resolve, pause)) // eslint-disable-line tests/no-waiting -- as fast as somebody clicks
       }
     }, [clicks, pause])
     if (clicks % 2) isMine = !isMine

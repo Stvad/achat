@@ -33,7 +33,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | typeof HIDDEN | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -47,6 +47,8 @@ const parse = (source: string) => JSON.parse(source) as Source
 
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 const GALLERY = 'dm.filament.gallery'
+/** How a sender hides a file. The engine tells it of photos and videos. */
+const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
 /** As the engine takes it: any format counts, and HTML with nothing in it to show doesn't. */
 const htmlOf = (content: Content): string | null => {
@@ -58,7 +60,7 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   const [body, filename, msgtype] = [text(content?.body), text(content?.filename), text(content?.msgtype) ?? '']
   if (body === null) return null
-  const said = {body, caption: null, voice: false, html: null}
+  const said = {body, caption: null, voice: false, marked: false, html: null}
   if (type === 'm.sticker') return wordsFor({...said, kind: type})
   if (msgtype === 'm.location') return placeName(body)
   if (msgtype === GALLERY) return wordsFor({...said, kind: 'gallery', caption: body, html: htmlOf(content)})
@@ -66,7 +68,7 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   const isCaption = filename !== null && filename !== body
   return wordsFor({
     kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
-    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'],
+    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'], marked: content?.[HIDDEN] === true,
   })
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>

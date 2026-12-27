@@ -31,9 +31,11 @@ export const Danger = () => (
   <div className="danger">
     <p><b>This code can do everything that you can do in achat:</b> read all of your chats and what you type, also what you don’t send, pass it on, and write as you. That’s so on all of your devices.</p>
     <p>achat’s rules, such as that it sends only when you tap something, keep honest code honest. They don’t stop code that means harm, and turning it off doesn’t undo what it did.</p>
-    <p><b>Only turn on code that you, or a session of yours, wrote.</b></p>
+    <p><b>Only turn on code by someone you’d trust with all of your chats, and with your name.</b></p>
   </div>
 )
+/** The page of a room, for those that it carries. */
+export const PANEL = 'extensions'
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** Words that aren't achat's. */

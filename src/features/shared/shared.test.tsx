@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {ChatApi, SharedItem} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {byMonth, List} from '.'
 import {useShared} from './pages'
@@ -40,14 +41,14 @@ beforeEach(async () => {
   answers = []
   isHeld = false
   messages = []
-  chat = {
+  chat = standIn({
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => messages, search: {index: () => ({messages: version})},
     shared: {list: async (_room: string, _kind: string, limit: number) => {
       const now = {items: known.slice(0, limit), more: known.length > limit}
       if (isHeld) await new Promise<void>(resolve => answers.push(resolve))
       return now
     }},
-  } as unknown as ChatApi
+  })
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
@@ -149,6 +150,13 @@ it('says more of a link than its site only while the chat shows it', async () =>
   expect(await names(link)).toEqual(['example.org/they-marry'])
   expect(await names(`<span data-mx-spoiler>${link}</span>`)).toEqual(['example.org'])
   expect(await names('never mind')).toEqual(['example.org']) // edited, and the engine still lists it
+})
+
+it('names a document so that it can’t pass for another kind of file', async () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+  known = ['plan\u202Efdp.exe', '\u202E', `${'a'.repeat(300)}.exe`].map((body, i) => ({...photo(i), eventId: `$${i}`, roomId: '!r:x', senderName: 'Bea', body, attachment: {filename: body}, links: []}) as unknown as SharedItem)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List roomId="!r:x" kind="files" /></AppProvider>))
+  expect([...document.querySelectorAll('.what')].map(({textContent}) => textContent)).toEqual(['planfdp.exe', 'File', `${'a'.repeat(40)}…${'a'.repeat(15)}.exe`])
 })
 
 it('neither shows nor loads a photo that its sender hid', async () => {

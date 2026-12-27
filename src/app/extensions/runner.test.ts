@@ -1,6 +1,7 @@
 import {isValidElement, type ReactElement} from 'react'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {actionsFacet, composerModesFacet, composerSuggestersFacet, messageExtrasFacet, textLinksFacet, type Action, type ActionOn, type MessageAction, type OpenRoomAction, type Place} from '../extensionPoints'
 import type {Reach} from './layers'
@@ -8,9 +9,9 @@ import type {Extension} from './offer'
 import {createRunner} from './runner'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
-const chat = {
-  subscribe: () => () => {}, version: () => 0, rooms: () => [HERE, OTHER].map(id => ({id})), room: (id: string) => ({id}), messages: () => [], sendText: async () => {}, spaces: {list: () => []}, reactions: {}, people: {},
-} as unknown as ChatApi
+const chat = standIn({
+  rooms: () => [HERE, OTHER].map(id => ({id})), room: (id: string) => ({id}), messages: () => [], sendText: async () => {}, spaces: {list: () => []}, reactions: {}, people: {},
+})
 const saw = vi.fn()
 const looks: Extension = ({actionsFacet: actions}) => [
   actions.of({about: 'message', id: 'look', label: 'Look', applies: ({chat: its}) => { saw(its.rooms().map(({id}) => id), its.room(OTHER)?.id ?? null, 'spaces' in its); return true }, run: () => {}}),

@@ -45,6 +45,7 @@ import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {Themed} from './Themed'
 import {UnkeptNotice} from './UnkeptNotice'
+import {UnsentHere} from './UnsentHere'
 import {Waiting} from './Waiting'
 import {noteStarted, useUpdate} from './updates'
 
@@ -120,6 +121,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
   return (
     <main className="gate">
       <p>The server says this device was signed out. Your messages and keys are still here.</p>
+      <UnsentHere />
       <button className="primary" onClick={onSignIn}>Sign in again</button>
       <small className="quiet">As {account.user_id}, to keep them.</small>
       <button className="chip" onClick={() => void askToErase().then(yes => yes && onErase())}>Erase them instead</button>
@@ -140,7 +142,6 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     return () => {
       endings.forEach(end => end())
       chat.dispose()
-      forgetUnsentHere()
     }
   }, [extensions, chat])
   const ask = useQuestion()
@@ -202,6 +203,15 @@ const sayErasingFailed = async (show: (phase: Phase) => void) => {
   if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
 }
 
+const LOADED_AGAIN = 'achat.could-not-draw'
+/** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
+ *  because Safari keeps `sessionStorage` in the process that has ended. */
+const mayLoadAgain = () => {
+  const may = window.name !== LOADED_AGAIN || confirm('achat can’t show anything any more. Load it again?')
+  window.name = LOADED_AGAIN
+  return may
+}
+
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
@@ -226,6 +236,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   const signIn = wantsToSignIn()
   const session = await engine.rpc.session.restore()
   if (session) {
+    forgetUnsentHere()
     void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
     return {kind: 'running', engine, session}
   }
@@ -252,6 +263,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const restartedAt = useRef(-Infinity)
   /** The note about erasing doesn't do for this: Safari can lose it. */
   const erasing = useRef(false)
+  /** The page is about to be loaded again, which would cut off erasing. */
+  const leaving = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -263,6 +276,20 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
+    }
+    /** Where the start has led. The process that React needs for drawing can end while the engine is read from the
+     *  device, and then it would say “Starting…” forever. */
+    const arrive = async (next: Phase) => {
+      const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
+      show(next)
+      // A busy page can answer late, so it's asked twice.
+      if (await draws || await canStillDraw()) window.name = ''
+      else if (!stopped && !erasing.current && mayLoadAgain()) {
+        console.warn('React can’t draw any more, so the page is loaded again')
+        leaving.current = true
+        await stop() // the login may be being saved
+        location.reload()
+      }
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -312,9 +339,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) show(await findSession(started, error ?? undefined))
+      if (!stopped) await arrive(await findSession(started, error ?? undefined))
     }
-    run().catch(e => show({kind: 'failed', message: (e as Error).message}))
+    run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
 
@@ -323,7 +350,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
-    if (erasing.current) return // asked twice
+    if (erasing.current || leaving.current) return // the former if asked twice
     erasing.current = true
     const done = stayOpen()
     try {
@@ -331,7 +358,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (!(await isMine())) return setPhase({kind: 'taken-over'})
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
-      await erase(engine, outsideEngine, isMine)
+      await erase(engine, outsideEngine, isMine).finally(forgetUnsentHere) // also what came while the app was going away
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
       if (!(await isMine())) return setPhase({kind: 'taken-over'}) // and must not lose its place to this one
     } catch (e) {
@@ -354,9 +381,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':
-      return <main className="gate"><p>achat moved to another tab.</p><button className="primary" onClick={() => location.reload()}>Check again</button></main>
+      return <main className="gate"><p>achat moved to another tab.</p><UnsentHere /><button className="primary" onClick={() => location.reload()}>Check again</button></main>
     case 'failed':
-      return <main className="gate"><p className="error" role="alert">{phase.message}</p><button className="primary" onClick={() => location.reload()}>Try again</button></main>
+      return <main className="gate"><p className="error" role="alert">{phase.message}</p><UnsentHere /><button className="primary" onClick={() => location.reload()}>Try again</button></main>
     case 'signed-out': {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {
@@ -364,7 +391,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         const found = await findSession(engine)
         setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
-      return <SignIn initialError={phase.error} onPassword={signIn} />
+      return <SignIn initialError={phase.error} onPassword={signIn}><UnsentHere /></SignIn>
     }
     case 'rejected':
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}

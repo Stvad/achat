@@ -71,6 +71,13 @@ it('reads what a room carries once it’s open, and follows what others change',
   expect(fullState, 'which can be megabytes').not.toHaveBeenCalled()
 })
 
+it('asks the server what a room has that isn’t open', async () => {
+  const {extensions, fullState, eventsRaw} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  expect(await extensions.current(ROOM)).toEqual([code])
+  expect(eventsRaw, 'which can be old').not.toHaveBeenCalled()
+})
+
 it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [pointer('a b')], [pointer('"'.repeat(20))], [pointer('a'.repeat(65))], [{...pointer('a'), sender: undefined}]])(
   'takes %j from someone else for nothing', async raw => {
     const {extensions, eventsRaw, events} = start()
@@ -175,8 +182,9 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', addedBy: null, mayStillChange: true, trustIssue: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
+  expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
 
 it.each([['@cat:x', '@ann:x'], ['@ann:x', '@cat:x'], ['@left:x', '@ann:x'], ['@ann:x', '@left:x']])('says so if %s, who sent it, or %s, who added it, may not any more', async (sender, addedBy) => {
@@ -185,7 +193,7 @@ it.each([['@cat:x', '@ann:x'], ['@ann:x', '@cat:x'], ['@left:x', '@ann:x'], ['@a
 })
 
 it('warns about code that isn’t encrypted in a room that is', async () => {
-  expect((await start({encrypted: true}).extensions.load(ROOM, code)).trustIssue).toMatchObject({level: 'warning'})
+  expect(await start({encrypted: true}).extensions.load(ROOM, code)).toMatchObject({trustIssue: {level: 'warning'}, encrypted: true})
 })
 
 it('says so if you haven’t verified whoever sent the code', async () => {
@@ -237,6 +245,27 @@ it('adds one extension, not two, when someone tries again after an error', async
   const [first, , again, another] = (sendEvent.mock.calls as unknown as [{state_key: string}][]).map(([{state_key}]) => state_key)
   expect(again).toBe(first)
   expect(another, 'the same code again, on purpose').not.toBe(first)
+})
+
+it.each([
+  ['a level of its own', 50, {[TYPE]: 60}, false], ['that level reached', 60, {[TYPE]: 60}, true], ['none, so as for most settings', 0, {}, false],
+  ['one for the name only', 0, {'m.room.name': 0, 'm.room.topic': 0, 'm.room.avatar': 0}, false], ['one that everybody has', 0, {[TYPE]: 0, 'm.room.name': 50}, true],
+])('knows who may change them by what the server asks: %s', async (_, level, needed, may) => {
+  expect(await start({level, needed}).extensions.mayChange(ROOM)).toBe(may)
+})
+
+it('leaves somebody else’s version that came while the code was being sent', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  const seen = await extensions.current(ROOM)
+  sendRawEvent.mockImplementationOnce(async () => {
+    fullState.mockResolvedValue([pointer('a', '$theirs', '@bob:x')])
+    return '$sent'
+  })
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
+  expect(sendEvent).not.toHaveBeenCalled()
+  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))
+  expect(sendEvent).toHaveBeenCalledOnce()
 })
 
 it('refuses code that’s too long before sending anything', async () => {

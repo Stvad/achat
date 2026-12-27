@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Replacement, RoomPreview} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Replacement, RoomPreview} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, composersOf} from './context'
 import {Conversation} from './Conversation'
@@ -50,12 +50,11 @@ const show = async (closed: Replacement | null, {look = async () => FOUND, join 
     listeners.forEach(listener => listener())
   })
   const joining = {look: vi.fn(look), join: vi.fn(join)}
-  const chat = {
+  const chat = standIn({
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version,
     room: (id: string) => (id === '!old' ? {id, replaced: closed !== null} : id === '!new' && now?.joined ? room : null),
-    rooms: () => [], drafts: createDevice().reopen(), threads: {here: null},
-    live: () => isLive.now, identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => now, before: () => null}, joining,
-  } as unknown as ChatApi
+    rooms: () => [], live: () => isLive.now, identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => now, before: () => null}, joining,
+  })
   const carry = vi.fn(async () => {})
   const composers = composersOf(chat)
   composers.setText('!old', 'half a thought')

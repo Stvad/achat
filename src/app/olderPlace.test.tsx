@@ -2,12 +2,13 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {Conversation} from './Conversation'
 import {aroundHref, panelHref, roomHref, routeNow, threadHref, useRoute} from './route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 
 // The room's two lists: the newest messages, and those around an old one, with its address.
@@ -39,22 +40,25 @@ const has = (list: Message[] | undefined, eventId: string) => list?.find(message
 let find: (here: string | null, eventId: string) => Promise<{id: string; around: string | null}>
 const known = new Map<string | null, ChatApi>()
 /** Nobody looks at what's in there. */
-const thread = {threads: {here: '$t'}, drafts: createDevice().reopen()} as unknown as ChatApi
+const thread = standIn({threads: {here: '$t'}})
 const chatAt = (here: string | null): ChatApi => {
-  const chat = known.get(here) ?? {
+  const chat = known.get(here) ?? standIn({
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
     version: () => version, live: () => true, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
     history: {hasOlder: () => true, hasNewer: () => here !== null && hasNewer, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadOlder, loadNewer,
-      loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
-    reading: {position: async () => null, firstUnread: async () => firstUnread, missed: () => null, markRead},
+      loadBackTo: async (_: string, eventId: string) => {
+        if (!has(newest, eventId)) throw new Error('gone')
+        return eventId
+      }, find: (_: string, eventId: string) => find(here, eventId)},
+    reading: {position: async () => { throw new Error('offline') }, firstUnread: async () => firstUnread, missed: () => null, markRead},
     threads: {here: null, of: async () => threadId(), in: () => thread},
     identities: {mayWrite: () => true, others: () => null},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
-    drafts: createDevice().reopen(), happenings: () => [], replaced: {before: () => null},
-  } as unknown as ChatApi
+    happenings: () => [], replaced: {before: () => null},
+  })
   known.set(here, chat)
   return chat
 }
@@ -86,6 +90,7 @@ const toNewest = () => button('Go to the newest message')
 const old = (eventId: string) => aroundHref(roomHref(ROOM), eventId)
 
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   watching.clear()
@@ -219,6 +224,7 @@ it('stays at the first unread message for a double tap on the button', async () 
     scroller.scrollTop = 500
     scroller.dispatchEvent(new Event('scroll'))
   })
+  passTime(HALF_TO_HALF_MS)
   await act(async () => toNewest()!.click())
   expect(scroller.scrollTop).toBe(500)
 })
@@ -484,6 +490,7 @@ it('after a quote, the button leads from there back to the same place, and doesn
   await act(async () => wayBack()!.click())
   expect([location.hash, isOld(), topOf('$125')]).toEqual([roomHref(ROOM), false, before])
   expect(Element.prototype.animate).not.toHaveBeenCalled()
+  passTime(HALF_TO_HALF_MS)
   await act(async () => toNewest()!.click())
   expect(topOf('$125'), 'that was the second half of a double tap').toBe(before)
 })

@@ -43,7 +43,7 @@ export const run = async ({page, gate, app, context, alice, bob, signIn, unlock,
   await miss(0, 70)
   await isBackAt(before)
   await shot('kept')
-  await new Promise(resolve => setTimeout(resolve, 1000)) // Longer than it takes to say that something was read.
+  await new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
   const lastRead = bob.getRoom(roomId).getReadReceiptForUserId(alice.getUserId(), true, 'm.read')?.eventId
   const readText = bob.getRoom(roomId).findEventById(lastRead)?.getContent().body
   assert.doesNotMatch(readText ?? '', /later/, 'what was missed wasn’t read')

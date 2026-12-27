@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {settingsFacet} from '@/app/extensionPoints'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pushTestFeature} from './pushTest'
@@ -28,7 +28,7 @@ const open = async () => {
   root = createRoot(page)
   const runtime = resolveFacetRuntimeSync(pushTestFeature)
   const [Setting] = runtime.read(settingsFacet).map(({Component}) => Component)
-  await act(async () => root.render(<AppProvider chat={{drafts: device.reopen()} as ChatApi} runtime={runtime}><Setting /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={standIn({drafts: device.reopen()})} runtime={runtime}><Setting /></AppProvider>))
 }
 const field = () => page.querySelector('input')!
 const press = () => act(async () => page.querySelector<HTMLButtonElement>('form button')!.click())
