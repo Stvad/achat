@@ -341,6 +341,39 @@ export interface BackSign {
 }
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
+/** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. */
+export interface TimelineNow {
+  chat: ChatApi
+  roomId: string
+  /** The newest message isn't on the screen. */
+  away: boolean
+  /** Somebody followed a quote, and there's a way back to where they were. */
+  canGoBack: boolean
+  /** Messages of others further down that this person hasn't got to yet. */
+  below: readonly Message[]
+  /** Mentions of them that haven't been on the screen, in order. Also further up, if they jumped past one. */
+  mentions: readonly Message[]
+}
+export interface TimelineWays {
+  goToNewest(): void
+  goBack(): void
+  /** To one of `below` or `mentions`, or another that's loaded. */
+  goTo(message: Message): void
+}
+/** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the
+ *  order they were contributed, and the last one is in the corner. */
+export interface TimelineButton {
+  id: string
+  /** Asked again after every change, and while somebody scrolls. Null when there's no use for it. `text` is a sign or two words, and
+   *  is cut off after that. `label` says to a screen reader what it does. `count` is a number on it if it isn't 0, up to 99. */
+  show(at: TimelineNow): {text: string; label: string; count?: number} | null
+  /** If it rejects, the person sees the reason. */
+  run(at: TimelineNow & TimelineWays): void | Promise<void>
+}
+export const timelineButtonsFacet = listFacet<TimelineButton>('timeline-buttons', 'room', {
+  show: asks(orNothing(shape<{text: string; label: string; count?: number}>({text, label: text, count: maybe(number)})), null), run: acts,
+})
+
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
   id: string

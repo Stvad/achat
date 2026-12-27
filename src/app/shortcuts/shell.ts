@@ -2,7 +2,7 @@ import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, isPageBeside, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -49,8 +49,9 @@ const isInFilledField = () => {
   const field = document.activeElement
   return !!field?.matches('textarea, input:is(:not([type]), [type=text], [type=url], [type=email], [type=tel], [type=password], [type=number], [type=datetime-local])') && (field as HTMLInputElement).value !== ''
 }
-/** It's there only where it would do something. */
-const newestButton = () => conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest') ?? null
+/** Not by its button, which extensions can take away. */
+const timelineHere = () => conversationAt(document.activeElement)?.querySelector('.timeline')
+const showNewest = () => timelineHere()?.dispatchEvent(new Event(GO_TO_NEWEST))
 const isInTextBox = () => {
   const field = document.activeElement
   return !!field && field === textBoxIn(conversationAt(field))
@@ -102,15 +103,15 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
-    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => (!isOpen() || isPageBeside()) && newestButton() !== null,
-    run: () => newestButton()?.click(),
+    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => (!isOpen() || isPageBeside()) && !!timelineHere()?.hasAttribute('data-away'),
+    run: () => void showNewest(),
   }),
   actionsFacet.of({
     // ⌘K has “Mark as read” already, which does this and is there only if something is unread.
     about: 'openRoom', notIn: ['jump'], id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
     applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
     run: async ({chat, roomId}) => {
-      newestButton()?.click()
+      showNewest()
       await chat.reading.markRead(roomId)
     },
   }),
