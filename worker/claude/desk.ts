@@ -4,7 +4,7 @@ import type {GitHub} from './github'
 import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
 import type {Proposals} from './proposals'
 import type {Run, Runs} from './runs'
-import type {Role, Settings} from './settings'
+import type {Settings} from './settings'
 import {inWords, quotedIn} from './words'
 
 export interface Desk {
@@ -58,8 +58,6 @@ export const quotedBy = async ({matrix}: Desk, id: string): Promise<string> => {
 
 export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
   person === settings.owner || matrix.invitedBy(person, settings.owner, at)
-
-export const everyone = ({settings}: Desk, may: (role: Role) => boolean): string[] => [...settings.people].filter(([, role]) => may(role)).map(([id]) => id)
 
 export const tellAsker = (desk: Desk, run: Run, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<string> =>
   say(desk, run.thread_id, `${run.id}-${occasion}`, body, [...new Set([run.asker, ...alsoNotify])], more)

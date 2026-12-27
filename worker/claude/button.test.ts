@@ -1,26 +1,21 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
-import {connectButton} from './button'
-import {openDesk} from './index'
-import {ADMIN, createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
+import {createWorld, FRIEND, MERGED, OWNER, PAGE, ROOM, type World} from './world.testing'
 
 // What becomes of a signature. That there was one, merge/door.test.ts checks.
 
-const PAGE = 'https://merge.example/'
 const WORKFLOW = [{filename: '.github/workflows/deploy.yml', additions: 1, deletions: 0}]
 const SERVER = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 2}]
 const elsewhere = {head: {ref: 'claude/share-location', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}}
 let world: World
-const button = () => connectButton(openDesk({...world.env, MERGE_PAGE: PAGE})!)
 const ready = async (over: object = {}) => {
   await world.openPull(over)
   await world.finishChecks('success')
 }
-const shown = async (number = 12) => (await button().show(number))!
+const shown = async (number = 12) => (await world.button().show(number))!
 const read = async () => (await shown()).approve!
-const press = async (approved?: Approved, device = 'iPhone') => button().merge(approved ?? await read(), device)
-const passkeyWords = () => world.bodies().filter(body => /passkey|fingerprint/.test(body))
+const press = (approved?: Approved, device?: string) => world.sign(approved, device)
 
 beforeEach(async () => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
@@ -40,7 +35,7 @@ describe('what the page shows', () => {
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
         commit: 'aaa', since: Date.now(), version: `aaa-${approve!.changes}-${approve!.words}`,
-        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, problem: null,
+        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, problem: null, isRunning: false, isApproved: false,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},
       approve: {pull: 12, sha: 'aaa', changes: expect.stringMatching(/^[0-9a-f]{64}$/), words: expect.stringMatching(/^[0-9a-f]{64}$/)},
@@ -48,14 +43,14 @@ describe('what the page shows', () => {
   })
 
   it('is nothing before the checks have passed, once they fail, or for one we don’t follow', async () => {
-    await world.openPull()
+    await world.openPull({number: 12, ...elsewhere})
     const nothing = {view: {state: 'open', change: null}, approve: null}
     expect(await shown()).toEqual(nothing)
     await world.finishChecks('success')
     expect((await shown()).approve).not.toBeNull()
     await world.finishChecks('failure')
     expect(await shown()).toEqual(nothing)
-    expect(await button().show(13)).toBeNull()
+    expect(await world.button().show(13)).toBeNull()
   })
 
   it('is nothing for one that has a conflict, is a draft, or goes elsewhere', async () => {
@@ -93,8 +88,7 @@ describe('what the page shows', () => {
     expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
     expect(world.last().body).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
     await world.react(OWNER, world.last().id)
-    expect(world.last().body).toMatch(/A ✅ can’t merge it.*newest main/)
-    expect(world.merges).toEqual([])
+    expect(world.last().body).toMatch(/A ✅ doesn’t merge anything\. Merging it.*newest main/)
     for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
     expect(await tryWith([{...seen, patch: '@@\n+a\n+a'}], [seen], 'c1')).toEqual(no)
     // A part of it is in the main branch by now.
@@ -115,7 +109,7 @@ describe('what the page shows', () => {
 })
 
 describe('a signature', () => {
-  it('merges also what no ✅ can, and the thread says that it was the passkey', async () => {
+  it('merges, and the thread says that it was the passkey', async () => {
     world.files = SERVER
     await ready()
     expect(await press()).toBeNull()
@@ -170,7 +164,7 @@ describe('a signature', () => {
       await world.webhook('pull_request', {pull_request: {number: 12}})
       return response
     }
-    const refuses = () => new Response('{}', {status: 409})
+    const refuses = () => new Response('{}', {status: 405})
     let asked = 0
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (!url.endsWith('/pulls/12/merge')) return world.fakeFetch(url, init)
@@ -233,7 +227,7 @@ describe('a signature', () => {
     expect(await press(approved)).toContain(why)
     expect(world.merges).toEqual([])
     expect((await shown()).approve).not.toEqual(approved)
-    expect(passkeyWords().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
   })
 
   it('merges no workflow, whatever the page showed', async () => {
@@ -253,6 +247,61 @@ describe('a signature', () => {
     expect(world.merges).toEqual([])
   })
 
+  /** Has something happen after the Worker has looked up what merging changes, and before it merges. */
+  const afterLooking = (happens: () => void) => {
+    let isDone = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (!isDone && init?.method === 'DELETE') {
+        isDone = true
+        happens()
+      }
+      return response
+    })
+  }
+
+  it('merges nothing else when the main branch moves in the last moment', async () => {
+    await ready()
+    const approved = await read()
+    afterLooking(() => Object.assign(world, {main: 'main-1', files: SERVER}))
+    expect(await press(approved)).toContain('something else than you read')
+    expect(world.titles).toEqual([])
+  })
+
+  it('merges all the same when the main branch moves, and it still does the same', async () => {
+    await ready()
+    const approved = await read()
+    afterLooking(() => { world.main = 'main-1' })
+    expect(await press(approved)).toBeNull()
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('isn’t passed on to GitHub for one that was closed in the last moment', async () => {
+    await ready()
+    const approved = await read()
+    let hasLooked = false
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      hasLooked ||= init?.method === 'DELETE' // what merging it changes
+      if (hasLooked) world.pull!.state = 'closed'
+      return world.fakeFetch(url, init)
+    })
+    expect(await press(approved)).not.toBeNull()
+    expect(world.titles).toEqual([])
+  })
+
+  it('is told of also if we never heard that the pull request was opened again, and GitHub’s webhook is faster', async () => {
+    await ready()
+    const approved = await read()
+    await world.env.DB.prepare("UPDATE claude_proposals SET state = 'closed'").bind().run()
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (url.endsWith('/pulls/12/merge')) await world.webhook('pull_request', {pull_request: {number: 12}})
+      return response
+    })
+    expect(await press(approved)).toBeNull()
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+  })
+
   it('that led to nothing isn’t named when another commit is merged later', async () => {
     await ready()
     world.mergeAnswers = [502]
@@ -262,41 +311,17 @@ describe('a signature', () => {
     expect(world.last().body).toMatch(/^Merged\. /)
   })
 
-  it('that GitHub refused isn’t named when the same commit is merged later, with a ✅ or on GitHub', async () => {
+  it('that GitHub refused isn’t named when the same commit is merged later on GitHub', async () => {
     await ready()
-    const id = world.last().id
     for (const [status, why] of [[409, 'has changed'], [405, 'refused']] as const) {
-      world.mergeAnswers = [status]
+      world.mergeAnswers = status === 409 ? [409, 409] : [status] // the first is tried once more
       expect(await press()).toContain(why)
     }
-    await world.react(ADMIN, id)
-    expect(world.merges).toHaveLength(1)
-    expect(world.last().body).toMatch(/^Merged\. /)
-
-    await ready({number: 20, ...elsewhere})
-    world.mergeAnswers = [405]
-    await press((await shown(20)).approve!)
     Object.assign(world.pull!, MERGED)
-    await world.webhook('pull_request', {pull_request: {number: 20}})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.last().body).toMatch(/^Merged\. /)
   })
 
-  it('is named also if a ✅ for the same commit is refused at that moment', async () => {
-    await ready()
-    const [id, approved] = [world.last().id, await read()]
-    let isFirst = true
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/pulls/12/merge') && isFirst) {
-        isFirst = false
-        world.mergeAnswers = [405, 405]
-        await world.react(ADMIN, id)
-        expect(world.bodies().join()).toContain('GitHub refused')
-      }
-      return world.fakeFetch(url, init)
-    })
-    expect(await press(approved)).toBeNull()
-    expect(world.last().body).toContain('approved with their passkey')
-  })
 })
 
 describe('what Claude says about it', () => {
@@ -308,31 +333,24 @@ describe('what Claude says about it', () => {
   }
 
   it('is where the button is, for all that it can merge', async () => {
-    expect((await finishWith(SERVER)).body).toMatch(/The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
-    await world.react(OWNER, world.last().id)
-    expect(world.last().body).toContain('https://merge.example/12\n')
-  })
-
-  it('is that too for what a ✅ can merge', async () => {
-    expect(world.shown((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).id)).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+    expect(world.shown((await finishWith(SERVER)).id)).toMatch(/It needs the owner’s approval, because .*\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
   it('is the computer for a workflow, or as long as there’s no page', async () => {
     expect((await finishWith(WORKFLOW)).body).toContain('owner’s computer')
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('owner’s computer')
-    expect(world.merges).toEqual([])
-    expect(passkeyWords()).toEqual([])
+    expect(world.bodies().join()).not.toContain(PAGE)
   })
 
   it('has no such link without the setting', async () => {
     expect((await finishWith(SERVER, '')).body).toContain('owner’s computer')
-    expect(passkeyWords()).toEqual([])
+    expect(world.bodies().join()).not.toContain('fingerprint')
   })
 
   it('is told to the owner, in the room', async () => {
-    await button().tell('added-1', 'A new device')
-    await button().tell('added-1', 'A new device')
+    await world.button().tell('added-1', 'A new device')
+    await world.button().tell('added-1', 'A new device')
     expect(world.sent.filter(({body}) => body === 'A new device')).toEqual([expect.objectContaining({content: {msgtype: 'm.text', body: 'A new device', 'm.mentions': {user_ids: [OWNER]}}})])
     expect(world.requested.at(-1)).toContain(encodeURIComponent(ROOM))
   })

@@ -6,7 +6,7 @@ import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {keepRules} from '../shared/pushrules.ts'
 import {APP_ID, parseSettings} from '../worker/claude/settings.ts'
 import {installApp, registerApp} from './github-app.mjs'
-import {openPrompts, readIds} from './prompts.mjs'
+import {openPrompts} from './prompts.mjs'
 
 const FILE = '.claude-secrets.json'
 const HOMESERVER = 'https://matrix-client.matrix.org'
@@ -48,15 +48,14 @@ export const giveToCloudflare = secrets => execFileSync('node_modules/.bin/wrang
 
 const askPeople = async ({ask}, connection) => {
   const owner = await ask('Your own Matrix id')
-  const admins = readIds(await ask('Other people who may approve, if any'))
   console.log('Anyone you invite directly can ask for changes using your scheduled task while they remain in the room.')
-  const settings = JSON.stringify({...connection, owner, admins, dailyLimit: Number(await ask('Requests a day for each person', '10')),
-    ownerSkipsApproval: await ask('Merge your own plain requests without a ✅? yes or no', 'no') === 'yes'})
+  const settings = JSON.stringify({...connection, owner, dailyLimit: Number(await ask('Requests a day for each person', '10')),
+    ownerSkipsApproval: await ask('Merge your own plain requests without your fingerprint? Then a request that the homeserver forges can go live, too. yes or no', 'no') === 'yes'})
   parseSettings(settings) // to hear about a mistake now, not from a silent Worker
   return settings
 }
 
-/** `pnpm claude:setup --people` changes only who may ask and approve. */
+/** `pnpm claude:setup --people` changes only who the owner is and what they allow. */
 const changePeople = async prompts => {
   const connection = {homeserver: await prompts.ask('Homeserver', HOMESERVER), room: await prompts.ask('Room id, which starts with !'), claude: await prompts.ask('Claude’s Matrix id')}
   const settings = await askPeople(prompts, connection)
