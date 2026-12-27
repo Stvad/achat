@@ -15,6 +15,7 @@ const leave = async () => {
   await world.session({state: 'leaving', seen: 99})
   pass(1)
 }
+const replyTo = (id: string) => inThread({is_falling_back: false, 'm.in_reply_to': {event_id: id}})
 /** A session says that as its last words, and ends. */
 const endWith = async (text: string) => {
   await world.session({said: {id: `said-${Date.now()}`, text}, seen: 99})
@@ -44,19 +45,96 @@ describe('an answer to the last question', () => {
     await world.push(id)
     expect(world.briefs).toHaveLength(2)
     expect(world.briefs[1]).toMatchObject({
-      request: 'short', refers_to: ['@Claude show the weekday', '│ It’s there.\n│ \n│ Short or long names?'],
+      request: 'short', refers_to: ['@Claude show the weekday'], answers_question: QUESTION,
       earlier_requests_in_this_thread: [{request: '@Claude show the weekday', said_since: [{who: 'session', text: QUESTION}]}],
     })
     expect(world.last()).toMatchObject({body: expect.stringMatching(/^On it, in a new session that knows/), content: {'m.mentions': {user_ids: [OWNER]}}})
   })
 
-  it('has the question in it once, also when it’s written as an answer to that message', async () => {
+  it('may be written as an answer to that message, or to the one that says that the session has ended', async () => {
+    for (const which of ['question', 'end']) {
+      await enter()
+      await world.session({said: {id: 'x', text: QUESTION}})
+      const {id} = world.last()
+      pass(20)
+      await leave()
+      await add(OWNER, 'short', replyTo(which === 'end' ? world.last().id : id))
+      expect([which, world.briefs.length]).toEqual([which, 2])
+    }
+  })
+
+  it('is still known to be one when another session takes over later', async () => {
+    await endWith(QUESTION)
+    await add(OWNER, 'short')
+    pass(1)
+    await world.openPull()
+    await leave()
+    world.pull!.mergeable = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.briefs[2]).toMatchObject({request: 'short', answers_question: QUESTION, go_on: {pull_request: 12}})
+    expect(world.briefs[0]).not.toHaveProperty('answers_question')
+  })
+
+  it('counts, too, when the session says its words and leaves in one call', async () => {
+    await world.session({said: {id: 'x', text: QUESTION}, state: 'leaving'})
+    expect(world.last().body).toContain('If you answer its question here')
+  })
+
+  it('brings along the pictures that were sent right before it', async () => {
+    await endWith(QUESTION)
+    const picture = (name: string, more = {}) => ({msgtype: 'm.image', filename: `${name}.png`, url: `mxc://x/${name}`, ...more})
+    await world.write(OWNER, 'one.png', {...inThread(), ...picture('one')})
+    expect(world.last().body).toContain('Write a few words with it')
+    await add(OWNER, 'like these', picture('two'))
+    expect(world.briefs[1]).toMatchObject({request: 'like these', pictures: [1, 2]})
+  })
+
+  /** Somebody has the pull request put right while the session is there, which then says that. */
+  const putRight = async (words: string) => {
+    await world.openPull()
     await world.session({said: {id: 'x', text: QUESTION}})
-    const {id} = world.last()
+    pass(1)
+    world.pull!.mergeable = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(await world.session()).toMatchObject({follow_ups: [{from: 'achat'}]})
+    await world.session({seen: 1, said: {id: 'y', text: words}})
+    expect(world.last().content.msgtype).toBe('m.notice')
     pass(20)
     await leave()
-    await add(OWNER, 'short', inThread({is_falling_back: false, 'm.in_reply_to': {event_id: id}}))
-    expect(world.briefs[1].refers_to).toHaveLength(2)
+  }
+
+  it('counts also after the session has put something right, and said so in passing', async () => {
+    await putRight('It fits with the app again.')
+    expect(world.last().body).toContain('If you answer its question here')
+    await add(OWNER, 'short')
+    expect(world.briefs[1]).toMatchObject({request: 'short', answers_question: QUESTION})
+  })
+
+  it('is to the later question, if the session asked another one then', async () => {
+    await putRight('Both changed that line. Keep yours?')
+    await add(OWNER, 'yes')
+    expect(world.briefs[1]).toMatchObject({request: 'yes', answers_question: 'Both changed that line. Keep yours?'})
+  })
+
+  it('counts though the asker’s homeserver has a clock that’s ahead', async () => {
+    await enter(FRIEND)
+    world.ahead = {[FRIEND]: 5 * MINUTE}
+    await add(FRIEND, 'and in bold')
+    await world.session()
+    await world.session({seen: 1})
+    pass(1)
+    await endWith(QUESTION)
+    await add(FRIEND, 'short')
+    expect(world.briefs).toHaveLength(2)
+  })
+
+  it('counts also when something that was written before the question reached the session', async () => {
+    await add(OWNER, 'and in bold')
+    await world.session()
+    pass(1)
+    await endWith(QUESTION)
+    await add(OWNER, 'short')
+    expect(world.briefs).toHaveLength(2)
   })
 
   it('counts also when the change is merged already', async () => {
@@ -80,10 +158,12 @@ describe('an answer to the last question', () => {
     expect(await world.session()).toMatchObject({follow_ups: [{text: 'short'}]})
   })
 
-  it('doesn’t go to an older session in the thread that only went silent', async () => {
+  it('doesn’t go to an older session in the thread that is there or only went silent', async () => {
+    const {chat_key: old} = world.briefs[0]
     pass(30)
     await add(OWNER, '@Claude and in bold')
     await endWith(QUESTION)
+    await world.session({key: old})
     await add(OWNER, 'short')
     expect(world.briefs).toHaveLength(3)
   })
@@ -145,6 +225,7 @@ describe('an answer to the last question', () => {
     pass(60)
     await add(OWNER, 'short, please')
     expect(world.briefs).toHaveLength(2)
+    expect(world.briefs[1]).toMatchObject({answers_question: QUESTION})
   })
 
   it('brings somebody else’s words in where it did before, so the change waits for the owner', async () => {
@@ -225,6 +306,40 @@ describe('nothing starts', () => {
     await nothing(act)
   })
 
+  it('once somebody said “stop”, also after the change was merged and the session has ended', async () => {
+    await world.openPull()
+    await world.finishChecks('success')
+    await world.sign()
+    await endWith(QUESTION)
+    await add(OWNER, 'stop')
+    expect(world.last().body).toBe('Then I’ll leave it at that.')
+    await nothing(() => add(OWNER, 'thanks'))
+  })
+
+  it('for an answer to something else that Claude said', async () => {
+    await world.openPull()
+    await world.finishChecks('success')
+    const {id} = world.sent.find(({body}) => body.includes('ready for review'))!
+    await endWith(QUESTION)
+    await nothing(() => add(OWNER, 'looks great', replyTo(id)))
+    expect(world.last().body).toContain(HINT)
+  })
+
+  it('for what an older session asked while a newer one is there: that one gets it', async () => {
+    const {chat_key: old} = world.briefs[0]
+    pass(30)
+    await add(OWNER, '@Claude and in bold')
+    pass(1)
+    await world.session({said: {id: 'new', text: 'Bold or italic?'}})
+    pass(1)
+    await world.session({key: old, said: {id: 'old', text: QUESTION}})
+    await world.session({key: old, state: 'leaving'})
+    expect(world.last().body).toContain('To go on, write “@Claude …” here')
+    pass(1)
+    await nothing(() => add(OWNER, 'bold'))
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'bold'}]})
+  })
+
   it('once somebody said “stop”', async () => {
     await world.session({said: {id: 'x', text: QUESTION}})
     pass(1)
@@ -241,6 +356,19 @@ describe('nothing starts', () => {
     pass(1)
     await endWith(QUESTION)
     await nothing(() => world.push(id))
+  })
+
+  it('for a friend whose question the owner has answered, and they hear that once', async () => {
+    await enter(FRIEND)
+    await endWith(QUESTION)
+    await add(OWNER, 'long')
+    pass(1)
+    const before = world.sent.length
+    await nothing(async () => {
+      await add(FRIEND, 'short')
+      await add(FRIEND, 'or not?')
+    })
+    expect(world.sent.slice(before)).toEqual([expect.objectContaining({body: expect.stringMatching(/^The owner has gone on with this.*start your own request/), content: expect.objectContaining({'m.mentions': {user_ids: [FRIEND]}})})])
   })
 
   it('for a friend who is no longer invited', async () => {
@@ -287,8 +415,30 @@ describe('of two answers at once, one starts a session', () => {
     await both([FRIEND, 'short'], [OWNER, 'long'])
     expect(world.briefs).toHaveLength(2)
     expect(world.briefs[1].request).toBe('long')
-    expect(world.last()).toMatchObject({body: expect.stringContaining('came a moment before yours'), content: {'m.mentions': {user_ids: [FRIEND]}}})
+    expect(world.last()).toMatchObject({body: expect.stringContaining('came a moment before this one'), content: {'m.mentions': {user_ids: [FRIEND]}}})
     expect(await world.session()).toMatchObject({follow_ups: []})
+  })
+
+  it('and none does if somebody says “stop” in that moment', async () => {
+    await endWith(QUESTION)
+    await both([OWNER, 'short'], [OWNER, 'stop'])
+    expect(world.briefs).toHaveLength(1)
+    expect(world.bodies().join()).not.toMatch(/On it, in a new session that|That’s all for today/)
+  })
+
+  it('and if that one can’t start, the next answer can', async () => {
+    await endWith(QUESTION)
+    let answer!: (response: Response) => void
+    world.starts = [new Promise<Response>(resolve => (answer = resolve))]
+    const first = add(OWNER, 'long')
+    await vi.waitFor(() => expect(world.rows('SELECT id FROM claude_runs')).toHaveLength(2))
+    pass(1)
+    await add(OWNER, 'and bold')
+    answer(new Response('{}', {status: 429}))
+    await first
+    pass(60)
+    await add(OWNER, 'long and bold')
+    expect(world.briefs).toHaveLength(2)
   })
 
   it('also with one left for the day', async () => {

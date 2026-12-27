@@ -20,12 +20,12 @@ export const withoutQuotes = (text: string): string => text.split('\n').filter(l
 export const quotedIn = (text: string): string => text.split('\n').filter(line => line.startsWith(MARK)).join('\n')
 
 /** Not part of a sentence, though it can come after its end. */
-const AFTERWARDS = /[*_!\s\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Variation_Selector}\p{Join_Control}]/u
+const AFTERWARDS = /[*_!)\s\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\p{Variation_Selector}\p{Join_Control}]/u
 /** Whether Markdown ends by asking something: with a question mark after its last sentence. One in a quotation, in
  *  quotation marks or in code isn't asked by whoever wrote it. */
 export const endsInQuestion = (text: string): boolean => {
   const last = text.trimEnd().split(/\n[ \t]*\n/).at(-1)!
-  const isQuoted = last.split('\n').some(line => line.trimStart().startsWith('>')) // what's below such a line counts as quoted, too
+  const isQuoted = last.split('\n').some(line => /^[\s\d.)*+-]*>/.test(line)) // what's below such a line counts as quoted, too
   return !isQuoted && ['?', '？', '؟'].includes([...last].findLast(char => !AFTERWARDS.test(char)) ?? '')
 }
 

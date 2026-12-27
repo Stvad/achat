@@ -6,7 +6,7 @@ import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {withoutInvisible} from './request'
 import type {Run} from './runs'
-import {inWords, quote, readable} from './words'
+import {endsInQuestion, inWords, quote, readable} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
@@ -21,6 +21,9 @@ export const createKey = async () => {
   const key = hex(crypto.getRandomValues(new Uint8Array(32)))
   return {key, hash: await sha256(key)}
 }
+
+/** Said when a session ends that has asked something. */
+export const ANSWER_IT = 'If you answer its question here, a new one goes on with that.'
 
 const isThere = (run: Run) => run.state !== 'failed' && run.ended_at === null && run.stop_at === null
 const startedAt = (run: Run) => run.restarted_at ?? run.created_at
@@ -79,7 +82,7 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
-  const words = readable(withoutInvisible(text.slice(0, MAX_SAID)).trim())
+  const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   if (!words) return
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
@@ -87,9 +90,10 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
   // if it can't go on by itself.
-  if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
+  const isQuiet = run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
+  if (isQuiet) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
   else await tellAsker(desk, run, `said-${id}`, body)
-  await desk.runs.keepWords(run, id, words, desk.now)
+  await desk.runs.keepWords(run, id, words, isQuiet && !endsInQuestion(words), desk.now)
   await desk.runs.update(run, {said_at: desk.now})
   await desk.proposals.lookAfterReview(run.id, desk.now)
 }
@@ -139,8 +143,8 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
   if (state === 'leaving' && await runs.end(run, now)) {
     await desk.proposals.lookAfterReview(run.id, now)
     // It may say more than once that it's leaving.
-    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, `This session has ended. ${await runs.openQuestion(run.thread_id, now)
-      ? 'If you answer its question here, a new one goes on with that. For anything else, write “@Claude …”.' : 'To go on, write “@Claude …” here, which starts a new one.'}`)
+    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, `This session has ended. ${(await runs.openQuestion(run.thread_id, now))?.run_id === run.id
+      ? `${ANSWER_IT} For anything else, write “@Claude …”.` : 'To go on, write “@Claude …” here, which starts a new one.'}`)
     return nothing
   }
   const waiting = await runs.waiting(run)

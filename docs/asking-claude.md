@@ -263,9 +263,9 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 
 **What counts as a question:** that the last sentence of the session's last words ends with a question mark (`endsInQuestion` in `worker/claude/words.ts`). Not one in a quotation, in quotation marks or in code. The owner chose on 2026-12-27 that only answers to questions start a session, so that a late "thanks" costs nothing. A "thanks" right after an unanswered question does start one. It's a simple rule, so Claude says at the end of a session whether an answer is enough.
 
-- **It takes somebody who could ask for more there**: whoever made the request, or the owner. A picture without words, a reaction, an edit, or something that answers another person isn't an answer.
+- **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, as before, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
 - **Of several answers at once, one starts a session.** It gets the others, too, if their senders may steer it. If not, Claude tells them.
-- **Once an answer has reached a session, or somebody said `stop`, the question is closed.** So is it if a session says something else after it, such as after a repair.
+- **Only the latest session in the thread counts.** Once an answer has reached it, or somebody said `stop`, the question is closed. So is it if the session says something else after it, but not what it says in passing when it has put something right: nobody is notified of that.
 - **A session that asked and then went silent** counts as ended after 20 minutes, because it calls all the time while it waits.
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
