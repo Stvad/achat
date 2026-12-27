@@ -82,6 +82,12 @@ describe('the Matrix push gateway', () => {
     expect(pushes).toHaveLength(1)
   })
 
+  it('takes the longest ids there are, too', async () => {
+    const long = (sign: string) => sign + '\u0001'.repeat(254) // six bytes each in a push
+    const ids = {event_id: long('$'), room_id: long('!'), type: 'm.room.message', content: {'m.relates_to': {rel_type: 'm.thread', event_id: long('$')}}}
+    expect(await passedOn(ids)).toEqual({...base, roomId: long('!'), eventId: long('$')})
+  })
+
   it('hurries every message, also one that the homeserver gives a low priority', async () => {
     for (const prio of ['high', 'low', undefined]) await call({notification: notification({prio})})
     expect(pushes.map(({init}) => new Headers(init.headers).get('urgency'))).toEqual(['high', 'high', 'high'])

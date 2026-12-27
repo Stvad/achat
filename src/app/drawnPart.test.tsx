@@ -98,3 +98,19 @@ it('begins again with the newest when the list starts over', async () => {
   await show(messages(5000, 5400))
   expect(range()).toEqual([`${5400 - AT_FIRST}`, '5399'])
 })
+
+it('doesn’t go back to an old wish when the list starts over and loads it again', async () => {
+  await show(messages(0, 1000))
+  await act(async () => now.drawBackTo('$100'))
+  await act(async () => now.drawMore())
+  await show(messages(5000, 5040))
+  await show(messages(0, 5040))
+  expect(range()).toEqual([`${5040 - AT_FIRST}`, '5039'])
+})
+
+it('goes back to what was wished for just before the list started over with it', async () => {
+  await show(messages(5000, 5400))
+  await act(async () => now.drawBackTo('$100'))
+  await show(messages(0, 1000))
+  expect(now.part.some(({eventId}) => eventId === '$100')).toBe(true)
+})

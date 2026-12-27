@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat, useKept} from '@/app/context'
-import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
+import {useChat, useFacet, useKept} from '@/app/context'
+import {newChatRowsFacet, roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
@@ -25,6 +25,7 @@ const Problem = ({text}: {text: string}) => text && <p className="error pad" rol
 
 const NewChat = () => {
   const chat = useChat()
+  const rows = useFacet(newChatRowsFacet)
   const {busy, open, error} = useOpening()
   return (
     <div>
@@ -32,8 +33,9 @@ const NewChat = () => {
       {busy && <p className="quiet pad">Opening…</p>}
       <PersonSearch disabled={busy} onPick={person => void open(() => chat.joining.direct(person.id))}>
         <ul className="people">
-          <li><a className="person-row" href={screenHref('new-group')}><span className="picture group" data-hue="3" aria-hidden="true"><GroupIcon /></span><span className="name">New group</span></a></li>
-          <li><a className="person-row" href={screenHref('join')}><span className="picture group" data-hue="4" aria-hidden="true">#</span><span className="name">Join with a link or address</span></a></li>
+          {rows.map(({id, label, href, Icon}, i) => (
+            <li key={id}><a className="person-row" href={href}><span className="picture group" data-hue={3 + i % 3} aria-hidden="true"><Icon /></span><span className="name">{label}</span></a></li>
+          ))}
         </ul>
       </PersonSearch>
     </div>
@@ -164,12 +166,16 @@ const Join = ({argument}: {argument: string | null}) => {
 
 const GroupIcon = () => <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500" /><path d="M2.500 19.500c.5-4 3-6 6.500-6s6 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14c2 .9 3.200 2.700 3.500 5.500" /></svg>
 
+const AddressIcon = () => '#'
+
 const StartButton = () => (
   <a href={screenHref('new')} aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></a>
 )
 
 export const startChatFeature = [
   roomListButtonsFacet.of({id: 'new', Component: StartButton}),
+  newChatRowsFacet.of({id: 'new-group', label: 'New group', href: screenHref('new-group'), Icon: GroupIcon}),
+  newChatRowsFacet.of({id: 'join', label: 'Join with a link or address', href: screenHref('join'), Icon: AddressIcon}),
   screensFacet.of({id: 'new', title: 'New chat', Component: NewChat}),
   screensFacet.of({id: 'new-group', title: 'New group', Component: NewGroup}),
   screensFacet.of({id: 'join', title: 'Join', Component: Join}),

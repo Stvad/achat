@@ -99,6 +99,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
           ))}
         </div>
       )}
+      {filter?.about && !query.trim() && <a className="about-filter" href={filter.about.href}>{filter.about.label} ›</a>}
       <div className="rooms-area">
         <div className="rooms-scroller">
           <ul className="rooms">

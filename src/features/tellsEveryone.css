@@ -1,0 +1,2 @@
+.tells-everyone { padding: .15rem 1.25rem; color: var(--quiet); font-size: .8rem; }
+.staging .tells-everyone { padding-inline: 0; }

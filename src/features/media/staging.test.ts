@@ -1,5 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import type {OutgoingAttachment, PlaceIn} from '@/chat/api'
+import {mayInterrupt} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
 import {createStaging} from './staging'
 
@@ -189,6 +190,44 @@ it('doesn’t bring back what was taken out', async () => {
   staging.setCaption('!a', '')
   expect((await reopened(device)).names()).toEqual([])
   expect(device.isEmpty()).toBe(true)
+})
+
+it.each(['sent', 'taken out', 'cleared'])('says so when a file isn’t on the device, until it’s %s', async how => {
+  const {staging, sent, device} = setUp()
+  await staging.add('!a', [file('before')])
+  device.fill()
+  const huge = Object.defineProperty(file('huge'), 'size', {value: 100_000_001})
+  const safe = vi.fn()
+  void staging.add('!a', [file('photo'), huge]).then(safe)
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({unkept}) => unkept)).toEqual([null, 'device', 'size']))
+  expect(safe, 'or whoever has another copy would throw it away').not.toHaveBeenCalled()
+  expect(mayInterrupt(), 'achat must not start again now').toBe(false)
+  if (how === 'sent') await staging.send('!a')
+  else if (how === 'cleared') staging.clear('!a')
+  else staging.of('!a').items.forEach(({id}) => staging.remove('!a', id))
+  await vi.waitFor(() => expect(safe).toHaveBeenCalled())
+  expect(mayInterrupt()).toBe(true)
+  void staging.add('!a', [file('taken out while that fails')])
+  expect(mayInterrupt(), 'it’s still being written').toBe(false)
+  staging.clear('!a')
+  await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
+  expect(sent.length).toBe(how === 'sent' ? 3 : 0)
+})
+
+it('lets go of a file that was taken out while it couldn’t be written', async () => {
+  const {staging, device} = setUp()
+  device.fill(true, () => staging.clear('!a'))
+  await staging.add('!a', [file('photo')])
+  expect(mayInterrupt()).toBe(true)
+})
+
+it('says so when a file can’t be read to keep it', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {staging} = setUp()
+  void staging.add('!a', [Object.assign(file('gone'), {arrayBuffer: () => Promise.reject(new Error('gone'))})])
+  await vi.waitFor(() => expect(staging.of('!a').items[0].unkept).toBe('device'))
+  staging.clear('!a')
+  vi.restoreAllMocks()
 })
 
 it('keeps whom a caption mentions, and says so when it goes out', async () => {

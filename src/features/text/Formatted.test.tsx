@@ -43,6 +43,7 @@ it('says where a link really goes when its words claim something else', () => {
   expect(shown('<a href="https://bank.example/a.html">see bank.example/a.html</a>')).toMatch(/<\/a>$/)
   for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>', 'bank\u200D.example', 'bank\u034F.example', 'bank\u2024example', 'evil.example@bank.example', 'evil.example or bank.example', 'bank.example://evil.example'])
     expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
+  expect(shown('<a href="https://gro.knab.example/">\u202Egro.knab.example</a>'), 'which reads elpmaxe.bank.org').toContain('(gro.knab.example)')
 })
 
 it('says where a link goes when something else looks like the dot in another address, or stands beside it', () => {
@@ -75,4 +76,12 @@ it('shows people as people, and me differently', () => {
   expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
   expect(mentionsOf('<a href="matrix:u/bob:x.org" data-bare-user-id="">@bob:x.org</a>'), 'an id written out mentions nobody').toEqual([])
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
+})
+
+it('shows @room as a mention to those it told', () => {
+  const marked = '<span data-mx-room-mention>@room</span>'
+  const told = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)
+  expect(told(`hi ${marked}`)).toBe('hi <span class="mention me">@room</span>')
+  expect(shown(`hi ${marked}`), 'from who may not, it’s a word').toBe('hi @room')
+  expect(told(`<blockquote>${marked}</blockquote>`), 'nor does a quote tell anyone').toBe('<blockquote>@room</blockquote>')
 })

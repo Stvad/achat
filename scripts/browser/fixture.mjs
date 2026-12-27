@@ -209,7 +209,7 @@ export const deviceIdOf = async (homeserver, token) =>
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
-  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
+  const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
   await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
@@ -217,7 +217,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, alice, bob, recoveryKey, roomId}
+  return {me, friend, alice, bob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /**
@@ -360,6 +360,8 @@ export const hold = (gate, name) => {
 
 /** Presses long on something, as on a phone, and gives the menu that opens. */
 export const pressLong = async (page, element) => {
+  // One that closes only once the server has answered would be taken for the new one.
+  await page.getByRole('dialog').waitFor({state: 'detached'})
   await element.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
   await page.getByRole('dialog').waitFor()
   await element.dispatchEvent('pointerup', {pointerType: 'touch'})

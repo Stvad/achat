@@ -317,6 +317,16 @@ describe('message notifications', () => {
     await openApp()
     await startAndSettle()
     expect([...server.keys()]).toEqual(['key2'])
+    expect(messages.registeredKey(SESSION), 'which reminders go by').toBe('key2')
+  })
+
+  it('still says that it’s on when the homeserver couldn’t be told to stop, and stops at the next try', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const offline = {...registrar, unregister: async () => { throw new Error('offline') }}
+    await expect(messages.turnOffMessagePush(offline)).rejects.toThrow('offline')
+    expect([messages.messagePushState(), server.size]).toEqual([{kind: 'on'}, 1])
+    await messages.turnOffMessagePush(registrar)
+    expect([messages.messagePushState(), server.size]).toEqual([{kind: 'off', asked: true}, 0])
   })
 })
 
