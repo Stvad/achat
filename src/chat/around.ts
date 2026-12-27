@@ -1,7 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {EngineError} from '@/engine/engine'
 import type {ChatApi, ThreadSummary} from './api'
-import {isMessage, messageId, repliesTo} from './message'
+import {isLocked, isMessage, messageId, repliesTo} from './message'
 import type {ThreadIn} from './threads'
 import {possibleTime} from './time'
 import {placeOf, REFUSALS, type Timeline} from './timeline'
@@ -16,10 +16,10 @@ export const placeAround = (roomId: string, eventId: string) => placeOf(roomId, 
 export const idAround = (id: string, eventId: string) => `around ${eventId} ${id}`
 
 /** The room's messages, those next to `eventId` first. */
-export const nearest = (items: readonly TimelineItemView[], eventId: string): {id: string; far: number}[] => {
+export const nearest = (items: readonly TimelineItemView[], eventId: string): {id: string; far: number; item: TimelineItemView}[] => {
   const middle = items.findIndex(({event_id}) => event_id === eventId)
   if (middle < 0) return []
-  return items.flatMap((item, i) => (item.event_id !== null && isMessage(item) && repliesTo(item) === null ? [{id: item.event_id, far: Math.abs(i - middle)}] : []))
+  return items.flatMap((item, i) => (item.event_id !== null && isMessage(item) && repliesTo(item) === null ? [{id: item.event_id, far: Math.abs(i - middle), item}] : []))
     .sort((a, b) => a.far - b.far)
 }
 
@@ -44,8 +44,8 @@ export const createCentres = () => {
     /** It couldn't be opened, so the engine has kept nothing. */
     giveBack: (centre: string) => void used.delete(centre),
     learn: (centre: string, items: readonly TimelineItemView[]) => {
-      // Around a reply in a thread, the engine would show the thread, and those aren't in here.
-      neighbours.set(centre, nearest(items, centre).flatMap(({id, far}) => (far > 0 && far <= NEIGHBOURS ? [id] : [])))
+      // Around a reply in a thread, the engine would show the thread. Those aren't in here, except where nobody can tell.
+      neighbours.set(centre, nearest(items, centre).flatMap(({id, far, item}) => (far > 0 && far <= NEIGHBOURS && !isLocked(item) ? [id] : [])))
     },
   }
 }
@@ -110,8 +110,9 @@ export const createFinding = ({usual, around}: Lists, {threadIn, aroundIn}: Wher
       if (loaded) return loaded
       try {
         const found = await inAround(roomId, eventId, eventId)
+        if (!found) throw new Gone() // such as a reaction, which no list shows
         // Something else can have loaded it meanwhile.
-        if (found) return inUsual(roomId, eventId) ?? found
+        return inUsual(roomId, eventId) ?? found
       } catch (error) {
         if (error instanceof Gone) throw error
         if (isRefusal(error)) throw new Gone({cause: error})

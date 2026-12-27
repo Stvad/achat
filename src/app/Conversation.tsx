@@ -1,4 +1,3 @@
-import {useRef} from 'react'
 import {Contributions} from './Boundary'
 import {Composer} from './Composer'
 import {AroundProvider, CoveredProvider, useFacet} from './context'
@@ -12,8 +11,7 @@ import {Timeline} from './Timeline'
 export const Conversation = ({roomId, around = null, covered, textBox = true}: {roomId: string; around?: string | null; covered: boolean; textBox?: boolean}) => {
   const statuses = useFacet(roomStatusFacet)
   const mayWrite = useMayWrite(roomId)
-  const leftAt = useRef(-Infinity)
-  const timeline = <CoveredProvider value={covered}><Timeline key={around} roomId={roomId} covered={covered} leftAt={leftAt} /></CoveredProvider>
+  const timeline = <CoveredProvider value={covered}><Timeline key={around} roomId={roomId} covered={covered} /></CoveredProvider>
   return (
     <>
       {around === null ? timeline : <AroundProvider roomId={roomId} around={around}>{timeline}</AroundProvider>}

@@ -24,7 +24,14 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'remember this?', 'm.relates_to': {'m.in_reply_to': {event_id: ids[OLD]}}})
 
   // The engine also reads all of a room's history by itself, for the search, and the open room gets that too.
-  gate.meddle = ({path}) => (/\/messages\?/.test(path) && !/[?&]limit=40(&|$)/.test(path) ? {before: () => new Promise(() => {})} : undefined)
+  const around = Promise.withResolvers()
+  let isAsked = false
+  gate.meddle = ({path}) => {
+    if (/\/messages\?/.test(path) && !/[?&]limit=40(&|$)/.test(path)) return {before: () => new Promise(() => {})}
+    if (!/\/context\//.test(path)) return undefined
+    isAsked = true
+    return {before: () => around.promise}
+  }
   await page.goto(app)
   await signIn()
   await unlock()
@@ -54,7 +61,18 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await openRoom(page, /Old times/)
   await isAtNewest()
   assert.equal(await line(OLD).count(), 0, 'it must not be loaded yet for this to mean anything')
-  await goThere()
+  await row('remember this?').locator('.quote').click()
+  await until('the server to be asked', () => isAsked)
+  await page.getByRole('heading', {name: 'Old times'}).getByRole('link').click()
+  await page.locator('.panel').waitFor()
+  const over = page.url()
+  // It asks for late reactions once it has the messages.
+  const hasThem = page.waitForRequest(/\/relations\//)
+  around.resolve()
+  await hasThem
+  assert.equal(page.url(), over, 'what was opened meanwhile must stay open')
+  await page.goBack()
+  await isAtOld()
   await shot('older-place')
   areWhole((await numbers()).filter(n => n > PHOTO))
   assert.equal(await line(LINES - 1).count(), 0)

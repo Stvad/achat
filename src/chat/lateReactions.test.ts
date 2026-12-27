@@ -60,3 +60,34 @@ it('shows your own again when it couldn’t be taken back', async () => {
   await expect(late.takeBack(message('$a', '👍'), '👍')).rejects.toThrow('offline')
   expect(late.shown(item('a')).reactions).toEqual([group('👍', ME)])
 })
+
+it('shows only what wasn’t taken back again, when two are on their way', async () => {
+  const {late, calls} = setUp({$a: [group('👍', '@c:x', ME), group('🎉', ME)]})
+  await late.ask('!r:x', [item('a')], '$a', () => true)
+  const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  answers.forEach(({promise}) => calls.redactReaction.mockReturnValueOnce(promise))
+  const [thumb, party] = ['👍', '🎉'].map(key => late.takeBack(message('$a', key), key))
+  expect(late.shown(item('a')).reactions).toEqual([group('👍', '@c:x')])
+  answers[1].reject(new Error('offline'))
+  await expect(party).rejects.toThrow('offline')
+  expect(late.shown(item('a')).reactions).toEqual([group('👍', '@c:x'), group('🎉', ME)])
+  answers[0].reject(new Error('offline'))
+  await expect(thumb).rejects.toThrow('offline')
+  expect(late.shown(item('a')).reactions).toEqual([group('👍', '@c:x', ME), group('🎉', ME)])
+})
+
+it('shows none under a message that was deleted', async () => {
+  const {late} = setUp({$a: [group('👍', '@c:x')]})
+  await late.ask('!r:x', [item('a')], '$a', () => true)
+  const deleted = item('a', {content: {kind: 'redacted'}})
+  expect(late.shown(deleted)).toBe(deleted)
+})
+
+it('forgets those that are gone when it asks again', async () => {
+  const reactions = {$a: [group('👍', '@c:x')]}
+  const {late} = setUp(reactions)
+  await late.ask('!r:x', [item('a')], '$a', () => true)
+  reactions.$a = []
+  await late.ask('!r:x', [item('a')], '$a', () => true)
+  expect(late.shown(item('a')).reactions).toEqual([])
+})

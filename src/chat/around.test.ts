@@ -76,8 +76,8 @@ describe('finding a message', () => {
   })
 
   it('says so at once when it’s gone, without loading everything there is', async () => {
-    const {chat, calls} = setUp({$gone: () => [item('1'), item('gone', {content: {kind: 'redacted'}})], $reply: () => [item('reply', {thread_root: '$root'})]})
-    for (const eventId of ['$never', '$gone', '$reply']) await expect(chat.history.find(ROOM, eventId), eventId).rejects.toThrow('isn’t there')
+    const {chat, calls} = setUp({$gone: () => [item('1'), item('gone', {content: {kind: 'redacted'}})], $reply: () => [item('reply', {thread_root: '$root'})], $reaction: old})
+    for (const eventId of ['$never', '$gone', '$reply', '$reaction']) await expect(chat.history.find(ROOM, eventId), eventId).rejects.toThrow('isn’t there')
     await expect(chat.around.in(ROOM, '$gone').history.find(ROOM, '$gone')).rejects.toThrow('isn’t there')
     expect(calls.paginate).not.toHaveBeenCalled()
   })
@@ -166,7 +166,7 @@ describe('what to open to see a message', () => {
   it('is another one near it when it was open before, because the engine shows that one as it was', () => {
     const centres = createCentres()
     expect(centres.take('$c')).toBe('$c')
-    centres.learn('$c', [item('a'), item('b', {thread_root: '$x'}), item('c'), item('d', {content: {kind: 'redacted'}}), {...item('divider'), event_id: null}, item('e')])
+    centres.learn('$c', [item('a'), item('b', {thread_root: '$x'}), item('locked', {content: {kind: 'unable_to_decrypt'}}), item('c'), item('d', {content: {kind: 'redacted'}}), {...item('divider'), event_id: null}, item('e')])
     expect(centres.take('$c')).toBe('$a')
     expect(centres.take('$a'), 'this one was used too').toBe('$a')
     expect(centres.take('$c')).toBe('$e')

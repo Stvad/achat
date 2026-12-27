@@ -21,6 +21,8 @@ let places: Record<string, Message[]>
 let unread: number
 let quietNews: boolean
 let hasNewer: boolean
+let firstUnread: string | null
+let threadId: () => string | null
 let version = 0
 const listeners = new Set<() => void>()
 const change = (by: () => void) => act(async () => {
@@ -34,6 +36,8 @@ const markRead = vi.fn(async () => {})
 const has = (list: Message[] | undefined, eventId: string) => list?.find(message => message.eventId === eventId)
 let find: (here: string | null, eventId: string) => Promise<{id: string; around: string | null}>
 const known = new Map<string | null, ChatApi>()
+/** Nobody looks at what's in there. */
+const thread = {threads: {here: '$t'}, drafts: createDevice().reopen()} as unknown as ChatApi
 const chatAt = (here: string | null): ChatApi => {
   const chat = known.get(here) ?? {
     subscribe: (listener: () => void) => {
@@ -43,8 +47,8 @@ const chatAt = (here: string | null): ChatApi => {
     version: () => version, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
     history: {hasOlder: () => true, hasNewer: () => here !== null && hasNewer, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadOlder, loadNewer,
       loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
-    reading: {firstUnread: async () => null, missed: () => null, markRead},
-    threads: {here: null, of: async () => null},
+    reading: {firstUnread: async () => firstUnread, missed: () => null, markRead},
+    threads: {here: null, of: async () => threadId(), in: () => thread},
     identities: {mayWrite: () => true},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
     drafts: createDevice().reopen(),
@@ -53,11 +57,13 @@ const chatAt = (here: string | null): ChatApi => {
   return chat
 }
 
+/** Those that load more at an end once it comes near. */
+const watching = new Set<object>()
 let jump: ReturnType<typeof useJump>
 const Room = () => {
-  const {around} = useRoute()
+  const {roomId, around} = useRoute()
   jump = useJump()
-  return <Conversation roomId={ROOM} around={around} covered={false} textBox={false} />
+  return roomId && <Conversation roomId={ROOM} around={around} covered={false} textBox={false} />
 }
 const runtime = resolveFacetRuntimeSync([])
 let page: HTMLElement
@@ -79,16 +85,22 @@ const old = (eventId: string) => aroundHref(roomHref(ROOM), eventId)
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  watching.clear()
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private tell: (entries: {isIntersecting: boolean}[]) => void) {}
-    observe() { this.tell([{isIntersecting: true}]) }
-    disconnect() {}
+    observe(edge: Element) {
+      if (edge.matches('.edge')) watching.add(this)
+      this.tell([{isIntersecting: true}])
+    }
+    disconnect() { watching.delete(this) }
   })
   Element.prototype.animate = vi.fn()
   for (const load of [loadOlder, loadNewer]) load.mockReset().mockReturnValue(new Promise(() => {}))
   markRead.mockClear()
   known.clear()
   quietNews = false
+  firstUnread = null
+  threadId = () => null
   ;[newest, places, unread, hasNewer] = [[line('8'), line('9')], {$2: [line('1'), line('2'), line('3')]}, 0, true]
   find = async (here, eventId) => {
     const at = here !== null && has(places[here], eventId) ? here : has(newest, eventId) ? null : eventId
@@ -182,6 +194,31 @@ it('leaves only once for a double tap on the button', async () => {
   expect(back).toHaveBeenCalledOnce()
 })
 
+it('leaves only once for two things sent one after the other', async () => {
+  const sending = (id: string) => line(id, {eventId: null, mine: true, status: 'sending'})
+  await open(roomHref(ROOM))
+  await go(old('$2'))
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+  await change(() => { newest = [...newest, sending('10')] })
+  await change(() => { newest = [...newest, sending('11')] })
+  expect(back).toHaveBeenCalledOnce()
+})
+
+it('stays at the first unread message for a double tap on the button', async () => {
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(1000)
+  await open(old('$2'))
+  firstUnread = '$8'
+  await act(async () => toNewest()!.click())
+  expect(location.hash).toBe(roomHref(ROOM))
+  const scroller = page.querySelector('.timeline')!
+  await act(async () => {
+    scroller.scrollTop = 500
+    scroller.dispatchEvent(new Event('scroll'))
+  })
+  await act(async () => toNewest()!.click())
+  expect(scroller.scrollTop).toBe(500)
+})
+
 it('goes on only once, however often that’s tapped while it’s looking', async () => {
   const there = Promise.withResolvers<string>()
   hasNewer = false
@@ -196,14 +233,54 @@ it('goes on only once, however often that’s tapped while it’s looking', asyn
   expect(back).toHaveBeenCalledOnce()
 })
 
-it('leaves what somebody opened while it was looking', async () => {
+it('leaves a photo open that somebody opened while it was looking, and goes there after it', async () => {
   await open(roomHref(ROOM))
   const found = Promise.withResolvers<{id: string; around: string | null}>()
+  const usual = find
   find = () => found.promise
   await act(() => jump(ROOM, '$2'))
   await go(panelHref(ROOM, 'photo', '$8'))
+  find = usual
+  markRead.mockClear()
   await act(async () => found.resolve({id: '2', around: '$2'}))
   expect(location.hash).toBe(panelHref(ROOM, 'photo', '$8'))
+  await go(roomHref(ROOM))
+  expect(location.hash).toBe(old('$2'))
+  expect(markRead, 'nobody has seen the newest').not.toHaveBeenCalled()
+})
+
+it('leaves a photo open also while it goes on to the newest', async () => {
+  const there = Promise.withResolvers<string>()
+  hasNewer = false
+  await open(old('$2'))
+  chatAt(null).history.loadBackTo = () => there.promise
+  await act(async () => page.querySelector<HTMLElement>('.edge .chip')!.click())
+  const photo = aroundHref(panelHref(ROOM, 'photo', '$1'), '$2')
+  await go(photo)
+  await act(async () => there.resolve('2'))
+  expect(location.hash).toBe(photo)
+  await go(old('$2'))
+  expect(location.hash).toBe(roomHref(ROOM))
+})
+
+it('still looks for the first unread message when the one asked for turns out to be in a thread', async () => {
+  let asked = 0
+  threadId = () => (asked++ ? '$t' : null)
+  firstUnread = '$8'
+  find = async () => { throw new Error('That message isn’t there any more.') }
+  await open('#/')
+  await act(() => jump(ROOM, '$reply'))
+  await vi.waitFor(() => act(async () => expect(location.hash).toBe(threadHref(ROOM, '$t'))))
+  expect(page.querySelector('.toast')?.textContent ?? '').not.toMatch(/Couldn’t find/)
+  expect(page.querySelector('.unread-line')?.nextElementSibling?.getAttribute('data-event')).toBe('$8')
+})
+
+it('goes on loading at both ends while it looks for another message', async () => {
+  await open(old('$2'))
+  find = () => new Promise(() => {})
+  await act(() => jump(ROOM, '$far'))
+  expect(page.querySelector('.toast.waiting')).not.toBeNull()
+  expect(watching.size, 'one for each end').toBe(2)
 })
 
 it('goes to the newest when something is sent, not for what was on its way before', async () => {

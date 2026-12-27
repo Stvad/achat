@@ -1,6 +1,6 @@
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
-import {leaveScreen, wayBack} from '../leave'
+import {hasJustLeft, leaveScreen, wayBack} from '../leave'
 import {roomHref, routeNow, settingsHref} from '../route'
 import {conversationAt, focusAt, focusedRow, focusRow, focusSection, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
@@ -107,6 +107,7 @@ export const shellShortcuts = [
     about: 'openRoom', id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
     applies: ({chat}) => !isAtOlder(chat) && isFreeForEscape(),
     run: async ({chat, roomId}) => {
+      if (hasJustLeft()) return
       toNewest()?.click()
       await chat.reading.markRead(roomId)
     },

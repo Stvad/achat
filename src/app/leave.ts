@@ -1,10 +1,18 @@
-import {aroundHref, goExactly, hrefBefore, hrefNow, readRoute, roomHref, roomListHref, routeBefore, threadHref, type Route} from './route'
+import {aroundHref, goExactly, hrefBefore, hrefNow, readRoute, roomHref, roomListHref, routeBefore, routeNow, threadHref, type Route} from './route'
+import {SECOND_TAP_MS} from './settled'
+
+/** The address changes only a moment after `history.back()`, and going back again meanwhile would lead past where it should. */
+let isGoingBack = false
+for (const type of ['popstate', 'hashchange']) addEventListener(type, () => { isGoingBack = false })
 
 /** Answers with where that leads. */
 const leaveTo = (to: string, isBefore: boolean): Route => {
   const before = routeBefore()
   if (!isBefore) goExactly(to)
-  else history.back()
+  else if (!isGoingBack) {
+    isGoingBack = true
+    history.back()
+  }
   return isBefore ? before : readRoute(to)
 }
 
@@ -25,8 +33,25 @@ export const wayBack = (roomId: string, threadId: string | null, around: string 
 /** From an older place to the room's newest messages, under whatever else is open. */
 export const leaveOlderPlace = () => {
   const to = aroundHref(hrefNow(), null)
+  left = {to, at: performance.now()}
   return leaveTo(to, hrefBefore() === to)
 }
+let left = {to: '', at: -Infinity}
+/** Then a tap or key can be the second half of the one that left an older place. In the usual list it would go past
+ *  what's unread, or mark that as read. */
+export const hasJustLeft = (timeStamp = performance.now()) => hrefNow() === left.to && timeStamp - left.at < SECOND_TAP_MS
+
+/** Resolves once nothing is over the conversation that wasn't there at `from`, such as a photo: that belongs to the
+ *  messages under it. */
+export const uncovered = (from: string) => new Promise<void>(resolve => {
+  const check = () => {
+    if (routeNow().panel !== null && hrefNow() !== from) return
+    removeEventListener('hashchange', check)
+    resolve()
+  }
+  addEventListener('hashchange', check)
+  check()
+})
 
 /** To the conversation that was there before, or to the room list. */
 export const leaveScreen = () => leaveTo(roomListHref, routeBefore().roomId !== null)

@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
+import {leaveOlderPlace} from '../leave'
 import {aroundHref, panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
@@ -137,15 +138,33 @@ it('Escape goes from a message to the text box, and there marks the conversation
 })
 
 it('Escape leaves older messages, and marks nothing as read there', async () => {
-  history.replaceState(null, '', aroundHref(roomHref(ROOM), '$old'))
+  history.replaceState(null, '', aroundHref(roomHref(NEXT), '$old'))
   const button = document.createElement('button')
   button.className = 'to-newest'
   button.onclick = () => done('newest')
   document.querySelector('.conversation')!.append(button)
   box().focus()
   await press('Escape')
-  button.remove()
   expect(done.mock.calls).toEqual([['newest']])
+  leaveOlderPlace()
+  await press('Escape')
+  button.remove()
+  expect(done.mock.calls, 'the second half of a double press').toEqual([['newest']])
+})
+
+it('Escape stays at older messages where it’s for something else', async () => {
+  history.replaceState(null, '', aroundHref(roomHref(ROOM), '$old'))
+  const button = document.createElement('button')
+  button.className = 'to-newest'
+  button.onclick = () => done('newest')
+  document.querySelector('.conversation')!.append(button)
+  const field = document.body.appendChild(document.createElement('input'))
+  field.value = 'Lunch'
+  field.focus()
+  await press('Escape')
+  field.remove()
+  button.remove()
+  expect(done).not.toHaveBeenCalled()
 })
 
 it('Escape lets go of a message also where a warning stands in place of the text box', async () => {
