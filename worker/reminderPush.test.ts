@@ -102,6 +102,16 @@ it('ends the last person’s reminders here when someone else signs in, and leav
   expect(told.slice(1)).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
 })
 
+it('ends them at the next start if the server couldn’t be told when someone else signed in', async () => {
+  await sync(planned(reminder('one')))
+  online = false
+  await expect(sync(null)).rejects.toThrow('Failed to fetch')
+  online = true
+  await openApp()
+  await sync(null)
+  expect(told.slice(1)).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
+})
+
 it('takes down notifications only of reminders that were dealt with', async () => {
   shown = ['reminder:one', 'reminder:two', '!r:x']
   await sync(planned(reminder('one', 1)))

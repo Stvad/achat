@@ -11,17 +11,17 @@ import {createVapidKey} from './webpush'
 
 // One person's phone and laptop share a list of reminders. They hear of changes late, lose their
 // connection or their subscription, have notifications turned on and off, and are signed out from
-// elsewhere, which the homeserver knows and nobody tells our server. Once those still signed in have
+// elsewhere, which the homeserver knows and nobody tells our server. The list can begin anew, when nobody
+// has the key to the old one. Once those still signed in have
 // caught up, the server wakes exactly the devices that want it, for exactly what's still to come.
 
 const APP = 'https://achat.example'
 const NOW = Date.UTC(2026, 11, 26)
 const KEYS = await Promise.all(Array.from({length: 30}, async () => (await createPhone()).keys))
-const LIST = '22222222-2222-4222-8222-222222222222'
 const VAPID_PRIVATE_KEY = JSON.stringify(await createVapidKey())
 
 const step = fc.record({
-  act: fc.constantFrom('set', 'set', 'set', 'remove', 'remove', 'sync', 'sync', 'sync', 'notifications', 'replaced', 'restart', 'signed out', 'signed out'),
+  act: fc.constantFrom('set', 'set', 'set', 'remove', 'remove', 'sync', 'sync', 'sync', 'notifications', 'replaced', 'restart', 'signed out', 'signed out', 'new list'),
   device: fc.nat(1), reminder: fc.nat(2), hours: fc.integer({min: -1, max: 3}), ok: mostly,
   /** The server hears it, but its answer gets lost. */
   heard: fc.boolean(),
@@ -41,7 +41,7 @@ interface Device {
   registered?: {key: string; session: string}
 }
 
-fuzz('the server wakes the devices that want it, for what is still to come', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
+fuzz('the server wakes the devices that want it, for what is still to come', 60, fc.asyncProperty(fc.array(step, {minLength: 5, maxLength: 20}), async steps => {
   const database = createTestDatabase()
   const devices: Device[] = ['phone', 'laptop'].map((name, which) => ({name, stored: new Map(), endpoint: `https://web.push.apple.com/${name}`, keys: KEYS[which], on: true, session: `${name} 0`}))
   let device = devices[0]
@@ -87,7 +87,7 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
     app = await import('@/features/reminderPush')
   }
   /** What a device that is late still goes by. */
-  let before: ReminderPush.PlannedReminders = {id: LIST, revision: 0, reminders: []}
+  let before: ReminderPush.PlannedReminders = {id: crypto.randomUUID(), revision: 0, reminders: []}
   let newest = before
   const sync = async (planned = newest) => {
     const homeserver = {session: device.session!, registeredKeys: async () => {
@@ -114,18 +114,19 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
         continue
       }
       device.session ??= `${device.name} ${++made}` // signed in again, with the same subscription
-      const isChange = act === 'set' || act === 'remove'
+      const isChange = ['set', 'remove', 'new list'].includes(act)
       if (act === 'set') list.set(id, NOW + hours * 3_600_000)
       else if (act === 'remove') {
         list.delete(id)
         ids[reminder] = crypto.randomUUID() // the next one for the same message is another
       }
+      else if (act === 'new list') list.clear()
       else if (act === 'notifications') device.on = !device.on
       else if (act === 'replaced') [device.endpoint, device.keys] = [`https://web.push.apple.com/${device.name}${++made}`, KEYS[made]]
       else if (act === 'restart') await start()
       if (isChange) {
         before = newest
-        newest = {id: LIST, revision: before.revision + 1, reminders: [...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e'}))}
+        newest = {...(act === 'new list' ? {id: crypto.randomUUID(), revision: 1} : {id: before.id, revision: before.revision + 1}), reminders: [...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e'}))}
       }
       register()
       await sync(late && !isChange ? before : newest)
@@ -140,7 +141,9 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
     }
     if (!willTell) return // the limit in docs/decisions/0011-reminders.md
     const wanted = signedIn.filter(({on}) => on).flatMap(({endpoint}) => [...list].filter(([, at]) => at > NOW).map(([id, at]) => [endpoint, id, at]))
-    const rows = database.rows('SELECT * FROM reminders').map(({endpoint, id, due_at}) => [endpoint, id, due_at])
+    // A device that was signed out before it heard of a new list may still be in the old one.
+    const isTold = new Set(signedIn.map(({endpoint}) => endpoint))
+    const rows = database.rows('SELECT * FROM reminders').filter(({list, endpoint}) => list === newest.id || isTold.has(endpoint as string)).map(({endpoint, id, due_at}) => [endpoint, id, due_at])
     expect(rows.filter(([, , at]) => (at as number) > NOW).sort()).toEqual(wanted.sort())
     const known = new Set(list.keys())
     expect(rows.filter(([, id]) => !known.has(id as string)), 'nothing is left of those that were removed').toEqual([])
