@@ -5,7 +5,7 @@ import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {useNames} from '../names'
-import {bare, differInTone, quickReactions} from './quick'
+import {asSent, quickReactions, togglesFor} from './quick'
 import './reactions.css'
 
 const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
@@ -23,15 +23,9 @@ const loadEarly = () => {
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
 
-/** Yours in the form in which it was sent, or this one. Taking it back needs that. */
-const asSent = ({reactions}: Message, key: string) => reactions.findLast(each => each.mine && bare(each.key) === bare(key))?.key ?? key
-/** Picked from all emoji, in the tone that's chosen: yours in another one gives way to it. */
+const yours = ({reactions}: Message) => reactions.filter(({mine}) => mine).map(({key}) => key)
 const pickToned = async ({reactions}: ChatApi, message: Message, key: string) => {
-  const before = asSent(message, key)
-  if (differInTone(before, key)) {
-    await reactions.toggle(message, before)
-    await reactions.toggle(message, key)
-  } else await reactions.toggle(message, before)
+  for (const each of togglesFor(yours(message), key)) await reactions.toggle(message, each)
 }
 
 const WhoReacted = ({message}: {message: Message}) => {
@@ -71,12 +65,12 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
     void pickToned(chat, message, key).catch(warn)
     close()
   }
-  const mine = new Set(message.reactions.filter(reaction => reaction.mine).map(({key}) => bare(key)))
+  const mine = yours(message)
   if (all) return <Suspense fallback={<p className="quiet pad">Loading…</p>}><EmojiPicker frequent={chat.reactions.frequent} onPick={pick} /></Suspense>
   return (
     <>
       <div className="quick-reactions">
-        {quick.map(key => <button key={key} aria-pressed={mine.has(bare(key))} aria-label={`React with ${key}`} onClick={() => pick(asSent(message, key))}>{key}</button>)}
+        {quick.map(key => <button key={key} aria-pressed={asSent(mine, key) !== undefined} aria-label={`React with ${key}`} onClick={() => pick(asSent(mine, key) ?? key)}>{key}</button>)}
         <button aria-label="More emoji" onClick={() => setAll(true)}>＋</button>
       </div>
       {message.reactions.length > 0 && <WhoReacted message={message} />}

@@ -9,8 +9,19 @@ const KEY = 'achat.quick-reactions'
 const unmarked = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
 /** And in several skin tones. */
 export const bare = (emoji: string) => unmarked(withTone(emoji, 0))
-/** Whether two are the same but for the tone. */
-export const differInTone = (one: string, other: string) => bare(one) === bare(other) && unmarked(one) !== unmarked(other)
+/** Yours of the same emoji, in the form in which each was sent: taking one back needs that. In any tone, so there can be several. */
+const ofItsKind = (mine: readonly string[], key: string) => mine.filter(each => bare(each) === bare(key))
+/** What to put or take back when somebody picks an emoji in a tone: the same one goes, one in another tone gives way. */
+export const togglesFor = (mine: readonly string[], key: string): string[] => {
+  const variants = ofItsKind(mine, key)
+  const same = variants.find(each => unmarked(each) === unmarked(key))
+  return same ? [same] : [...variants, key]
+}
+/** The one of yours that a quick reaction stands for. */
+export const asSent = (mine: readonly string[], key: string): string | undefined => {
+  const variants = ofItsKind(mine, key)
+  return variants.find(each => unmarked(each) === unmarked(key)) ?? variants.at(-1)
+}
 
 /** Other apps also save words and addresses of pictures. A part of an emoji can be invisible. */
 const isEmoji = (key: unknown): key is string =>
