@@ -1,12 +1,11 @@
 import {backgroundFacet, composerSuggestersFacet, type ComposerSuggester} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
+import {keyboards} from '../keyboards'
 import {loadEarly} from '../loadEarly'
 import {DEFAULTS} from '../reactions/quick'
 import {savedSkinTone, withTone} from '../reactions/skinTone'
 import {endsInCode} from './code'
 
-/** Not on a phone: its keyboard has emoji, nearer than the colon. */
-const keyboards = matchMedia('(any-hover: hover)')
 // As large as the picker's list, so it has a file of its own.
 const loadNames = () => import('./names')
 
@@ -30,6 +29,7 @@ export const emojiSuggester: ComposerSuggester = {
   trigger: /(?<=^|[\s(*~\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\ufe0f]):([\w+-]{2,}|[\w+-]+:)$/u,
   suggest: async ({1: typed, index, input}, _, chat) => {
     const before = input.slice(0, index)
+    // A phone's own keyboard has emoji, nearer than the colon.
     if (!keyboards.matches || isInAddress(before) || endsInCode(before)) return []
     const {emojiNamed, findNamed} = await loadNames()
     const isWhole = typed.endsWith(':')

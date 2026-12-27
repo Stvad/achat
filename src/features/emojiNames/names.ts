@@ -28,7 +28,9 @@ export const findNamed = (query: string, used: readonly string[]): readonly Name
   const wanted = query.toLowerCase()
   const exact = byName.get(wanted)
   const starts = (name: string) => name.startsWith(wanted)
-  const hasWord = (name: string) => name.split(/[_-]/).some((_, i, words) => words.slice(i).join('_').startsWith(wanted.replaceAll('-', '_')))
+  const inWords = (name: string) => `_${name}`.replaceAll('-', '_')
+  const word = inWords(wanted)
+  const hasWord = (name: string) => inWords(name).includes(word)
   const nameFor = (emoji: Emoji) => {
     const names = namesOf.get(emoji)!
     return names.find(name => name === wanted) ?? names.find(starts) ?? names.find(hasWord) ?? names[0]
@@ -39,6 +41,6 @@ export const findNamed = (query: string, used: readonly string[]): readonly Name
   // Digits are mostly a time.
   const others = /^\d+$/.test(wanted) ? [] : [...nearest, ...has(hasWord), ...findEmoji(wanted.replaceAll(/[_-]/g, ' '))]
   const matching = new Set(others)
-  const favourites = used.map(text => byText.get(bare(text))).filter(emoji => emoji !== undefined && matching.has(emoji)) as Emoji[]
+  const favourites = used.flatMap(text => byText.get(bare(text)) ?? []).filter(emoji => matching.has(emoji))
   return [...new Set([...(exact ? [exact] : []), ...favourites, ...others])].slice(0, MOST).map(emoji => ({text: emoji.text, name: nameFor(emoji)}))
 }

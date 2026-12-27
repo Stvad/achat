@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
+import {useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
 import {change} from './shortcuts/place'
@@ -29,16 +29,14 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
 
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
-  const take = ({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
+  const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
     const {value} = box.current!
     if (!value.startsWith(before)) return
     if (mention) composers.mention(roomId, mention)
     taken.current = before
     const cursor = from + words.length
     change(box.current!, {text: value.slice(0, from) + words + value.slice(before.length), start: cursor, end: cursor})
-  }
-  const now = useRef(take)
-  useEffect(() => { now.current = take })
+  }, [box, composers, roomId])
 
   useEffect(() => {
     let stale = false
@@ -57,10 +55,10 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       const whole = found?.suggestions.find(({atOnce}) => atOnce)
       setMarked(0)
       setOffer(whole ? null : found)
-      if (whole && document.activeElement === box.current) now.current(found!, whole)
+      if (whole && document.activeElement === box.current) take(found!, whole)
     })
     return () => { stale = true }
-  }, [chat, roomId, suggesters, before, isTyped, box])
+  }, [chat, roomId, suggesters, before, isTyped, box, take])
 
   // The ones for what was there before would replace the wrong text.
   const current = offer?.before === before ? offer : null
