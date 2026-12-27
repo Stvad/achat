@@ -26,9 +26,9 @@ const menu = (message: Message, actions: readonly MessageAction[] = all) => {
 }
 
 it.each<[string, Message, string[]]>([
-  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Copy link', 'Remind me']],
+  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Forward', 'Copy link', 'Remind me']],
   ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Copy link', 'Remind me']],
-  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Copy link', 'Remind me', 'Delete for everyone']],
+  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Delete for everyone']],
   ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Copy link', 'Remind me', 'Remove text', 'Delete for everyone']],
   ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Copy link', 'Remind me']],
   ['what wasn’t sent', {...words, mine: true, status: 'failed', eventId: null}, ['Try again', 'Copy text', 'Don’t send']],
