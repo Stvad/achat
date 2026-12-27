@@ -20,12 +20,16 @@ const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
-/** Null if there is none, or if the browser's storage is broken. achat has to open all the same. */
-const keptPage = async () => {
-  const kept = await caches.open(CACHE).then(cache => cache.match('/')).catch(() => null)
+const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+/** A page that's kept. The browser can lose anything of what's kept, also only what's in it, and then reading it fails or
+ *  brings nothing. achat has to open all the same, so that counts as not kept: null. */
+const keptPage = async (path = '/') => {
+  const kept = await keptPart(path)
+  const text = await kept?.text().catch(() => '')
   const policy = kept?.headers.get('Content-Security-Policy')
-  return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
+  return text ? new Response(text, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
+const keptText = async path => await (await keptPage(path))?.text() ?? ''
 
 /** The newest page there was, whether all of its parts are here or not. */
 const NEWEST = '/newest'
@@ -48,7 +52,7 @@ const keepWhole = async (response, start) => {
     if (start < newestKept) return
     newestKept = start
     const cache = await caches.open(CACHE)
-    const before = await (await cache.match('/'))?.text()
+    const before = await keptText('/')
     if (before && !before.includes(entryIn(text))) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
     void tell({here: entryIn(text)})
@@ -60,12 +64,12 @@ const keepWhole = async (response, start) => {
 let [starts, newestKept] = [0, 0]
 
 /** Every file that `text` names, and those that these name in turn, as far as they're here. */
-const namedIn = async (cache, text, paths = new Set()) => {
+const namedIn = async (text, paths = new Set()) => {
   for (const [, name] of text.matchAll(/(?:\/assets|\.)\/([\w.-]+\.(?:js|css|wasm))/g)) {
     const path = `/assets/${name}`
     if (paths.has(path)) continue
     paths.add(path)
-    if (name.endsWith('.js')) await namedIn(cache, await (await cache.match(path))?.text() ?? '', paths)
+    if (name.endsWith('.js')) await namedIn(await keptText(path), paths)
   }
   return paths
 }
@@ -74,9 +78,9 @@ let [beingKept, tidying] = [0, Promise.resolve()]
 /** Deletes the files that only older versions used, if the one that's kept runs. Not what has come of a newer one. */
 const tidy = async entry => {
   const cache = await caches.open(CACHE)
-  const text = await (await cache.match('/')).text()
+  const text = await keptText('/')
   if (!text.includes(entry)) return
-  const named = await namedIn(cache, text + await (await cache.match(NEWEST))?.text())
+  const named = await namedIn(text + await keptText(NEWEST))
   const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !named.has(new URL(url).pathname)
   await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
 }
@@ -91,14 +95,15 @@ const olderIn = text => new Map(metaIn(text, 'older-engines').split(' ').filter(
 const mayRunOn = async (kept, newer) => {
   const [old, next] = await Promise.all([kept, newer].map(page => page.clone().text()))
   if (!(Date.now() < Date.parse(olderIn(next).get(metaIn(old, 'engine'))))) return false
-  return !await keptPart(engineIn(next)) && (await Promise.all(partsIn(old).map(keptPart))).every(Boolean)
+  return !await isSound(engineIn(next)) && await canStart(old)
 }
+const canStart = async text => (await Promise.all(partsIn(text).map(isSound))).every(Boolean)
 /** achat runs, from the script at `entry` and with this engine. */
 const settle = async (entry, engine) => {
   const cache = await caches.open(CACHE)
-  const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
+  const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
-  let own = newest.includes(entry) ? await cache.match(NEWEST) : null
+  let own = newest.includes(entry) ? await keptPage(NEWEST) : null
   if (!own && !kept.includes(entry)) {
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
     const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
@@ -108,7 +113,7 @@ const settle = async (entry, engine) => {
   }
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
-  const isNewer = !engine || olderIn(kept).has(engine) || (await (await cache.match(BEFORE))?.text())?.includes(entry)
+  const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
   if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
@@ -119,7 +124,7 @@ const page = event => {
   const fresh = fetch(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
-    visits++
+    visit()
     const start = ++starts
     event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
   }
@@ -135,7 +140,10 @@ const page = event => {
     if (instead) return instead
     throw error
   })
-  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(async () => await kept ?? works)
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(async () => {
+    const before = await kept
+    return before && await canStart(await before.clone().text()) ? before : works
+  })
   return Promise.race([works, slow])
 }
 
@@ -150,9 +158,13 @@ const coming = new Map()
  *  visit asks again by coming back. */
 const STALLED_MS = 3000
 let visits = 0
+const visit = () => {
+  visits++
+  sound.clear()
+}
 const follow = async ({body}, heard) => {
   const reader = body?.getReader()
-  while (reader && !(await reader.read()).done) heard()
+  for (let piece; reader && !(piece = await reader.read()).done;) heard(piece.value.byteLength)
 }
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
@@ -168,6 +180,8 @@ const load = path => {
     return response
   })
   const kept = answer.then(async response => {
+    // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
+    await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || response.status === 404) void tell('part-missing')
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
@@ -175,6 +189,7 @@ const load = path => {
       if (error.name === 'QuotaExceededError') await noteNoRoom(path)
       throw error
     })
+    sound.delete(path)
   })
   Object.assign(both, {answer, kept})
   coming.set(path, both)
@@ -182,11 +197,23 @@ const load = path => {
   return both
 }
 
-const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+/** Whether each part is here and can be read to its end, looked at once per visit. */
+const sound = new Map()
+const isSound = path => {
+  const known = sound.get(path)
+  if (known) return known
+  const looked = (async () => {
+    let size = 0
+    await follow(await keptPart(path) ?? {}, bytes => { size += bytes })
+    return size > 0
+  })().catch(() => false)
+  sound.set(path, looked)
+  return looked
+}
 const keepPart = async path => {
-  const part = await keptPart(path)
-  if (!part && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
-  return part ?? load(path).kept
+  if (await isSound(path)) return
+  if (await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  await load(path).kept
 }
 
 /** What didn't fit on this device, and when that was. It isn't loaded again just to be kept until a day has passed. Also
@@ -207,7 +234,7 @@ const noteNoRoom = async path => {
 
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
-  visits++
+  visit()
   const response = await fetch('/', {cache: 'no-store'})
   const copy = response.clone()
   await keepWhole(response, ++starts).catch(async error => {
@@ -220,7 +247,10 @@ const keepNewest = async () => {
 
 const asset = async (event, path) => {
   const part = await keptPart(path)
-  if (part) return part
+  if (part) {
+    event.waitUntil(keepPart(path).catch(() => {})) // reads another copy, and loads it anew if that's broken
+    return part
+  }
   const {answer, kept} = load(path)
   event.waitUntil(kept.catch(() => {}))
   return (await answer).clone()
