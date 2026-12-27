@@ -1,7 +1,8 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import type {ChatApi, RoomSummary} from '@/chat/api'
+import type {RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {roomWordsFeature} from '@/features/roomWords'
@@ -25,10 +26,10 @@ it.each([
   let rooms = [room('Attic', 3), room('Books', 2), room('Cellar', 1)]
   let version = 0
   let changed = () => {}
-  const chat = {
+  const chat = standIn({
     subscribe: (listener: () => void) => { changed = listener; return () => {} },
-    version: () => version, ready: () => true, rooms: () => rooms, outbox: {failed: () => []}, drafts: createDevice().reopen(),
-  } as unknown as ChatApi
+    version: () => version, rooms: () => rooms, outbox: {failed: () => []},
+  })
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{list}</AppProvider>))
@@ -65,9 +66,9 @@ describe('under a room’s name', () => {
   const show = async (rooms: readonly RoomSummary[], bringing: Extension, selected: string | null = null) => {
     const runtime = resolveFacetRuntimeSync(roomWordsFeature)
     const drafts = createDevice().reopen()
-    const chat = {
-      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
-    } as unknown as ChatApi
+    const chat = standIn({
+      rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
+    })
     const layers = createLayers(runtime)
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
     layers.set('theirs', {kind: 'person', rooms: [attic.id, books.id]}, bring(bringing, 'person', guard, tell, [attic.id, books.id]))
@@ -149,7 +150,7 @@ describe('under a room’s name', () => {
 
 it('ends a search where the list stays beside what was opened, and only when something opens here', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const chat = {subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room('Attic', 3), room('Books', 2)], outbox: {failed: () => []}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn({rooms: () => [room('Attic', 3), room('Books', 2)], outbox: {failed: () => []}})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))

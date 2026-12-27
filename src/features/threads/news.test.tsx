@@ -4,8 +4,8 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, roomHref, threadHref} from '@/app/route'
-import type {ChatApi, Message, ThreadSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message, ThreadSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {threadsFeature} from '.'
 
@@ -25,7 +25,7 @@ it.each([
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = at
   const threads = {unread: () => news.length, mayBeFewer: () => mayBeFewer, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
-  const chat = {subscribe: () => () => {}, version: () => 0, threads, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn({threads})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><News roomId={ROOM} /></AppProvider>))
@@ -42,7 +42,7 @@ it.each([
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const {Component: Replies} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
   const thread: ThreadSummary = {replies: 4, lastAt: 1, mayBeFewer: false, failed: false, people: [], last: null, ...news}
-  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn()
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))

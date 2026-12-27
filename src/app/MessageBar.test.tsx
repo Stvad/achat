@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, RoomProvider} from './context'
 import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
@@ -15,7 +15,7 @@ import {shellShortcuts} from './shortcuts/shell'
 
 const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
 const all = ['one', 'two'].map(message)
-const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, happenings: () => [], replaced: {before: () => null}, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const chat = standIn({messages: () => all, room: () => null, happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}})
 const run = vi.fn()
 let isLate = false
 let fail: (error: Error) => void

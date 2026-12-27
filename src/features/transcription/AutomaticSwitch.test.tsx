@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AutomaticSwitch} from './AutomaticSwitch'
 import {forgetTranscriptions} from './useTranscription'
@@ -27,7 +27,7 @@ it('knows that the download has finished, also when Settings was closed meanwhil
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const page = document.createElement('div')
   const root = createRoot(page)
-  const chat = {} as ChatApi
+  const chat = standIn()
   const runtime = resolveFacetRuntimeSync([])
   const show = (settings: boolean) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}>{settings && <AutomaticSwitch />}</AppProvider>))
   const buttons = () => [...page.querySelectorAll('button')].map(({textContent}) => textContent)

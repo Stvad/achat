@@ -1,8 +1,8 @@
 import {act, useEffect} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {repliesFeature} from '@/features/replies'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
@@ -31,7 +31,7 @@ const load = (now: Message[]) => act(async () => {
   version++
   listeners.forEach(listener => listener())
 })
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -45,13 +45,12 @@ const chat = {
     if (!found) throw new Error('That message isn’t there any more.')
     return {id: found.id, around: null}
   }},
-  around: {here: null},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => null, missed: () => null, markRead: async () => {}},
   replies: {canReply: () => false, load: async () => {}},
   threads: {here: null, of: async () => null, in: () => inThread},
-  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
-} as unknown as ChatApi
-const inThread = {...chat, threads: {...chat.threads, here: '$1'}} as ChatApi
+  identities: {others: () => null}, replaced: {before: () => null},
+})
+const inThread = standIn({...chat, threads: {...chat.threads, here: '$1'}})
 
 const [HEIGHT, VIEW] = [50, 500]
 let page: HTMLElement

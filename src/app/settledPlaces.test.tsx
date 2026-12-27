@@ -2,7 +2,7 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Comparison, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn, type SomeChat} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Comparing} from '@/features/devices/Comparing'
 import {Asked} from '@/features/devices/Asked'
@@ -42,7 +42,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 const changed = () => { version++; listeners.forEach(listener => listener()) }
-const chatWith = (parts: object) => ({subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, ready: () => true, room: () => null, rooms: () => [], drafts: createDevice().reopen(), threads: {here: null}, ...parts}) as unknown as ChatApi
+const chatWith = (parts: SomeChat) => standIn({subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, room: () => null, rooms: () => [], ...parts})
 const show = async (chat: ChatApi, what: ReactNode, features: Parameters<typeof resolveFacetRuntimeSync>[0] = []) => {
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(features)}>{what}</AppProvider>))
   await pass(1000)
@@ -58,7 +58,7 @@ const doubleTap = async (first: string, second = first) => {
 it('giving up a message that wasn’t sent', async () => {
   let failed = ['one', 'two'].map(body => ({id: body, body, roomId: '!r', threadId: null, content: {}, status: 'failed', notSentBecause: null}) as Message)
   const drop = vi.fn(async ({id}: Message) => { failed = failed.filter(each => each.id !== id); changed() })
-  await show(chatWith({outbox: {failed: () => failed, isHeldUp: () => false, refusedText: () => null, canRetry: () => true, canDrop: () => true, drop}, identities: {mayWrite: () => true, doubts: () => []}}), <Conversation roomId="!r" covered={false} />, unsentFeature)
+  await show(chatWith({outbox: {failed: () => failed, isHeldUp: () => false, refusedText: () => null, canRetry: () => true, canDrop: () => true, drop}, replaced: {tooLate: () => []}, identities: {mayWrite: () => true, doubts: () => []}}), <Conversation roomId="!r" covered={false} />, unsentFeature)
   vi.stubGlobal('confirm', () => true)
   await doubleTap('Don’t send')
   expect(failed.map(({id}) => id)).toEqual(['two'])
@@ -94,7 +94,7 @@ it('cancelling an upload, whose place the one above takes', async () => {
   let all = ['a', 'b', 'c'].map(upload)
   const drop = vi.fn(async ({id}: Message) => { all = all.filter(each => each.id !== id); changed() })
   const All = () => useChatData(() => all, []).map(message => <Upload key={message.id} message={message} />)
-  await show(chatWith({outbox: {canDrop: () => true, drop}}), <All />, unsentFeature)
+  await show(chatWith({outbox: {canDrop: () => true, drop}, replaced: {tooLate: () => []}}), <All />, unsentFeature)
   const last = () => [...page.querySelectorAll('button')].at(-1)
   await clock.tap(last())
   await pass(150)

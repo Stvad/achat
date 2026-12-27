@@ -337,6 +337,9 @@ export interface ExtensionCode {
   source: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
+  writer: {id: string; mine: boolean}
+  /** Whether the room was, as far as `trustIssue` goes by it. False if that wasn't known. */
+  encrypted: boolean
   /** Set only if somebody else made it the room's extension. */
   addedBy: string | null
   /** Whether both may still add extensions to the room. */
@@ -812,10 +815,15 @@ export interface ChatApi {
     list(roomId: string): readonly RoomExtension[]
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
+    /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
+    mayChange(roomId: string): Promise<boolean>
+    /** Asks the server, also for a room that isn't on the screen. */
+    current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
-    /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */
-    put(roomId: string, code: {name: string; source: string}, id?: string): Promise<void>
+    /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
+     *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already. */
+    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<void>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */

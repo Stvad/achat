@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
 import type {ComposerMode} from './composers'
@@ -28,10 +28,9 @@ const button = () => [...page.querySelectorAll('button')].find(({textContent}) =
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   went = []
-  chat = {
-    subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(),
+  chat = standIn({
     sendText: async (_: string, {body}: {body: string}) => void went.push(body),
-  } as unknown as ChatApi
+  })
   const replies = composerModesFacet.of({id: 'reply', send: async ({body}, about) => void went.push(`${body}, to ${about.eventId}`)})
   const files = composerActionsFacet.of({id: 'files', Component: () => <><dialog open><button onClick={() => went.push('a file')}>Send it</button></dialog><button onClick={() => went.push('a recording')}>Record</button></>})
   page = document.body.appendChild(document.createElement('div'))

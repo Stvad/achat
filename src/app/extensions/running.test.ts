@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {actionsFacet, textLinksFacet, type OpenRoomAction, type Place} from '../extensionPoints'
 import {forgetExtensions} from './code'
@@ -420,7 +420,7 @@ it('says whose shortcut it was that failed, and knows at the next start which on
 
 it('says which of a person’s own that they have on don’t run: all at first, and then those that can’t', async () => {
   const [{extensions}, told] = [start(), vi.fn()]
-  const chat = {ownExtensions: {list: () => undefined}, roomExtensions: {}, subscribe: () => () => {}} as unknown as ChatApi
+  const chat = standIn({ownExtensions: {list: () => undefined}, roomExtensions: {}})
   const waiting = ({contributed}: typeof extensions, roomId = ROOM) => contributed.waiting(roomId)
   expect(waiting(extensions)).toEqual([])
   await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')

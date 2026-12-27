@@ -1,13 +1,13 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions, useKept, useStill} from '@/app/context'
+import {useChat, useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
-import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -22,6 +22,7 @@ interface Shown {
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
+  const wholeChat = useWholeChat()
   const encrypted = useStill(useChatData(c => c.room(roomId)?.encrypted, [roomId]))
   const extensions = useExtensions()
   const [loaded, setShown] = useState<Shown | null>(null)
@@ -57,6 +58,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     // The copy is gone, so this is what turning it on again would be about.
     if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source)})
   })
+  const makeOwn = () => {
+    const {writtenBy, writer, encrypted, trustIssue} = shown!.code
+    fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!}, insteadOf: {roomId, id: extension.id}})
+  }
   return (
     <section>
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
@@ -87,6 +92,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
         </div>
       </>}
+      {/* Not what the server has changed since: nobody could tell who that's from. */}
+      {name && shown && !hasNewer && !shown.swapped && <div className="choices"><button className="chip" onClick={makeOwn}>Make it yours</button></div>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
@@ -139,7 +146,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
-    chat.roomSettings.allowed(roomId).then(({change}) => setMayChange(change), () => setMayChange(true))
+    chat.roomExtensions.mayChange(roomId).then(setMayChange, () => setMayChange(true))
   }, [chat, roomId])
   if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (

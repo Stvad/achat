@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
 import {actionsFacet} from '@/app/extensionPoints'
@@ -16,7 +17,7 @@ let page: HTMLElement
 let root: Root
 const preview = vi.fn(async () => new Blob(['x']))
 const media = vi.fn(() => new Promise<Blob>(() => {}))
-const chat = {subscribe: () => () => {}, version: () => 0, messages: () => [], threads: {here: null}, attachments: {preview, blur: () => null}, media} as unknown as ChatApi
+const chat = standIn({messages: () => [], attachments: {preview, blur: () => null}, media})
 const show = (message: Message) => act(async () => root.render(
   <AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}>{message.kind === 'm.video' ? <Video message={message} /> : <Picture message={message} />}</AppProvider>,
 ))

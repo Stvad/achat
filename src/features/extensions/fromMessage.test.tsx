@@ -4,8 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
-import type {ChatApi, Identity, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Identity, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
 
@@ -22,9 +22,14 @@ let encrypted: boolean
 let trust: Identity['trust'] | null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+/** Until what it does is done: a button can't be pressed meanwhile. */
 const press = async (name: string) => {
-  await act(async () => button(name)!.click())
-  await settle()
+  const pressed = button(name)!
+  await act(async () => pressed.click())
+  await vi.waitFor(async () => {
+    await settle()
+    expect(pressed.isConnected && pressed.disabled).toBe(false)
+  })
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -52,10 +57,10 @@ const type = (code: string) => act(async () => {
 })
 /** Draws the message, and after its button the page about the code, up to where it can be turned on. */
 const show = async (body: string, over: Partial<Message> = {}) => {
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, rooms: () => [], room: () => ({encrypted}), drafts: createDevice().reopen(), ownExtensions: {list: () => null},
+  const chat = standIn({
+    rooms: () => [], room: () => ({encrypted}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
-  } as unknown as ChatApi
+  })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, body, ...over} as Message
   const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
   await draw(<InMessage message={message} />)
@@ -129,6 +134,23 @@ it('remembers whether the code was changed, and no half of a character in a long
   await press('Next')
   await press('Turn on')
   expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
+})
+
+it('says that a new version is from somebody else than the one it’s for, but not that it’s from the same person', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  await show(block(CODE.replace('[]', '[1]')), {senderName: 'Ann (new phone)', senderId: '@ann:x'})
+  expect(page.textContent).toContain('This takes the place of “Quiet”')
+  expect(page.textContent).not.toContain('from somebody else')
+  await show(block(CODE.replace('[]', '[2]')), {senderName: 'Ann', senderId: '@evil:x'})
+  const warning = [...page.querySelectorAll('p')].find(({textContent}) => textContent!.includes('from somebody else'))!
+  expect([warning.textContent, warning.querySelector('small')!.textContent]).toEqual(['This new version is from somebody else. The one you have is from Ann @ann:x', '@ann:x'])
+  await show(block(CODE.replace('[]', '[3]')), {senderName: 'Me', senderId: '@me:x', mine: true})
+  expect(page.textContent, 'that’s no warning about oneself').not.toContain('from somebody else')
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
+  await show(block(CODE.replace('[]', '[4]')), {senderName: 'Ann', senderId: '@ann:x'})
+  expect(page.textContent, 'written by oneself').toContain('This new version is from somebody else. The one you have isn’t from a message of theirs')
 })
 
 const LONG = `/** @name Quiet */\nexport default ({messageExtrasFacet}) => [\n${Array.from({length: 9}, (_, i) => `  messageExtrasFacet.of({id: 'part-${i}'}),`).join('\n')}\n]\n// End`

@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {useRoute} from '@/app/route'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pictureId, Viewer} from './Viewer'
 
@@ -13,10 +14,9 @@ let changed: () => void
 let version = 0
 let page: HTMLElement
 let root: Root
-const chat = {
-  subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, threads: {here: null},
-  attachments: {preview: async () => null, blur: () => null}, media: () => new Promise(() => {}),
-} as unknown as ChatApi
+const chat = standIn({
+  subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, attachments: {preview: async () => null, blur: () => null}, media: () => new Promise(() => {}),
+})
 const change = (messages: Message[]) => act(async () => {
   shown = messages
   version++

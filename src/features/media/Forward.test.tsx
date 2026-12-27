@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../../shared/markdown'
@@ -34,13 +35,12 @@ beforeEach(async () => {
   media = Promise.withResolvers()
   shown = [picture]
   version = 0
-  chat = {
-    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
+  chat = standIn({
+    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
     attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
-    drafts: createDevice().reopen(),
     changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
-  } as unknown as ChatApi
+  })
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
