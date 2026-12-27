@@ -288,6 +288,22 @@ describe('what the room list says of threads instead of its newest message', () 
     await vi.waitFor(() => expect(chat.room(ROOM)!.newOnlyInThreads).toBe(1))
   })
 
+  it('shows the words again when the newest message turns out to be new, although the number stays the same', async () => {
+    const given: Given = {inbox: [notified('$one', 3)]}
+    const {chat, emit} = await setUp({...given, listed: {latest_event: newest('$two')}}, false)
+    await vi.waitFor(() => expect(chat.room(ROOM)!.newOnlyInThreads).toBe(1))
+    given.inbox!.splice(0, 1, notified('$two', 4)) // the first was read elsewhere
+    emit({type: 'inbox_changed'})
+    await vi.waitFor(() => expect(chat.room(ROOM)!.newOnlyInThreads).toBe(0))
+  })
+
+  it('shows the words of what may be a reply that nobody was told of, in a quiet room that isn’t open', async () => {
+    const quiet = {notification: {room: 'mentions', default: 'all'}}
+    expect(await about({...quiet, latest_event: newest('$unheard')})).toBe(0)
+    expect(await about({...quiet, latest_event: newest('$mine', {own: true})})).toBe(2)
+    expect(await about({...quiet, latest_event: newest('$read')}, {inbox, receipts: {main: '$read'}})).toBe(2)
+  })
+
   it('doesn’t take what a program says in passing for new, counted or not', async () => {
     const step = item('3', {event_id: '$step', timestamp: 5, ...inThread, content: {kind: 'message', msgtype: 'notice', body: 'x', html: null, edited: false}})
     const {chat, listAgain} = await comes(both, step)

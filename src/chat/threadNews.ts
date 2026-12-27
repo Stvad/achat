@@ -124,8 +124,10 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const unsure = new Set<string>()
   /** Rooms where counting failed. */
   const uncounted = new Set<string>()
-  /** Rooms whose newest message was taken for new before it was counted. */
-  const guessed = new Set<string>()
+  /** What was last said of a room's newest message. More can be known of it later although no count changes. */
+  const told = new Map<string, {room: RoomSummary; newest: string | null; isNew: boolean}>()
+  /** The last that was read in a room itself, as far as the engine knew when it was counted. */
+  const lastRead = new Map<string, string | null>()
   /** Up to where threads were read at some time, here or elsewhere. */
   const wereRead = new Set<string>()
   let stopped = false
@@ -169,6 +171,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const byThread = Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)
     if (!byThread.size) return new Map()
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: [...byThread.keys()]})
+    lastRead.set(roomId, main.receipt_event_id)
     const {at: beginning, isGuess} = await since(roomId, main.receipt_event_id)
     if (isGuess) unsure.add(roomId)
     return new Map([...byThread].flatMap(([threadId, replies]) => {
@@ -209,8 +212,9 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     busy.set(roomId, mine)
     void count(roomId).then(counted => {
       uncounted.delete(roomId)
-      const isSame = JSON.stringify([...counted]) === JSON.stringify([...(news.get(roomId) ?? [])])
-      if (stopped || (!guessed.delete(roomId) && isSame)) return
+      const last = told.get(roomId)
+      const isTrue = !last || isNewReply(last.room, last.newest) === last.isNew
+      if (stopped || (isTrue && JSON.stringify([...counted]) === JSON.stringify([...(news.get(roomId) ?? [])]))) return
       news.set(roomId, counted)
       changed(roomId)
     }).catch(error => {
@@ -326,14 +330,16 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const inRoom = (roomId: string): News => [...(news.get(roomId)?.values() ?? [])].reduce((sum, one) =>
     ({unread: sum.unread + one.unread, notifying: sum.notifying + one.notifying, mentions: sum.mentions + one.mentions}), NONE)
 
-  /** For the newest message of a room. Nothing comes after it, so in a thread with something new it's the last of that. */
-  const isNewReply = (roomId: string, newest: string | null | undefined): boolean => {
+  /** For the newest message of a room, if it's someone else's. Nothing comes after it, so in a thread with something new it's the last of that. */
+  const isNewReply = ({id: roomId, notify}: RoomSummary, newest: string | null): boolean => {
+    if (newest === null) return false
     const counted = repliesIn(roomId).find(({eventId}) => eventId === newest)
     if (counted) return !counted.inPassing && of(roomId, counted.threadId).unread > 0
     // The room can have it a moment before it's counted. It may turn out to be read.
-    const isUncounted = itemsIn(roomId).filter(({event_id}) => event_id === newest).flatMap(fromItem).some(({inPassing}) => !inPassing)
-    if (isUncounted) guessed.add(roomId)
-    return isUncounted
+    const item = itemsIn(roomId).find(({event_id}) => event_id === newest)
+    if (item) return fromItem(item).some(({inPassing}) => !inPassing)
+    // Nobody tells of a reply that doesn't notify, in a room that isn't open. Better to show words that were read than to hide new ones.
+    return notify !== 'all' && newest !== lastRead.get(roomId)
   }
   const summaries = new WeakMap<RoomSummary, {news: ReadonlyMap<string, News>; summary: RoomSummary}>()
   return {
@@ -354,14 +360,16 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       return [...Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
         .map(([threadId, replies]) => ({...mayBeLast(replies, readHere(roomId, threadId)).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
     },
-    /** The same summary with what's new in its threads. The same object as long as nothing changes. `newest` is the message that its preview shows. */
-    addTo: (room: RoomSummary, newest: string | null | undefined): RoomSummary => {
+    /** The same summary with what's new in its threads. The same object as long as nothing changes. `newest` is the message that its preview shows, if it's someone else's. */
+    addTo: (room: RoomSummary, newest: string | null): RoomSummary => {
       const threads = news.get(room.id)
       if (!threads?.size) return room
       const before = summaries.get(room)
       if (before?.news === threads) return before.summary
       const {unread, notifying, mentions} = inRoom(room.id)
-      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0, newOnlyInThreads: room.quietNews || isNewReply(room.id, newest) ? 0 : unread}
+      const isNew = isNewReply(room, newest)
+      told.set(room.id, {room, newest, isNew})
+      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0, newOnlyInThreads: room.quietNews || isNew ? 0 : unread}
       summaries.set(room, {news: threads, summary})
       return summary
     },
