@@ -55,8 +55,9 @@ export const serveApp = async homeserver => {
     const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
     if (answer?.text) return response.writeHead(200, {'content-type': answer.type, 'cache-control': answer.kept}).end(answer.text)
     const file = pathname === '/' ? 'dist/index.html' : join('dist', pathname)
-    if (answer === null || !existsSync(file) || !statSync(file).isFile()) return response.writeHead(404, {'cache-control': 'no-store'}).end()
-    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
+    const isThere = existsSync(file) && statSync(file).isFile()
+    if (answer === null || (!isThere && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
+    response.writeHead(200, {'content-type': types[isThere ? extname(file) : '.html'] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
