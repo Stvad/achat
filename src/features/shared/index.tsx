@@ -3,7 +3,7 @@ import {useChat} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {goInstead, messageHref, panelHref} from '@/app/route'
 import type {Message, SharedItem, SharedKind, TrustIssue} from '@/chat/api'
-import {linksShownIn} from '@/chat/words'
+import {documentName, linksShownIn} from '@/chat/words'
 import {formatSize} from '../format'
 import {Cover} from '../media/Cover'
 import {useCovered} from '../media/covered'
@@ -74,11 +74,19 @@ const Tile = ({item}: {item: SharedItem}) => {
   )
 }
 
+/** Two lines on a phone. */
+const [LONGEST_NAME, OF_ITS_END] = [60, 19]
+/** With its ending in sight, which says what kind of file it is. */
+const shortened = (name: string) => {
+  const chars = [...name]
+  return chars.length > LONGEST_NAME ? `${chars.slice(0, LONGEST_NAME - OF_ITS_END - 1).join('')}…${chars.slice(-OF_ITS_END).join('')}` : name
+}
+
 /** Leads to the message, where one can save the file or follow the link, and where it stands if it can't be trusted. */
 const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}, message}: {item: SharedItem; message: Message | undefined}) => {
   // The engine lists a link behind a spoiler like any other. Only the message says, if it's loaded.
   const shown = message && linksShownIn(message)
-  const names = attachment ? [body] : [...new Set(links.map(link => linkName(link, !!shown?.has(link))))]
+  const names = attachment ? [shortened(documentName(body))] : [...new Set(links.map(link => linkName(link, !!shown?.has(link))))]
   return (
     <li>
       <a href={messageHref(roomId, eventId)}>
