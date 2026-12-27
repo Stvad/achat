@@ -57,7 +57,7 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
   actionsFacet.of({
-    about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
+    about: 'message', id: 'retry', before: 'reply', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
     run: ({message, chat}) => chat.outbox.retry(message),
   }),
   actionsFacet.of({

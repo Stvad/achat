@@ -38,11 +38,11 @@ export const messageActionsFeature = [
     },
   }),
   actionsFacet.of({
-    about: 'message', id: 'copy', label: 'Copy text', keys: 'Mod+C', applies: ({message}) => textOf(message) !== '',
+    about: 'message', id: 'copy', after: 'edit', label: 'Copy text', keys: 'Mod+C', applies: ({message}) => textOf(message) !== '',
     run: ({message}) => navigator.clipboard.writeText(textOf(message)),
   }),
   actionsFacet.of({
-    about: 'message', id: 'edit', label: 'Edit', keys: 'e', applies: ({message, chat}) => chat.changes.canEdit(message),
+    about: 'message', id: 'edit', after: 'reply-in-thread', label: 'Edit', keys: 'e', applies: ({message, chat}) => chat.changes.canEdit(message),
     run: at => rewrite(EDIT, at),
   }),
   composerModesFacet.of({id: 'edit', send: (text, message, chat) => chat.changes.edit(message, text)}),
