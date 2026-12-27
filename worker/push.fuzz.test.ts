@@ -45,7 +45,7 @@ const notification = fc.record({
   event_id: id, room_id: id, counts: fc.oneof(fc.record({unread: fc.oneof(fc.integer(), anything)}), anything), prio: fc.oneof(fc.constantFrom('high', 'low'), anything),
   devices: fc.oneof({weight: 8, arbitrary: fc.array(device, {maxLength: 4})}, fc.array(device, {minLength: 11, maxLength: 12}), anything),
   type: fc.oneof(fc.constantFrom('m.room.message', 'm.room.encrypted'), anything), sender: id, sender_display_name: fc.oneof(word, anything), room_name: fc.oneof(word, anything),
-  content: fc.oneof(anything, fc.record({msgtype: anything, body: fc.oneof(fc.string({unit: 'binary', maxLength: 5000}), anything), ciphertext: anything, 'm.relates_to': anything})
+  content: fc.oneof(anything, fc.record({msgtype: anything, body: fc.oneof(word, fc.string({unit: 'binary', maxLength: 5000}), anything), ciphertext: anything, 'm.relates_to': anything})
     .map(content => ({...content, url: secret, 'm.relates_to': {event_id: secret, 'm.in_reply_to': {event_id: secret}}}))
     .chain(content => fc.option(fc.oneof(id, word.map(rest => `$${rest}`))).map(thread => (thread === null ? content : {...content, 'm.relates_to': {...content['m.relates_to'], rel_type: 'm.thread', event_id: thread}})))),
 }, {requiredKeys: ['devices']})

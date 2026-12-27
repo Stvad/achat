@@ -130,27 +130,36 @@ const fromPicture = async (file: Blob): Promise<BlobPart[] | null> => {
 /** Boxes that hold the pictures and sound, which can be hundreds of megabytes, or nothing. */
 const SKIPPED = ['mdat', 'free', 'skip']
 
+/** Everything but what's in those boxes. What lies between two of them is searched as one, because a wrong size
+ *  can end a box in the middle of a place. */
 const fromVideo = async (file: Blob): Promise<BlobPart[] | null> => {
   const parts: BlobPart[] = []
   let found = false
+  let searched = 0
+  const search = async (end: number) => {
+    const bytes = new Uint8Array(await file.slice(searched, end).arrayBuffer())
+    found = blankPlaces(bytes) || found
+    parts.push(bytes)
+  }
   let at = 0
   while (at + 8 <= file.size) {
     const head = new DataView(await file.slice(at, at + 16).arrayBuffer())
     const short = head.getUint32(0)
     // 1 means that the size follows as a longer number, 0 that it goes on to the end.
-    const size = short === 1 && head.byteLength === 16 ? Number(head.getBigUint64(8)) : short || file.size - at
-    if (size < 8) break
-    const box = file.slice(at, at + size)
-    at += size
+    const isLong = short === 1 && head.byteLength === 16
+    const size = isLong ? Number(head.getBigUint64(8)) : short || file.size - at
+    const end = at + size
+    // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
+    if (size < (isLong ? 16 : 8) || end > file.size) break
     if (SKIPPED.includes(asText(new Uint8Array(head.buffer, 4, 4)))) {
-      parts.push(box)
-      continue
+      await search(at)
+      parts.push(file.slice(at, end))
+      searched = end
     }
-    const bytes = new Uint8Array(await box.arrayBuffer())
-    found = blankPlaces(bytes) || found
-    parts.push(bytes)
+    at = end
   }
-  return found ? [...parts, file.slice(at)] : null
+  await search(file.size)
+  return found ? parts : null
 }
 
 /** Most raw photos are TIFF. */
@@ -178,8 +187,15 @@ const SETTING = 'dev.achat.photo_location'
 /** More than long enough for a saved choice to come back with a sync. */
 const RETURN_MS = 60_000
 
+/** What the server has for a room. Each choice has its own `id`, or an old one that comes late couldn't be told
+ *  from the newest. */
+type Setting = {keep?: unknown; id?: unknown} | null
+
 interface Choice {
   keep: boolean
+  id: string
+  /** What the engine had when this was chosen. Undefined if that couldn't be read. */
+  before: Promise<Setting | undefined>
   savedAt: number | null
 }
 
@@ -187,35 +203,50 @@ export const createLocation = ({engine}: ChatCore): Location => {
   const {room_state: state} = engine.rpc
   /** Choices the server doesn't have yet, or hasn't sent back. */
   const chosen = new Map<string, Choice>()
+  /** Of every choice made here. */
+  const ids = new Set<unknown>()
   let saving: Promise<unknown> = Promise.resolve()
-  // One after the other, so that the last one stays.
+  // One after the other, so that the last one stays. By its turn there can be a newer one, or it was saved
+  // already: again would undo what another device said since.
   const save = (roomId: string, choice: Choice) => {
-    const done = saving.then(() => state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep}}))
-      .then(() => { choice.savedAt = Date.now() })
+    const done = saving.then(async () => {
+      if (choice.savedAt !== null || chosen.get(roomId) !== choice) return
+      await state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep, id: choice.id}})
+      choice.savedAt = Date.now()
+    })
     saving = done.catch(() => {})
     return done
   }
-  return {
-    has: async file => !isHeic(file) && hasLocation(file),
-    isKept: async roomId => {
-      const setting = await state.accountData({room_id: roomId, event_type: SETTING}).catch(() => null) as {keep?: unknown} | null
-      const onServer = setting?.keep === true
-      const choice = chosen.get(roomId)
-      if (!choice) return onServer
-      if (choice.savedAt === null) {
-        void save(roomId, choice).catch(() => {})
-        return choice.keep
-      }
-      if (choice.keep !== onServer) {
-        // Not back from the server yet. After a while it's rather that another device said otherwise,
-        // which counts at once if that means leaving places out.
-        if (!choice.keep || Date.now() - choice.savedAt < RETURN_MS) return choice.keep
-      }
+  /** What this device last heard from the server, which can be older than what was chosen here. */
+  const read = (roomId: string) => state.accountData({room_id: roomId, event_type: SETTING}).catch(() => undefined) as Promise<Setting | undefined>
+  const isKept = async (roomId: string): Promise<boolean> => {
+    const choice = chosen.get(roomId)
+    const [setting, before] = [await read(roomId), await choice?.before]
+    if (chosen.get(roomId) !== choice) return isKept(roomId) // something was chosen or came back meanwhile
+    const onServer = setting?.keep === true
+    if (!choice) return onServer
+    if (setting?.id === choice.id) {
       chosen.delete(roomId)
       return onServer
-    },
+    }
+    // Another device said something since, before this yes or after it.
+    const isOlder = ids.has(setting?.id) || JSON.stringify(setting) === JSON.stringify(before)
+    if (choice.keep && (setting === undefined || !isOlder)) return onServer
+    if (choice.savedAt === null) {
+      void save(roomId, choice).catch(() => {})
+      return choice.keep
+    }
+    // A no counts until it's back. A yes that takes longer than that is in doubt.
+    const age = Date.now() - choice.savedAt
+    return choice.keep && age >= 0 && age < RETURN_MS
+  }
+
+  return {
+    has: async file => !isHeic(file) && hasLocation(file),
+    isKept,
     keep: async (roomId, keep) => {
-      const choice: Choice = {keep, savedAt: null}
+      const choice: Choice = {keep, id: crypto.randomUUID(), before: read(roomId), savedAt: null}
+      ids.add(choice.id)
       chosen.set(roomId, choice)
       await save(roomId, choice)
     },
