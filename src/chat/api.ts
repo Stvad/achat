@@ -812,6 +812,8 @@ export interface ChatApi {
     list(roomId: string): readonly RoomExtension[]
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
+    /** Asks the server, also for a room that isn't on the screen. */
+    current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */

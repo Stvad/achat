@@ -117,6 +117,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (carried.gapsSeen !== gaps) carried.behind = true
       refresh(roomId)
     },
+    current: async roomId => {
+      await askServer(roomId)
+      return carriedIn(roomId).list
+    },
     load: async (roomId, {eventId, addedBy}) => {
       const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}

@@ -71,6 +71,13 @@ it('reads what a room carries once it’s open, and follows what others change',
   expect(fullState, 'which can be megabytes').not.toHaveBeenCalled()
 })
 
+it('asks the server what a room has that isn’t open', async () => {
+  const {extensions, fullState, eventsRaw} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  expect(await extensions.current(ROOM)).toEqual([code])
+  expect(eventsRaw, 'which can be old').not.toHaveBeenCalled()
+})
+
 it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [pointer('a b')], [pointer('"'.repeat(20))], [pointer('a'.repeat(65))], [{...pointer('a'), sender: undefined}]])(
   'takes %j from someone else for nothing', async raw => {
     const {extensions, eventsRaw, events} = start()

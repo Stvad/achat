@@ -130,6 +130,18 @@ it('remembers whether the code was changed, and no half of a character in a long
   expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
 })
 
+it('says that a new version is from somebody else than the one it’s for, but not that it’s from the same person', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  await show(block(CODE.replace('[]', '[1]')), {senderName: 'Ann (new phone)', senderId: '@ann:x'})
+  expect(page.textContent).toContain('This takes the place of “Quiet”')
+  expect(page.textContent).not.toContain('from somebody else')
+  await show(block(CODE.replace('[]', '[2]')), {senderName: 'Ann', senderId: '@evil:x'})
+  const warning = [...page.querySelectorAll('p')].find(({textContent}) => textContent!.includes('from somebody else'))!
+  expect([warning.textContent, warning.querySelector('small')!.textContent]).toEqual(['This new version is from somebody else. The one you have is from Ann @ann:x', '@ann:x'])
+})
+
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
   expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
 })

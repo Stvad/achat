@@ -10,6 +10,7 @@ import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../sha
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {offer} from './offer'
 import {Send} from './Send'
 import {useOrder} from './useOrder'
 
@@ -124,13 +125,11 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
       {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
       {offering && <Sheet label="Offer it to a conversation" wide onClose={() => setOffering(false)}>{close => (
         <RoomPicker onPick={roomId => {
-          if (!confirm(`Send the code of “${name}” to “${nameOf(roomId)}”? Everyone there can look at it and turn it on for themselves.`)) return
           close()
           void attempt(async () => {
             const source = await own.code(hash)
             if (source === null) throw new Error(NO_CODE)
-            if (!(await chat.roomSettings.allowed(roomId)).change) throw new Error(`Only someone who may change “${nameOf(roomId)}” for everyone can offer it there.`)
-            await chat.roomExtensions.put(roomId, {name, source})
+            await offer(chat, {id: roomId, name: nameOf(roomId)}, {name, source}, question => confirm(question))
           })
         }} />
       )}</Sheet>}
@@ -238,6 +237,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
+      {before?.from && whose && before.from.id !== whose.id && <p className="error"><b>This new version is from somebody else.</b> The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></p>}
       <Whose from={whose} />
       {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
