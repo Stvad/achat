@@ -289,7 +289,11 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
 
   /** Rooms whose threads the server couldn't list: how often in a row, and after how many recounts it's asked again. Some servers never can. */
   const unlisted = new Map<string, {failures: number; wait: number}>()
-  const lookFurther = (roomId: string, failures = 0): Promise<void> => timeline.listThreads({room_id: roomId, from: null}).then(({roots, next_batch: next}) => learnListed(roomId, roots, next === null), error => {
+  const withinLimit = fewAtOnce(Infinity, LIST_MS)
+  const lookFurther = (roomId: string, failures = 0): Promise<void> => withinLimit(async () => {
+    const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from: null})
+    learnListed(roomId, roots, next === null) // also when it comes after it was given up
+  }).catch(error => {
     if (error instanceof EngineError && error.retryAfterMs) quietUntil = Date.now() + error.retryAfterMs
     unlisted.set(roomId, {failures: failures + 1, wait: Math.min(2 ** failures, LONGEST_WAIT)})
     console.warn('Couldn’t look for older threads with something new', error)
@@ -308,7 +312,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
       if (stopped || !isJoined) return
       if (Date.now() < quietUntil) unlisted.set(roomId, {failures, wait: Math.ceil((quietUntil - Date.now()) / RECOUNT_MS)})
       else await lookFurther(roomId, failures)
-    }).catch(() => {}) // what took too long
+    }).catch(() => {}) // `lookFurther` has noted it
   }
 
   /** The newest message that a room had loaded. */
