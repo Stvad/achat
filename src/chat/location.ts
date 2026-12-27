@@ -322,12 +322,12 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
     // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
     if (size < (isLong ? 16 : 8) || end > file.size) break
     const isContent = asText(new Uint8Array(head.buffer, 4, 4)) === CONTENT
-    const isTooLarge = !isContent && size > MOST_SEARCHED
+    const isTooLarge = !isContent && end - searched > MOST_SEARCHED
     unclear ||= isTooLarge
     if (isContent || isTooLarge) await skipTo(end)
     at = end
   }
-  if (file.size - at > MOST_SEARCHED) {
+  if (file.size - searched > MOST_SEARCHED) {
     unclear = true
     await skipTo(file.size)
   }

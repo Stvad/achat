@@ -622,6 +622,21 @@ it('takes out the place it can read and keeps every byte of what it doesn’t re
   }
 })
 
+it('doesn’t read much at once either when many small parts add up', async () => {
+  const [ftyp, part] = [box('ftyp', 'isom'), 2 ** 25]
+  const file = new File([ftyp, ...Array.from({length: 6}, () => [uint32(part), 'free', new Uint8Array(part - 8)]).flat()], 'a.mp4', {type: 'video/mp4'})
+  const read: number[] = []
+  const {slice} = file
+  file.slice = (...range) => {
+    const piece = slice.apply(file, range)
+    const {arrayBuffer} = piece
+    piece.arrayBuffer = () => (read.push(piece.size), arrayBuffer.call(piece))
+    return piece
+  }
+  expect(await takeOutLocation(file)).toEqual({file, unclear: true})
+  expect(Math.max(...read)).toBeLessThanOrEqual(2 ** 26)
+})
+
 it('goes by how a sound begins too', async () => {
   for (const type of ['audio/webm', 'audio/x-matroska']) expect(await mayStillTell(new File([matroska('webm'), 'LOCATION'], 'a', {type})), type).toBe(true)
 })
