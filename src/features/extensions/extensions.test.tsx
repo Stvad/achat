@@ -24,6 +24,8 @@ let list: RoomExtension[]
 /** By message. */
 let sources: Record<string, string>
 let version: number
+/** The conversation. */
+let encrypted: boolean
 /** The person's own, as the account has them. Undefined until that's known. */
 let account: undefined | null
 const listeners = new Set<() => void>()
@@ -32,11 +34,11 @@ const chat = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, room: () => ({encrypted: false}), get drafts() { return drafts },
+  version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
   roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
     list: () => list,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, addedBy: null, mayStillChange: true, trustIssue: null}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue: null}),
   },
 } as unknown as ChatApi
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -75,6 +77,7 @@ beforeEach(async () => {
   localStorage.clear()
   drafts = createDevice().reopen()
   version = 0
+  encrypted = false
   account = undefined
   list = [one('b', '$1')]
   sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
@@ -146,6 +149,15 @@ it('makes one of a conversation the person’s own, and turns that one off for t
   await press('Turn on')
   expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: null, from: {id: '@ann:x', isSure: false}}])
   expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('off')
+})
+
+it('goes by how the conversation was when its code came, not by what it is since', async () => {
+  encrypted = true
+  await roomHas(...list)
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
 })
 
 it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {

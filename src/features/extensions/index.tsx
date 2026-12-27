@@ -58,8 +58,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source)})
   })
   const makeOwn = () => {
-    const {writtenBy, writer, trustIssue} = shown!.code
-    fillIn(chat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted: encrypted === true, trustIssue}, insteadOf: {roomId, id: extension.id, eventId: extension.eventId}})
+    const {writtenBy, writer, encrypted, trustIssue} = shown!.code
+    fillIn(chat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue}, insteadOf: {roomId, id: extension.id, eventId: extension.eventId}})
   }
   return (
     <section>
