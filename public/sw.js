@@ -214,14 +214,17 @@ const load = path => {
     return response
   })
   const kept = answer.then(async response => {
-    // An earlier download can have ended after all. Then that stays: when a file is written over while somebody reads it,
-    // WebKit's process for the storage and the network ends, and the page never changes again.
-    sound.delete(path)
-    if (await isSound(path)) return
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
-    await (await caches.open(CACHE)).delete(path)
+    // Unless an earlier download has ended after all: this one can still break off.
+    sound.delete(path)
+    if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || !response.ok) throw Object.assign(new Error(`${path} isn’t there`), {isMissing: isPage || response.status === 404})
+    // Another download can have ended meanwhile. Then that stays: when a file is written over while somebody reads it,
+    // WebKit's process for the storage and the network ends, and the page never changes again.
+    await follow(response.clone(), () => {})
+    sound.delete(path)
+    if (await isSound(path)) return
     await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
       if (error.name === 'QuotaExceededError') await noteNoRoom(path)
       throw error
