@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {actionsFacet, textLinksFacet, type OpenRoomAction, type Place} from '../extensionPoints'
 import {forgetExtensions} from './code'
@@ -425,12 +426,15 @@ it('says whether all of a person’s own that they have on run, which they don�
   await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')
   await settle()
   expect(isWhole()).toBe(true)
+  const chat = {ownExtensions: {list: () => undefined}, roomExtensions: {}, subscribe: () => () => {}} as unknown as ChatApi
   const next = start()
-  expect(next.extensions.contributed.isWhole(), 'it’s loading').toBe(false)
+  expect(next.extensions.contributed.isWhole(), 'it hasn’t begun').toBe(false)
+  next.extensions.connect(chat)
   await vi.waitFor(() => expect(next.extensions.contributed.isWhole()).toBe(true))
   expect(start({safe: true}).extensions.contributed.isWhole()).toBe(false)
   delete programs.good
   const broken = start()
+  broken.extensions.connect(chat)
   await vi.waitFor(() => expect(broken.extensions.own.state('one').kind).toBe('failed'))
   expect(broken.extensions.contributed.isWhole()).toBe(false)
   await broken.extensions.own.turnOff('one')
