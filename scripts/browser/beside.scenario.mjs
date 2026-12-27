@@ -51,9 +51,18 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await page.evaluate(() => { location.hash += '/about' }) // as from something in the thread
   await about.waitFor()
   assert.deepEqual(await place(about), before, 'it takes the place of the thread')
-  assert.equal(await page.evaluate(() => { document.querySelector('.thread textarea').focus(); return document.activeElement.closest('.thread') === null }), true, 'nobody writes in what they can’t see')
-  await page.goBack()
+  assert.equal(await page.evaluate(() => { document.querySelector('.thread .composer > textarea').focus(); return document.activeElement.closest('.thread') === null }), true, 'nobody writes in what they can’t see')
+  await page.evaluate(() => {
+    const event = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: new DataTransfer()})
+    event.clipboardData.items.add(new File(['plan'], 'plan.txt', {type: 'text/plain'}))
+    document.querySelector('.panel.beside').dispatchEvent(event)
+  })
+  await conversation.getByRole('dialog', {name: 'Send files'}).getByText('plan.txt').waitFor()
+  await conversation.getByRole('button', {name: 'Remove plan.txt'}).click()
+  await about.getByRole('button', {name: 'Add people'}).or(about.getByRole('link', {name: 'Add people'})).first().focus()
+  await page.keyboard.press('Escape')
   await about.waitFor({state: 'detached'})
+  await until('the focus in the thread', () => page.evaluate(() => document.activeElement === document.querySelector('.thread .composer > textarea')))
   step('the list of threads leads to one in the same place, and other pages cover only that')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(id)}`)

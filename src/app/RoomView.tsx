@@ -14,11 +14,11 @@ import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
-/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
-const Over = ({title, of, warning, className = '', isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
-  const section = useKeyboardFocus()
+/** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
+const Over = ({title, of, warning, className = '', panel, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; panel?: string; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
+  const section = useKeyboardFocus(isCovered)
   return (
-    <section className={`panel ${className}`} aria-label={title} inert={isCovered} ref={section}>
+    <section className={`panel ${className}`} aria-label={title} data-panel={panel} inert={isCovered} ref={section}>
       <header className="bar">
         <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
@@ -30,7 +30,7 @@ const Over = ({title, of, warning, className = '', isCovered = false, leave = '�
 }
 
 const PanelView = ({roomId, id, found, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
-  <Over key={`${id}/${argument}`} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
+  <Over key={`${id}/${argument}`} panel={id} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 )
 
 export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {

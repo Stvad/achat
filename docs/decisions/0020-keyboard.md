@@ -17,7 +17,7 @@ Compared with [Slack's own list](https://slack.com/intl/en-gb/help/articles/2013
 | P, A on a message | Pin, save | Nothing | achat has neither. M sets a reminder |
 | ⌘⇧T | Threads of all conversations | Those of the one that's open | There's no list for all of them ([decision 13](0013-threads.md)) |
 | ⌘⇧A | All unread messages | Nothing | There's no such view. ⌥⇧↑ and ⌥⇧↓ go through them |
-| Escape | Marks as read | First closes what's over the conversation, or goes from a message to the text box. A page beside it closes only while nobody is in the conversation, or with ⌘. from anywhere | Most of Slack's panels are beside a conversation. Here that's so only on a wide screen |
+| Escape | Marks as read | First closes what's over the conversation, or goes from a message to the text box. A page beside it closes only while nobody writes in the conversation, or with ⌘. from anywhere | Most of Slack's panels are beside a conversation. Here that's so only on a wide screen |
 | ⌘K | Conversations, people, messages, files | Also what can be done there, such as turning notifications off | Not everything has keys, or keys that people know |
 | ⌘[ and ⌘] | Back and forward | The browser's own | Every conversation has an address, so the browser does it already |
 | Typing | Formats what's written | Puts the marks of Markdown around it | The text box holds plain text |
