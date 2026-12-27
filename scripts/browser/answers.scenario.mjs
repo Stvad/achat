@@ -66,7 +66,7 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   const row = page.getByRole('link', {name: /Secret plans/})
   const {event_id: other} = await bob.sendTextMessage(roomId, 'please call me')
   await row.getByLabel('1 unread').waitFor()
-  await bob.sendTextMessage(roomId, 'when are you back?')
+  const {event_id: last} = await bob.sendTextMessage(roomId, 'when are you back?')
   await until('the third answer', () => answers().length === 3)
   await row.getByText('You (extension): at six').waitFor()
   await shot('listed')
@@ -84,6 +84,12 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await page.getByRole('region', {name: 'Thread'}).getByText('or tomorrow?').waitFor()
   await untilRead(other)
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
+  // As above: whoever leaves at once hasn't read it. An answer can be the last there, and its receipt then stands for both.
+  await until('the conversation to count as read', async () => {
+    const receipts = await receiptsIn(alice, roomId)
+    const ids = bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getId())
+    return ids.slice(ids.indexOf(last)).some(id => { const read = receipts[id]?.['m.read']?.[alice.getUserId()]; return read && read.thread_id !== other })
+  })
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await until('it to be read, once somebody looked', async () => await row.getByLabel(/unread/).count() === 0)
   await openRoom(page, /Secret plans/)
