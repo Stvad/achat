@@ -172,14 +172,13 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   )
 }
 
-/** Opens the page with the code from a message filled in, and who it's from. */
-const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue, body, mine}: Message, source: string) => {
+/** Opens the page with this code filled in, and who it's from. Nothing is on until the person has seen it there. */
+export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf}: Pick<Unsent, 'source' | 'from' | 'insteadOf'>) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  const from = {name: senderName, id: senderId, mine, encrypted: room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body)}
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
-  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
+  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 /** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
@@ -187,7 +186,9 @@ export const InMessage = ({message}: {message: Message}) => {
   const chat = useWholeChat()
   const {own} = useExtensions()
   const [source, another] = useMemo(() => extensionsIn(message.body), [message.body])
-  return source !== undefined && another === undefined && <p><button className="chip" onClick={() => look(chat, own.list(), message, source)}>Look at this extension</button></p>
+  const {senderName, senderId, roomId, trustIssue, body, mine} = message
+  const look = () => fillIn(chat, own.list(), {source, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body)}})
+  return source !== undefined && another === undefined && <p><button className="chip" onClick={look}>Look at this extension</button></p>
 }
 
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
@@ -197,6 +198,8 @@ interface Unsent {
   rooms: readonly string[] | null
   /** Who sent the message that this code is from. Stays until all of it is gone. */
   from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean}
+  /** The one of a conversation that this is made from. With both on, the person would have everything twice there. */
+  insteadOf?: NonNullable<OwnExtension['carried']>
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
@@ -213,7 +216,8 @@ const useIsUnverified = (from: Unsent['from']): boolean => {
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
-  const {source, replacing, rooms, from} = unsent
+  const {source, replacing, rooms, from, insteadOf} = unsent
+  const {nameOf} = useRoomNames()
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   /** The same if it's tried again, or there would be two. */
@@ -227,8 +231,11 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     if (!name) throw new Error(NO_NAME)
     setLooking(true)
   })
+  const isOnThere = own.ofRooms.on().some(({roomId, id}) => roomId === insteadOf?.roomId && id === insteadOf.id)
+  const isTwice = insteadOf && isOnThere && (rooms === null || rooms.includes(insteadOf.roomId)) ? insteadOf : null
   const turnOn = () => attempt(async () => {
     await own.put({name: name!, source, rooms, from: whose}, replacing ?? newId)
+    if (isTwice) own.ofRooms.turnOff(isTwice.roomId, {...isTwice, addedBy: ''})
     onDone()
   })
   if (looking) return (
@@ -236,6 +243,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Named name={name!} />
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
+      {isTwice && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
       {before?.from && whose && before.from.id !== whose.id && <p className="error"><b>This new version is from somebody else.</b> The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></p>}
       <Whose from={whose} />
@@ -255,7 +263,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return (
     <section>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: from && changed.trim() ? {...from, isEdited: true} : undefined})} />
+      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: from && changed.trim() ? {...from, isEdited: true} : undefined, insteadOf: changed.trim() ? insteadOf : undefined})} />
       {sameName.length > 0 && <fieldset>
         <legend>You have one with this name.</legend>
         {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (

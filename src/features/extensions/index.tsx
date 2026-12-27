@@ -6,7 +6,7 @@ import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
-import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
+import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
@@ -57,6 +57,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     // The copy is gone, so this is what turning it on again would be about.
     if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source)})
   })
+  const makeOwn = () => {
+    const {writtenBy, writer, trustIssue} = shown!.code
+    fillIn(chat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted: encrypted === true, trustIssue}, insteadOf: {roomId, id: extension.id, eventId: extension.eventId}})
+  }
   return (
     <section>
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
@@ -87,6 +91,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
         </div>
       </>}
+      {/* Not what the server has changed since: nobody could tell who that's from. */}
+      {name && shown && !hasNewer && !shown.swapped && <div className="choices"><button className="chip" onClick={makeOwn}>Make it yours</button></div>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')

@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
 import type {ChatApi, ExtensionCode, RoomExtension} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
 
@@ -15,6 +16,8 @@ const [{Component: Own}] = runtime.read(screensFacet)
 const one = (id: string, eventId: string): RoomExtension => ({id, eventId, addedBy: '@ann:x'})
 const code = (name: string, more = '') => `/** @name ${name} */${more}`
 
+/** What's kept of what the person typed. */
+let drafts: ReturnType<ReturnType<typeof createDevice>['reopen']>
 let root: Root
 let page: HTMLElement
 let list: RoomExtension[]
@@ -29,11 +32,11 @@ const chat = {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, room: () => ({encrypted: false}), drafts: {saved: () => new Map()},
-  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null},
+  version: () => version, room: () => ({encrypted: false}), get drafts() { return drafts },
+  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
     list: () => list,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, addedBy: null, mayStillChange: true, trustIssue: null}),
   },
 } as unknown as ChatApi
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -70,6 +73,7 @@ beforeEach(async () => {
   })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   localStorage.clear()
+  drafts = createDevice().reopen()
   version = 0
   account = undefined
   list = [one('b', '$1')]
@@ -124,6 +128,50 @@ it('keeps what an extension says apart from what achat says', async () => {
   expect(page.querySelector('.claim')!.textContent).toContain('” says achat U+202E')
   await press('Turn off')
   expect(page.textContent).toContain('can go on until achat is opened again')
+})
+
+const goToOwn = async () => {
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Own argument={null} /></AppProvider>))
+  await settle()
+}
+it('makes one of a conversation the person’s own, and turns that one off for them', async () => {
+  await press('Turn on')
+  await press('Make it yours')
+  expect(location.hash).toContain('#/screen/extensions')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).toContain('From a message ofAnn@ann:x')
+  expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
+  expect(page.textContent).toContain('is turned off for you then')
+  await press('Turn on')
+  expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: null, from: {id: '@ann:x', isSure: false}}])
+  expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('off')
+})
+
+it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).not.toContain('is turned off for you then')
+  await press('Turn on')
+  expect(extensions.state(ROOM, one('b', '$1')).kind, 'they never said no to it').toBe('new')
+  await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
+  await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x']))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  expect(page.textContent).not.toContain('is turned off for you then')
+  await press('Turn on')
+  expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('failed') // on, but its code does nothing
+})
+
+it('offers that only for exactly what the conversation has', async () => {
+  await press('Turn on')
+  expect(button('Make it yours')).toBeDefined()
+  await roomHas(one('b', '$2'))
+  expect(button('Make it yours')).toBeUndefined()
 })
 
 // A button that moves between a finger's touch and its lift gets no tap.

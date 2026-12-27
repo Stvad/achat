@@ -337,6 +337,7 @@ export interface ExtensionCode {
   source: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
+  writer: {id: string; mine: boolean}
   /** Set only if somebody else made it the room's extension. */
   addedBy: string | null
   /** Whether both may still add extensions to the room. */
