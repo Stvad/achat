@@ -177,6 +177,7 @@ describe('approving', () => {
     const before = asked()
     world.comments.push(finding(2))
     for (let minute = 0; minute < 6; minute++) await world.nextMinute()
+    expect(await news(1), 'the second round').toHaveLength(1)
     await world.session({seen: 2, state: 'leaving'})
     pass(1)
     await look()
@@ -415,6 +416,9 @@ describe('a finding that no session takes', () => {
     expect(await world.sign(page)).toContain('automatic review')
     expect(world.merges).toEqual([])
     expect((await shownOnPage())?.review).toContain('that nobody has looked into')
+    const other = (await world.openPage())!
+    world.comments.splice(-1, 1, finding(9))
+    expect(await world.sign(other), 'as many, but another one').toContain('has changed')
     expect(await world.sign()).toBeNull()
     expect(world.merges).toHaveLength(1)
   })
