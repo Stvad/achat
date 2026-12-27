@@ -47,12 +47,12 @@ it('gives a new request its time when the engine ended the one before, but takes
   expect(told).toEqual([false])
 })
 
-it('stops when nobody has asked for two minutes, as after signing out, and begins with the next request', () => {
+it('stops when nobody has asked for two minutes, as after signing out, but takes nothing back', () => {
   const {told, rooms} = setUp()
   rooms.asked()
   pass(125)
-  expect(told.at(-1)).toBe(true)
   expect(vi.getTimerCount()).toBe(0)
+  expect(told).not.toContain(true)
   told.length = 0
   pass(600)
   rooms.asked()
@@ -60,6 +60,8 @@ it('stops when nobody has asked for two minutes, as after signing out, and begin
   expect(told).toEqual([])
   pass(1)
   expect(told).toEqual([false])
+  rooms.arrived()
+  expect(told).toEqual([false, true])
 })
 
 it('doesn’t go by the clock, and stands still while the device is asleep', () => {

@@ -5,10 +5,6 @@ import {watchArrival} from './arrival'
  *  arrive, whatever the reason. Said again and again, too. `fine`: they do again. */
 export type SyncState = 'stuck' | 'failing' | 'fine'
 
-/** An engine that got on asks from a new position, or for more rooms: at a start it goes down the list in steps,
- *  and while nothing is new the position stays the same. One that didn't asks for the same again. That can take a
- *  while, because first it may ask whether the server is there at all. */
-const ASKS_AGAIN_MS = 30_000
 /** What the server keeps open for longer waits for news. */
 const AT_ONCE_MS = 5000
 /** No server takes that long to say that there's no news. */
@@ -29,7 +25,7 @@ interface Asked {
   reach: number
   /** How many before it, in a row, didn't get the engine any further. */
   tries: number
-  /** How many of those the server answered, since it refused last. */
+  /** The same since the server refused last. */
   repeats: number
   /** Null as long as there's no answer. */
   ended: number | null
@@ -88,6 +84,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   })
   /** Syncing works. If it failed for a while before, the other connection needn't wait any longer. */
   const getsOn = ({tries}: Asked) => { if (tries > FREE_TRIES) waiting.forEach(end => end()) }
+  /** Then it's not the engine that's stuck, and the engine itself says why nothing arrives. */
+  const isAway = () => {
+    rooms.beginAnew()
+    last.forEach(asked => { asked.repeats = 0 })
+  }
 
   return async (input, init) => {
     const {pathname, searchParams} = urlOf(input)
@@ -95,6 +96,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       sending++
       return send(input, init).finally(() => { sending-- })
     }
+    // The engine asks this when a sync has failed. If there's no answer, it says itself that it's offline.
+    if (pathname.endsWith('/versions')) return send(input, init).then(response => {
+      if (!response.ok) isAway()
+      return response
+    }, (error: unknown) => {
+      isAway()
+      throw error
+    })
     if (!pathname.endsWith('/sync')) return send(input, init)
     const request = new Request(input, init)
     const position = searchParams.get('pos') ?? ''
@@ -106,14 +115,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const before = last.get(connection)
     const since = before?.ended == null ? Infinity : Math.max(0, Date.now() - before.ended) // a clock can go back
     // The first answer always brings a position, so getting one proves nothing.
-    const isRepeated = !!before && (before.position === position || !before.position || !position) && since < ASKS_AGAIN_MS
+    const isRepeated = !!before && (before.position === position || !before.position || !position)
     /** It asks for something else than what was answered: more of the list, or from the position that brought. */
     const isFurther = !!before?.accepted && (before.position !== position || (reach !== before.reach && reach !== FIRST_REACH))
     const isStep = isRepeated && isFurther
     /** After what was given up it has to ask again. */
     const isInVain = isRepeated && !isStep && !before.wasLeft
     const asked: Asked = {
-      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain && before.accepted) : 0,
+      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain) : 0,
       ended: null, accepted: false, wasLeft: false, unheard: false,
     }
     last.set(connection, asked)
@@ -121,7 +130,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     if (before?.position && before.accepted && before.position !== position) getsOn(before)
     if (isForRooms) {
       rooms.asked()
-      if (isFurther && !before.wasLeft) rooms.arrived() // so the last answer was of use
+      if (isFurther) rooms.arrived() // so the last answer was of use
       if (before?.unheard && waits) {
         before.unheard = false // asking again after losing the network says nothing
         hear(true)
@@ -130,12 +139,12 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       if (waits) waitingForRooms.forEach(end => end())
     }
     if (asked.tries > FREE_TRIES && !isStep) await wait(Math.min(FIRST_WAIT_MS * 2 ** (asked.tries - FREE_TRIES - 1), LONGEST_WAIT_MS) - since, request.signal, waiting)
-    // If it fails again, the engine gives up the one for rooms too, and each time before there's an answer.
-    if (!isForRooms && asked.tries > 0 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
+    // If it goes on failing, the engine gives up the one for rooms too, and each time before there's an answer. But without
+    // keys new messages can't be read, so a single failure doesn't make it wait.
+    if (!isForRooms && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
 
     const began = performance.now() // which the clock doesn't change
     let tookMs = 0
-    let isAnswered = false
     // The engine would wait for ever, as long as the other connection gets answers.
     const ending = new AbortController()
     request.signal.addEventListener('abort', () => ending.abort(request.signal.reason))
@@ -146,7 +155,6 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       tookMs = performance.now() - began // here, because a large answer takes a while itself
       clearTimeout(unanswered)
       if (isForRooms) await response.clone().arrayBuffer() // it can still break off
-      isAnswered = true
       asked.accepted = asked.unheard = response.ok
       if (isForRooms && !response.ok) hear(false)
       return response
@@ -157,19 +165,16 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       clearTimeout(unanswered)
       tookMs ||= performance.now() - began
       asked.ended = Date.now()
-      const isLeft = request.signal.aborted && !isAnswered
+      const isLeft = request.signal.aborted
       // The one for rooms asks to wait only after an answer for all of them. The one for keys always does, so if it's
       // open for a while, it can as well be about to fail.
       const hasWaited = waits && tookMs >= AT_ONCE_MS && (isForRooms || asked.accepted)
-      if (hasWaited) getsOn(asked)
       if (hasWaited || (isLeft && isStep && waits)) asked.tries = asked.repeats = 0
       if (isForRooms && hasWaited && asked.accepted) rooms.arrived()
       if (isForRooms && waits && isLeft) rooms.beginAnew()
       if (isLeft) {
-        // It says nothing: the engine does so to ask for another room too, and when the other connection failed. If it had
-        // asked for something else since the last answer, it did get something out of that.
-        const repeats = before?.reach === reach ? asked.repeats : 0
-        if (before) last.set(connection, {...before, tries: asked.tries, repeats, accepted: isRepeated && before.accepted, ended: isRepeated ? asked.ended : before.ended, wasLeft: true})
+        // It says nothing: the engine does so to ask for another room too, and when the other connection failed.
+        if (before) last.set(connection, {...before, tries: asked.tries, repeats: asked.repeats, accepted: false, ended: asked.ended, wasLeft: true})
         else last.delete(connection)
       } else if (!asked.accepted) asked.repeats = 0
     }

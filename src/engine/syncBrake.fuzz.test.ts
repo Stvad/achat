@@ -30,8 +30,10 @@ const mode: fc.Arbitrary<Mode> = fc.oneof(
   fc.record({kind: kindOf('refuses more'), than: fc.constantFrom(19, 99, 199), after: takes}),
 )
 const phase = fc.record({rooms: mode, keys: mode, lasts: fc.oneof(fc.integer({min: 1000, max: 60_000}), fc.integer({min: 200_000, max: 400_000}))})
+/** The server is gone altogether. */
+const outage = phase.map(({lasts}): typeof phase extends fc.Arbitrary<infer T> ? T : never => ({rooms: {kind: 'drops'}, keys: {kind: 'drops'}, lasts}))
 const story = fc.record({
-  phases: fc.array(phase, {minLength: 1, maxLength: 4}),
+  phases: fc.array(fc.oneof({weight: 5, arbitrary: phase}, outage), {minLength: 1, maxLength: 4}),
   lastRoom: fc.constantFrom(0, 9, 19, 60, 299, 999),
   /** How long it is until the next message, one after the other. */
   quiet: fc.array(fc.oneof(fc.integer({min: 500, max: 5000}), fc.integer({min: 10_000, max: 300_000})), {minLength: 1, maxLength: 12}),
@@ -89,13 +91,15 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   /** When there was a right answer about rooms last. */
   let answeredAt = began
   let heard: boolean | null = null
+  /** Until then the engine itself said that it's offline. */
+  let offlineUntil = -Infinity
   let toldStuckAt = -Infinity
   let nonsenseAt = -Infinity
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
   const look = setInterval(() => {
-    const waitsFor = performance.now() - news[ROOMS].next
+    const waitsFor = performance.now() - Math.max(news[ROOMS].next, offlineUntil)
     // Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered.
     if (waitsFor > TOLD_MS + opens.length * 50_000 && told !== 'failing') wrong.add('a message doesnâ€™t arrive, and nobody says so')
     if (!hasWorked('rooms')) return
@@ -141,6 +145,10 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     return say(!position || news[name].isThere() ? 'news' : 'nothing')
   }
   const fetch = brakeSyncs(async input => {
+    if (typeof input === 'string') {
+      if (modeOf(ROOMS).kind === 'drops' && modeOf(KEYS).kind === 'drops') throw new TypeError('Failed to fetch')
+      return new Response('{}')
+    }
     const {signal, url} = input as Request
     signal.throwIfAborted()
     const query = new URL(url).searchParams
@@ -205,7 +213,14 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       const round: {end: Outcome | null} = {end: null}
       await Promise.all([run(ROOMS, round), run(KEYS, round)])
       if (round.end === 'expired') positions[ROOMS] = positions[KEYS] = 0
-      else await sleep(nextCheck())
+      else {
+        await sleep(nextCheck())
+        while (!isOver && !await fetch('https://x/_matrix/client/versions').then(({ok}) => ok, () => false)) {
+          offlineUntil = Infinity
+          await sleep(1000)
+        }
+        if (offlineUntil === Infinity) offlineUntil = performance.now()
+      }
     }
   }
   const visitor = async () => {
