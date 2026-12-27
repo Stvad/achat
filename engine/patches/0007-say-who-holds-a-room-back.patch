@@ -119,7 +119,7 @@ index 9533c94efc5c4cad5d49b11186405a1ee3c3b9c7..b03e423f7b3be0ca7179e77bc054638a
          items: Vec<SidebarItemView>,
      },
 diff --git a/crates/sable-core/src/watchers.rs b/crates/sable-core/src/watchers.rs
-index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..91e0db01c1f7c71b904349ace0d6c1864dd05031 100644
+index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b4a04ff2c 100644
 --- a/crates/sable-core/src/watchers.rs
 +++ b/crates/sable-core/src/watchers.rs
 @@ -5,6 +5,7 @@ use std::sync::Arc;
@@ -209,7 +209,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..91e0db01c1f7c71b904349ace0d6c186
 +                let mut rooms = Rooms::default();
 +                let mut retries = FuturesUnordered::new();
                  let mut sending = std::collections::HashMap::new();
-+                let identities = futures_util::stream::iter(
++                let identities = stream::iter(
 +                    client.encryption().user_identities_stream().await.ok(),
 +                )
 +                .flatten()
