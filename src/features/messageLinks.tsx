@@ -8,7 +8,7 @@ const LinkedMessages = ({message}: {message: Message}) => {
   if (!linked.length) return null
   return (
     <>
-      <LoadQuotes message={message} quotes={linked} />
+      <LoadQuotes roomId={roomId} quotes={linked} />
       {linked.filter(({state}) => state === 'known').map(quote => <QuoteButton key={quote.id} roomId={roomId} quote={quote} label="Show the linked message" />)}
     </>
   )
