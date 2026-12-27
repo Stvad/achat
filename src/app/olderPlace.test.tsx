@@ -6,7 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {Conversation} from './Conversation'
-import {aroundHref, roomHref, routeNow, threadHref, useRoute} from './route'
+import {aroundHref, panelHref, roomHref, routeNow, threadHref, useRoute} from './route'
 
 // The room's two lists: the newest messages, and those around an old one, with its address.
 
@@ -19,6 +19,7 @@ let newest: Message[]
 /** What there is around each old message. */
 let places: Record<string, Message[]>
 let unread: number
+let quietNews: boolean
 let hasNewer: boolean
 let version = 0
 const listeners = new Set<() => void>()
@@ -39,7 +40,7 @@ const chatAt = (here: string | null): ChatApi => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    version: () => version, room: () => ({unreadInRoom: unread}), messages: () => (here === null ? newest : places[here] ?? []),
+    version: () => version, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
     history: {hasOlder: () => true, hasNewer: () => here !== null && hasNewer, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadOlder, loadNewer,
       loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
     reading: {firstUnread: async () => null, missed: () => null, markRead},
@@ -87,6 +88,7 @@ beforeEach(() => {
   for (const load of [loadOlder, loadNewer]) load.mockReset().mockReturnValue(new Promise(() => {}))
   markRead.mockClear()
   known.clear()
+  quietNews = false
   ;[newest, places, unread, hasNewer] = [[line('8'), line('9')], {$2: [line('1'), line('2'), line('3')]}, 0, true]
   find = async (here, eventId) => {
     const at = here !== null && has(places[here], eventId) ? here : has(newest, eventId) ? null : eventId
@@ -165,6 +167,45 @@ it('says on the button how many new ones there are, which leads to them', async 
   expect([location.hash, shown()]).toEqual([roomHref(ROOM), ['8', '9', '10']])
 })
 
+it('says that there’s something new also where nobody is told of it', async () => {
+  await open(old('$2'))
+  await change(() => { quietNews = true })
+  expect(toNewest()?.getAttribute('aria-label')).toBe('Go to the newest message. There’s something new')
+})
+
+it('leaves only once for a double tap on the button', async () => {
+  await open(roomHref(ROOM))
+  await go(old('$2'))
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+  await act(async () => toNewest()!.click())
+  await act(async () => toNewest()!.click())
+  expect(back).toHaveBeenCalledOnce()
+})
+
+it('goes on only once, however often that’s tapped while it’s looking', async () => {
+  const there = Promise.withResolvers<string>()
+  hasNewer = false
+  await open(roomHref(ROOM))
+  await go(old('$2'))
+  chatAt(null).history.loadBackTo = () => there.promise
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+  const chip = page.querySelector<HTMLElement>('.edge .chip')!
+  await act(async () => chip.click())
+  await act(async () => chip.click())
+  await act(async () => there.resolve('2'))
+  expect(back).toHaveBeenCalledOnce()
+})
+
+it('leaves what somebody opened while it was looking', async () => {
+  await open(roomHref(ROOM))
+  const found = Promise.withResolvers<{id: string; around: string | null}>()
+  find = () => found.promise
+  await act(() => jump(ROOM, '$2'))
+  await go(panelHref(ROOM, 'photo', '$8'))
+  await act(async () => found.resolve({id: '2', around: '$2'}))
+  expect(location.hash).toBe(panelHref(ROOM, 'photo', '$8'))
+})
+
 it('goes to the newest when something is sent, not for what was on its way before', async () => {
   const sending = (id: string) => line(id, {eventId: null, mine: true, status: 'sending'})
   newest = [...newest, sending('10')]
@@ -173,6 +214,15 @@ it('goes to the newest when something is sent, not for what was on its way befor
   expect(isOld()).toBe(true)
   await change(() => { newest = [line('9'), line('10'), sending('11')] })
   expect([location.hash, shown()]).toEqual([roomHref(ROOM), ['9', '10', '11']])
+})
+
+it('doesn’t go there for what was waiting to be sent when it opened, though that’s known only later', async () => {
+  const all = newest
+  newest = []
+  await open(old('$2'))
+  await change(() => { newest = [...all, line('10', {eventId: null, mine: true, status: 'waiting'})] })
+  await change(() => { newest = [...all, line('10', {eventId: null, mine: true, status: 'sending'})] })
+  expect(isOld()).toBe(true)
 })
 
 it('at the end leads on to the same message among the newest, if it’s there', async () => {

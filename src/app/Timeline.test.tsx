@@ -38,7 +38,7 @@ const chat = {
   drafts: createDevice().reopen(),
 } as unknown as ChatApi
 
-const open = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Timeline roomId="!r" covered={false} /></AppProvider>))
+const open = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Timeline roomId="!r" covered={false} leftAt={{current: -Infinity}} /></AppProvider>))
 const firstUnread = () => page.querySelector('.unread-line')?.nextElementSibling?.getAttribute('data-event')
 
 const runtime = resolveFacetRuntimeSync([])

@@ -30,6 +30,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await unlock()
   const row = text => page.locator('.conversation .message', {has: page.locator('.text', {hasText: new RegExp(`^${text.replace(/[.?]/g, '\\$&')}$`)})})
   const line = n => row(`line ${n}.`)
+  const conversation = page.locator('.conversation')
   const timeline = page.locator('.conversation .timeline')
   const isOld = page.getByText('You’re looking at older messages')
   const toNewest = page.getByRole('button', {name: 'Go to the newest message'})
@@ -76,7 +77,20 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await shot('news-elsewhere')
   step('new messages only count on the button, and what changes there shows at once')
 
-  const held = await line(OLD).evaluate(element => element.getBoundingClientRect().top)
+  /** Goes near an end and says whether what's in view stays there while more is loaded beyond. */
+  const staysWhileLoading = async (end, isMore) => {
+    const [id, before] = await timeline.evaluate((element, end) => {
+      element.scrollTop = end === 'top' ? 300 : element.scrollHeight - element.clientHeight - 300
+      const row = [...element.querySelectorAll('.message')].find(each => each.getBoundingClientRect().top > 200)
+      return [row.dataset.event, row.getBoundingClientRect().top]
+    }, end)
+    await until(`more at the ${end}`, isMore)
+    const after = await page.locator(`[data-event="${id}"]`).evaluate(element => element.getBoundingClientRect().top)
+    assert.ok(Math.abs(after - before) < 3, `at the ${end}, what was at ${before} must stay there, and is at ${after}`)
+  }
+  const [firstShown, lastShown] = [(await numbers())[0], (await numbers()).at(-1)]
+  await staysWhileLoading('top', async () => (await numbers())[0] < firstShown)
+  await staysWhileLoading('bottom', async () => (await numbers()).at(-1) > lastShown)
   await until('it all, up to the last', async () => {
     await timeline.evaluate(element => { element.scrollTop = element.scrollHeight })
     return page.getByRole('button', {name: 'Go on to the newest messages'}).count()
@@ -85,7 +99,6 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
     await timeline.evaluate(element => { element.scrollTop = 0 })
     return line(0).count()
   }, 30_000)
-  assert.ok(held > 0)
   assert.deepEqual(await numbers(), Array.from({length: LINES}, (_, i) => i).filter(i => i !== OLD + 3 && i !== PHOTO))
   assert.equal(JSON.stringify(await receiptsIn(alice, roomId)), readBefore, 'nothing counts as read')
   step('scrolling loads more both ways, without holes, and nothing counts as read')
@@ -171,7 +184,14 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await thread.getByText('said in the thread').waitFor()
   await isUnmoved()
   await shot('beside-a-thread')
-  await toNewest.click()
+  await bob.sendTyping(roomId, true, 10_000)
+  const [notice, typing] = [conversation.locator('.older-place'), conversation.locator('.typing')]
+  await typing.waitFor()
+  const [above, below] = [await notice.boundingBox(), await typing.boundingBox()]
+  assert.ok(above.y + above.height <= below.y, `who is typing, at ${below.y}, must not lie over what says that these are older messages, down to ${above.y + above.height}`)
+  await shot('somebody-types')
+  await conversation.getByRole('textbox', {name: 'Message'}).focus()
+  await page.keyboard.press('Escape')
   await isAtNewest('said while you were away')
   await thread.getByText('said in the thread').waitFor()
   step('a thread stays open beside it, whichever messages show')

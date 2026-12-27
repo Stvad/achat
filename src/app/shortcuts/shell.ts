@@ -1,4 +1,4 @@
-import type {RoomSummary} from '@/chat/api'
+import type {ChatApi, RoomSummary} from '@/chat/api'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {roomHref, routeNow, settingsHref} from '../route'
@@ -48,6 +48,10 @@ const isInTextBox = () => {
   const field = document.activeElement
   return !!field && field === textBoxIn(conversationAt(field))
 }
+const isFreeForEscape = () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav')
+/** Not in a thread beside it. */
+const isAtOlder = (chat: ChatApi) => chat.threads.here === null && routeNow().around !== null
+const toNewest = () => conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest')
 const leave = () => {
   const from = routeNow()
   const {roomId, around, threadId, panel, screen} = from
@@ -95,10 +99,15 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
+    about: 'openRoom', id: 'to-newest', label: 'Leave the older messages', group: 'Reading', keys: 'Escape',
+    applies: ({chat}) => isAtOlder(chat) && isFreeForEscape(),
+    run: () => toNewest()?.click(),
+  }),
+  actionsFacet.of({
     about: 'openRoom', id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
-    applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
+    applies: ({chat}) => !isAtOlder(chat) && isFreeForEscape(),
     run: async ({chat, roomId}) => {
-      conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest')?.click()
+      toNewest()?.click()
       await chat.reading.markRead(roomId)
     },
   }),

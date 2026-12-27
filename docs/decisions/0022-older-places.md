@@ -8,12 +8,12 @@ Now the room shows the messages around that one, and loads more in both directio
 
 ## What that means for people
 
-- A line above the text box says that these are older messages, and the ↓ is always there, with the number of what's new.
-- New messages don't show there, and nothing counts as read.
+- A line above the text box says that these are older messages, and the ↓ is always there, with the number of what's new, or a dot in a conversation that doesn't notify.
+- New messages don't show there, and nothing counts as read. Escape leads out, instead of marking the conversation as read.
 - Sending something leads to the newest messages, where it shows. Reactions, edits and deletions stay.
 - ↓ opens the room as from the room list: at the first unread message, or else at the end.
 - Whoever scrolls down to the newest message gets a button that goes on in the usual list, at the same message.
-- The place has an address, so reloading stays, and going back leads to where the jump began. A jump from one old message to another that isn't there takes the first one's place in the browser's history.
+- The place has an address, so reloading stays, and going back leads to the conversation (at the first unread message, or else at the end), or to the search or the room it began in. A jump from one old message to another that isn't there takes the first one's place in the browser's history.
 
 ## What else was possible
 

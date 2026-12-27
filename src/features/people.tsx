@@ -1,7 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {doesApply, menuOf, runAction, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept, useWholeChat} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
@@ -75,7 +75,7 @@ interface Editing {
 /** What isn't saved yet about a room or a space, or null while its form is closed. */
 export const useEditing = (roomId: string): {editing: Editing | null; edit: () => void} => {
   const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
-  const pictures = roomPicturesOf(useChat())
+  const pictures = roomPicturesOf(useWholeChat())
   const chosen = useSyncExternalStore(pictures.subscribe, () => pictures.of(roomId))
   return {
     edit: () => setDetails({}),

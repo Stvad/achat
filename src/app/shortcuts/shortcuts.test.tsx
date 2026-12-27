@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
+import {aroundHref, panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
@@ -20,7 +20,7 @@ const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
 const chat = {
   subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
-  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
+  threads: {here: null}, around: {here: null, in: (): ChatApi => chat}, rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 } as unknown as ChatApi
 let ready: PromiseWithResolvers<void>
@@ -134,6 +134,18 @@ it('Escape goes from a message to the text box, and there marks the conversation
   expect(done).not.toHaveBeenCalled()
   await press('Escape')
   expect(done.mock.calls).toEqual([['read']])
+})
+
+it('Escape leaves older messages, and marks nothing as read there', async () => {
+  history.replaceState(null, '', aroundHref(roomHref(ROOM), '$old'))
+  const button = document.createElement('button')
+  button.className = 'to-newest'
+  button.onclick = () => done('newest')
+  document.querySelector('.conversation')!.append(button)
+  box().focus()
+  await press('Escape')
+  button.remove()
+  expect(done.mock.calls).toEqual([['newest']])
 })
 
 it('Escape lets go of a message also where a warning stands in place of the text box', async () => {

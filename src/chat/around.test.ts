@@ -82,6 +82,19 @@ describe('finding a message', () => {
     expect(calls.paginate).not.toHaveBeenCalled()
   })
 
+  it('waits when the server was asked too much, instead of asking for everything in between', async () => {
+    const refused = (retry_after_ms: number) => new EngineError('request', JSON.stringify({code: 'rate_limited', retry_after_ms}))
+    let isFirst = true
+    const {chat, calls} = setUp({$2: () => {
+      if (!isFirst) return old()
+      isFirst = false
+      throw refused(10)
+    }, $slow: () => { throw refused(60_000) }})
+    expect(await chat.history.find(ROOM, '$2')).toMatchObject({around: '$2'})
+    await expect(chat.history.find(ROOM, '$slow')).rejects.toThrow('rate_limited')
+    expect(calls.paginate).not.toHaveBeenCalled()
+  })
+
   it('goes back through what’s saved when the server can’t be asked, also from an older place', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const {chat} = setUp({$1: () => { throw offline() }}, {older: [item('1')]})
@@ -109,8 +122,8 @@ describe('an older place', () => {
     const {chat, calls} = setUp({$2: old})
     const there = chat.around.in(ROOM, '$2')
     there.messages(ROOM)
-    expect(calls.subscribe.mock.calls.map(([{focus}]) => focus?.event_id ?? null)).toEqual(['$2', null])
     await there.history.find(ROOM, '$2')
+    expect(calls.subscribe.mock.calls.map(([{focus}]) => focus?.event_id ?? null).toSorted()).toEqual(['$2', null])
     expect(there.messages(ROOM)).toHaveLength(3)
     expect(calls.listThreads, 'news in threads is counted from the newest').not.toHaveBeenCalled()
     chat.messages(ROOM)
@@ -157,6 +170,23 @@ describe('what to open to see a message', () => {
     expect(centres.take('$c')).toBe('$a')
     expect(centres.take('$a'), 'this one was used too').toBe('$a')
     expect(centres.take('$c')).toBe('$e')
+  })
+
+  it('is the same one again when it couldn’t be opened', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const places = Object.fromEntries(['$2', '$3', '$4', '$5', '$6', '$7'].map(id => [id, () => [item('0'), item('1'), item(id.slice(1))]]))
+    let isOffline = true
+    const {chat, focused} = setUp({...places, $1: () => {
+      if (isOffline) throw offline()
+      return [item('1'), item('2')]
+    }}, {older: [item('2')]})
+    for (const id of Object.keys(places)) await chat.history.find(ROOM, id)
+    const there = chat.around.in(ROOM, '$2')
+    await there.history.find(ROOM, '$2')
+    isOffline = false
+    await there.history.find(ROOM, '$2')
+    expect(focused().slice(-2)).toEqual(['$1', '$1'])
+    vi.restoreAllMocks()
   })
 
   it('is asked for anew once a place was closed because many others were opened', async () => {

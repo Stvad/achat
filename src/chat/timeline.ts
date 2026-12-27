@@ -17,10 +17,10 @@ const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
-const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
+export const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. Or those of
- *  a room around one message (`around`): then without the new ones that come, but with every change to those it has. */
+ *  a room around one message (`centre`): then without the new ones that come, but with every change to those it has. */
 export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
@@ -58,11 +58,17 @@ export interface Timeline {
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}, arrive: (items: readonly TimelineItemView[]) => void = () => {}, around: string | null = null): Timeline => {
+interface Options {
+  startedOver?: () => void
+  arrive?: (items: readonly TimelineItemView[]) => void
+  /** Makes it a list around this message. */
+  centre?: string | null
+}
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, centre = null}: Options = {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
-  let hasNewer = around !== null
+  let hasNewer = centre !== null
   /** How many times messages came at each end of a list around a message. */
   const came = {backward: 0, forward: 0}
   /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
@@ -89,8 +95,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
 
   const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
 
-  const focus: TimelineFocusView | null = around !== null ? {kind: 'event', event_id: around} : threadId !== null ? {kind: 'thread', root_event_id: threadId} : null
-  const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(focus && {focus})}), answer => {
+  const focus: TimelineFocusView | null = centre !== null ? {kind: 'event', event_id: centre} : threadId !== null ? {kind: 'thread', root_event_id: threadId} : null
+  const subscribe = () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(focus && {focus})})
+  // Around a message, that asks the server.
+  const followed = follow(engine, () => (centre === null ? subscribe() : Promise.resolve().then(() => request(subscribe))), answer => {
     arrive(answer.items)
     items.push(...answer.items)
     fillIn()
@@ -104,7 +112,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isNew = startsOver(event.diffs)
       if (isNew) {
         reachedStart = false
-        hasNewer = around !== null
+        hasNewer = centre !== null
         starts++
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
@@ -190,7 +198,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     if (!isBehind) shownBefore = null
     await changed()
   }
-  const loadOlder = (count = PAGE) => loading ??= (around === null ? load(count) : loadBeside('backward', count)).finally(() => { loading = null })
+  const loadOlder = (count = PAGE) => loading ??= (centre === null ? load(count) : loadBeside('backward', count)).finally(() => { loading = null })
 
   /** For a list around a message. There the engine always says that a page added nothing, so only the messages tell. */
   const loadBeside = async (direction: PaginationDirection, count: number) => {

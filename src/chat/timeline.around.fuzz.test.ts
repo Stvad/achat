@@ -84,7 +84,7 @@ fuzz('shows the messages around one without holes, and says rightly whether ther
     const world = createWorld(one)
     let heard = ''
     const state = () => `${timeline.items.map(({id}) => id).join()} ${timeline.reachedStart} ${timeline.hasNewer}`
-    const timeline = openTimeline(world.engine, '!r:x', async () => { heard = state() }, null, undefined, undefined, `$${one.middle}`)
+    const timeline = openTimeline(world.engine, '!r:x', async () => { heard = state() }, null, {centre: `$${one.middle}`})
     const places = () => timeline.items.flatMap(({event_id}) => (event_id ? [Number(event_id.slice(1))] : []))
     const check = () => {
       const shown = places()

@@ -32,6 +32,12 @@ export const installMeters = () => {
   const keys = []
   addEventListener('keydown', ({timeStamp}) => painted(at => keys.push(at - timeStamp)), true)
   const scroller = () => document.querySelector('.conversation .timeline')
+  const scrollUpUntil = async isThere => {
+    while (!isThere()) {
+      scroller().scrollTop = 0
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+  }
   let asked = 0
   window.meters = {
     marks, keys,
@@ -85,17 +91,7 @@ export const installMeters = () => {
       return {frames, moved}
     },
     /** By scrolling, which loads all in between. */
-    toMessage: async id => {
-      while (!document.querySelector(`[data-event="${id}"]`)) {
-        scroller().scrollTop = 0
-        await new Promise(resolve => setTimeout(resolve, 20))
-      }
-    },
-    toStart: async () => {
-      while (!/^Start/.test(document.querySelector('.conversation .edge').textContent)) {
-        scroller().scrollTop = 0
-        await new Promise(resolve => setTimeout(resolve, 20))
-      }
-    },
+    toMessage: id => scrollUpUntil(() => document.querySelector(`[data-event="${id}"]`)),
+    toStart: () => scrollUpUntil(() => /^Start/.test(document.querySelector('.conversation .edge').textContent)),
   }
 }

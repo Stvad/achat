@@ -9,7 +9,7 @@ const runtime = resolveFacetRuntimeSync([...features, shellShortcuts])
 const all = runtime.read(actionsFacet).flatMap(action => ('keys' in action && action.keys ? [{id: action.id, keys: typeof action.keys === 'string' ? [action.keys] : action.keys}] : []))
 
 /** Which of them it is depends on where someone is, or on which message. */
-const SHARED = [['close', 'mark-read', 'back-to-writing'], ['edit', 'edit-caption'], ['list-up', 'message-above', 'edit-last'], ['list-down', 'message-below']]
+const SHARED = [['close', 'mark-read', 'to-newest', 'back-to-writing'], ['edit', 'edit-caption'], ['list-up', 'message-above', 'edit-last'], ['list-down', 'message-below']]
 
 it('achat’s own shortcuts have ids of their own, and keys that no other one takes', () => {
   expect(new Set(all.map(({id}) => id)).size).toBe(all.length)

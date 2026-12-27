@@ -13,7 +13,7 @@ const setUp = (reactions: Record<string, ReactionGroup[]>) => {
   return {late: createLateReactions({engine, userId: ME, changed} as unknown as ChatCore), calls, changed}
 }
 const group = (key: string, ...senders: string[]): ReactionGroup => ({key, senders}) as ReactionGroup
-const message = (eventId: string) => ({roomId: '!r:x', eventId}) as Message
+const message = (eventId: string, ...mine: string[]) => ({roomId: '!r:x', eventId, reactions: mine.map(key => ({key, mine: true}))}) as unknown as Message
 
 it('adds the reactions that came long after a message', async () => {
   const {late, changed} = setUp({$a: [group('👍', '@b:x', '@c:x'), group('🎉', '@c:x')]})
@@ -43,10 +43,20 @@ it('asks about the nearest messages first, not about replies in threads, and sto
 it('takes your own back itself, because the engine would send it once more', async () => {
   const {late, calls} = setUp({$a: [group('👍', '@c:x', ME)]})
   await late.ask('!r:x', [item('a')], '$a', () => true)
-  expect(await late.takeBack(message('$a'), '🎉')).toBe(false)
+  expect(await late.takeBack(message('$a', '👍', '🎉'), '🎉')).toBe(false)
   expect(calls.redactReaction).not.toHaveBeenCalled()
-  expect(await late.takeBack(message('$a'), '👍')).toBe(true)
+  expect(await late.takeBack(message('$a'), '👍'), 'it’s gone already, which only the usual list knows').toBe(false)
+  const done = late.takeBack(message('$a', '👍'), '👍')
+  expect(late.shown(item('a')).reactions, 'at once').toEqual([group('👍', '@c:x')])
+  expect(await done).toBe(true)
   expect(calls.redactReaction).toHaveBeenCalledWith({room_id: '!r:x', event_id: '$a', key: '👍', sender: ME})
-  expect(late.shown(item('a')).reactions).toEqual([group('👍', '@c:x')])
-  expect(await late.takeBack(message('$a'), '👍')).toBe(false)
+  expect(await late.takeBack(message('$a', '👍'), '👍')).toBe(false)
+})
+
+it('shows your own again when it couldn’t be taken back', async () => {
+  const {late, calls} = setUp({$a: [group('👍', ME)]})
+  await late.ask('!r:x', [item('a')], '$a', () => true)
+  calls.redactReaction.mockRejectedValueOnce(new Error('offline'))
+  await expect(late.takeBack(message('$a', '👍'), '👍')).rejects.toThrow('offline')
+  expect(late.shown(item('a')).reactions).toEqual([group('👍', ME)])
 })

@@ -244,6 +244,11 @@ const measure = async (browserName, account) => {
       slowDown()
     }
 
+    /** On a slow device, the chat would still be there when it's opened again. */
+    const leave = async page => {
+      await go(page, '#/')
+      await page.locator('.conversation').waitFor({state: 'detached'})
+    }
     const back = async (n, what) => {
       const target = ids[ids.length - n]
       const from = await page.evaluate(() => performance.now())
@@ -263,12 +268,12 @@ const measure = async (browserName, account) => {
     }
     if (isWanted('back') && ids.length > 1000) {
       for (const [n, what] of [[200, 'Going back 200 messages'], [1000, 'Going back 1,000 messages']]) {
-        await go(page, '#/')
+        await leave(page)
         await open(page, longRoom)
         await back(n, what)
       }
       await speedUp()
-      await go(page, '#/')
+      await leave(page)
       await open(page, longRoom)
       await page.evaluate(id => window.meters.toMessage(id), ids[ids.length - 1000])
       await withLoaded('1,000')

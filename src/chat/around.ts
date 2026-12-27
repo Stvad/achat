@@ -4,7 +4,7 @@ import type {ChatApi, ThreadSummary} from './api'
 import {isMessage, messageId, repliesTo} from './message'
 import type {ThreadIn} from './threads'
 import {possibleTime} from './time'
-import {placeOf, type Timeline} from './timeline'
+import {placeOf, REFUSALS, type Timeline} from './timeline'
 
 /** Which old message a room's list is around. Null for the usual one, which goes up to the newest. */
 export type AroundIn = (roomId: string) => string | null
@@ -14,6 +14,14 @@ export const NOT_AROUND: AroundIn = () => null
 export const placeAround = (roomId: string, eventId: string) => placeOf(roomId, `around ${eventId}`)
 /** The engine counts items from the start again in every list. */
 export const idAround = (id: string, eventId: string) => `around ${eventId} ${id}`
+
+/** The room's messages, those next to `eventId` first. */
+export const nearest = (items: readonly TimelineItemView[], eventId: string): {id: string; far: number}[] => {
+  const middle = items.findIndex(({event_id}) => event_id === eventId)
+  if (middle < 0) return []
+  return items.flatMap((item, i) => (item.event_id !== null && isMessage(item) && repliesTo(item) === null ? [{id: item.event_id, far: Math.abs(i - middle)}] : []))
+    .sort((a, b) => a.far - b.far)
+}
 
 /** Farther than that, a message may not be among those the engine gets around its neighbour. */
 const NEIGHBOURS = 15
@@ -33,12 +41,11 @@ export const createCentres = () => {
       used.add(free)
       return free
     },
+    /** It couldn't be opened, so the engine has kept nothing. */
+    giveBack: (centre: string) => void used.delete(centre),
     learn: (centre: string, items: readonly TimelineItemView[]) => {
-      const middle = items.findIndex(({event_id}) => event_id === centre)
-      const near = middle < 0 ? [] : items.map((item, i) => ({item, far: Math.abs(i - middle)}))
-        // Around a reply in a thread, the engine would show the thread.
-        .filter(({item, far}) => far > 0 && far <= NEIGHBOURS && item.event_id !== null && isMessage(item) && repliesTo(item) === null)
-      neighbours.set(centre, near.sort((a, b) => a.far - b.far).map(({item}) => item.event_id!))
+      // Around a reply in a thread, the engine would show the thread, and those aren't in here.
+      neighbours.set(centre, nearest(items, centre).flatMap(({id, far}) => (far > 0 && far <= NEIGHBOURS ? [id] : [])))
     },
   }
 }
@@ -58,7 +65,7 @@ class Gone extends Error {
     super(GONE, options)
   }
 }
-const isRefusal = (error: unknown) => error instanceof EngineError && (['M_NOT_FOUND', 'M_FORBIDDEN'].includes(error.errcode ?? '') || (error.code === 'failed' && /could not be found/.test(error.message)))
+const isRefusal = (error: unknown) => error instanceof EngineError && (REFUSALS.includes(error.errcode ?? '') || (error.code === 'failed' && /could not be found/.test(error.message)))
 
 interface Where {
   threadIn: ThreadIn
@@ -108,6 +115,7 @@ export const createFinding = ({usual, around}: Lists, {threadIn, aroundIn}: Wher
       } catch (error) {
         if (error instanceof Gone) throw error
         if (isRefusal(error)) throw new Gone({cause: error})
+        if (error instanceof EngineError && error.code === 'rate_limited') throw error // loading all in between would ask far more
         console.warn('The messages around that one didn’t load', error)
       }
       // Without a connection, what this device has saved is only in the usual list.

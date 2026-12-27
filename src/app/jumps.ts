@@ -3,7 +3,7 @@ export interface Jump {
   /** The server's id of the message to go to. Null for the end. */
   eventId: string | null
   /** The address changed for it already, so what it leads on to takes that one's place. */
-  replace?: boolean
+  hasMoved?: boolean
 }
 
 /** The message someone asked to see, until its room shows it. */

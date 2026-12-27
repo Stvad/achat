@@ -106,11 +106,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const centres = createCentres()
   const openAround = (roomId: string, eventId: string, place: string): Timeline => {
     const centre = centres.take(eventId)
-    const timeline = openTimeline(engine, roomId, () => changed(place), null, undefined, undefined, centre)
+    const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre})
     timeline.opened.then(() => {
       centres.learn(centre, timeline.items)
       late.ask(roomId, timeline.items, eventId, () => open.get(place) === timeline).catch(error => console.warn('Reactions may be missing', error))
-    }, () => {}) // whoever looks at it hears of that
+    }, () => centres.giveBack(centre))
     return timeline
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
@@ -122,7 +122,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = around !== null ? openAround(roomId, around, place) : openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
+    const timeline = around !== null ? openAround(roomId, around, place) : openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow()})
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
@@ -201,11 +201,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const isDeleted = threadId !== null && open.get(roomId)?.items.find(isStart)?.content.kind === 'redacted'
     return isDeleted ? items.map(item => (isStart(item) ? asDeleted(item) : item)) : items
   }
-  const threadsBegunIn = (roomId: string, items: readonly TimelineItemView[], around: string | null): Map<string, ThreadSummary> => {
+  /** `usual` is what the room has loaded up to the newest, where the replies are. */
+  const threadsBegunIn = (roomId: string, items: readonly TimelineItemView[], usual: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
     const unreadIn = (threadId: string) => news.of(roomId, threadId).unread
-    const usual = around === null ? items : (open.get(roomId)?.items ?? []).map(edits.shown)
     const begun = summarizeThreads(usual, readerOf(roomId).own, unreadIn)
-    if (around === null) return begun
+    if (items === usual) return begun
     const inUsual = new Set(usual.map(({event_id}) => event_id))
     const replies = Map.groupBy(usual.filter(isMessage), repliesTo)
     return new Map(items.flatMap((item): [string, ThreadSummary][] => {
@@ -222,12 +222,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     if (before?.encrypted === encrypted) return before.messages
     const items = (around === null ? engineItems : engineItems.map(late.shown)).map(edits.shown)
     const {own, deleted, assemble} = readerOf(roomId, threadId, around)
+    const usual = threadId === null && around === null ? items : (open.get(roomId)?.items ?? []).map(edits.shown)
     // A thread can quote what only the room has loaded.
-    const loaded = new Map([...(open.get(roomId)?.items ?? []).map(edits.shown), ...items].map(item => [item.event_id, item]))
+    const loaded = new Map([...usual, ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null && around === null) news.learnLoaded(roomId, items)
-    const begun = threadId === null ? threadsBegunIn(roomId, items, around) : new Map<string, ThreadSummary>()
+    const begun = threadId === null ? threadsBegunIn(roomId, items, usual) : new Map<string, ThreadSummary>()
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)

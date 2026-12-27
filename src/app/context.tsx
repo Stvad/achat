@@ -125,7 +125,7 @@ export const useJump = () => {
     const to = aroundHref(threadHref(roomId, threadId), around)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
     const isThere = from === to || isBeside
-    viewIn(wholeChat, roomId, threadId, around).jumps.ask({roomId, eventId, replace: !isThere})
+    viewIn(wholeChat, roomId, threadId, around).jumps.ask({roomId, eventId, hasMoved: !isThere})
     if (isThere) return
     if (replace) goInstead(to)
     else location.hash = to
@@ -142,7 +142,7 @@ export const useMove = () => {
     if (around === null) return void leaveOlderPlace()
     const to = aroundHref(hrefNow(), around)
     // One old place at a time, so that going back leads to the conversation, or to where the search was.
-    if (jump?.replace || route.around !== null || route.panel !== null) goInstead(to)
+    if (jump?.hasMoved || route.around !== null || route.panel !== null) goInstead(to)
     else location.hash = to
   }, [wholeChat])
 }
