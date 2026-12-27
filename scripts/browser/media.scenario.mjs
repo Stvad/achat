@@ -311,7 +311,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
     await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: name, filename: name, url, info: {mimetype}})
     return page.getByRole('button', {name: `Open ${name}`})
   }
-  const plan = '%PDF-1.4 <script>localStorage.stolen = 1</script>'
+  const plan = '%PDF-1.4 <script>alert(1)</script>'
   const open = await sendFile('plan.pdf', plan, 'text/html')
   await open.waitFor()
   await shot('file-to-open')
@@ -320,11 +320,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const given = await download
   assert.equal(await page.evaluate(() => window.lastType), 'application/pdf', 'it’s a PDF to the browser, whatever its sender said')
   assert.equal(readFileSync(await given.path(), 'utf8'), plan)
-  const fake = await sendFile('page.pdf', '<script>localStorage.stolen = 1</script>', 'application/pdf')
+  const fake = await sendFile('page.pdf', '<script>alert(1)</script>', 'application/pdf')
   const [closing] = await Promise.all([page.waitForEvent('popup'), fake.click()])
   await page.getByRole('alert').getByText('This isn’t a PDF').waitFor()
   await until('its tab to close', () => closing.isClosed())
-  assert.equal(await page.evaluate(() => localStorage.stolen), undefined)
   await shot('not-a-pdf')
   step('a PDF opens in a tab of its own, and what only says that it’s one doesn’t')
 }

@@ -9,7 +9,7 @@ export const OpenFile = ({message}: {message: Message}) => {
   if (!open) return null
   return (
     <>
-      {' '}<button className="chip" aria-label={`Open ${message.body}`} onClick={() => void attempt(open)} disabled={busy}>{busy ? 'Loading…' : 'Open'}</button>
+      {' '}<button className="chip" aria-label={busy ? undefined : `Open ${message.body}`} onClick={() => void attempt(open)} disabled={busy}>{busy ? 'Loading…' : 'Open'}</button>
       {error && <p className="error" role="alert">{error}</p>}
     </>
   )

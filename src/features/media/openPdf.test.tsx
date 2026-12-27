@@ -9,13 +9,14 @@ import {canOpen, openPdf} from './openPdf'
 import {FileMessage} from './Picture'
 
 const file = (filename: string, mime: string | null = null, over = {}) => ({id: '1', eventId: '$1', roomId: 'a', kind: 'm.file', body: filename, attachment: {filename, mime, size: 9}, status: 'sent', ...over}) as Message
-const tab = {opener: {} as unknown, location: {replace: vi.fn()}, close: vi.fn()}
+const tab = {opener: {} as unknown, closed: false, document: document.implementation.createHTMLDocument(), location: {href: '', replace: vi.fn()}, close: vi.fn()}
 let isPhone: boolean
 let blobs: Blob[]
 beforeEach(() => {
   isPhone = false
   blobs = []
-  tab.opener = {}
+  Object.assign(tab, {opener: {}, closed: false})
+  tab.location.href = 'about:blank'
   vi.stubGlobal('open', vi.fn(() => tab))
   vi.stubGlobal('matchMedia', (query: string) => ({matches: query.includes('coarse') && isPhone, addEventListener() {}, removeEventListener() {}}))
   Object.defineProperty(navigator, 'pdfViewerEnabled', {configurable: true, value: true})
@@ -26,6 +27,7 @@ afterEach(() => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 it('offers to open what’s called a PDF, where the browser can show one', () => {
@@ -44,9 +46,36 @@ it.each(['application/octet-stream', 'text/html', 'image/svg+xml', ''])('opens i
   expect([tab.location.replace.mock.calls, tab.opener, tab.close.mock.calls.length]).toEqual([[['blob:x']], null, 0])
 })
 
-it.each(['<script>alert(1)</script>', ' %PDF-1.4', '%PDF', ''])('doesn’t open what isn’t one: “%s”', async text => {
+it.each(['<script>alert(1)</script>', '%PDF', ''])('doesn’t open what isn’t one: “%s”', async text => {
   await expect(openPdf(async () => new Blob([text], {type: 'application/pdf'}))).rejects.toThrow('isn’t a PDF')
   expect([blobs.length, tab.location.replace.mock.calls.length, tab.close.mock.calls.length]).toEqual([0, 0, 1])
+})
+
+it('keeps the address for as long as the tab is open, because its viewer needs it to save the file', async () => {
+  vi.useFakeTimers()
+  const revoke = vi.spyOn(URL, 'revokeObjectURL')
+  await openPdf(async () => new Blob(['\n%PDF-1.4']))
+  vi.advanceTimersByTime(3_600_000)
+  expect(revoke).not.toHaveBeenCalled()
+  tab.closed = true
+  vi.advanceTimersByTime(60_000)
+  expect(revoke.mock.calls).toEqual([['blob:x']])
+})
+
+it('says that it’s loading, and leaves the tab alone when it was closed or used for something else meanwhile', async () => {
+  const use = {closed: () => { tab.closed = true }, elsewhere: () => { tab.location.href = 'https://x.org/' }}
+  for (const happens of Object.values(use)) {
+    Object.assign(tab, {closed: false})
+    tab.location.href = 'about:blank'
+    tab.document.body.textContent = ''
+    await openPdf(async () => {
+      expect(tab.document.body.textContent).toBe('Loading…')
+      happens()
+      return new Blob(['%PDF-1.4'])
+    })
+  }
+  await expect(openPdf(async () => { throw new Error('You’re offline.') })).rejects.toThrow('You’re offline.')
+  expect([blobs.length, tab.location.replace.mock.calls.length, tab.close.mock.calls.length]).toEqual([0, 0, 0])
 })
 
 it('opens the tab before it loads anything, or the browser would block it, and closes it when that fails', async () => {
@@ -63,7 +92,8 @@ it('opens the tab before it loads anything, or the browser would block it, and c
 
 it('stands beside “Save”, and says why it didn’t work', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const chat = {subscribe: () => () => {}, version: () => 0, media: async () => new Blob(['<script>']), threads: {here: null}} as unknown as ChatApi
+  let arrive!: (blob: Blob) => void
+  const chat = {subscribe: () => () => {}, version: () => 0, media: () => new Promise<Blob>(resolve => { arrive = resolve }), threads: {here: null}} as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   const show = (message: Message) => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}><FileMessage message={message} /></AppProvider>))
@@ -73,6 +103,8 @@ it('stands beside “Save”, and says why it didn’t work', async () => {
   await show(file('plan.pdf'))
   expect(names()).toEqual(['Save plan.pdf', 'Open plan.pdf'])
   await act(async () => page.querySelectorAll('button')[1].click())
+  expect([names()[1], page.querySelectorAll('button')[1].disabled]).toEqual(['Loading…', true])
+  await act(async () => arrive(new Blob(['<script>'])))
   expect(page.querySelector('[role=alert]')!.textContent).toContain('isn’t a PDF')
   await act(async () => root.unmount())
   page.remove()
