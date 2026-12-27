@@ -26,14 +26,16 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 /** Says how syncing goes, as each engine that was started would. */
 const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
-const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash: (message: string) => void}[])
+/** Another tab wants its place. */
+const takeOver = vi.hoisted(() => ({now: () => {}}))
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
-    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>(), tell: new Set<(event: object) => void>()}
+    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>(), tell: new Set<(event: object) => void>(), crash: (() => {}) as (message: string) => void}
     engines.push(own)
-    return {onCrash: () => {}, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
+    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      session: {logout: async () => null, removeAccount: async () => null, restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
@@ -43,7 +45,10 @@ vi.mock('@/engine/engine', () => ({
 }))
 const extensions = vi.hoisted(() => ({haveRun: false}))
 vi.mock('./extensions/running', async original => ({...await original<object>(), hasRunExtensions: () => extensions.haveRun}))
-vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
+vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async (onTaken: () => void) => {
+  takeOver.now = onTaken
+  return {isHeld: async () => true, release: () => {}}
+}}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
 vi.mock('./OldVersionBanner', () => ({OldVersionBanner: () => null}))
@@ -248,15 +253,6 @@ describe('when syncing gets into trouble', () => {
     await press('Sign out')
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
     expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
-  })
-
-  it('doesn’t hold on to what wasn’t sent once nobody is signed in any more', async () => {
-    await open('#/screen/settings')
-    const {mayInterrupt, stayOpen} = await import('./stayOpen')
-    stayOpen({unsent: true})
-    vi.stubGlobal('confirm', () => true)
-    await press('Sign out')
-    await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
   })
 
   it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
@@ -591,6 +587,46 @@ describe('what isn’t on the device when achat can’t go on', () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(lake.file, 'lake.jpg')
     await act(async () => gone())
     expect(offered(), 'if it got onto the device after all').toEqual([])
+  })
+
+  it.each(['taken over by another tab', 'crashed'])('can be saved after achat was %s', async why => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    await act(async () => (why === 'crashed' ? engines.at(-1)!.crash('It broke.') : takeOver.now()))
+    await settle()
+    expect(page.textContent).toContain(why === 'crashed' ? 'It broke.' : 'achat moved to another tab.')
+    expect(offered()).toEqual(['Hidden photo'])
+  })
+
+  it('can still be saved by someone who went on before all of it was there', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    let finish: (found: typeof lake) => void = () => {}
+    const recording = new Promise<typeof lake>(resolve => { finish = resolve })
+    stayOpen({unsent: true, handOver: () => recording})
+    await endLogin()
+    await press('Sign in again')
+    await act(async () => finish(lake))
+    expect([page.textContent!.includes('Server'), offered()]).toEqual([true, ['Hidden photo']])
+  })
+
+  it('isn’t held on to after this device was erased, also what comes while the app goes away', async () => {
+    await open('#/screen/settings')
+    const {stayOpen, mayInterrupt} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    account.signedIn = false
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    const late = vi.fn(() => stayOpen({unsent: true, handOver: async () => lake}))
+    Object.defineProperty(engines.at(-1)!, 'ending', {get: async () => { if (!late.mock.calls.length) late() }})
+    await press('Sign out')
+    await vi.waitFor(async () => {
+      await settle()
+      expect(page.textContent).toContain('Sign in again')
+    }, 5000)
+    expect(late).toHaveBeenCalled()
+    expect([offered(), mayInterrupt()]).toEqual([[], true])
   })
 
   it('isn’t held on to once somebody is signed in again', async () => {

@@ -55,6 +55,8 @@ it.each([['another was chosen', file('new')], ['the form was cancelled', null]])
 it('says so when a picture isn’t on the device, until it goes', async () => {
   const device = createDevice()
   const pictures = await open(device)
+  pictures.choose('!a', file('kept'))
+  expect(await unsentHere.now()[0](), 'it’s on the device').toBeNull()
   device.fill()
   pictures.choose('!a', file('one'))
   expect(mayInterrupt(), 'it’s still being written').toBe(false)

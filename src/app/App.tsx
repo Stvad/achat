@@ -332,9 +332,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return setPhase({kind: 'taken-over'})
       setPhase({kind: 'erasing'})
-      forgetUnsentHere()
       goInstead(roomListHref) // or the next one to sign in would start where this one was
-      await erase(engine, outsideEngine, isMine)
+      await erase(engine, outsideEngine, isMine).finally(forgetUnsentHere) // also what came while the app was going away
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
       if (!(await isMine())) return setPhase({kind: 'taken-over'}) // and must not lose its place to this one
     } catch (e) {
@@ -367,7 +366,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         const found = await findSession(engine)
         setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
-      return <SignIn initialError={phase.error} onPassword={signIn} />
+      return <SignIn initialError={phase.error} onPassword={signIn}><UnsentHere /></SignIn>
     }
     case 'rejected':
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
