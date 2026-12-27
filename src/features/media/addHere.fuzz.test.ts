@@ -33,7 +33,7 @@ fuzz('never loses a word on its way to a caption and back', 200, fc.asyncPropert
       ...files, keep: async (...given) => isOpen && files.keep(...given), drop: async (...given) => { if (isOpen) await files.drop(...given) },
     }}
     const send = (_: string, {caption, mentions}: OutgoingAttachment) => answers.later(() => see(caption ?? '', mentions))
-    const chat = {attachments: {location: {look: async () => 'none' as const}, send}, drafts} as unknown as ChatApi
+    const chat = {attachments: {refusal: async () => null, location: {look: async () => 'none' as const}, send}, drafts} as unknown as ChatApi
     return {chat, answers, composers: composersOf(chat), staging: stagingOf(chat), close: () => { isOpen = false }}
   }
   let app = open()
