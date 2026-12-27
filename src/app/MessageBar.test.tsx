@@ -15,7 +15,7 @@ import {shellShortcuts} from './shortcuts/shell'
 
 const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
 const all = ['one', 'two'].map(message)
-const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, happenings: () => [], replaced: {before: () => null}, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
 const run = vi.fn()
 let isLate = false
 let fail: (error: Error) => void
