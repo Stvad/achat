@@ -14,7 +14,7 @@ const [ROOM, OTHER] = ['!a:x', '!b:x']
 const news = {room_id: ROOM, event_id: '$1', sender: '@bob:x', sender_name: 'Bob', body: 'hello', mention: false}
 type Hear = NewMessages['hear']
 type Send = ChatApi['answers']['send']
-const settle = () => new Promise(resolve => setTimeout(resolve, 5))
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve)) }
 
 const verified = JSON.stringify({verification_state_now: 'Verified'})
 const start = (runtime = resolveFacetRuntimeSync([])) => {

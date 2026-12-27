@@ -206,7 +206,7 @@ describe('what this person wrote that got there only once the room was closed', 
   const stored = ({event_id, sender, timestamp}: ReturnType<typeof item>): object => ({event_id, sender, origin_server_ts: timestamp, content: {msgtype: 'm.text'}})
   const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored), closer = '@bea:x'} = {}) => {
     const setAccountData = vi.fn(async () => null)
-    const [read, accountData] = [vi.fn<(params: {event_type: string}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
+    const [read, accountData] = [vi.fn<(params: {event_type: string; limit: number}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
     const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said}}, {
       timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: read},
       room_state: {
@@ -300,7 +300,8 @@ describe('what this person wrote that got there only once the room was closed', 
   it('asks nothing of a room that has been quiet for a week, but tells of what came yesterday into one that was closed long ago', async () => {
     const longAgo = Date.now() - 30 * 24 * HOUR
     const quiet = await open([], {closed: longAgo, said: longAgo + 1})
-    expect(quiet.read.mock.calls.filter(([{event_type}]) => event_type === 'm.room.message')).toEqual([])
+    // The list of conversations looks at the last one of each room.
+    expect(quiet.read.mock.calls.filter(([{event_type, limit}]) => event_type === 'm.room.message' && limit !== 1)).toEqual([])
     expect(quiet.accountData).not.toHaveBeenCalled()
     const {chat, late, isTold} = await open([mine('late', closedAt)], {closed: longAgo, said: closedAt})
     expect([late(), isTold()]).toEqual([['late'], true])

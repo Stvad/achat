@@ -201,7 +201,7 @@ describe('what an extension may have of a chat', () => {
       'answers.send', 'arrivals', 'changes.onDeleteRefused', 'devices', 'drafts', 'identities.acceptChange', 'notifications', 'ownExtensions', 'reminders.dropUnreadable', 'reminders.prepare', 'reminders.version',
       'roomExtensions', 'verification', 'verifyPerson',
     ])
-    expect(functionsOf(ACCESS, 'message').map(path => path.join('.')).sort()).toEqual(['answers.sentBy', 'attachments.preview', 'media', 'replies.load'])
+    expect(functionsOf(ACCESS, 'message').map(path => path.join('.')).sort()).toEqual(['answers.sentBy', 'attachments.preview', 'media', 'replies.load', 'shared.trustIssue'])
   })
 
   it('doesn’t have what nobody has opened', () => {
