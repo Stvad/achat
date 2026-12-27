@@ -1617,7 +1617,7 @@ describe('a message that can’t be decrypted', () => {
     await only.reading.markRead(ROOM)
     source.resolve(inIt)
     await marking
-    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$further'])
+    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$further'])
   })
 
   it.each([
