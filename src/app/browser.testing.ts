@@ -163,6 +163,10 @@ export class Browser {
     if (!this.over) this.tasks.push({runner, run, prompt})
   }
 
+  holdsLock(page: Page): boolean {
+    return this.locks.some(lock => lock.page === page && lock.mode === 'held')
+  }
+
   // Storage, as workers use it. Pages only list and delete.
 
   private store(name: string): Store {

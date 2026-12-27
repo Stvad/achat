@@ -17,9 +17,13 @@ export const installMeters = () => {
   }
   const marks = {}
   const SHOWN = {rooms: '.rooms a', messages: '.conversation .timeline:not([data-opening]) .message'}
+  const seen = new Set()
+  let left = null // the conversation that was open at the click, and stays for a moment
   const look = () => {
-    for (const [name, what] of Object.entries(SHOWN)) if (!marks[name] && document.querySelector(what)) {
-      marks[name] = now()
+    for (const [name, what] of Object.entries(SHOWN)) if (!seen.has(name)) {
+      const found = document.querySelector(what)
+      if (!found || (left && left.contains(found))) continue
+      seen.add(name)
       painted(at => { marks[name] = at })
     }
     requestAnimationFrame(look)
@@ -48,15 +52,19 @@ export const installMeters = () => {
     work: () => {
       const once = () => {
         const from = now()
-        let sum = 0
-        for (let i = 0; i < 5e7; i++) sum = (sum + i * 7) | 0
-        window.workDone = sum // or the browser could leave it out
+        let last = 1
+        // Each step needs the one before, or a browser may find a shortcut, and only sometimes.
+        for (let i = 0; i < 3e7; i++) last = (Math.imul(last, 1103515245) + 12345) | 0
+        window.workDone = last // or it could leave all of it out
         return now() - from
       }
+      once() // the first time, the browser hasn't compiled it yet
       return Array.from({length: 5}, once).toSorted((a, b) => a - b)[2]
     },
     click: href => {
       delete marks.messages
+      seen.delete('messages')
+      left = scroller()
       const row = document.querySelector(`.rooms a[href="${CSS.escape(href)}"]`) ?? [...document.querySelectorAll('.rooms a')].find(each => each.getAttribute('href') === href)
       marks.clicked = now()
       row.click()

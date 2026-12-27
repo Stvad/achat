@@ -1,10 +1,11 @@
 import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {item} from './engine.testing'
+import type {ChatCore} from './core'
+import {fakeEngine, item} from './engine.testing'
 import {tellApart} from './lookalike'
 import {firstUnread, seenBy} from './reading'
-import {readSource} from './replies'
+import {createReplies, readSource} from './replies'
 
 // What people see of each other: names that can't be taken for someone else's, and who has read what.
 
@@ -59,3 +60,50 @@ fuzz('reads an event that is looked up by itself, whatever is in it', 300, fc.pr
     const read = readSource(JSON.stringify(event))
     if (read) expect([typeof read.sender, typeof read.text]).toEqual(['string', 'string'])
   }))
+
+/** What a reply shows of a message that isn't loaded, with these events on the server. */
+const quoteOf = async (events: Record<string, {source: unknown; encrypted: boolean; encryption: string | null}>) => {
+  const {engine} = fakeEngine({
+    timeline: {eventSource: async ({event_id}: {event_id: string}) => ({...events[event_id], source: JSON.stringify(events[event_id].source)})},
+    members: {list: async () => []},
+  })
+  const {api, quoteIn} = createReplies({engine, changed: async () => {}} as unknown as ChatCore, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
+  await api.load({roomId: '!r:x', replyTo: {id: '$q'}} as never)
+  return quoteIn('!r:x', item('a', {in_reply_to: {event_id: '$q'}}), new Map())
+}
+const VERIFIED = {level: null, how: {encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}}
+const RESTORED = {level: 'sign', how: {encrypted: true, encryption: JSON.stringify({verification_state_now: {Unverified: {None: 'InsecureSource'}}})}}
+const UNSIGNED = {level: 'warning', how: {encrypted: true, encryption: JSON.stringify({verification_state_now: {Unverified: 'UnsignedDevice'}})}}
+const CLEAR = {level: 'warning', how: {encrypted: false, encryption: null}}
+const trust = fc.constantFrom(VERIFIED, RESTORED, UNSIGNED, CLEAR)
+const levels = [null, 'sign', 'warning'] as const
+/** Each makes it something other than an edit of that message by whoever wrote it. */
+const spoil = fc.subarray(['sender', 'type', 'about', 'kind', 'state', 'words', 'originalIsEdit', 'originalIsState'] as const, {maxLength: 2})
+const odd = fc.oneof(fc.jsonValue(), fc.string())
+
+fuzz('quotes the words of an edit only if it’s a real one, and hides no warning', 400, fc.asyncProperty(spoil, trust, trust, odd, async (wrong, first, second, junk) => {
+  const is = (what: typeof wrong[number]) => wrong.includes(what)
+  const original = {
+    event_id: '$q', type: 'm.room.message', sender: '@b:x', unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}, ...(is('originalIsState') && {state_key: ''}),
+    content: {body: 'before', ...(is('originalIsEdit') && {'m.relates_to': {rel_type: 'm.replace', event_id: '$z'}})},
+  }
+  const edit = {
+    event_id: '$e', type: is('type') ? 'm.sticker' : 'm.room.message', sender: is('sender') ? '@c:x' : '@b:x', ...(is('state') && {state_key: ''}),
+    content: {body: '* after', 'm.new_content': is('words') ? {body: {junk}} : {body: 'after'}, 'm.relates_to': {rel_type: is('kind') ? 'm.thread' : 'm.replace', event_id: is('about') ? '$other' : '$q'}},
+  }
+  const quote = await quoteOf({$q: {source: original, ...first.how}, $e: {source: edit, ...second.how}})
+  const isReal = !wrong.length && !(first.how.encrypted && !second.how.encrypted)
+  expect(quote?.text).toBe(isReal ? 'after' : 'before')
+  const worst = Math.max(levels.indexOf(first.level as null), isReal ? levels.indexOf(second.level as null) : 0)
+  expect(quote?.trustIssue?.level ?? null).toBe(levels[worst])
+}))
+
+fuzz('copes with whatever is in place of an edit', 300, fc.asyncProperty(odd, odd, fc.constantFrom('unsigned', 'm.relations', 'm.replace', 'event', 'content', 'm.new_content', 'm.relates_to'), async (junk, more, where) => {
+  const put = (name: typeof where, usual: unknown) => (where === name ? junk : usual)
+  // The engine reads it as an event first, so it's always an object.
+  const original = {event_id: '$q', type: 'm.room.message', sender: '@b:x', content: {body: 'before'}, unsigned: put('unsigned', {'m.relations': put('m.relations', {'m.replace': put('m.replace', {event_id: '$e'})})})}
+  const edit = where === 'event' ? {content: junk} : {type: 'm.room.message', sender: '@b:x', content: put('content', {body: more, 'm.new_content': put('m.new_content', {body: 'after'}), 'm.relates_to': put('m.relates_to', {rel_type: 'm.replace', event_id: '$q'})})}
+  const quote = await quoteOf({$q: {source: original, ...VERIFIED.how}, $e: {source: edit, ...VERIFIED.how}})
+  expect(quote).toMatchObject({state: 'known', senderName: '@b:x'})
+  expect(typeof quote?.text).toBe('string')
+}))

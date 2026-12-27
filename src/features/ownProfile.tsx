@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useKept} from '@/app/context'
+import {useChat, useChatData, useKept, useStill} from '@/app/context'
 import {settingsFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -56,9 +56,10 @@ const YourName = ({you, busy}: {you: Person; busy: boolean}) => {
 /** Your own name and picture, as everyone sees them. */
 const You = () => {
   const {ownProfile} = useChat()
-  const you = useChatData(chat => chat.ownProfile.current(), [])
-  const saving = useChatData(chat => chat.ownProfile.saving(), [])
-  const {busy, error, attempt} = useAttempt()
+  const you = useStill(useChatData(chat => chat.ownProfile.current(), []))
+  const saving = useStill(useChatData(chat => chat.ownProfile.saving(), []))
+  const {attempt, ...loading} = useAttempt()
+  const {busy, error} = useStill(loading)
   const [tries, setTries] = useState(0)
   useEffect(() => { void attempt(ownProfile.load) }, [ownProfile, tries]) // eslint-disable-line react-hooks/exhaustive-deps
   const problem = saving.error || (!you && error)

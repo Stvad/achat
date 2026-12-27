@@ -7,7 +7,7 @@ afterEach(() => void vi.useRealTimers())
 const setUp = () => {
   const sent: string[] = []
   const told: SyncState[] = []
-  const server = {status: 200, takes: 10}
+  const server = {status: 200, takes: 10, isReachable: true}
   const fetch = brakeSyncs(async input => {
     sent.push(new URL(input instanceof Request ? input.url : input).search)
     await new Promise((resolve, reject) => {
@@ -16,10 +16,13 @@ const setUp = () => {
       if (input.signal.aborted) reject(input.signal.reason)
       input.signal.addEventListener('abort', () => reject(input.signal.reason))
     })
+    if (!server.isReachable) throw new TypeError('Failed to fetch')
     return new Response('{}', {status: server.status})
   }, state => told.push(state))
-  const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal) =>
-    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}`, {method: 'POST', body: JSON.stringify({conn_id: connection}), signal})
+  const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal, lastRoom?: number) =>
+    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}`, {
+      method: 'POST', body: JSON.stringify({conn_id: connection, lists: lastRoom && {all_rooms: {ranges: [[0, lastRoom]]}}}), signal,
+    })
   /** As the engine does: at once, until the time is over. */
   const repeat = async (ms: number, position: string | number = 1) => {
     const end = Date.now() + ms
@@ -32,7 +35,7 @@ const setUp = () => {
   const again = async (times: number, connection?: string) => {
     for (let i = 0; i < times; i++) {
       let answered = false
-      void sync(1, connection).then(() => { answered = true })
+      void sync(1, connection).catch(() => {}).then(() => { answered = true })
       while (!answered) await vi.advanceTimersByTimeAsync(50)
     }
   }
@@ -65,6 +68,58 @@ it('slows down an engine that asks the same again and again', async () => {
   await repeat(60_000)
   expect(sent.length).toBeGreaterThan(8)
   expect(sent.length).toBeLessThan(15)
+})
+
+it('lets an engine ask for more and more rooms while nothing is new, as it does at each start', async () => {
+  const {sent, told, server, sync} = setUp()
+  for (const lastRoom of [19, 99, 199, 299, 399, 499, 499]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes)
+  }
+  expect([sent.length, told]).toEqual([7, []])
+})
+
+it('also when it begins with the first ones again after a sync failed', async () => {
+  const {told, server, sync} = setUp()
+  server.status = 502
+  void sync(1, 'rooms', undefined, 249)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  server.status = 200
+  for (const lastRoom of [19, 99, 199, 249, 249]) {
+    let answered = false
+    void sync(1, 'rooms', undefined, lastRoom).then(() => { answered = true })
+    while (!answered) await vi.advanceTimersByTimeAsync(50)
+  }
+  expect(told).not.toContain('stuck')
+})
+
+it('doesn’t take asking for more rooms for proof that syncing works', async () => {
+  const {told, server, sync, again} = setUp()
+  server.status = 500
+  await again(7)
+  server.status = 200
+  await again(1)
+  void sync(1, 'rooms', undefined, 19)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  expect(told).toEqual(['failing'])
+})
+
+it('goes on when a list isn’t as expected', async () => {
+  const {fetch, server} = setUp()
+  for (const lists of [null, {a: null}, {a: {ranges: null}}, {a: {ranges: [null, ['x']]}}]) {
+    const answer = fetch('https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=1', {method: 'POST', body: JSON.stringify({conn_id: 'rooms', lists})})
+    await vi.advanceTimersByTimeAsync(server.takes + 1000)
+    expect((await answer).ok).toBe(true)
+  }
+})
+
+it('but not when it begins with the first ones again and again', async () => {
+  const {told, server, sync} = setUp()
+  for (const lastRoom of [19, 99, 19, 99, 19, 99]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes + 1000)
+  }
+  expect(told).toContain('stuck')
 })
 
 it('says that the engine is stuck only if the server did answer', async () => {
@@ -136,6 +191,35 @@ it('says when it goes on, and only that connection counts', async () => {
   expect(told).toEqual(['failing'])
   await next(2)
   expect(told).toEqual(['failing', 'fine'])
+})
+
+it('is out of trouble as soon as one connection gets on, when there was no network for either', async () => {
+  const {told, server, again, next} = setUp()
+  server.status = 500
+  await again(1, 'keys')
+  server.isReachable = false
+  await again(7, 'rooms')
+  await again(7, 'keys')
+  told.length = 0
+  server.status = 200
+  server.isReachable = true
+  await again(1, 'rooms')
+  expect(told).toEqual([])
+  await next(2, 'rooms')
+  expect(told).toEqual(['fine'])
+})
+
+it.each([500, 200])('stays in trouble when one connection gets on and the server doesn’t help the other, with status %s', async status => {
+  const {told, server, sync, again, next} = setUp()
+  server.isReachable = false
+  await again(7, 'keys')
+  Object.assign(server, {isReachable: true, status})
+  await again(1, 'keys')
+  void sync(1, 'keys') // held back
+  server.status = 200
+  await next(1, 'rooms')
+  await next(2, 'rooms')
+  expect(told).toEqual(['failing'])
 })
 
 it('is out of trouble once the server keeps a sync open to wait for news', async () => {

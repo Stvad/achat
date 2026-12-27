@@ -21,7 +21,8 @@ export class EngineError extends Error {
       // Not one of its own errors, for example a failed download.
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
-    super(`${method}: ${frames || detail.code || reason}`)
+    const isUnreachable = detail.code === 'unavailable' && detail.report?.http?.status === null // undefined if it isn't about a request
+    super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
     const code = detail.code ?? 'failed'
     this.code = code === 'failed' && frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : code
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null

@@ -3,7 +3,7 @@ import type {RoomSummary} from '@/chat/api'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useThreadDrafts} from './context'
+import {useChat, useChatData, useDraft, useFacet, useThreadDrafts, useWaitingFiles} from './context'
 import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
@@ -25,6 +25,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   // Someone may think it was sent, for example if the phone closed achat right then.
   const draft = useDraft(room.id).text.trim()
+  const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
@@ -36,7 +37,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}

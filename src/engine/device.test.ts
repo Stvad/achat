@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import * as device from './device'
-import {isErasing, losesKeys, otherLogins} from './device'
+import {afterSignOut, isErasing, otherLogins} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
@@ -183,14 +183,19 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
     if (answer instanceof Error) throw answer
     return answer
   }}}}) as unknown as Engine
-  const safe = {encryption: {recovery: 'enabled'}, backup_uploaded: true, has_encrypted_rooms: true}
-  expect(await losesKeys(engine(safe), '@me:x')).toBe(false)
-  expect(await losesKeys(engine({...safe, has_encrypted_rooms: false, backup_uploaded: false}), '@me:x')).toBe(false)
-  expect(await losesKeys(engine({...safe, backup_uploaded: false}), '@me:x')).toBe(true)
-  expect(await losesKeys(engine({...safe, encryption: {recovery: 'disabled'}}), '@me:x')).toBe(true)
+  const encryption = {recovery: 'enabled', verification: 'verified', cross_signing_ready: true, backup_unlocked: true}
+  const locked = {...encryption, verification: 'unverified', backup_unlocked: false}
+  const safe = {encryption, backup_uploaded: true, has_encrypted_rooms: true}
+  const after = (answer: object) => afterSignOut(engine(answer), '@me:x')
+  expect(await after(safe)).toBe('recoverable')
+  expect(await after({...safe, encryption: locked})).toBe('needs-old-key')
+  expect(await after({...safe, has_encrypted_rooms: false, backup_uploaded: false})).toBe('nothing-encrypted')
+  expect(await after({...safe, backup_uploaded: false})).toBe('not-uploaded')
+  expect(await after({...safe, backup_uploaded: false, encryption: locked})).toBe('only-here')
+  expect(await after({...safe, encryption: {...encryption, recovery: 'disabled'}})).toBe('only-here')
+  expect(await after(new Error('no answer'))).toBe('only-here')
   noteUnsavedKey('@me:x')
-  expect(await losesKeys(engine(safe), '@me:x')).toBe(true)
-  expect(await losesKeys(engine(new Error('no answer')), '@me:x')).toBe(true)
+  expect(await after(safe)).toBe('only-here')
 })
 
 it('names each person once whose keys are here from another login, and doesn’t take silence for nobody', async () => {
@@ -200,9 +205,9 @@ it('names each person once whose keys are here from another login, and doesn’t
   vi.mocked(ownersOfOldVersion).mockResolvedValueOnce(['@bob:x'])
   expect(await otherLogins(signedIn({listAccounts: async () => accounts}), own)).toEqual(['@ann:x', '@me:x', '@bob:x'])
   const asked = otherLogins(signedIn({listAccounts: never}), own)
-  const safety = losesKeys({rpc: {encryption: {signOutSafety: never}}} as unknown as Engine, '@me:x')
+  const safety = afterSignOut({rpc: {encryption: {signOutSafety: never}}} as unknown as Engine, '@me:x')
   await vi.advanceTimersByTimeAsync(30_000)
-  expect([await asked, await safety]).toEqual([null, true])
+  expect([await asked, await safety]).toEqual([null, 'only-here'])
 })
 
 it('makes room for the note that it’s erasing with texts that aren’t sent, and leaves what is still needed to end things on servers', async () => {

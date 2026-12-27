@@ -13,7 +13,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Text, and whom it mentions | Yes, with every letter | Opening the room. The room list shows "Draft:" |
 | The message being answered or changed, and the draft beside it | Yes | The same |
 | Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
-| Photos and files that were picked, and their caption | Yes, a moment later | Opening the room shows them, ready to send |
+| Photos and files that were picked, and their caption, which starts with what was in the text box | Yes, a moment later | Opening the room shows them, ready to send |
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
 | A new group's name and people, a room's name and topic | Yes | Opening the same screen |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room |
@@ -30,7 +30,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 
 ## What still loses something
 
-- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it comes back once the reply is sent or cancelled.
+- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, puts the caption in the text box, but the files have to be chosen again. A change to a message isn't lost by starting a reply: it comes back once the reply is sent or cancelled.
 - A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards. If another app shared it, it's offered again until it has gone out or was taken out.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.

@@ -24,7 +24,7 @@ const SendTo = () => {
   const {text, files} = waiting
   const pick = (roomId: string) => {
     setDone(true)
-    if (files.length) forget(stagingOf(chat).add(roomId, files, text))
+    if (files.length) forget(stagingOf(chat).add(roomId, files, {body: text}))
     else {
       composers.restore(roomId, {body: text}, null)
       forget()

@@ -1,4 +1,4 @@
-import {useSyncExternalStore} from 'react'
+import {useState, useSyncExternalStore} from 'react'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -67,7 +67,7 @@ const useMessagePush = () => {
 }
 
 const TEXT = {
-  on: 'Notifications are on.',
+  on: 'Notifications are on. They also come while achat is closed.',
   off: 'Notifications are off.',
   blocked: 'Notifications are blocked for achat. Allow them in the phone’s settings, then turn them on again here.',
   broken: 'Notifications stopped working on this device.',
@@ -78,14 +78,18 @@ const TEXT = {
 const Notice = () => {
   const {state, busy, error, turnOn, turnOff} = useMessagePush()
   const {kind} = state
+  /** Someone turned them on here, and should see that it worked. */
+  const [here, setHere] = useState(false)
+  if (kind === 'on' && here)
+    return <aside className="banner"><span role="status">{TEXT.on}</span><button className="chip" onClick={() => setHere(false)}>OK</button></aside>
   if (kind === 'unsupported' || kind === 'on' || ('asked' in state && state.asked)) return null
   return (
     <aside className="banner">
-      <span>{kind === 'off' ? 'Get notified about new messages on this device?' : TEXT[kind]}</span>
+      <span>{kind === 'off' ? 'Get notified about new messages on this device, also while achat is closed?' : TEXT[kind]}</span>
       <span className="choices">
         {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
           : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>}
+        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>}
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>

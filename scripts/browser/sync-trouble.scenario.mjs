@@ -74,6 +74,17 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.ok(syncs < 40, `the server was asked ${syncs} times`)
   step('goes on by itself after the engine got stuck')
 
+  for (let i = 1; i <= 30; i++) await plainText(bob, other, `line ${i}.`)
+  await openRoom(page, /Other room/)
+  await inConversation(page, 'line 30.').waitFor()
+  const reading = inConversation(page, 'line 15.')
+  await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
+  const place = async () => {
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    return (await reading.boundingBox()).y
+  }
+  const before = await place()
+
   const notice = page.getByText('New messages aren’t arriving')
   assert.equal(await notice.count(), 0)
   syncs = 0
@@ -84,11 +95,13 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   }
   await plainText(bob, other, 'said while the server refuses')
   await notice.waitFor({timeout: 20_000})
+  assert.ok(Math.abs(await place() - before) < 2, 'the notice must not move what’s being read')
   await shot('notice')
   assert.ok(syncs < 30, `the server was asked ${syncs} times`)
   gate.meddle = null
   await plainText(bob, other, 'said after that')
-  await page.getByRole('link', {name: /Other room.*said after that/s}).waitFor({timeout: 40_000})
+  await inConversation(page, 'said after that').waitFor({timeout: 40_000})
   await notice.waitFor({state: 'detached', timeout: 40_000})
-  step('asks a server that refuses less and less often, and says so meanwhile')
+  assert.ok(Math.abs(await place() - before) < 2, 'nor may it when it goes')
+  step('asks a server that refuses less and less often, and says so meanwhile, without moving what’s being read')
 }

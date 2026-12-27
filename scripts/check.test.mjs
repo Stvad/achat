@@ -24,16 +24,22 @@ it('never has a run that leaves everything out cancel one that doesn’t', () =>
   expect([groupOf('pull_request', false), groupOf('pull_request', true), groupOf('push'), groupOf('workflow_dispatch')]).toEqual(['the pull request', 'this run', 'this run', 'this run'])
 })
 
-it('gives pull requests and drafts fourteen machines at most, and never makes a deploy or a merge take turns', () => {
+it('gives pull requests and drafts fourteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
   const draft = readFileSync('.github/workflows/draft.yml', 'utf8').split('\n  draft:\n')[1]
-  const groupsIn = (event_name, numbers) => new Set([jobCalled('rest'), jobCalled('browser'), draft].flatMap(job => {
+  const all = [jobCalled('rest'), jobCalled('browser'), draft]
+  const groupsIn = (event_name, runs, jobs = all) => new Set(jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
     const parts = job.includes('matrix:') ? ['chromium', 'webkit'].flatMap(browser => ['1/3', '2/3', '3/3'].map(part => ({browser, part}))) : [{}]
-    return numbers.flatMap(number => parts.map(matrix => new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: number * 1000, event: {number}}, matrix, (text, end) => String(text).endsWith(end))))
+    // Every pull request here has an odd number: which one it is must not matter.
+    return runs.flatMap(run => parts.map(matrix => new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run * 1000, run_number: run, event: {number: 201}}, matrix, (text, end) => String(text).endsWith(end))))
   }))
-  const numbers = Array.from({length: 40}, (_, i) => 200 + i)
-  expect(groupsIn('pull_request', numbers).size).toBe(14)
-  for (const event of ['push', 'workflow_dispatch']) expect(groupsIn(event, numbers).size).toBe(7 * numbers.length)
+  const runs = Array.from({length: 40}, (_, i) => 200 + i)
+  expect(groupsIn('pull_request', runs).size).toBe(14)
+  for (const job of all) for (const run of runs) {
+    const [one, next] = [run, run + 1].map(each => groupsIn('pull_request', [each], [job]))
+    expect([...one].filter(group => next.has(group)), `runs ${run} and ${run + 1}`).toEqual([])
+  }
+  for (const event of ['push', 'workflow_dispatch']) expect(groupsIn(event, runs).size).toBe(7 * runs.length)
 })
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
