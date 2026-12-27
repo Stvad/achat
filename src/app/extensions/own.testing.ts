@@ -17,8 +17,8 @@ export const createAccount = () => {
     online: true,
     /** What happens between a device asking to change the list and that being done. Once. */
     meanwhile: async () => {},
-    /** The same between the change and the device hearing that it's done. */
-    answers: async () => {},
+    /** The next list is saved, but the device never hears that it was. */
+    losesAnswer: false,
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
   }
@@ -45,10 +45,11 @@ export const createAccount = () => {
         if (!next) return
         lists.push(structuredClone(next))
         server.shows = undefined
-        const {answers} = server
-        server.answers = async () => {}
-        await answers()
         hear()
+        if (server.losesAnswer) {
+          server.losesAnswer = false
+          throw new Error('The connection was lost.')
+        }
       },
       load: async ({at, hash}) => {
         await Promise.resolve()

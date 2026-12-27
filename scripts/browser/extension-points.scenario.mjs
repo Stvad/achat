@@ -63,7 +63,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await section.getByText(then).first().waitFor()
     await shot(name.toLowerCase())
     await page.getByRole('button', {name: 'Back to the conversation'}).click()
-    await page.getByRole('region', {name: 'Extensions'}).waitFor({state: 'detached'}) // the browser takes a moment, and a reload meanwhile would open it again
+    // The browser takes a moment. Loaded again before that, the page would open once more, and hide the next offer.
+    await page.getByRole('region', {name: 'Extensions'}).waitFor({state: 'detached'})
   }
   await turnOn('Example', /^On\.$/)
   await page.getByText('Questions so far: 1').waitFor()

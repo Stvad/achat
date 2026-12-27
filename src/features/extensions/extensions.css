@@ -24,8 +24,8 @@
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
 .undecided-extension { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: .9rem; text-decoration: none; }
 .undecided-extension b { flex: none; color: var(--accent); }
-/* The page over the conversation says the same. */
-.room-banners:has(~ .panel) .undecided-extension { display: none; }
+/* The page beside the conversation says the same. */
+.room:has(> [data-panel=extensions]) .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .extensions fieldset { display: grid; padding: 0; border: 0; }
 .extensions legend { padding: 0 0 .2rem; color: var(--quiet); font-size: .9rem; }

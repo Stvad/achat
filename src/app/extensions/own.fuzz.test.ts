@@ -9,7 +9,7 @@ import {createAccount, createRecord} from './own.testing'
 // brings back an older list. A device runs only what was agreed to there. In the end no decision is lost.
 
 const step = fc.record({
-  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version'),
+  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'lost answer', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version'),
   device: fc.nat(2), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), which: fc.nat(20),
 })
 
@@ -58,6 +58,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       const isThere = own.list().some(each => each.id === id)
       if (act === 'go to') await open(devices[device])
       else if (act === 'connection') server.online = !server.online
+      else if (act === 'lost answer') server.losesAnswer = true
       else if (act === 'old list') {
         server.shows = server.lists[which % server.lists.length]
         await tell()
@@ -95,10 +96,12 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       for (const list of server.lists) if (list && !makers.has(list.id)) makers.set(list.id, now)
       const {follows} = JSON.parse(now.stored.get('achat.extension own @me:x') ?? '{"follows": null}') as {follows: {id: string} | null}
       if (now.agreed) continue
+      expect(makers.get(page.own.asking()?.id ?? ''), 'asks about the list that it made itself').not.toBe(now)
       if (follows) expect(makers.get(follows.id), 'follows a list that nobody agreed to here').toBe(now)
       else expect([...now.ran].filter(ran => !now.own.has(ran)), 'not agreed to here').toEqual([])
     }
     server.online = true
+    server.losesAnswer = false
     server.shows = undefined
     for (let round = 0; round < 2; round++) {
       for (const device of devices) {
