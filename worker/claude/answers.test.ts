@@ -212,6 +212,15 @@ describe('an answer to the last question', () => {
     expect(world.briefs[1]).toMatchObject({request: 'like this', pictures: [1]})
   })
 
+  it.each([[2.9, 2], [3.1, 1]])('counts for three days, and Claude says so: after %s days there are %i sessions', async (days, sessions) => {
+    await endWith(QUESTION)
+    expect(world.last().body).toContain('for three days')
+    pass(days * 24 * 60)
+    await add(OWNER, 'short')
+    expect(world.briefs).toHaveLength(sessions)
+    if (sessions === 1) expect(world.last().body).toContain(HINT)
+  })
+
   it('counts towards the day’s limit, and Claude says so', async () => {
     await enter(OWNER, {dailyLimit: 1})
     await endWith(QUESTION)

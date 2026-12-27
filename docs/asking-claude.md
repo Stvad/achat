@@ -266,6 +266,7 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 - **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, as before, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
 - **Of several answers at once, one starts a session.** It gets the others, too, if their senders may steer it. If not, Claude tells them.
 - **Only the latest session in the thread counts.** Once an answer has reached it, or somebody said `stop`, the question is closed. So is it if the session says something else after it, but not what it says in passing when it has put something right: nobody is notified of that.
+- **After three days a question is closed**, so that something meant for a friend in an old thread starts nothing.
 - **A session that asked and then went silent** counts as ended after 20 minutes, because it calls all the time while it waits.
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
