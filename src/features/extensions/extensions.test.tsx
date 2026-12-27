@@ -33,7 +33,7 @@ const chat = {
   roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null},
   roomExtensions: {
     list: () => list,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, addedBy: null, mayStillChange: true, trustIssue: null}),
   },
 } as unknown as ChatApi
 /** Code is hashed on another thread, which takes as long as the computer lets it. */

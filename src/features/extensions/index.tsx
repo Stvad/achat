@@ -6,8 +6,8 @@ import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
-import {InMessage, OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])

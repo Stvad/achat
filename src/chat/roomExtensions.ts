@@ -117,6 +117,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (carried.gapsSeen !== gaps) carried.behind = true
       refresh(roomId)
     },
+    current: async roomId => {
+      await askServer(roomId)
+      return carriedIn(roomId).list
+    },
     load: async (roomId, {eventId, addedBy}) => {
       const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
@@ -126,7 +130,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const find = (id: string) => there.find(person => person.id === id)
       const nameOf = (id: string) => find(id)?.name ?? id
       return {
-        source, writtenBy: nameOf(sender), addedBy: addedBy === sender ? null : nameOf(addedBy),
+        source, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
         mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= (events[POINTER] ?? state_default)),
         // Where nothing is encrypted, saying so about one message would mean nothing.
         trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),

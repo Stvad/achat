@@ -1,13 +1,12 @@
 import {useEffect, useState} from 'react'
 import {useChatData, useWholeChat} from '@/app/context'
-import {RoomPicker} from '@/app/RoomPicker'
 import {roomHref} from '@/app/route'
-import {dropSecondTap, useSettled} from '@/app/settled'
-import {Sheet} from '@/app/Sheet'
+import {dropSecondTap} from '@/app/settled'
 import {fitsInOne} from '@/chat/words'
 import {messageWith} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
+import {InSteps} from './InSteps'
 import {NO_CODE, NO_NAME, Theirs} from './Shown'
 
 const messageFor = (source: string | null): string => {
@@ -54,16 +53,6 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
 }
 
 /** Hands an extension of one's own to somebody, as a message. */
-export const Send = ({name, load, onClose}: {name: string; load: () => Promise<string | null>; onClose: () => void}) => {
-  const [roomId, setRoomId] = useState<string | null>(null)
-  const settled = useSettled<HTMLDivElement>()
-  const title = `Send “${name}” to somebody`
-  return (
-    <Sheet label={title} wide onClose={onClose}>{close => (
-      <div {...settled}>
-        {roomId === null ? <div key="where"><h3 className="sheet-heading">{title}</h3><RoomPicker onPick={setRoomId} /></div>
-          : <div key="ready" className="send-extension"><Ready roomId={roomId} load={load} onOther={() => setRoomId(null)} onSent={close} /></div>}
-      </div>
-    )}</Sheet>
-  )
-}
+export const Send = ({name, load, onClose}: {name: string; load: () => Promise<string | null>; onClose: () => void}) => (
+  <InSteps title={`Send “${name}” to somebody`} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} load={load} onOther={onOther} onSent={close} />}</InSteps>
+)

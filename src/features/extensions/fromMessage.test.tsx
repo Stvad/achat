@@ -131,6 +131,23 @@ it('remembers whether the code was changed, and no half of a character in a long
   expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
 })
 
+it('says that a new version is from somebody else than the one it’s for, but not that it’s from the same person', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
+  await press('Turn on')
+  await show(block(CODE.replace('[]', '[1]')), {senderName: 'Ann (new phone)', senderId: '@ann:x'})
+  expect(page.textContent).toContain('This takes the place of “Quiet”')
+  expect(page.textContent).not.toContain('from somebody else')
+  await show(block(CODE.replace('[]', '[2]')), {senderName: 'Ann', senderId: '@evil:x'})
+  const warning = [...page.querySelectorAll('p')].find(({textContent}) => textContent!.includes('from somebody else'))!
+  expect([warning.textContent, warning.querySelector('small')!.textContent]).toEqual(['This new version is from somebody else. The one you have is from Ann @ann:x', '@ann:x'])
+  await show(block(CODE.replace('[]', '[3]')), {senderName: 'Me', senderId: '@me:x', mine: true})
+  expect(page.textContent, 'that’s no warning about oneself').not.toContain('from somebody else')
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
+  await show(block(CODE.replace('[]', '[4]')), {senderName: 'Ann', senderId: '@ann:x'})
+  expect(page.textContent, 'written by oneself').toContain('This new version is from somebody else. The one you have isn’t from a message of theirs')
+})
+
 const LONG = `/** @name Quiet */\nexport default ({messageExtrasFacet}) => [\n${Array.from({length: 9}, (_, i) => `  messageExtrasFacet.of({id: 'part-${i}'}),`).join('\n')}\n]\n// End`
 it.each([
   ['other code in its place', `/** @name Quiet */\nexport default ({actionsFacet}) => [\n  actionsFacet.of({id: 'loud'}),\n]\n// End`, false],
