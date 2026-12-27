@@ -7,8 +7,9 @@ import {Sheet} from '@/app/Sheet'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import {Send} from './Send'
 import {useOrder} from './useOrder'
 
@@ -39,19 +40,6 @@ export const Untold = () => {
 }
 
 const EVERYWHERE = 'In all of achat'
-const useRoomNames = () => {
-  const rooms = useStill(useChatData(chat => chat.rooms().filter(({invited}) => !invited).map(({id, name}) => ({id, name})).sort((a, b) => a.name.localeCompare(b.name)), []))
-  const isAmbiguous = (name: string) => rooms.filter(room => room.name === name).length > 1
-  return {
-    rooms,
-    /** With the id, where the name could be another room's. */
-    nameOf: (id: string) => {
-      const room = rooms.find(each => each.id === id)
-      return room ? isAmbiguous(room.name) ? `${room.name} (${id})` : room.name : 'a conversation you’re not in any more'
-    },
-  }
-}
-
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   const {nameOf} = useRoomNames()
   return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : EVERYWHERE}</p>
@@ -100,7 +88,7 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
   const code = shown?.hash === hash ? shown.source : null
   const show = () => attempt(async () => {
     const source = await own.code(hash)
-    if (source === null) throw new Error('Its code hasn’t arrived on this device yet.')
+    if (source === null) throw new Error(NO_CODE)
     setShown({hash, source})
   })
   // It can only be turned on once it's been seen.
@@ -131,7 +119,7 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
           close()
           void attempt(async () => {
             const source = await own.code(hash)
-            if (source === null) throw new Error('Its code hasn’t arrived on this device yet.')
+            if (source === null) throw new Error(NO_CODE)
             if (!(await chat.roomSettings.allowed(roomId)).change) throw new Error(`Only someone who may change “${nameOf(roomId)}” for everyone can offer it there.`)
             await chat.roomExtensions.put(roomId, {name, source})
           })

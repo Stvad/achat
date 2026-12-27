@@ -243,12 +243,19 @@ describe('asking', () => {
     ['an edit', OWNER, '* @Claude show it', {'m.relates_to': {rel_type: 'm.replace', event_id: '$x'}}],
     ['an answer that quotes a mention', OWNER, 'good idea', {'m.relates_to': {'m.in_reply_to': {event_id: '$x'}},
       formatted_body: '<mx-reply><blockquote><a href="https://matrix.to/#/@claude:x">Claude</a> hi</blockquote></mx-reply>good idea'}],
+    ['its name in code that somebody shares', OWNER, 'An extension for achat:\n\n```\n/** @name Ask */\n// A button that asks @Claude\n// End\n```', {}],
+    ['its name in code that was cut off', OWNER, 'Look:\n~~~\nsay("@Claude ")', {}],
     ['a message that can’t have a thread', OWNER, '@Claude show it', {'m.relates_to': {rel_type: 'm.reference', event_id: '$x'}}],
     ['a program', OWNER, '@Claude show it', {msgtype: 'm.notice'}],
     ['Claude itself', CLAUDE, '@Claude show it', {}],
   ])('ignores %s', async (_, sender, body, more) => {
     expect((await world.write(sender, body, more)).status).toBe(200)
     expect([world.briefs, world.sent]).toEqual([[], []])
+  })
+
+  it.each(['@Claude fix this:\n```\nsay("@Claude ")\n```', '```\nconst a = 1\n```\nWhat does this do, @claude?', '```\na\n```\n@Claude which of them?\n```\nb\n```'])('hears its name beside code: %j', async body => {
+    await world.write(OWNER, body)
+    expect(world.briefs).toHaveLength(1)
   })
 
   it('understands a mention picked from a list, which is written as a name', async () => {

@@ -43,7 +43,8 @@ export const messageWith = (source: string): string | null => {
   if (readClaims(source).name === null) return null
   const code = source.trimEnd()
   const whole = END.test(code.slice(code.lastIndexOf('\n') + 1)) ? code : `${code}\n// End`
-  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(([marks]) => marks.length + 1)))
+  // Longer than all of them in any line, wherever in there: what's between them can go on the way (`clean` in markdown.ts).
+  const fence = '`'.repeat(Math.max(3, ...code.split('\n').map(line => line.split('`').length)))
   return `An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 

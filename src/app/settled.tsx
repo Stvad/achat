@@ -45,5 +45,19 @@ export const useSettled = <Holder extends HTMLElement>() => ({
   },
 })
 
+const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
+/** After a tap on something that goes away, or leads elsewhere: whatever lies there then doesn't get the second half of a double tap. */
+export const dropSecondTap = ({timeStamp}: Pick<MouseEvent, 'timeStamp'>) => {
+  const drop = (event: Event) => {
+    const since = event.timeStamp - timeStamp
+    if (since <= 0 || since >= SECOND_TAP_MS) return
+    event.stopImmediatePropagation()
+    if (event.type === 'click') event.preventDefault() // or a link would still lead away
+  }
+  TAPS.forEach(name => addEventListener(name, drop, true))
+  // Later than it has to be: a slow device gets to a tap late.
+  setTimeout(() => TAPS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
+}
+
 /** The same around things that each decide for themselves whether they show, without a box of its own. */
 export const Settled = ({children}: {children: ReactNode}) => <div className="settled" {...useSettled<HTMLDivElement>()}>{children}</div>

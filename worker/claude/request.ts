@@ -39,9 +39,11 @@ const linksTo = (html: unknown, userId: string) => {
   return addressesOf(userId).some(address => own.includes(`${address}"`))
 }
 
+/** Blocks of code, to their end or that of the message: what's in there isn't said to anybody. Such as an extension that somebody shares. */
+const CODE = /^[ \t]*(`{3,}|~{3,})[^]*?(?:^[ \t]*\1[ \t]*$|$(?![^]))/gm
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
  *  the person there whose message is being answered, so "thanks!" would start a session. */
-const addresses = (content: Fields, claude: string) => TYPED.test(textOf(content)) || linksTo(content.formatted_body, claude)
+const addresses = (content: Fields, claude: string) => TYPED.test(textOf(content).replace(CODE, '')) || linksTo(content.formatted_body, claude)
 
 const ENTITIES: Record<string, string> = {lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' '}
 const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(\w+));/gi, (all, decimal, hex, name) => {
