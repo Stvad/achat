@@ -9,6 +9,12 @@ import {ExtensionError, type Guard} from './shapes'
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
+/** What a person does on purpose. Moving the mouse or getting the focus isn't that. */
+const TAPS = ['click', 'dblclick', 'contextmenu', 'keydown', 'keyup', 'keypress', 'paste', 'drop', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend']
+/** False while something goes on that code made happen, such as with `button.click()`. The browser knows. */
+const isReal = () => window.event?.isTrusted !== false
+const isTap = () => window.event !== undefined && isReal() && TAPS.includes(window.event.type)
+
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
@@ -74,7 +80,7 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
         return sent
       }
       tell('It tried to send or change something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
     })
     limitedChats.set(only, limited)
     return limited
@@ -119,7 +125,8 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
         isAsked = wasAsked
       }
     },
-    act: async (act, byPerson) => {
+    act: async (act, asked) => {
+      const byPerson = asked && isReal() // without an event, achat calls it, some time after a tap
       const sent: Promise<unknown>[] = []
       if (byPerson) {
         acting++
@@ -157,6 +164,7 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
     ...guard,
     isAsked: () => isAsked,
     handle: act => {
+      if (!isTap()) return run(act) // its own code can call it, too
       acting++
       sending = []
       let goesOn = false

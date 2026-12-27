@@ -45,7 +45,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => 0, onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
@@ -83,7 +83,7 @@ describe('what others are told', () => {
     const markRead = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
     const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => 0, onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
     const read = api.markRead('!r:x')
     void api.share({reading: false}).catch(() => {})
     asked[0].resolve(null)

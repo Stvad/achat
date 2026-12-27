@@ -31,6 +31,7 @@ let root: Root
 let page: HTMLElement
 let running: ReturnType<typeof createExtensions>[]
 beforeEach(() => {
+  vi.stubGlobal('event', {isTrusted: true, type: 'click'}) // as while a person taps something
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('caches', {open: async () => ({put: async () => {}, match: async () => undefined, delete: async () => true})})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -240,6 +241,48 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   expect(tried).toHaveLength(2)
   await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
+})
+
+it.each<[string, object | undefined]>([['a timer', undefined], ['a move of the mouse', {isTrusted: true, type: 'mousemove'}]])('takes nothing for a tap that its own code calls, from %s', async (_, event) => {
+  const failed: string[] = []
+  const {show} = await start(({messageExtrasFacet: extras, React, useChatData}) => extras.of({id: 'x', place: 'below', Component: () => {
+    const theirs = useChatData(c => c, [])
+    const button = React.createElement('button', {onClick: () => void theirs.sendText(ROOM, {body: 'nobody pressed'}).catch(error => failed.push((error as Error).message))}, 'Send')
+    React.useEffect(() => {
+      const timer = setTimeout(() => (button.props as {onClick(): void}).onClick())
+      return () => clearTimeout(timer)
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return button
+  }}))
+  vi.stubGlobal('event', event)
+  await show()
+  await settle()
+  expect(failed).toEqual([expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('takes nothing for a tap that code made happen', async () => {
+  const tried: string[] = []
+  const {show, extensions} = await start(({messageExtrasFacet: extras, messageActionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      return React.createElement('button', {onClick: () => void theirs.sendText(ROOM, {body: 'pressed'}).catch(error => tried.push((error as Error).message))}, 'Send')
+    }}),
+    actions.of({id: 'x/send', label: '', run: (_, app) => app.chat.sendText(ROOM, {body: 'chosen'})}),
+  ])
+  await show()
+  const both = async () => {
+    await act(async () => page.querySelector('button')!.click())
+    await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})?.catch(error => tried.push((error as Error).message))
+    await settle()
+  }
+  vi.stubGlobal('event', {isTrusted: false}) // as the browser says of `button.click()`
+  await both()
+  expect(tried).toHaveLength(2)
+  expect(sent).not.toHaveBeenCalled()
+  vi.stubGlobal('event', {isTrusted: true, type: 'click'})
+  await both()
+  expect(sent).toHaveBeenCalledTimes(2)
 })
 
 it('lets it call achat’s own actions only for what the person asked for, too', async () => {

@@ -1,3 +1,4 @@
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
@@ -24,10 +25,13 @@ export const createOutbox = (core: ChatCore, {itemsIn, read}: {
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
 }): ChatApi['outbox'] => {
   const {messages} = core.engine.rpc
-  const target = (message: Message) => {
-    const id = core.item(message)?.transaction_id
-    if (!id) throw new Error('This message has been sent.')
-    return {room_id: message.roomId, transaction_id: id}
+  const GONE = 'This message isn’t waiting to be sent any more.'
+  /** By the id it was given for sending, never by its row: another message can be in that by now. */
+  const act = async <T>(call: (target: {room_id: string; transaction_id: string}) => Promise<T>, {roomId, transactionId}: Message): Promise<T> => {
+    if (transactionId === null) throw new Error(GONE)
+    return call({room_id: roomId, transaction_id: transactionId}).catch((error: unknown) => {
+      throw error instanceof EngineError && error.code === 'unknown_local_echo' ? new Error(GONE) : error
+    })
   }
   return {
     failed: roomId => itemsIn(roomId).filter(didFail).flatMap(item => {
@@ -39,10 +43,10 @@ export const createOutbox = (core: ChatCore, {itemsIn, read}: {
       return items.some(holdsUp) && items.some(isPending)
     },
     canRetry: message => message.status === 'failed',
-    retry: async message => { await messages.retrySend(target(message)) },
+    retry: async message => { await act(messages.retrySend, message) },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
-      if (!(await messages.cancelSend(target(message)))) throw new Error('Too late, it has just been sent.')
+      if (!(await act(messages.cancelSend, message))) throw new Error('Too late, it has just been sent.')
     },
   }
 }

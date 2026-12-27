@@ -1,4 +1,5 @@
 import type {ChatApi, Message} from './api'
+import {handOut, isHandedOut, isKnownPicture} from './handedOut'
 
 /** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
  *  code works for a person's own extension, which has all of it. */
@@ -50,34 +51,38 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   return only
 }
 
-/** `open`: at any time. `tap`: only in what a person started. `closed`: never. */
-type Access = 'open' | 'tap' | 'closed'
+/**
+ * `open`: at any time. `message`: the same, but only for a message that the chat gave out, and `picture` for one that's in
+ * the chats. The homeserver gets files from whatever server is named, so with any other address something could be told to
+ * that server. `tap`: only in what a person started. `closed`: never.
+ */
+type Access = 'open' | 'message' | 'picture' | 'tap' | 'closed'
 type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? never : {readonly [Name in keyof Part]-?: Part[Name] extends (...given: never[]) => unknown ? Access : AccessTo<Part[Name]>})
 
 /**
  * What an extension may have of the chat. What isn't in here doesn't exist for it, and a type error says so for anything
- * new: it's closed until somebody decides. Reading is open. What changes something, or others see, needs a tap. Closed
- * is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
+ * new: it's closed until somebody decides. Reading is open. What changes something, what others see, and asking about any
+ * address needs a tap. Closed is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
  */
 export const ACCESS = {
-  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'open', sendText: 'tap',
-  attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'open', blur: 'open'},
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'message', sendText: 'tap',
+  attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
   reading: {firstUnread: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
   threads: {here: 'open', in: 'open', of: 'open', unread: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
   drafts: 'closed',
-  replies: {canReply: 'open', load: 'open'},
+  replies: {canReply: 'open', load: 'message'},
   outbox: {failed: 'open', isHeldUp: 'open', canRetry: 'open', canDrop: 'open', retry: 'tap', drop: 'tap'},
   reactions: {canReact: 'open', recent: 'open', frequent: 'open', toggle: 'tap'},
   reminders: {list: 'open', canRemind: 'open', set: 'tap', move: 'tap', remove: 'tap', version: 'closed', prepare: 'closed', dropUnreadable: 'closed'},
   changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap'},
   marks: {unread: 'tap', favourite: 'tap', lowPriority: 'tap', notify: 'tap'},
-  pictures: {url: 'open'},
-  people: {me: 'open', inRoom: 'open', watch: 'open', known: 'open', met: 'open', profile: 'open', banned: 'open', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
+  pictures: {url: 'picture'},
+  people: {me: 'open', inRoom: 'open', watch: 'open', known: 'open', met: 'open', banned: 'open', profile: 'tap', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
-  identities: {of: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'open', watch: 'open', acceptChange: 'closed'},
-  joining: {addressIn: 'open', invitation: 'open', look: 'open', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
+  identities: {of: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
+  joining: {addressIn: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open', isOpenToAll: 'open',
@@ -85,9 +90,9 @@ export const ACCESS = {
   },
   roomExtensions: 'closed', ownExtensions: 'closed',
   search: {messages: 'open', index: 'open'},
-  spaces: {list: 'open', invitations: 'open', roomsIn: 'open', allowed: 'open', create: 'tap', add: 'tap', remove: 'tap'},
+  spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed', arrivals: 'closed',
-  answers: {sentBy: 'open', send: 'closed'},
+  answers: {sentBy: 'message', send: 'closed'},
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
 
 type Act = (...given: unknown[]) => unknown
@@ -96,14 +101,26 @@ interface Accesses {
   readonly [name: string]: Access | Accesses
 }
 
+/** Nothing live: whoever could change it would change what achat goes by. */
+const asGiven = (act: Act): Act => (...given) => {
+  const found = act(...given)
+  return found instanceof Promise ? found.then(handOut) : handOut(found)
+}
+const refusing = (isKnown: (value: unknown) => boolean, act: Act): Act => async (...given) => {
+  if (!isKnown(given[0])) throw new Error('An extension can do that only with what it got from the chat, not with a copy or an address of its own.')
+  return handOut(await act(...given))
+}
+
 const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, path = 'chat'): Record<string, unknown> => {
   const allowed: Record<string, unknown> = {}
   for (const [name, how] of Object.entries(access)) {
     const [value, where] = [given[name], `${path}.${name}`]
     if (value === undefined) continue
     if (how === 'closed') Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
-    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => pass(async () => (value as Act)(...sent))
-    else allowed[name] = how === 'open' ? value : allowedOf(value as Record<string, unknown>, how, pass, where)
+    else if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
+    else if (how === 'picture') allowed[name] = refusing(isKnownPicture, value as Act)
+    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent)))
+    else allowed[name] = how === 'open' ? typeof value === 'function' ? asGiven(value as Act) : value : allowedOf(value as Record<string, unknown>, how, pass, where)
   }
   return allowed
 }

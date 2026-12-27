@@ -46,8 +46,9 @@ export const useKeysOf = () => {
 
 const SAID_MS = 5000
 
-/** `by` is the shortcut that opened it, which closes it too. */
-type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string}
+/** `by` is the shortcut that opened it, which closes it too. `nth` is the press that did, and
+ *  tells it from the one before, which the browser says has closed only a moment after it did. */
+type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string; nth: number}
 
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
@@ -61,6 +62,7 @@ export const Shortcuts = () => {
   const shownRooms = useShownRooms()
   const [shown, setShown] = useState<Shown | null>(null)
   const [said, setSaid] = useState('')
+  const presses = useRef(0)
   const now = useRef({shortcuts, shown})
   useEffect(() => { now.current = {shortcuts, shown} })
   useEffect(() => setShown(null), [route]) // something in it led there
@@ -68,7 +70,7 @@ export const Shortcuts = () => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
-      if (event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      if (!event.isTrusted || event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
       // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
       // first press opened. The space bar presses only when it's let go.
       if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
@@ -79,9 +81,10 @@ export const Shortcuts = () => {
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
       let by = ''
+      const nth = ++presses.current
       const place = placeAt({
         target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current,
-        show: sheet => setShown({by, ...sheet}),
+        show: sheet => setShown({by, nth, ...sheet}),
       })
       const shortcut = pick(having, place)
       if (!shortcut) return
@@ -132,7 +135,7 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.by} label={shown.label} wide={shown.wide} onClose={() => setShown(null)}>{close => <shown.Component close={close} />}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => setShown(now => (now?.nth === shown.nth ? null : now))}>{close => <shown.Component close={close} />}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )
