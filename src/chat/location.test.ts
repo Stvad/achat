@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {createLocation, hasLocation, takeOutLocation, withoutLocation} from './location'
+import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
 import type {ChatCore} from './core'
 import {exif, heic, hex, joined, jpeg, latin1, png, pngChunk, pngText, uint32, unclearHeic} from './photos.testing'
 
@@ -483,6 +483,31 @@ it('says so when a video has a track for the place, as action cameras write', as
   expect(await mayStillTell(new File([box('moov', 'the word gpmd')], 'a.mp4', {type: 'video/mp4'}))).toBe(false)
 })
 
+it('gives a redrawn photo the place of the one it was made from, and nothing else', async () => {
+  const redrawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
+  const after = await withPlaceOf(photo(heic, 'image/heic'), redrawn)
+  expect([after.name, after.type, after.lastModified]).toEqual([redrawn.name, redrawn.type, redrawn.lastModified])
+  const [whole, drawn] = [await text(after), await text(redrawn)]
+  const [from, length] = [whole.indexOf('\xff\xe1'), whole.length - drawn.length]
+  expect(from, 'after what a drawn JPEG begins with').toBe(20)
+  const added = whole.slice(from, from + length)
+  expect(whole.slice(0, from) + whole.slice(from + length)).toBe(drawn)
+  // N 48/1 51/1 2960/100, as in the photo.
+  expect(added).toMatch(/^\xff\xe1..Exif\0\0MM\0\*/s)
+  expect(added).toContain('\0\0\0\x30\0\0\0\x01\0\0\0\x33\0\0\0\x01\0\0\x0b\x90\0\0\0\x64')
+  expect(await hasLocation(after)).toBe(true)
+  await expectClean(await withoutLocation(after))
+})
+
+it('leaves a redrawn photo as it is when there’s no place to give it', async () => {
+  const redrawn = photo(jpeg, 'image/jpeg')
+  const broken = heic.slice()
+  new DataView(broken.buffer).setUint32(Buffer.from(heic).indexOf('MM\0*') + 4, 0xffffff)
+  for (const from of [await withoutLocation(photo(heic, 'image/heic')), photo(broken, 'image/heic'), new File(['x'], 'a.heic')]) expect(await withPlaceOf(from, redrawn)).toBe(redrawn)
+  const none = new File(['no JPEG'], 'a.jpg')
+  expect(await withPlaceOf(photo(heic, 'image/heic'), none)).toBe(none)
+})
+
 it('leaves the kind of a video’s box alone when what follows could be part of the same name', async () => {
   const video = new File([box('moov', 'exif:GPSLatitude="48,51.5N"')], 'a.mp4', {type: 'video/mp4'})
   const {file, unclear} = await takeOutLocation(video)
@@ -516,8 +541,7 @@ it('leaves the place out unless this chat was set to keep it', async () => {
   expect(await setUp().location.isKept('!a')).toBe(false)
   expect(await setUp({keep: 'yes'}).location.isKept('!a')).toBe(false)
   expect(await setUp({keep: true}).location.isKept('!a')).toBe(true)
-  // Sending turns HEIC into JPEG, which leaves everything but the picture behind.
-  expect(await setUp().location.look(photo(heic, 'image/heic'))).toBe('none')
+  expect(await setUp().location.look(photo(heic, 'image/heic'))).toBe('known')
   expect(await setUp().location.look(photo(jpeg, 'image/jpeg'))).toBe('known')
   expect(await setUp().location.look(new File(['8BPS'], 'a.psd'))).toBe('unclear')
   expect(await setUp().location.look(photo(unclearHeic, 'image/heic'))).toBe('unclear')

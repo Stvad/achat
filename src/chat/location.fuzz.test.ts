@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
 import type {ChatCore} from './core'
-import {createLocation, hasLocation, takeOutLocation, withoutLocation} from './location'
+import {createLocation, hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
 import {heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
@@ -41,7 +41,7 @@ const tiff: fc.Arbitrary<Tiff> = fc.record({
   little: fc.boolean(),
   others: fc.array(fc.nat(0x7fff), {maxLength: 4}),
   /** Kind, type, how many. 5 are fractions, 2 is text, 7 is anything. */
-  values: fc.uniqueArray(fc.record({kind: fc.nat(31), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
+  values: fc.uniqueArray(fc.record({kind: fc.oneof(fc.nat(31), fc.nat(6)), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
   secret: fc.uint8Array({minLength: 32, maxLength: 32}).map(bytes => bytes.map(byte => byte | 0x80)),
   gap: noise(12),
 }).map(({little, others, values, secret, gap}) => {
@@ -229,6 +229,33 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
     // Then what is read goes on into the picture.
     expect(mayTellPlace(after.subarray(10 + marks.length, hiddenBehind ? undefined : 10 + exif.length))).toBe(false)
   }))
+
+/** What each GPS value says, in the order they stand, read with other code than the app's. */
+const valuesIn = (exif: Uint8Array): [kind: number, type: number, value: string][] => {
+  const [all, end] = [Buffer.from(exif), exif[0] === 0x49 ? 'LE' : 'BE'] as const
+  const [short, long] = [(at: number) => all[`readUInt16${end}`](at), (at: number) => all[`readUInt32${end}`](at)]
+  const entries = (list: number) => Array.from({length: short(list)}, (_, i) => list + 2 + i * 12)
+  const list = long(entries(long(4)).find(entry => short(entry) === 0x8825)! + 8)
+  return entries(list).map(entry => {
+    const size = {2: 1, 5: 8, 7: 1}[short(entry + 2)]! * long(entry + 4)
+    const at = size > 4 ? long(entry + 8) : entry + 8
+    return [short(entry), short(entry + 2), all.toString('hex', at, at + size)]
+  })
+}
+fuzz('gives a redrawn photo exactly the place it had, and nothing else about it', 200, fc.asyncProperty(tiff, noise(), noise(), fc.boolean(), async ({bytes}, before, picture, hasStart) => {
+  const photo = new File([joined(before, latin1('\0\0\0\0'), bytes)], 'a.heic')
+  const start = latin1(hasStart ? '\xff\xd8\xff\xe0\0\x04ab' : '\xff\xd8')
+  const drawn = joined(start, latin1('\xff\xdb'), picture)
+  const after = await bytesOf(await withPlaceOf(photo, new File([drawn], 'a.jpg')))
+  const place = valuesIn(bytes).filter(([kind]) => kind <= 6).sort(([a], [b]) => a - b)
+  if (!place.some(([kind]) => kind === 2)) {
+    expect(after).toEqual(drawn)
+    return
+  }
+  const end = start.length + 2 + new DataView(after.buffer).getUint16(start.length + 2)
+  expect(joined(after.slice(0, start.length), after.slice(end))).toEqual(drawn)
+  expect(valuesIn(after.slice(start.length + 10, end))).toEqual(place)
+}))
 
 // The choice about it, which goes to the server and comes back later, and which other devices change too.
 

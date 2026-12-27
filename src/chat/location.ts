@@ -1,5 +1,4 @@
 import type {ChatCore} from './core'
-import {isHeic} from './measure'
 import {asText, changePng, isPng, type PngChanges} from './pngText'
 
 /** Whether a file says where it was taken. `known` can be taken out. `unclear` means that it may say so
@@ -8,7 +7,6 @@ export type PlaceIn = 'none' | 'known' | 'unclear'
 
 /** The place where a photo or video was taken, which phones write into the file. */
 export interface Location {
-  /** Never `known` for a HEIC photo, which loses it anyway on its way to being a JPEG. */
   look(file: File): Promise<PlaceIn>
   /** Whether files sent to this room keep it. They don't unless someone chose so. */
   isKept(roomId: string): Promise<boolean>
@@ -94,28 +92,81 @@ const allEntries = (view: DataView, little: boolean): number[] => {
   return all
 }
 
-/** Empties the list of GPS values in EXIF data. Finds all of it before changing any: a wrong number in
- *  there must not lead to writing over the picture. */
-const blankGps = (exif: Uint8Array): boolean => {
+interface Span {
+  from: number
+  to: number
+}
+interface GpsList extends Span {
+  /** Those that don't fit into the list. `entry` is where it says where they are. */
+  values: (Span & {entry: number})[]
+}
+/** Throws if any of it makes no sense, before anything is changed: a wrong number in there must not lead to
+ *  writing over the picture. */
+const findGps = (exif: Uint8Array): GpsList[] => {
   const view = new DataView(exif.buffer, exif.byteOffset, exif.length)
   const little = view.getUint8(0) === 0x49
-  const places: [from: number, to: number][] = []
+  const found: GpsList[] = []
   const lists = allEntries(view, little).filter(entry => view.getUint16(entry, little) === GPS_TAG).map(entry => view.getUint32(entry + 8, little))
   for (const list of new Set(lists)) {
     if (list === 0) continue
     const values = entriesOf(view, list, little)
     if (values.length > MAX_VALUES) throw new Error('That is no list of GPS values.')
-    if (values.length) places.push([list, list + 2 + values.length * ENTRY])
+    if (!values.length) continue
+    const gps: GpsList = {from: list, to: list + 2 + values.length * ENTRY, values: []}
     for (const value of values) {
       const size = (TYPE_SIZE[view.getUint16(value + 2, little)] ?? 0) * view.getUint32(value + 4, little)
       if (size <= 4) continue // it stands in the entry itself
       const at = view.getUint32(value + 8, little)
       if (size > MAX_VALUE_SIZE || at + size > exif.length) throw new Error('That is no GPS value.')
-      places.push([at, at + size])
+      gps.values.push({entry: value, from: at, to: at + size})
     }
+    found.push(gps)
   }
-  places.forEach(([from, to]) => exif.fill(0, from, to))
-  return places.length > 0
+  return found
+}
+
+const blankGps = (exif: Uint8Array): boolean => {
+  const found = findGps(exif)
+  found.flatMap(list => [list, ...list.values]).forEach(({from, to}) => exif.fill(0, from, to))
+  return found.length > 0
+}
+
+const TIFF_HEAD = 8
+const LONG = 4
+const LATITUDE = 2
+/** North or south and so on, the numbers, and the height. The others say when it was, or anything at all. */
+const PLACE_TAGS = [0, 1, LATITUDE, 3, 4, 5, 6]
+/** EXIF that says nothing but the place in `exif`. Null if there's none. */
+const onlyPlace = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
+  const from = new DataView(exif.buffer, exif.byteOffset, exif.length)
+  const little = exif[0] === 0x49
+  for (const {from: list, values} of findGps(exif)) {
+    const entries = PLACE_TAGS.flatMap(tag => entriesOf(from, list, little).find(entry => from.getUint16(entry, little) === tag) ?? [])
+    if (!entries.some(entry => from.getUint16(entry, little) === LATITUDE)) continue
+    const listAt = TIFF_HEAD + 2 + ENTRY + 4
+    let end = listAt + 2 + entries.length * ENTRY + 4
+    const outside = entries.map(entry => values.find(value => value.entry === entry))
+    const made = new Uint8Array(end + outside.reduce((sum, value) => sum + (value ? value.to - value.from : 0), 0))
+    const view = new DataView(made.buffer)
+    made.set(exif.subarray(0, TIFF_MARK))
+    view.setUint32(TIFF_MARK, TIFF_HEAD, little)
+    view.setUint16(TIFF_HEAD, 1, little)
+    view.setUint16(TIFF_HEAD + 2, GPS_TAG, little)
+    view.setUint16(TIFF_HEAD + 4, LONG, little)
+    view.setUint32(TIFF_HEAD + 6, 1, little)
+    view.setUint32(TIFF_HEAD + 10, listAt, little)
+    view.setUint16(listAt, entries.length, little)
+    entries.forEach((entry, i) => {
+      const [at, value] = [listAt + 2 + i * ENTRY, outside[i]]
+      made.set(exif.subarray(entry, entry + ENTRY), at)
+      if (!value) return
+      view.setUint32(at + 8, end, little)
+      made.set(exif.subarray(value.from, value.to), end)
+      end += value.to - value.from
+    })
+    return made
+  }
+  return null
 }
 
 /** Both kinds of box below are small. A size beyond this means that the picture has the same four
@@ -142,7 +193,6 @@ const blankPlaceBoxes = (bytes: Uint8Array, text: string): boolean => {
   return boxes.length > 0
 }
 
-const TIFF_HEAD = 8
 /** Raw photos from Canon (CR3) have a TIFF file of nothing but GPS values. Without a place it holds only
  *  the version of the list. Otherwise it gets an empty one. */
 const blankCanonLists = (bytes: Uint8Array, text: string): boolean =>
@@ -315,6 +365,28 @@ export const takeOutLocation = async (file: File): Promise<{file: File; unclear:
   return {file: cleaned, unclear: true}
 }
 
+const JPEG = /^\xff\xd8/
+const JFIF = /^\xff\xd8\xff\xe0/
+/** Writes the place in `photo` into `jpeg`, which was drawn from it. The same `jpeg` if there's none that can be read. */
+export const withPlaceOf = async (photo: File, jpeg: File): Promise<File> => {
+  const [from, picture] = (await Promise.all([photo, jpeg].map(file => file.arrayBuffer()))).map(bytes => new Uint8Array(bytes))
+  const text = asText(from)
+  const [place] = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
+    const start = index + length
+    try {
+      return onlyPlace(from.subarray(start, exifEnd(from, text, start))) ?? []
+    } catch {
+      return []
+    }
+  })
+  if (!place || !JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
+  const mark = new TextEncoder().encode('Exif\0\0')
+  const size = 2 + mark.length + place.length
+  // Some programs want what a drawn JPEG begins with to stay first.
+  const at = JFIF.test(asText(picture.subarray(0, 4))) ? 4 + new DataView(picture.buffer).getUint16(4) : 2
+  return new File([picture.subarray(0, at), Uint8Array.of(0xff, 0xe1, size >> 8, size & 0xff), mark, place, picture.subarray(at)], jpeg.name, {type: jpeg.type, lastModified: jpeg.lastModified})
+}
+
 export const withoutLocation = async (file: File): Promise<File> => (await takeOutLocation(file)).file
 export const hasLocation = async (file: File): Promise<boolean> => await withoutLocation(file) !== file
 
@@ -379,7 +451,7 @@ export const createLocation = ({engine}: ChatCore): Location => {
   return {
     look: async file => {
       const {file: cleaned, unclear} = await takeOutLocation(file)
-      return unclear ? 'unclear' : cleaned === file || isHeic(file) ? 'none' : 'known'
+      return unclear ? 'unclear' : cleaned === file ? 'none' : 'known'
     },
     isKept,
     keep: async (roomId, keep) => {

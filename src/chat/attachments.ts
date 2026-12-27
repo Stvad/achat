@@ -3,7 +3,7 @@ import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import type {ChatCore} from './core'
-import {createLocation, takeOutLocation, type Location} from './location'
+import {createLocation, takeOutLocation, withPlaceOf, type Location} from './location'
 import {toHtml} from '../../shared/markdown'
 import {measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
@@ -103,10 +103,11 @@ export const createAttachments = (core: ChatCore): Attachments => {
   return {
     location,
     send: async (roomId, {file: chosen, caption, evenWithPlace, voice, replyTo, threadId}) => {
-      const converted = await showable(chosen)
-      // A photo that had to be redrawn says nothing any more.
-      const stays = converted !== chosen || await location.isKept(roomId)
-      const {file, unclear} = stays ? {file: converted, unclear: false} : await takeOutLocation(chosen)
+      const redrawn = await showable(chosen)
+      const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
+      const {file, unclear} = redrawn !== chosen // then it says nothing any more
+        ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
+        : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
