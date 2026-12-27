@@ -1,5 +1,5 @@
-/** What can't be seen, or changes the order or look of what's around it. Line ends, tabs and spaces do what they seem to. */
-const UNSEEN = /(?![\n\t ]|\r\n)[\p{C}\p{M}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u{1D159}\u{13441}]/gu
+import {UNSEEN} from '../../../shared/extension'
+
 /** A line of code ends at these too, so what follows a comment there isn't part of it. */
 const ENDS_LINE = /[\r\u2028\u2029]/
 
@@ -16,15 +16,3 @@ export const seen = (text: string): (string | {unseen: string})[] => {
   return end < text.length ? [...parts, text.slice(end)] : parts
 }
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
-
-const LONGEST = {name: 60, description: 300}
-
-/** What an extension says about itself in the comment it begins with, as in extensions/github-issues.js. Written by its author, who can claim anything. */
-export const readClaims = (source: string): {name: string | null; description: string | null} => {
-  const comment = /^\s*\/\*\*?([^]*?)\*\//.exec(source)?.[1] ?? ''
-  const claim = (tag: keyof typeof LONGEST) => {
-    const text = new RegExp(`^[ \\t*]*@${tag}[ \\t]+(.+)$`, 'm').exec(comment)?.[1].replace(UNSEEN, '').trim() ?? ''
-    return text.length > LONGEST[tag] ? `${text.slice(0, LONGEST[tag])}…` : text || null
-  }
-  return {name: claim('name'), description: claim('description')}
-}

@@ -75,7 +75,7 @@ export interface Sharing {
   typing: boolean
 }
 
-/** The message a reply answers. */
+/** A message as it's shown with another, which answers it or links to it. */
 export interface Quote {
   /** The server's id for it, for `history.loadBackTo`. */
   id: string
@@ -158,6 +158,8 @@ export interface Message {
   reactions: readonly Reaction[]
   /** What it answers. That can be in another place: a thread, or the room. */
   replyTo: Quote | null
+  /** Messages of the same room that it links to, except the one it answers. Only the first few. */
+  linked: readonly Quote[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -467,7 +469,7 @@ export interface ChatApi {
     canReply(message: Message): boolean
     /** What a quote of it says: its words, or for a photo that it's one. */
     inWords(message: Message): string
-    /** Fetches what a message replies to, unless it's loaded. Call it each time a quote is shown,
+    /** Fetches what a message replies to and links to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
     load(message: Message): Promise<void>
   }
@@ -635,6 +637,8 @@ export interface ChatApi {
   joining: {
     /** The person or room in a Matrix id, a room's address or a matrix.to link. */
     addressIn(text: string): Address | null
+    /** A link to a message, for `addressIn` and other Matrix apps. Only whoever is in the room can read it there. Throws until it's sent. */
+    linkTo(message: Message): string
     /** The chat you already have with this person, their invitation to one, or a new encrypted one. */
     direct(personId: string): Promise<string>
     group(details: {name: string; people: readonly string[]; encrypted: boolean}): Promise<string>
