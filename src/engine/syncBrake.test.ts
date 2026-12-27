@@ -93,6 +93,41 @@ it('also when it begins with the first ones again after a sync failed', async ()
   expect(told).not.toContain('stuck')
 })
 
+it.each([1, 4])('neither slows down nor calls it trouble when it goes down a long list after %s failed', async failures => {
+  const {told, server, sync} = setUp()
+  const ask = async (lastRoom: number) => {
+    let answered = false
+    void sync(1, 'rooms', undefined, lastRoom).then(() => { answered = true })
+    while (!answered) await vi.advanceTimersByTimeAsync(5)
+  }
+  server.status = 502
+  for (let i = 0; i < failures; i++) await ask(999)
+  server.status = 200
+  await ask(19)
+  const began = Date.now()
+  for (const lastRoom of [99, 199, 299, 399, 499, 599, 699, 799, 899, 999]) await ask(lastRoom)
+  expect(told).toEqual([])
+  expect(Date.now() - began).toBeLessThan(500)
+})
+
+it('slows down one that never gets past the first rooms, and says so', async () => {
+  const {sent, told, server, sync} = setUp()
+  const end = Date.now() + 60_000
+  const loop = async () => {
+    while (Date.now() < end) {
+      server.status = 200
+      await sync(1, 'rooms', undefined, 19)
+      server.status = 502
+      await sync(1, 'rooms', undefined, 99)
+    }
+  }
+  const done = loop()
+  await vi.advanceTimersByTimeAsync(120_000)
+  await done
+  expect(sent.length).toBeLessThan(30)
+  expect(told).toEqual(['failing'])
+})
+
 it('doesn’t take asking for more rooms for proof that syncing works', async () => {
   const {told, server, sync, again} = setUp()
   server.status = 500
