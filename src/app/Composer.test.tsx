@@ -32,7 +32,7 @@ beforeEach(async () => {
     sendText: async (_: string, {body}: {body: string}) => void went.push(body),
   } as unknown as ChatApi
   const replies = composerModesFacet.of({id: 'reply', send: async ({body}, about) => void went.push(`${body}, to ${about.eventId}`)})
-  const files = composerActionsFacet.of({id: 'files', Component: () => <dialog open><button onClick={() => went.push('a file')}>Send it</button></dialog>})
+  const files = composerActionsFacet.of({id: 'files', Component: () => <><dialog open><button onClick={() => went.push('a file')}>Send it</button></dialog><button onClick={() => went.push('a recording')}>Record</button></>})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([replies, files])}><Tap /><Composer roomId="a" /></AppProvider>))
@@ -93,4 +93,18 @@ it('sends files however soon after a text, because someone opened their dialog s
   await tap(1000)
   await act(async () => void page.querySelector('dialog button')!.dispatchEvent(at(1200, new MouseEvent('click', {bubbles: true}))))
   expect(went).toEqual(['yes, to $2', 'a file'])
+})
+
+it('doesn’t take the second half of a double tap on a sheet’s “Send” for a press of what was behind it', async () => {
+  const record = (time: number, taps = 1) => act(async () => void [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Record')!.dispatchEvent(at(time, new MouseEvent('click', {bubbles: true, detail: taps}))))
+  await record(performance.now())
+  expect(went.length).toBe(1)
+  await act(async () => void page.querySelector('dialog')!.dispatchEvent(new Event('close')))
+  await record(performance.now() + 100, 2)
+  expect(went.length).toBe(1)
+  await record(performance.now() + 100, 0)
+  expect(went.length, 'a key isn’t over anything').toBe(2)
+  await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
+  await record(performance.now() + 1000)
+  expect(went.length).toBe(3)
 })

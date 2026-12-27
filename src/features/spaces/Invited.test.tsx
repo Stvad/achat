@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {Settled} from '@/app/settled'
 import type {ChatApi} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Invited} from './Invited'
@@ -39,7 +40,7 @@ it.each(['Decline', 'Join'])('answers only one invitation when “%s” is tappe
   const tap = () => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === label)!.click())
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invited /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Settled><Invited /></Settled></AppProvider>))
   await pass(1000)
   await tap()
   expect(page.textContent).toContain('!two')
