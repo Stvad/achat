@@ -83,6 +83,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
+| `notificationLooksFacet` | How notifications about a room look: less of the message, no sound, an emoji for its picture, another name. Only for one's own extensions, and only as data, which the app leaves for the service worker ([below](#notifications)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
 
@@ -269,6 +270,8 @@ Every push is sent as urgent, whatever priority the homeserver gives it: Synapse
 On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
+
+**One's own extensions can change how those of a room look** (`src/features/notificationLooks.ts`). They're asked while achat is open, and what they say is kept beside the room's name. The service worker runs none of their code. Each value counts by itself: one that's no use is left out, only what should be shown counts as nothing then. What each extension says is kept by itself: while one that's on can't be asked, because achat is just starting or it's broken, what it said last stays, and that of one that's switched off goes. An extension can only have it say less than the person chose, and never who wrote what in other words: with another name in the title, the text always says who wrote. What the homeserver and the gateway get stays the same. A change counts on each device once achat has been open there.
 
 ### Reminders
 

@@ -16,7 +16,7 @@ const codeIn = (path: string) => {
 }
 
 /** Those that only a person's own can do. */
-const OWN = ['extensions/arrows.js']
+const OWN = ['extensions/arrows.js', 'extensions/quiet-groups.js']
 
 it.each([GUIDE, ...files])('%s starts, and all that it changes is there', path => {
   const kind = OWN.includes(path) ? 'person' : 'room'

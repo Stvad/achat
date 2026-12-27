@@ -2,7 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {clearReadNotifications, unreadPlaces} from '../src/features/messagePush.ts'
+import {clearReadNotifications, closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
 const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
@@ -26,9 +26,9 @@ const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], d
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
-      showNotification: async (title, {body, icon, tag, data, silent}) => {
+      showNotification: async (title, {body, icon, tag, data, silent, renotify}) => {
         await before(tag)
-        history.push({title, body, icon, silent})
+        history.push({title, body, icon, silent, renotify})
         const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
         shown.set(tag, one)
         await after()
@@ -72,7 +72,12 @@ const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], d
     delete kept['/rooms']
     shown.clear()
   }
-  return {push, shown, history, now, choose, read, signOut, setAppBadge}
+  /** Something that the app does. */
+  const act = async does => {
+    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
+    await does()
+  }
+  return {push, shown, history, now, choose, read, act, signOut, setAppBadge}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
@@ -555,4 +560,91 @@ it.each([[{}], [{threadId: {}}], [{threadId: 'room'}], [{threadId: ['$one']}], [
   const {push, history} = device()
   await push(over)
   expect(history).toHaveLength(1)
+})
+
+describe('how a person’s own extension wants a conversation’s notifications', () => {
+  const withLook = (look, over = {}) => device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look}, [CHAT]: {...ROOMS[CHAT], encrypted: false, look}}, ...over})
+
+  it('shows less there than elsewhere, and never more than the person chose', async () => {
+    const seen = async (show, less) => {
+      const {push, now} = withLook({show: less}, {show})
+      await push(text('hello'))
+      return now(GROUP)
+    }
+    const [ALL, WHO, NOTHING] = [['Dinner', 'Bob: hello'], ['Dinner', 'New message from Bob'], ['achat', 'New message']]
+    expect(await Promise.all([seen('message', undefined), seen('message', 'message'), seen('message', 'name'), seen('message', 'nothing')])).toEqual([ALL, ALL, WHO, NOTHING])
+    expect(await Promise.all([seen('name', 'message'), seen('nothing', 'message'), seen('nothing', 'name')])).toEqual([WHO, NOTHING, NOTHING])
+    expect(await Promise.all(['all', 7, {}, 'constructor'].map(odd => seen('message', odd))), 'what it doesn’t know').toEqual(Array(4).fill(NOTHING))
+  })
+
+  it('reads no message that it may not show, and shows no picture of the conversation', async () => {
+    const decryptMessage = vi.fn(async () => undefined)
+    const {push, history} = device({rooms: {[SECRET]: {...ROOMS[SECRET], look: {show: 'nothing'}}}, pictures: {[SECRET]: 'data:image/webp;base64,x'}, decryptMessage})
+    await push({roomId: SECRET, ...encrypted()})
+    expect(decryptMessage).not.toHaveBeenCalled()
+    expect(history).toMatchObject([{title: 'achat', icon: '/icon-192.png'}])
+  })
+
+  it('shows less at once when that changes while it’s being put together', async () => {
+    const rooms = structuredClone(ROOMS)
+    const {push, now} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'nothing'} }})
+    await push(text('hello'))
+    expect(now(GROUP)).toEqual(['achat', 'New message'])
+  })
+
+  it('takes all that’s wanted by then when that changes while it’s being put together', async () => {
+    const rooms = structuredClone(ROOMS)
+    const {push, now, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name', title: 'Dentist', silent: true} }})
+    await push(text('hello'))
+    expect(now(GROUP)).toEqual(['Dentist', 'New message from Bob'])
+    expect(history.at(-1)).toMatchObject({silent: true, renotify: false})
+  })
+
+  it('makes no sound where it’s silent, and still shows', async () => {
+    const {push, history} = withLook({silent: true})
+    await push(text('hello'))
+    await push(text('again'))
+    expect(history).toMatchObject([{title: 'Dinner', silent: true, renotify: false}, {silent: true, renotify: false}])
+    for (const silent of ['yes', 1, null]) {
+      const other = withLook({silent})
+      await other.push(text('hello'))
+      expect(other.history).toMatchObject([{silent: false, renotify: true}])
+    }
+  })
+
+  it('has another name on it, on one line, and says who wrote, also in a chat with one person', async () => {
+    const {push, now} = withLook({title: 'The\u202e \n lake'})
+    await push(text('hello'))
+    await push({...text('hi'), roomId: CHAT})
+    await push({...text('and this'), roomId: CHAT, threadId: '$t'})
+    expect([now(GROUP), now(CHAT), now(CHAT, '$t')]).toEqual([['The lake', 'Bob: hello'], ['The lake', 'Bob: hi'], ['Thread in The lake', 'Bob: and this']])
+    const hidden = withLook({title: 'The lake', show: 'nothing'})
+    await hidden.push(text('hello'))
+    expect(hidden.now(GROUP)).toEqual(['achat', 'New message'])
+  })
+
+  it('leaves achat’s own notification as it is where it says nothing of use', async () => {
+    for (const look of [null, 'x', 7, [], {}, {title: ' '}, {title: 7}, {title: '\u3164'}, {show: null, silent: null, title: null}]) {
+      const {push, now, history} = withLook(look)
+      await push(text('hello'))
+      expect([now(GROUP), history[0].silent], JSON.stringify(look)).toEqual([['Dinner', 'Bob: hello'], false])
+    }
+  })
+
+  it('takes down what says more than is wanted by now, and nothing else', async () => {
+    const {push, now, act} = device()
+    for (const roomId of [GROUP, CHAT]) await push({...text('hello'), roomId})
+    const wanted = (id, show) => ({id, look: show && {show}})
+    await act(() => closeWhatSaysTooMuch([wanted(GROUP, undefined), wanted(CHAT, undefined), wanted(SECRET, 'nothing')]))
+    expect([!!now(GROUP), !!now(CHAT)]).toEqual([true, true])
+    await act(() => closeWhatSaysTooMuch([wanted(GROUP, 'name')]))
+    expect([!!now(GROUP), !!now(CHAT)]).toEqual([false, true])
+    // One that says only who wrote may stay for "name".
+    const quiet = device({show: 'name'})
+    await quiet.push(text('hello'))
+    await quiet.act(() => closeWhatSaysTooMuch([wanted(GROUP, 'name')]))
+    expect(!!quiet.now(GROUP)).toBe(true)
+    await quiet.act(() => closeWhatSaysTooMuch([wanted(GROUP, 'nothing')]))
+    expect(!!quiet.now(GROUP)).toBe(false)
+  })
 })
