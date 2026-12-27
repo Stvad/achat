@@ -33,6 +33,7 @@ const Steps = ({me}: {me: Me}) => {
     setDoing('done')
     // The keys are now known to be the account's, so what they can't open is lost.
     chat.reminders.dropUnreadable().catch(e => console.warn('Unreadable reminders are still there', e))
+    chat.ownExtensions.dropUnreadable().catch(e => console.warn('Unreadable extensions are still there', e))
   }
   const make = (how: typeof createRecoveryKey, label: string) => (
     <button className="primary" disabled={busy} onClick={() => {

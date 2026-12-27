@@ -34,8 +34,9 @@ const reactFor = (guard: ExtensionGuard) => {
   const parts = Object.entries({...React, ...elements, ...effects} as Record<string, unknown>)
   return Object.fromEntries(parts.map(([name, part]) => [name, /^use/.test(name) ? hookFor(guard, part as (...given: unknown[]) => unknown) : part])) as Omit<typeof React, keyof typeof effects> & typeof effects
 }
-/** What a person does, unlike `onLoad` or `onScroll`. */
-const BY_PERSON = /^on(Click|DoubleClick|ContextMenu|Key\w+|Submit|Change|Input|Paste|Drop|Pointer(Down|Up)|Mouse(Down|Up)|Touch(Start|End))(Capture)?$/
+/** What a person does, unlike `onLoad` or `onScroll`. Not `onSubmit`, `onChange` or `onInput`: the browser takes these for
+ *  real also when code caused them, such as with `requestSubmit()`. A click on the form's button is one. */
+const BY_PERSON = /^on(Click|DoubleClick|ContextMenu|Key\w+|Paste|Drop|Pointer(Down|Up)|Mouse(Down|Up)|Touch(Start|End))(Capture)?$/
 const withHandlers = (guard: ExtensionGuard, props: Record<string, unknown> | null | undefined) => props && Object.fromEntries(Object.entries(props).map(([name, value]) =>
   [name, typeof value === 'function' && BY_PERSON.test(name) ? (...given: unknown[]) => guard.handle(() => (value as (...given: unknown[]) => unknown)(...given)) : value]))
 /** React would take it for a hook of achat's component that is asking, and that one would never draw again. */
@@ -68,16 +69,19 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
 }
 
 /** Asks an extension what it brings, and makes sure that achat can use it. Throws, in words for its author, if not. */
-export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell']): Brought => {
+export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell'], rooms: readonly string[] | null = null): Brought => {
   if (typeof extension !== 'function') throw new Error('Its default export isn’t a function.')
   const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
   const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
     try {
-      return {...contribution, value: point.check(contribution.value, guard)}
+      return {...contribution, tell, value: point.check(contribution.value, guard)}
     } catch (error) {
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }
   }))
+  if (kind === 'person' && rooms) { // these aren't read inside a room
+    for (const [name, point] of Object.entries(POINTS)) if (point.openTo === 'person' && found.contributions(point).length) tell(`${name} has an effect only in all of achat, not in one conversation.`)
+  }
   const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))
   if (!contributions.length && !changes.length) throw new Error('It adds nothing that achat knows.')
   return {contributions, changes}

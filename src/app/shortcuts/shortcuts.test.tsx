@@ -67,8 +67,8 @@ let root: Root
 const render = (sheet = false) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page sheet={sheet} /></AppProvider>))
 const box = () => document.querySelector('textarea')!
 /** Whether the browser is kept from doing something with it. */
-const press = async (key: string, more: KeyboardEventInit = {}) => {
-  const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more})
+const press = async (key: string, more: KeyboardEventInit = {}, isReal = true) => {
+  const event = Object.defineProperty(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more}), 'isTrusted', {value: isReal})
   await act(async () => { document.activeElement!.dispatchEvent(event) })
   return event.defaultPrevented
 }
@@ -107,6 +107,11 @@ it('a press on a message ends that, so the next letter doesn’t act on it', asy
   await press('F6', {shiftKey: true})
   document.querySelector('.message')!.dispatchEvent(new Event('pointerdown', {bubbles: true}))
   await press('e')
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('leaves alone what no person pressed', async () => {
+  await press('h', {ctrlKey: true}, false)
   expect(done).not.toHaveBeenCalled()
 })
 

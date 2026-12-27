@@ -2,7 +2,7 @@ import {afterEach, expect, it, vi} from 'vitest'
 import type {Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
-import {createReminders, parseSaved} from './reminders'
+import {createReminders} from './reminders'
 
 const LIST = 'list'
 const about = {roomId: '!r:x', eventId: '$a', senderName: 'Bea', trustIssue: null}
@@ -224,10 +224,14 @@ it('goes by the latest look at the list, whichever answers first', async () => {
   expect(reminders.list()![0].at).toBe(3)
 })
 
-it('leaves out what another version of achat may have written differently', () => {
+it('leaves out what another version of achat may have written differently', async () => {
   const odd = [null, 3, {}, reminder({at: '5'}), reminder({at: NaN}), reminder({roomId: ''}), reminder({eventId: 7}), reminder({text: null})]
-  expect(parseSaved(saved(2, reminder(), ...odd as object[], {...reminder({id: 'two', at: 1, trustIssue: {text: 'x', level: 'loud'}}), more: 1})))
-    .toEqual(saved(2, reminder({id: 'two', at: 1}), reminder()))
-  for (const none of [null, undefined, 3, [], {}, {id: LIST, revision: '2', reminders: []}, {id: LIST, revision: 2, reminders: {}}, {revision: 2, reminders: []}])
-    expect(parseSaved(none)).toBeNull()
+  const content = saved(2, reminder(), ...odd as object[], {...reminder({id: 'two', at: 1, trustIssue: {text: 'x', level: 'loud'}}), more: 1})
+  const {reminders} = setUp({content, state: 'sealed'})
+  expect(await read(reminders)).toEqual([reminder({id: 'two', at: 1}), reminder()])
+  for (const none of [null, 3, [], {}, {id: LIST, revision: '2', reminders: []}, {id: LIST, revision: 2, reminders: {}}, {revision: 2, reminders: []}]) {
+    const {reminders} = setUp({content: none, state: 'sealed'})
+    expect(await read(reminders)).toEqual([])
+    expect(reminders.version()).toBeNull()
+  }
 })

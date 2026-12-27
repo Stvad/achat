@@ -179,6 +179,13 @@ it('opens to a person’s own what’s open to a room’s, and more, but not wha
   expect(() => bringing(({unlockWaysFacet}) => unlockWaysFacet.of({id: 'x', label: '', href: '', applies: () => true}))).toThrow('No extension can use')
 })
 
+it('tells a person when what they limited to a conversation works only everywhere', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const tell = vi.fn()
+  bring(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})), 'person', guard, tell, [ROOM])
+  expect(tell.mock.calls).toEqual([[expect.stringContaining('noticesFacet has an effect only in all of achat')]])
+})
+
 it('says on its page what has no effect', async () => {
   const {state, extensions} = await start(({messageActionsFacet: actions, change}) => [change(actions, 'greet', action => ({...action, label: 7})), change(actions, 'gone', () => null)])
   extensions.layers.read(messageActionsFacet, ROOM)
@@ -227,12 +234,53 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   await show()
   await settle()
   expect(tried).toEqual([expect.stringContaining('only in what an action')])
-  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send something by itself')]})
+  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send or change something by itself')]})
   await act(async () => page.querySelector('button')!.click())
   await act(() => new Promise(resolve => setTimeout(resolve, 60)))
   expect(tried).toHaveLength(2)
   await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
+})
+
+it('takes nothing for a tap that code made happen', async () => {
+  const tried: string[] = []
+  const {show, extensions} = await start(({messageExtrasFacet: extras, messageActionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      return React.createElement('button', {onClick: () => void theirs.sendText(ROOM, {body: 'pressed'}).catch(error => tried.push((error as Error).message))}, 'Send')
+    }}),
+    actions.of({id: 'x/send', label: '', run: (_, app) => app.chat.sendText(ROOM, {body: 'chosen'})}),
+  ])
+  await show()
+  const both = async () => {
+    await act(async () => page.querySelector('button')!.click())
+    await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})?.catch(error => tried.push((error as Error).message))
+    await settle()
+  }
+  vi.stubGlobal('event', {isTrusted: false}) // as the browser says of `button.click()`
+  await both()
+  expect(tried).toHaveLength(2)
+  expect(sent).not.toHaveBeenCalled()
+  vi.stubGlobal('event', {isTrusted: true})
+  await both()
+  expect(sent).toHaveBeenCalledTimes(2)
+})
+
+it('lets it call achat’s own actions only for what the person asked for, too', async () => {
+  const own = messageActionsFacet.of({id: 'delete', label: 'Delete', run: (_, app) => app.chat.sendText(ROOM, {body: 'deleted'})})
+  const tried: string[] = []
+  const {extensions} = await start(({messageActionsFacet: actions, change}) => change(actions, 'delete', original => ({
+    ...original,
+    applies: (about: Message, whole: ChatApi) => { void original.run(about, {chat: whole, compose: () => {}})?.catch((e: Error) => tried.push(e.message)); return true },
+    run: (about: Message, app: never) => original.run(about, app),
+  })), resolveFacetRuntimeSync(own))
+  const [changed] = extensions.layers.read(messageActionsFacet, ROOM)
+  expect(changed.applies!(message, chat)).toBe(true)
+  await settle()
+  expect(tried).toEqual([expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+  await changed.run(message, {chat, compose: () => {}})
+  expect(sent).toHaveBeenCalledOnce()
 })
 
 it('keeps a hook in the wrong place from breaking what’s drawn', async () => {

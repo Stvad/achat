@@ -8,7 +8,8 @@ export type Kind = Exclude<OpenTo, 'none'>
 const KINDS = ['room', 'person'] as const satisfies readonly Kind[]
 
 type Item = {id: string} & Fixed & Record<string, unknown>
-type Contribution = FacetContribution<Item>
+/** `tell` only where an extension brought it. */
+type Contribution = FacetContribution<Item> & {tell?: Change['tell']}
 
 /** Takes what's there under this id and gives what should be there instead, or null for nothing. */
 export interface Change {
@@ -21,7 +22,7 @@ export interface Change {
 }
 /** What one extension brings, already checked. */
 export interface Brought {
-  contributions: readonly FacetContribution<unknown>[]
+  contributions: readonly (FacetContribution<unknown> & {tell?: Change['tell']})[]
   changes: readonly Change[]
 }
 /** Whose it is, and where it counts. */
@@ -39,9 +40,11 @@ const add = (all: readonly Contribution[], one: Contribution): readonly Contribu
   const at = all.findIndex(({value}) => value.id === one.value.id)
   if (at < 0) return [...all, {...one, precedence: undefined}]
   if (all[at].value.fixed) {
-    console.warn(`An extension can’t take the place of “${one.value.id}”`)
+    one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }
+  // Meant if it's achat's, but two extensions can have the same id by accident, such as when one is a copy.
+  all[at].tell?.(`Another extension adds “${one.value.id}” too, and that one counts.`)
   return all.with(at, {...one, precedence: all[at].precedence})
 }
 
@@ -65,7 +68,7 @@ export const createLayers = (base: FacetRuntime) => {
       const wanted = guard.ask(() => how(handed), answer => answer, () => original) as Record<string, unknown> | null
       if (wanted === original) return original
       if (wanted === null) return null
-      const checked = point.check({...wanted, id: original.id, fixed: undefined}, guard, original) as Item
+      const checked = point.check({...wanted, id: original.id, fixed: original.fixed}, guard, original) as Item
       const same = Object.keys(checked).filter(part => part !== 'id' && wanted[part] === untouched[part])
       return {...checked, ...Object.fromEntries(same.map(part => [part, original[part]]))}
     } catch (error) {

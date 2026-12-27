@@ -1,6 +1,6 @@
 # 18. Everything in achat can be changed from inside
 
-2026-12-26. **Proposed.** Step 1 is built, and [the architecture](../architecture.md#extension-points) says how it works. The rest is the plan, in order. The owner still has to answer three questions, marked below with (?).
+2026-12-26. **Proposed.** Steps 1 and 3 are built, and [the architecture](../architecture.md#extension-points) says how it works. The rest is the plan, in order. What the owner has answered so far is under "The owner's answers".
 
 [Decision 7](0007-changing-achat-by-asking.md) says who a change is for and how one travels. This one says what can be changed, and what every feature has to do for that.
 
@@ -49,29 +49,43 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | What it is | A file the room carries | A file your account carries | achat's own code |
 | Acts | In that room, once it's open | Everywhere, or in rooms you name | Everywhere |
 | Points | `room` | `room` and `person` | All |
-| Gets | That room's messages and people | `ChatApi` | Everything |
-| Sends messages (?) | Only when you tap or press something | The same | |
-| On | When you've agreed to exactly this code, on each device. Perhaps once for all of them (?) | When you've agreed to it on one of your devices | After review, tests and an approval |
+| Gets | That room's messages and people | What's on a list of `ChatApi`: reading, and with a tap most changes. Never other extensions, notifications, verifying or devices | Everything |
+| Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
+| On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
 
-What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm.
+What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code that you, or a session of yours, wrote.
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
-The server can hold back a change, such as switching one off, or bring back an older list. Each device remembers the number of the newest one it saw and takes nothing older. A new device can't know, so it shows what it would run and asks once. One that was never unlocked has none.
+**Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together.
 
-Each device also has its own copy, of the list and of the code that was agreed to. So extensions start at once, and without a connection. If the account's data is lost, can't be read any more, or was replaced by another app with something that isn't such a list, a device goes on with its copy, and the page about extensions says so and offers to save it to the account again. It never takes a missing list for "all switched off". New devices have no extensions until then.
+The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. An off holds until someone who knew of it turns the extension on. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
+
+From its copy, a device starts extensions at once and without a connection, and switching one off works without one, too. If the account's data is lost, or another app replaced it with something that isn't such a list, a device puts its copy back. A device that was never unlocked has only what was added on it.
 
 **Moving up.** The file is the same everywhere. "Offer it to this conversation" puts it into the room, where each person is asked. "Suggest it for everyone" sends it to the group chat as a request to Claude, who makes it part of achat.
+
+## The owner's answers
+
+Given 2026-12-27.
+
+- **Does turning on a conversation's extension on one device count for all?** "3 once", where the choices were once for all devices or each device by itself. Built as above.
+- **May an extension send messages in your name without a tap?** "4 yes", where the choices were "no" and "yes, if I allow it". Not built yet. It gets a permission of its own: off at first, asked for in plain words, for one extension in one conversation, and shown where extensions are switched off. What's sent like that is marked. It covers only words. Reactions, deleting, inviting, roles, verifying people and marking as read still need a tap.
+- **May friends see a request for a change that's only for you?** "Eventually I want to have a way to do it privately as well, but we can have yes for now." So requests go through the group chat, and achat says before sending who can read it there. The private way is [346](https://github.com/Stvad/achat/issues/346).
+- **May extensions of one's own go live, before there's a sandbox?** "Are you asking if we should put infrastructure for this? Then yes. Are you asking if we should allow sharing extensions between people? Sure, but I guess by default we should be enabling it for one person if they are asking to build it for themselves." So:
+  - Everybody can have some.
+  - What somebody asks for themselves is on only for them, never for a conversation or for friends.
+  - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
 
 ## "Change this"
 
 You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
-The smallest version uses what's there: the request goes into the group chat (?), a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
+The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
 ## Sandbox
 
-An extension can reach what achat can, keys included. Until that changes, only code by the owner's own sessions goes to other people.
+An extension can reach what achat can, keys included. Until that changes, everyone who turns one on trusts whoever wrote it with all of that, and only the code and the warning tell them so.
 
 A sandbox is a frame with an address of its own and no network, which gets one room's messages and answers with data. Functions that take and return data fit in there as they are: links, themes, shortcuts, hearing of new messages. Components don't: they would need a frame of their own for each place, or a way to describe an interface as data, as Slack does. So where a point can work with data, it should.
 
