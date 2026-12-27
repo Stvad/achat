@@ -8,7 +8,7 @@ const VERIFIED = security({verification: 'verified'})
 const CHANGED = security({verification_violation: true})
 const ROOM = '!r'
 
-const start = (answers: Record<string, unknown>, {encrypted = true as boolean | null, others = Object.keys(answers), editWaits = (): boolean => false} = {}) => {
+const start = (answers: Record<string, unknown>, {encrypted = true as boolean | null, others = Object.keys(answers)} = {}) => {
   const userSecurity = vi.fn(async ({user_id}: {user_id: string}) => {
     const answer = answers[user_id]
     if (answer instanceof Error) throw answer
@@ -23,7 +23,7 @@ const start = (answers: Record<string, unknown>, {encrypted = true as boolean | 
     members: {list, subscribe},
     timeline: {unsubscribe: async () => null},
   })
-  const identities = createIdentities({engine, userId: '@me:x', rooms: () => [{room_id: ROOM, encrypted}], changed: async () => {}, onGap: () => {}, onDispose: (end: () => void) => endings.push(end)} as unknown as ChatCore, editWaits)
+  const identities = createIdentities({engine, userId: '@me:x', rooms: () => [{room_id: ROOM, encrypted}], changed: async () => {}, onGap: () => {}, onDispose: (end: () => void) => endings.push(end)} as unknown as ChatCore)
   return {identities, answers, others, list, subscribe, userSecurity, withdrawVerification, emit, end: () => endings.forEach(end => end())}
 }
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -124,41 +124,20 @@ it('asks only about those who have something to lose when a message arrives', as
   expect(userSecurity.mock.calls.map(([{user_id}]) => user_id), 'the server is asked about those without an identity').toEqual(['@bea:x', '@cat:x'])
 })
 
-it('asks about whoever a message is held back for, also where it doesn’t look at everybody', async () => {
+const send_state = {status: 'failed', recoverable: true, error: '', blocked: {kind: 'identity_changed', user_ids: ['@bea:x']}}
+it.each([
+  ['the engine says so', {type: 'sending_held_back', room_id: ROOM, user_ids: ['@bea:x']}],
+  ['a message says so, because the engine did before anyone listened', {type: 'timeline_diff', diffs: [{op: 'push_back', value: {id: '1', kind: 'message', send_state}}]}],
+])('asks about whoever something is held back for, also where it doesn’t look at everybody: %s', async (_, event) => {
   const many = Array.from({length: 120}, (_, i) => `@p${i}:x`)
   const {identities, userSecurity, emit} = start({'@bea:x': CHANGED}, {others: ['@bea:x', ...many]})
   identities.watch(ROOM)
   await settle()
   expect(userSecurity).not.toHaveBeenCalled()
-  const send_state = {status: 'failed', recoverable: true, error: '', blocked: {kind: 'identity_changed', user_ids: ['@bea:x']}}
-  emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: {send_state: null}}, {op: 'set', index: 1, value: {send_state}}]})
+  emit(event)
   await settle()
   expect(identities.mayWrite(ROOM)).toBe(false)
   expect(new Set(userSecurity.mock.calls.map(([{user_id}]) => user_id))).toEqual(new Set(['@bea:x']))
-})
-
-it('looks at everybody while a change to a message waits, because the engine doesn’t say for whom', async () => {
-  const many = Object.fromEntries(Array.from({length: 120}, (_, i) => [`@p${i}:x`, i % 2 ? security() : security({verification: 'unknown'})]))
-  let waits = false
-  const {identities, userSecurity} = start({...many, '@bea:x': CHANGED}, {editWaits: () => waits})
-  identities.watch(ROOM)
-  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
-  expect(userSecurity).not.toHaveBeenCalled()
-  waits = true
-  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
-  expect(identities.mayWrite(ROOM)).toBe(false)
-  expect(userSecurity).toHaveBeenCalledTimes(121)
-  userSecurity.mockClear()
-  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
-  expect(userSecurity, 'the server isn’t asked again about those without an identity').toHaveBeenCalledTimes(61)
-})
-
-it('does so as soon as the room is opened, if one waits since before', async () => {
-  const others = ['@bea:x', ...Array.from({length: 120}, (_, i) => `@p${i}:x`)]
-  const {identities} = start({'@bea:x': CHANGED}, {others, editWaits: () => true})
-  identities.watch(ROOM)
-  await settle()
-  expect(identities.mayWrite(ROOM)).toBe(false)
 })
 
 it('looks once more when something arrives during a round', async () => {
