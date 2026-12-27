@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Message, ThreadPage} from '@/chat/api'
+import type {Message, ThreadPage} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {threadsFeature} from '.'
@@ -34,10 +35,10 @@ const open = async (pages: (Message[] | null | 'never')[], news: Record<string, 
   drafts.forEach(id => kept.save('text', `${ROOM} ${id}`, {text: 'half'}))
   let version = 0
   const listeners = new Set<() => void>()
-  const chat = {
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => [], drafts: kept,
+  const chat = standIn({
+    subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener) } }, version: () => version, messages: () => [], drafts: kept,
     threads: {here: null, list: first, unread: (_: string, id?: string) => (id === undefined ? Object.keys(news).length : Number(id in news)), news: () => Object.entries(news).map(([threadId, at]) => ({threadId, at, notifying: 0}))},
-  } as unknown as ChatApi
+  })
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   onTestFinished(() => act(async () => root.unmount()))
