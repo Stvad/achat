@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {formatSize} from '../format'
+import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
 import {stagingOf, type Staged} from './staging'
 
@@ -62,7 +63,7 @@ const CONVERSATIONS = '.conversation, .thread'
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items, caption, mentions, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -151,6 +152,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
         <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>

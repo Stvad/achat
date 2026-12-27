@@ -103,7 +103,7 @@ export interface Reminder {
 
 /** What someone wrote, on its way out. */
 export interface OutgoingText {
-  /** May contain basic Markdown. */
+  /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
@@ -163,6 +163,8 @@ export interface Message {
   status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why it failed, if that's known and worth saying. */
   notSentBecause: string | null
+  /** It mentions this person, or everyone, or a word they chose to be told about. */
+  highlighted: boolean
   /** The shell displays this, not renderers, so a custom one can't hide it. */
   trustIssue: TrustIssue | null
   /** For a photo, video, sound, file or sticker. */
@@ -609,6 +611,10 @@ export interface ChatApi {
     powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
     /** Rejects if they no longer have the level that `person` says. Ends once the change has come back too, or after a while. */
     setRole(roomId: string, person: RoomPerson, role: Role): Promise<void>
+    /** Whether a text says `@room` so that it means everyone, and not in code, an address or a quote. */
+    mentionsEveryone(text: OutgoingText): boolean
+    /** Whether `@room` tells everyone when this person writes it, or who's given. From others it's only a word. */
+    mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>
