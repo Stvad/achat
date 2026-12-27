@@ -347,6 +347,21 @@ describe('a thread', () => {
     expect(refreshThread).toHaveBeenCalledTimes(2)
   })
 
+  it('goes by the longest that the server said, not the last', async () => {
+    vi.useFakeTimers()
+    const refuse = (ms: number) => { throw new EngineError('timeline', JSON.stringify(refusal(ms))) }
+    const page = Promise.withResolvers<void>()
+    const {timeline, refreshThread, paginate} = open(async () => refuse(60_000))
+    paginate.mockImplementationOnce(() => page.promise.then(() => refuse(20_000)))
+    const failed = expect(timeline.loadOlder()).rejects.toThrow()
+    await timeline.caughtUp()
+    page.resolve()
+    await failed
+    timeline.catchUp()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(refreshThread).toHaveBeenCalledTimes(1)
+  })
+
   it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
     const {timeline, emit, changed} = open()
     await timeline.caughtUp()
