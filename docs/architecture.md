@@ -145,7 +145,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
-It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done, and for a minute at most: one that never ends would be a tap for good. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
 
 Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
