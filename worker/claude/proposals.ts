@@ -66,7 +66,7 @@ export const connectProposals = (db: Database) => {
       return {...old, ...change}
     },
     /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
-    sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state = 'open'").bind(device, sha, number).run(),
+    sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged'").bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
     unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
@@ -92,6 +92,7 @@ export const connectProposals = (db: Database) => {
       WHERE EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id = ?2 AND ended_because IS NULL) AND EXISTS (SELECT 1 FROM merge_passkeys WHERE id = ?3)
       ON CONFLICT (pull) DO UPDATE SET message_id = ?2, passkey = ?3, about = ?4, after_id = ?5 RETURNING pull
     `).bind(pull, message, passkey, about, after).first()) !== null,
+    mayMerge: async (passkey: string) => await db.prepare('SELECT 1 FROM merge_passkeys WHERE id = ?').bind(passkey).first() !== null,
     /** Null also if the device has been removed since. */
     signature: (number: number) => db.prepare('SELECT s.*, p.name AS device FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?').bind(number).first<Signature>(),
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),

@@ -136,12 +136,17 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
 
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
  *  `device`: whose signature approved it. Null if nobody had to, by `reasonsToWait`. `counts`: whether that
- *  still holds, asked last. */
-const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null, counts = async () => true): Promise<'changed' | 'refused' | null> => {
+ *  still holds, asked last. Every caller has to say. */
+const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null, counts: () => Promise<boolean>): Promise<'changed' | 'refused' | null> => {
   // Its description can change while we look at what merging does.
   const latest = await desk.github.pull(pull.number)
-  if (latest?.state === 'open' && (latest.draft || !latest.isOurs || latest.sha !== pull.sha || wordsOf(latest) !== wordsOf(pull))) return 'changed'
-  if (latest?.state === 'open' && !await counts()) throw new Error('Something changed while this one read the room')
+  if (!latest || latest.state === 'closed') return 'refused'
+  // Somebody else, or we a moment ago, have merged it.
+  if (latest.state === 'merged') {
+    await finish(desk, found, latest, null)
+    return null
+  }
+  if (latest.draft || !latest.isOurs || latest.sha !== pull.sha || wordsOf(latest) !== wordsOf(pull) || !await counts()) return 'changed'
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const outcome = await desk.github.merge(pull, device === null ? 'Asked for in the group chat.' : 'Approved with the owner’s passkey.')
@@ -252,7 +257,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
     await tell(desk, found, `${occasion}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
-  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, null)) {
+  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, null, async () => true)) {
     // Usually because something else was merged at the same moment, so everything has to be looked at anew.
     if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
     await tell(desk, found, `${occasion}-refused`, `GitHub didn’t let me merge it. To have me try again: ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
@@ -303,7 +308,10 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     if (device !== null && state === 'passed') {
       // The homeserver answers when it likes. Meanwhile the main branch can have moved, the device can have been
       // removed, and another look can have ended it.
-      const counts = async () => await github.mainCommit() === changes!.main && await approvalOf(proposals, proposal, now) !== null && proposals.moveOffer(proposal, proposal.reported)
+      const counts = async () => {
+        if (await github.mainCommit() === changes!.main && await approvalOf(proposals, proposal, now) && await proposals.moveOffer(proposal, proposal.reported)) return true
+        throw new Error('Something changed while this one read the room') // so that it's all looked at anew
+      }
       if (!await merge(desk, found, pull, device, counts)) return
       // As in `answer`.
       if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
@@ -420,7 +428,8 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By): Promi
     await lookNow() // also merges it if they have passed by now: whoever noticed that may not have seen this
     return isKept ? null : CHANGED
   }
-  const kept = await merge(desk, found, pull, by.name)
+  // It has waited for the homeserver, which answers when it likes. The device can have been removed since.
+  const kept = await merge(desk, found, pull, by.name, () => desk.proposals.mayMerge(by.id))
   return kept && (kept === 'changed' ? CHANGED : REFUSED)
 }
 

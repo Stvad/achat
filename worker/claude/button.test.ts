@@ -247,6 +247,32 @@ describe('a signature', () => {
     expect(world.merges).toEqual([])
   })
 
+  it('isn’t passed on to GitHub for one that was closed in the last moment', async () => {
+    await ready()
+    const approved = await read()
+    let hasLooked = false
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      hasLooked ||= init?.method === 'DELETE' // what merging it changes
+      if (hasLooked) world.pull!.state = 'closed'
+      return world.fakeFetch(url, init)
+    })
+    expect(await press(approved)).not.toBeNull()
+    expect(world.titles).toEqual([])
+  })
+
+  it('is told of also if we never heard that the pull request was opened again, and GitHub’s webhook is faster', async () => {
+    await ready()
+    const approved = await read()
+    await world.env.DB.prepare("UPDATE claude_proposals SET state = 'closed'").bind().run()
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (url.endsWith('/pulls/12/merge')) await world.webhook('pull_request', {pull_request: {number: 12}})
+      return response
+    })
+    expect(await press(approved)).toBeNull()
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+  })
+
   it('that led to nothing isn’t named when another commit is merged later', async () => {
     await ready()
     world.mergeAnswers = [502]

@@ -591,6 +591,15 @@ describe('an early approval that ended stays ended', () => {
     expect(world.merges).toEqual([])
   })
 
+  it('nor merges for a device that’s removed while it signs, once the checks have passed', async () => {
+    await offered()
+    world.checks = 'success'
+    const page = (await world.openPage())!
+    during(url => url.includes('/messages?'), async () => void world.rows('DELETE FROM merge_passkeys RETURNING id'))
+    expect(await world.sign(page)).not.toBeNull()
+    expect([world.merges, world.titles]).toEqual([[], []])
+  })
+
   it('and a device that’s removed while it signs doesn’t take the place of another one’s', async () => {
     await approved()
     const page = (await world.openPage())!
