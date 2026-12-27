@@ -2,11 +2,11 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import type {OwnExtension} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
-import {isSame, merge} from './merge'
+import {isOn, isSame, merge, switchedOff, switchedOn} from './merge'
 
 const count = fc.nat(2)
 const state: fc.Arbitrary<OwnExtension> = fc.record({
-  id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), hash: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, on: fc.boolean(), switches: count,
+  id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), hash: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs: fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, count).map(([a, b]) => [Math.max(a, b), Math.min(a, b)] as const)),
 })
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {
@@ -15,8 +15,14 @@ fuzz('gives all devices the same, whatever they hear first and how often', 300, 
   expect(isSame(merge(merge(a, b), b), merge(a, b))).toBe(true)
 }))
 
-fuzz('forgets no switching off that the other one didn’t know', 200, fc.property(state, state, (a, b) => {
-  const off = {...a, on: false, switches: b.switches + 1}
-  expect(merge(off, b).on).toBe(false)
-  expect(merge({...a, on: false, switches: b.switches}, b).on).toBe(false)
+fuzz('an off holds until someone who knew of it switches it on, however often it went on and off elsewhere', 200, fc.property(state, state, fc.nat(4), (a, b, times) => {
+  const off = {...a, offs: switchedOff(a, 'phone')}
+  let there: OwnExtension = {...b, offs: Object.fromEntries(Object.entries(b.offs).filter(([device]) => device !== 'phone'))}
+  for (let i = 0; i < times; i++) {
+    there = {...there, offs: switchedOff(there, 'tablet')}
+    there = {...there, offs: switchedOn(there)}
+  }
+  const both = merge(off, there)
+  expect(isOn(both)).toBe(false)
+  expect(isOn(merge({...both, offs: switchedOn(both)}, off))).toBe(true)
 }))

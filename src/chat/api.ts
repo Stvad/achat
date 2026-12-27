@@ -254,9 +254,9 @@ export interface OwnExtension {
   removed: boolean
   /** How often any of the above changed. */
   changes: number
-  on: boolean
-  /** How often it was switched on or off. */
-  switches: number
+  /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
+   *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
+  offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
 }
 export interface OwnExtensionList {
   /** Random, and stays the same. */

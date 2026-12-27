@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import type {OwnExtension} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
-import {isSame, merge} from './merge'
+import {isOn, isSame, merge} from './merge'
 import {createAccount} from './own.testing'
 
 // One person with three devices, using one after the other, with and without a connection, and a server that now and then
@@ -49,8 +49,9 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     }
     /** At what came in an older list and waits for that. */
     const look = async () => {
-      for (const {id, carried, hash, on, removed} of page.own.whole()) {
-        if (!on || removed || !hash) continue
+      for (const extension of page.own.whole()) {
+        const {id, carried, hash, removed} = extension
+        if (!isOn(extension) || removed || !hash) continue
         if (!carried) page.own.turnOn(id, hash)
         else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, new Map<string, string>(VERSIONS).get(carried.eventId)!)
       }
@@ -107,9 +108,9 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     const {length} = server.lists
     for (const device of devices) await open(device)
     expect(server.lists.length, 'quiet at last').toBe(length)
-    const wanted = [...decided.values()].filter(({on, removed, carried}) => on && !removed && !carried).map(({name}) => name)
+    const wanted = [...decided.values()].filter(extension => isOn(extension) && !extension.removed && !extension.carried).map(({name}) => name)
     const last = decided.get(`${ROOM} poll`)
-    if (last?.on && last.hash && last.carried!.eventId === carried().eventId) wanted.push(VERSIONS[newest][1])
+    if (last && isOn(last) && last.hash && last.carried!.eventId === carried().eventId) wanted.push(VERSIONS[newest][1])
     for (const device of devices) {
       await open(device)
       await enter()

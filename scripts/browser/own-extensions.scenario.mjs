@@ -121,6 +121,10 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await mine(tablet).getByRole('link', {name: 'Party'}).waitFor()
   await shot('from-conversations', tablet)
   step('new code asks again, on either of them')
+  await alice.leave(party)
+  await mine(tablet).getByRole('button', {name: /^Turn off the extension of/}).click()
+  await mine(tablet).getByRole('heading', {name: 'From conversations'}).waitFor({state: 'detached'})
+  step('one can be turned off without its conversation')
 
   await page.goto(`${app}/?safe#/screen/extensions`)
   await mine(page).getByRole('status').getByText('started without extensions').waitFor()

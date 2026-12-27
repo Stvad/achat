@@ -28,25 +28,3 @@ export const forgetExtensions = async (): Promise<void> => {
   // Extensions could have written into achat's own files too, and the next person would get that as achat.
   await Promise.all([CACHE, SHELL].map(name => caches.delete(name)))
 }
-
-/** What was decided about a room's extension before that counted for all devices. */
-interface OldDecision {
-  roomId: string
-  id: string
-  eventId: string
-  hash: string
-  address: string | null
-  stuck: boolean
-}
-const oldKeys = (userId: string) => Object.keys(localStorage).filter(key => key.startsWith(`${PREFIX}${userId} `))
-const textOr = <Otherwise,>(value: unknown, otherwise: Otherwise) => (typeof value === 'string' ? value : otherwise)
-export const oldDecisions = (userId: string): OldDecision[] => oldKeys(userId).flatMap(key => {
-  try {
-    const [roomId, ...id] = key.slice(PREFIX.length + userId.length + 1).split(' ')
-    const {eventId, hash, address, stuck} = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>
-    return typeof eventId === 'string' ? [{roomId, id: id.join(' '), eventId, hash: textOr(hash, ''), address: textOr(address, null), stuck: stuck === true}] : []
-  } catch {
-    return []
-  }
-})
-export const forgetOldDecisions = (userId: string) => oldKeys(userId).forEach(key => localStorage.removeItem(key))

@@ -22,14 +22,23 @@ const parseCarried = (value: unknown): OwnExtension['carried'] | undefined => {
   const {roomId, id, eventId} = (value ?? {}) as Record<string, unknown>
   return isText(roomId) && isText(id) && isText(eventId) ? {roomId, id, eventId} : undefined
 }
+const parseOffs = (value: unknown): OwnExtension['offs'] | undefined => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const all = Object.entries(value).map(([device, counts]): [string, [number, number]] | null => {
+    const [times, takenBack] = (Array.isArray(counts) ? counts : []) as unknown[]
+    return isCount(times) && isCount(takenBack) && takenBack <= times ? [device, [times, takenBack]] : null
+  })
+  return all.includes(null) ? undefined : Object.fromEntries(all as [string, [number, number]][])
+}
 const parseItem = (value: unknown): OwnExtension | null => {
-  const {id, carried: about, name, hash, rooms, removed, changes, on, switches} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
-  if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof on !== 'boolean' || typeof removed !== 'boolean' || !isCount(changes) || !isCount(switches)) return null
+  const {id, carried: about, name, hash, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
+  if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof removed !== 'boolean' || !isCount(changes)) return null
   // Which rooms it was for decides what it may reach, so one that says something else doesn't run everywhere instead.
   if (rooms !== null && !(Array.isArray(rooms) && rooms.every(isText))) return null
   const carried = parseCarried(about)
   if (carried === undefined) return null // or one of a room could run as the person's own
-  return {id, carried, name, hash, rooms, removed, changes, on, switches}
+  const offs = parseOffs(switchedOff)
+  return offs === undefined ? null : {id, carried, name, hash, rooms, removed, changes, offs}
 }
 
 /** In the account's data, encrypted like reminders. The server can neither read nor make them, so what is in the list

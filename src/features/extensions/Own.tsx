@@ -7,7 +7,7 @@ import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, OwnExtensionList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {readClaims} from './code'
-import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
 /** Of a room, for those that it carries. */
@@ -46,7 +46,7 @@ const Where = ({rooms}: {rooms: readonly string[] | null}) => {
 
 const OfRoom = ({roomId}: {roomId: string}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">Everyone in <Theirs text={nameOf(roomId)} /> has the choice to turn it on</p>
+  return <p className="quiet">Only in <Theirs text={nameOf(roomId)} />, where everyone can choose to turn it on</p>
 }
 
 /** Not inside a form, which would take a choice for sending it off. */
@@ -72,7 +72,7 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
 
 const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
 
-const REACH = 'This code runs inside achat on all of your devices. It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it.'
+const REACH = `This code runs inside achat on all of your devices. ${DANGER}`
 
 const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
@@ -101,7 +101,7 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
         <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(id, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
-        {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off everywhere</button>}
+        {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
@@ -125,11 +125,11 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(({id, carried, name, rooms, on}) => (
+      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, rooms, isOn}) => (
         <section key={id}>
-          <Named name={carried ? readClaims(codes?.get(id) ?? '').name ?? '' : name} />
+          {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
-          {!on && <p>{WORDS.off}</p>}
+          {!isOn && <p>{WORDS.off}</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
@@ -196,16 +196,24 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   )
 }
 
-/** The way to those of conversations that are on. */
+/** Those of conversations that are on. The conversation may not have one any more, or the person may have left it, so they can be
+ *  turned off here too. */
 const OnInRooms = () => {
   const {own} = useOwn()
   const {nameOf} = useRoomNames()
-  const rooms = [...new Set(own.ofRooms.on().map(({roomId}) => roomId))]
-  return rooms.length > 0 && (
+  const {error, attempt} = useAttempt()
+  const on = own.ofRooms.on()
+  return on.length > 0 && (
     <section>
       <h3>From conversations</h3>
-      <p>You’ve turned on extensions of these conversations. They work only there.</p>
-      <div className="choices">{rooms.map(roomId => <a key={roomId} className="chip" href={panelHref(roomId, PANEL)}><Theirs text={nameOf(roomId)} /></a>)}</div>
+      <p>You’ve turned these on. Each works only in its conversation, for as long as that has it.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <ul className="in-rooms">{on.map(one => (
+        <li key={`${one.roomId} ${one.id}`} className="where">
+          <a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>
+          <button className="chip" aria-label={`Turn off the extension of ${nameOf(one.roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(one.roomId, {...one, addedBy: ''}))}>Turn off</button>
+        </li>
+      ))}</ul>
     </section>
   )
 }

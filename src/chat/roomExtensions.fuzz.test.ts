@@ -62,8 +62,8 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   for (const [i, {act, pick}] of steps.entries()) {
     if (act === 'add') add(`code ${i}`)
     else if (act === 'again') failed.splice(pick % (failed.length || 1), 1).forEach(add)
-    else if (act === 'others') server.set(`other ${pick}`, i % 3 ? `$other ${i}` : null)
-    else if (act === 'remove') void extensions.remove(ROOM, `other ${pick}`).catch(() => {})
+    else if (act === 'others') server.set(`other-${pick}`, i % 3 ? `$other ${i}` : null)
+    else if (act === 'remove') void extensions.remove(ROOM, `other-${pick}`).catch(() => {})
     else if (act === 'sync') sync()
     else if (act === 'gap') gap(ROOM)
     else if (act === 'offline' || act === 'online') online = act === 'online'

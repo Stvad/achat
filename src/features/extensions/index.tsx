@@ -6,7 +6,7 @@ import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {readClaims} from './code'
 import {OwnExtensions, OwnNotice, OwnSetting, PANEL, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
+import {Claim, Code, CodeField, DANGER, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -77,10 +77,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           <button className="secondary" onClick={() => { setShown(null); void load() }}>Show the new version</button>
         </div>
       ) : <>
-        {source !== null && !isOn && <p>If you turn it on, this code runs inside achat, on all of your devices. It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it. It runs only as you see it here. A new version asks again.</p>}
+        {source !== null && !isOn && <p>If you turn it on, this code runs inside achat, on all of your devices. {DANGER} It runs only as you see it here. A new version asks again.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
-          {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off everywhere' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
+          {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off on all devices' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
           {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
         </div>
       </>}

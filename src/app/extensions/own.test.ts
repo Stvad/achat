@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {hashOf} from '@/chat/hash'
 import {forgetExtensions} from './code'
+import {isOn} from './merge'
 import {createAccount} from './own.testing'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
@@ -197,7 +198,7 @@ it('takes nothing back that was switched off or removed, when the server shows a
   account.server.shows = old
   await account.tell()
   expect(runs()).toEqual([])
-  expect(account.server.lists.at(-1)!.items.map(({on, removed}) => [on, removed]), 'and puts it right').toEqual([[false, false], [false, true]])
+  expect(account.server.lists.at(-1)!.items.map(one => [isOn(one), one.removed]), 'and puts it right').toEqual([[false, false], [false, true]])
   expect((await device.open()).runs()).toEqual([])
 })
 
@@ -224,7 +225,7 @@ it('puts its copy into the account when that lost the list', async () => {
   account.server.lists.push(null)
   account.server.code.clear()
   expect((await device.open()).runs()).toEqual(['code'])
-  expect(account.server.lists.at(-1)!.items.map(({name, on}) => [name, on])).toEqual([['code', true], ['off', false]])
+  expect(account.server.lists.at(-1)!.items.map(one => [one.name, isOn(one)])).toEqual([['code', true], ['off', false]])
   expect([...account.server.code.values()].sort()).toEqual(['code', 'off'])
 })
 
@@ -273,7 +274,7 @@ it('leaves off one that achat got stuck with, on that device, until the person t
   await first.own.put(put('fine'), 'two')
   await settle()
   const {own, runs} = await device.open({stuckIn: 'own one'})
-  expect([runs(), own.state('one').kind, account.server.lists.at(-1)!.items[0].on]).toEqual([['fine'], 'stuck', true])
+  expect([runs(), own.state('one').kind, isOn(account.server.lists.at(-1)!.items[0])]).toEqual([['fine'], 'stuck', true])
   own.turnOn('one')
   await settle()
   expect(runs()).toEqual(['code', 'fine'])
@@ -295,7 +296,7 @@ it('switches off also when the device can’t keep it, and says so', async () =>
   vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {}})
   expect(() => own.turnOff('one')).toThrow('full')
   await settle()
-  expect([runs(), account.server.lists.at(-1)!.items[0].on]).toEqual([[], false])
+  expect([runs(), isOn(account.server.lists.at(-1)!.items[0])]).toEqual([[], false])
 })
 
 it('leaves nothing on the device after signing out, whatever was still going on', async () => {
@@ -404,7 +405,7 @@ it('doesn’t take a no to new code for a yes because the old one was switched o
   there.extensions.turnOff(ROOM, one('$2'))
   await settle()
   const both = await tablet.open()
-  expect(both.own.whole().find(({carried}) => carried)).toMatchObject({carried: {eventId: '$2'}, on: true, hash: ''})
+  expect(both.own.whole().find(({carried}) => carried)).toMatchObject({carried: {eventId: '$2'}, hash: ''})
   await enter(both, '$2')
   expect([both.runs(ROOM), both.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'off'])
 })
@@ -431,12 +432,66 @@ it('counts a no that was said without knowing of the yes elsewhere', async () =>
   expect([both.runs(ROOM), both.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'off'])
 })
 
+it('keeps to a no, however often it went on and off elsewhere before this device heard of that', async () => {
+  const {phone, tablet} = await turnedOn()
+  account.server.inRoom.set('$3', 'third')
+  const before = account.server.lists.at(-1)
+  const there = await phone.open()
+  await enter(there, '$2')
+  there.extensions.turnOff(ROOM, one('$2'))
+  await enter(there, '$3')
+  await there.extensions.turnOn(ROOM, one('$3'), 'third')
+  await settle()
+  const newest = account.server.lists.at(-1)
+  account.server.shows = before
+  const here = await tablet.open()
+  account.server.online = false
+  await enter(here, '$3')
+  here.extensions.turnOff(ROOM, one('$3'))
+  account.server.online = true
+  account.server.shows = newest
+  await account.tell()
+  expect([here.runs(ROOM), here.extensions.state(ROOM, one('$3')).kind]).toEqual([['code'], 'off'])
+  await here.extensions.turnOn(ROOM, one('$3'), 'third')
+  await settle()
+  expect((await phone.open()).own.ofRooms.state(ROOM, one('$3')).kind, 'and takes a yes that knows of it').not.toBe('off')
+})
+
+it('tries again to get the code of a room, less and less often, and holds up nothing meanwhile', async () => {
+  const {phone, page} = await turnedOn()
+  account.server.inRoom.delete('$1')
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  page.extensions.follow(ROOM, [one()])
+  await settle()
+  expect(page.extensions.state(ROOM, one()).kind).toBe('missing')
+  account.server.inRoom.set('$1', 'first')
+  await vi.advanceTimersByTimeAsync(5000)
+  await settle()
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  vi.useRealTimers()
+  expect(phone).toBeDefined()
+})
+
+it('gets the code of one room, whatever becomes of the same code in another', async () => {
+  account.server.inRoom.set('$1', 'first').set('$2', 'first')
+  const {phone, tablet} = await sharing()
+  const there = await phone.open()
+  for (const [roomId, eventId] of [[ROOM, '$1'], [OTHER, '$2']]) await there.extensions.turnOn(roomId, one(eventId), 'first')
+  await settle()
+  account.server.inRoom.delete('$1')
+  const page = await tablet.open()
+  page.extensions.follow(ROOM, [one()])
+  page.extensions.follow(OTHER, [one('$2')])
+  await settle()
+  expect(page.runs(OTHER)).toEqual(['code', 'first'])
+})
+
 it('has nothing to ask a new device about when the person only said no', async () => {
   const page = await account.createDevice().open()
   await enter(page)
   page.extensions.turnOff(ROOM, one())
   await settle()
-  expect(account.server.lists.at(-1)!.items).toMatchObject([{hash: '', on: false}])
+  expect(account.server.lists.at(-1)!.items).toMatchObject([{hash: '', changes: 1}])
   expect((await account.createDevice().open()).own.asking()).toBeNull()
 })
 
@@ -473,6 +528,18 @@ it('brings together what was only said no to on two devices, and is quiet then',
   expect(lists).toHaveLength(length)
 })
 
+it('leaves off what achat got stuck with right before that, and only that', async () => {
+  account.server.inRoom.set('$1', 'first')
+  const device = account.createDevice()
+  await (await device.open()).own.put(put('code'), 'one')
+  await settle()
+  device.kept.set('/extension/x/y.js', 'first')
+  device.stored.set(`achat.extension @me:x ${ROOM} poll`, JSON.stringify({eventId: '$1', hash: await hashOf('first'), address: '/extension/x/y.js', stuck: false}))
+  const page = await device.open({stuckIn: `achat.extension @me:x ${ROOM} poll`})
+  await enter(page)
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one()).kind]).toEqual([['code'], 'stuck'])
+})
+
 it('keeps what was decided on a device before that counted for all', async () => {
   account.server.inRoom.set('$1', 'first')
   const device = account.createDevice()
@@ -483,6 +550,8 @@ it('keeps what was decided on a device before that counted for all', async () =>
   for (const [id, decision] of Object.entries({poll: before, off: {...before, address: null}, no: {...before, hash: null, address: null}, stuck: {...before, address: null, stuck: true}})) {
     device.stored.set(`achat.extension @me:x ${ROOM} ${id}`, JSON.stringify(decision))
   }
+  device.kept.set('/extension/z/y.js', 'first')
+  device.stored.set(`achat.extension @me:x ${OTHER} poll`, JSON.stringify({...before, address: '/extension/z/y.js'}))
   for (let start = 0; start < 2; start++) {
     const page = await device.open()
     await enter(page)

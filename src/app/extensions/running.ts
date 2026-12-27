@@ -22,11 +22,9 @@ const isSafeStart = () => new URLSearchParams(location.search).has('safe')
 export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: {runtime: FacetRuntime; userId: string; safe?: boolean; load?: Load}) => {
   let disposed = false
   const runner = createRunner(runtime, load)
-  const carriedBy = new Map<string, readonly RoomExtension[]>()
-  /** Starts and stops what has to be, after a room or the person decided something. */
-  const follow = (roomId: string) => { if (!disposed) own.ofRooms.run(roomId, carriedBy.get(roomId) ?? []) }
-  const own = createOwn({userId, runner, safe, isOver: () => disposed, onChange: () => [...carriedBy.keys()].forEach(follow)})
-  own.stop(takeStuck())
+  const stuck = takeStuck() // first, because what starts now makes a note of its own
+  const own = createOwn({userId, runner, safe, isOver: () => disposed})
+  own.stop(stuck)
   const {state, hasRun, turnOn, turnOff, approved, isSwapped} = own.ofRooms
 
   return {
@@ -39,10 +37,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
     connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>) => own.connect(chat),
     /** Call when a room opens, and whenever what it carries changes. */
-    follow: (roomId: string, carried: readonly RoomExtension[]) => {
-      carriedBy.set(roomId, carried)
-      follow(roomId)
-    },
+    follow: (roomId: string, carried: readonly RoomExtension[]) => { if (!disposed) own.ofRooms.run(roomId, carried) },
     state, hasRun, turnOn, turnOff, approved, isSwapped,
     dispose: () => {
       disposed = true
