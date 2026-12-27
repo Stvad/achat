@@ -7,7 +7,7 @@ const code = (name: string, more = '') => `/** @name ${name} */${more}`
 /** A conversation with these, by id. Null for one whose code can't be read. */
 const setUp = (sources: Record<string, string | null>, {change = true, says = true} = {}) => {
   const put = vi.fn(async () => {})
-  const ask = vi.fn((_: string) => says)
+  const ask = vi.fn<(question: string) => boolean>(() => says)
   const chat = {
     roomSettings: {allowed: async () => ({change})},
     roomExtensions: {
