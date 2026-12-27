@@ -6,11 +6,11 @@ What's said in a thread shows only in the thread, apart from the start of its la
 
 | Case | What achat does | Slack |
 |---|---|---|
-| A new reply | The message it's about says "1 new", the room's header shows "Threads 1", and the room list counts it | The same for threads you follow |
+| A new reply | The message it's about says "1 new", the room's header shows "Thread 1", and the room list counts it | The same for threads you follow |
 | Threads you have no part in | Counted too. In a small group, a reply you missed is worse than one you didn't need | Not announced |
 | Opening a room | At its own first unread message. Replies don't move it | The same |
 | A notification, search result, quote, reminder or link to a reply | Opens the thread there | The same |
-| The message a thread is about is far back | The list of threads leads to it. While only one thread has something new, "Threads 1" opens that one right away | "Threads" in the sidebar, for all rooms |
+| The message a thread is about is far back | The list of threads leads to it. While only one has something new, the header says "Thread" and opens it right away | "Threads" in the sidebar, for all rooms |
 | It was deleted | "This message was deleted" stays, with its replies | The same |
 | A reply that didn't send | "Not sent" on the message it's about, in the header and in the list | In the thread |
 | Something half written in a thread | Stays in that thread. "Draft" on the message it's about, in the header, in the list and in the room list | "Drafts" in the sidebar |

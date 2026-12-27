@@ -1,6 +1,6 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
-import {panelHref, threadHref} from '@/app/route'
+import {panelHref, threadHref, useRoute} from '@/app/route'
 import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
 import {LastReply, Participants} from './Preview'
@@ -32,15 +32,22 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
 const LIST = 'threads'
 
 /** In the room's header while something in its threads needs a look, because the message they're about can be far back.
- *  Leads to the thread if only one has something new, and to all of them otherwise. */
+ *  Leads to the thread if only one has something new. If that's open already, scrolled up maybe, it leads to all of them. */
 const News = ({roomId}: {roomId: string}) => {
-  const {unread, failed, withNews} = useChatData(({threads}) => ({unread: threads.unread(roomId), failed: threads.failed(roomId), withNews: threads.news(roomId)}), [roomId])
+  const unread = useChatData(({threads}) => threads.unread(roomId), [roomId])
+  const failed = useChatData(({threads}) => threads.failed(roomId), [roomId])
+  const only = useChatData(({threads}) => {
+    const [first, ...others] = threads.news(roomId)
+    return first && !others.length ? first.threadId : null
+  }, [roomId])
+  const {threadId: open} = useRoute()
   const hasDraft = useThreadDrafts(roomId).size > 0
   if (unread === 0 && !failed && !hasDraft) return null
-  const href = !failed && withNews.length === 1 ? threadHref(roomId, withNews[0].threadId) : panelHref(roomId, LIST)
+  const isOne = only !== null && only !== open && !failed
+  const what = isOne ? 'Thread' : 'Threads'
   return (
-    <a className="chip" href={href} aria-label={failed ? 'Threads, something wasn’t sent' : unread ? `Threads, ${unread} new` : 'Threads, with a draft'}>
-      Threads {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : unread}</span> : <b>Draft</b>}
+    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={failed ? `${what}, something wasn’t sent` : unread ? `${what}, ${unread} new` : `${what}, with a draft`}>
+      {what} {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : unread}</span> : <b>Draft</b>}
     </a>
   )
 }

@@ -27,7 +27,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const list = page.getByRole('region', {name: 'Threads'})
   const inThread = page.getByLabel('Reply in the thread', {exact: true})
   const inRoom = page.getByLabel('Message', {exact: true})
-  const news = page.getByRole('link', {name: /^Threads, /})
+  const news = page.getByRole('link', {name: /^Threads?, /})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const room = page.locator('.conversation')
   /** Only what's near the screen is drawn, so what's further up has to be scrolled to. */
@@ -47,6 +47,9 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
   const threadOf = event => (event.getWireContent()['m.relates_to']?.rel_type === 'm.thread' ? event.getWireContent()['m.relates_to'].event_id : null)
 
+  /** Which takes a moment in a thread that wasn't opened before. */
+  const readInThread = (id, threadId) => until('it to count as read in the thread', async () => (await receiptsIn(alice, roomId))[id]?.['m.read']?.[alice.getUserId()]?.thread_id === threadId)
+
   await openRoom(page, /Secret plans/)
   const {event_id: rootId} = await bob.sendTextMessage(roomId, 'who brings what?')
   await rowIn(room, 'who brings what?').waitFor()
@@ -54,8 +57,6 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('it to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[rootId]?.['m.read'] ?? {}))
   await toList()
   await until('the count to go', async () => !(await badge(/Secret plans/).count()))
-  /** Which takes a moment in a thread that wasn't opened before. */
-  const readInThread = (id, threadId) => until('it to count as read in the thread', async () => (await receiptsIn(alice, roomId))[id]?.['m.read']?.[alice.getUserId()]?.thread_id === threadId)
   const {event_id: firstId} = await sendInThread(bob, roomId, rootId, 'I bring the salad')
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
   await openRoom(page, /Secret plans/)
@@ -80,16 +81,16 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await sendInThread(bob, roomId, rootId, 'and the dressing')
   const {event_id: noonId} = await sendInThread(bob, roomId, otherId, 'at noon')
   await page.getByRole('link', {name: 'Threads, 2 new', exact: true}).click()
-  const [first, other] = [list.getByRole('link', {name: /who brings what\?/}), list.getByRole('link', {name: /when do we meet\?/})]
-  for (const one of [first, other]) await one.getByText('New', {exact: true}).waitFor()
+  const [salad, meeting] = [list.getByRole('link', {name: /who brings what\?/}), list.getByRole('link', {name: /when do we meet\?/})]
+  for (const one of [salad, meeting]) await one.getByText('New', {exact: true}).waitFor()
   await shot('list')
-  await first.click()
+  await salad.click()
   await rowIn(thread, 'and the dressing').waitFor()
   await back(thread)
-  await first.getByText('New', {exact: true}).waitFor({state: 'detached'})
-  assert.equal(await other.getByText('New', {exact: true}).count(), 1)
+  await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
+  assert.equal(await meeting.getByText('New', {exact: true}).count(), 1)
   await back(list)
-  await page.getByRole('link', {name: 'Threads, 1 new', exact: true}).click()
+  await page.getByRole('link', {name: 'Thread, 1 new', exact: true}).click()
   await rowIn(thread, 'at noon').waitFor()
   await readInThread(noonId, otherId)
   await back(thread)
@@ -174,7 +175,11 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(thread, 'asked long ago').waitFor()
   await until('it to count as read there', async () => (await receiptsIn(alice, longRoom))[lateId]?.['m.read']?.[alice.getUserId()])
   await back(thread)
-  await toList()
+  await page.getByRole('heading', {name: 'Long read'}).getByRole('link').click()
+  await page.getByRole('link', {name: 'Threads', exact: true}).click()
+  await list.getByRole('link', {name: /asked long ago/}).waitFor() // of which the room hasn't loaded the message
+  await back(list)
+  await page.evaluate(() => { location.hash = '#/' })
   step('so does a reply to something from long ago')
 
   await sendInThread(bob, longRoom, farId, 'and another')
@@ -233,6 +238,8 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await thread.locator('[data-status=failed]').waitFor()
   await back(thread)
   await rowIn(room, 'who brings what?').getByText('Not sent').waitFor()
+  await sendInThread(bob, roomId, otherId, 'or at one')
+  await rowIn(room, 'when do we meet?').getByText('1 new').waitFor() // the only one with news, and not the one meant
   await page.getByRole('link', {name: 'Threads, something wasn’t sent'}).click()
   await list.getByRole('link', {name: /who brings what\?/}).getByText('Not sent').waitFor()
   await list.getByRole('link', {name: /who brings what\?/}).click()
