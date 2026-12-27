@@ -45,12 +45,17 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
       // Of the words in `query` the engine wants any, of `phrases` all. Only the last can be half typed.
       const earlier = words.slice(0, -1)
       const read = async (order: SearchOrder, offset: number): Promise<SearchPage> => {
-        const {hits} = await rpc.search.messages({
-          query: last, words: [last], filter: {...EVERYWHERE, rooms: roomId ? [roomId] : [], phrases: earlier}, order, limit: PAGE, offset,
-        })
+        const find = async (also: Partial<SearchFilter>, from: number) => (await rpc.search.messages({
+          query: last, words: [last], filter: {...EVERYWHERE, rooms: roomId ? [roomId] : [], phrases: earlier, ...also}, order, limit: PAGE, offset: from,
+        })).hits
+        const hits = await find({}, offset)
         const roomsById = new Map(rooms().map(room => [room.room_id, room]))
         const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(engine, id)] as const)))
-        const bodies = await Promise.all(hits.map(hit => shownWords(engine, hit)))
+        // Looking all of them up would take longer than the search. When there may be more photos than this says, it's all of them.
+        const times = hits.map(hit => hit.origin_server_ts)
+        const media = hits.length ? await find({has: ['image', 'video'], after_ts: Math.min(...times), before_ts: Math.max(...times)}, 0) : []
+        const areMedia = new Set(media.map(hit => hit.event_id))
+        const bodies = await Promise.all(hits.map(hit => (media.length === PAGE || areMedia.has(hit.event_id) ? shownWords(engine, hit) : hit.body)))
         return {
           found: hits.map((hit, i) => {
             const room = roomsById.get(hit.room_id)
