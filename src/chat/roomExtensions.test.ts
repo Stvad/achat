@@ -1,4 +1,4 @@
-import {describe, expect, it, vi, type Mock} from 'vitest'
+import {afterEach, describe, expect, it, vi, type Mock} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
@@ -99,6 +99,10 @@ it('keeps the newest answer when an older one is slower', async () => {
 })
 
 describe('after a gap in syncing', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
   /** The engine goes on giving what it had. */
   const opened = async () => {
     const all = start()
@@ -164,8 +168,6 @@ describe('after a gap in syncing', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fullState, 'nor for one that carries nothing').toHaveBeenCalledOnce()
     dispose()
-    vi.useRealTimers()
-    vi.restoreAllMocks()
   })
 
   it('asks for a room when it’s opened, if the gap was in another or nobody can tell', async () => {
@@ -219,8 +221,6 @@ describe('after a gap in syncing', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(events()).toEqual(['$new'])
     dispose()
-    vi.useRealTimers()
-    vi.restoreAllMocks()
   })
 })
 
