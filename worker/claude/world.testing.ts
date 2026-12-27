@@ -81,7 +81,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
     /** On lines of the pull request, the oldest first. */
     comments: [] as object[],
-    graphqlFails: false,
+    /** `all but errors`: what was asked for is there, and errors too. */
+    graphqlFails: false as boolean | 'all but errors',
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
@@ -302,8 +303,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const {query, variables} = JSON.parse(String(init.body)) as {query: string; variables: {number?: number; author?: string}}
       if (world.githubError) return json({}, world.githubError)
       // It answers so to what it can't find, and to its own failures.
-      if (world.graphqlFails || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
-      return json(reviewsOf(world.comments, query, variables.author))
+      if (world.graphqlFails === true || variables.number !== world.pull?.number) return json({data: {repository: {pullRequest: null}}, errors: [{message: 'Something went wrong'}]})
+      return json({...reviewsOf(world.comments, query, variables.author), ...(world.graphqlFails && {errors: [{message: 'Something went wrong'}]})})
     }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}

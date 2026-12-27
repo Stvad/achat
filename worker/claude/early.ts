@@ -7,6 +7,7 @@ import type {Changes, Checks, Pull} from './github'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {around} from './report'
+import {whyReviewed} from './review'
 import type {Run} from './runs'
 import {whyNoButton} from './touched'
 
@@ -53,7 +54,7 @@ export const whyOver = ({reported, ended_because: ended}: Proposal, pull: Pull, 
     : !reported?.startsWith(`${pull.sha}-`) ? 'it has changed since'
     : state === 'failed' ? 'its checks failed'
     : state === 'conflict' ? 'it doesn’t fit with other changes made since'
-    : !reported.startsWith(`${keyOf(now)}-`) ? (reported.startsWith([now.sha, now.changes, now.words.split(/[+~]/)[0]].join('-')) ? 'an automatic review found something in it' : 'its description or what merging it does has changed')
+    : !reported.startsWith(`${keyOf(now)}-`) ? (reported.startsWith([now.sha, now.changes, now.words.split(/[+~]/)[0]].join('-')) ? whyReviewed(reported, now.words) : 'its description or what merging it does has changed')
     : changes && whyNoButton(changes) ? 'the button can no longer merge it'
     : null)
 

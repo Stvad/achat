@@ -281,6 +281,20 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   await desk.proposals.update(found.proposal, {reported, announced_at: desk.now})
 }
 
+/** Has a request's session put right what keeps its pull request from going in, or says once that it couldn't. */
+const haveRepaired = async (desk: Desk, found: Case & {run: Run}, pull: Pull, state: 'failed' | 'conflict', checks: string): Promise<void> => {
+  const {proposals} = desk
+  const {run} = found
+  if (found.proposal.reported?.endsWith(GAVE_UP)) return
+  if (isAsking(found.proposal)) found.proposal = await proposals.update(found.proposal, {reported: null}) // so that it's said again when it's true again
+  const why = await repair(desk, run, found.proposal, pull, state, checks)
+  if (!why) return
+  const [occasion, body] = [`${pull.number}-${found.proposal.announced_at}-${pull.sha}-${GAVE_UP}`, describe(pull, run, null, state, [], {next: why})]
+  if ((await desk.runs.byId(run.id))!.stop_at === null) await tell(desk, found, occasion, body)
+  else await mention(desk, run, occasion, body)
+  await proposals.update(found.proposal, {reported: `${pull.sha}-${GAVE_UP}`, announced_at: desk.now})
+}
+
 /** Does what's next about a pull request: says that it's there, what it changes, and merges what
  *  needn't wait for the owner. Safe to repeat. */
 export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {}): Promise<void> => {
@@ -299,6 +313,8 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (!found.proposal.look_because && await isOthersAbout(desk, run)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
 
   const description = await sha256(wordsOf(pull))
+  // Nobody asks about a draft, so what failed before says nothing about how it is after that.
+  if (pull.draft && found.proposal.review_unread_at !== null) found.proposal = await proposals.update(found.proposal, {review_unread_at: null})
   const review = run && pull.isOurs && !pull.draft ? await reviewed(desk, run, found.proposal, pull, description) : undefined
   if (run && review && (review.isAtIt || review.canBeTold)) {
     // Before a session gets them: if we're cut off in between, no approval may be left from before.
@@ -320,6 +336,9 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   // It changes nothing, so maybe another look has just merged it, and then it's not as it was above.
   if (merged && merged !== 'conflict' && !merged.count && (await github.pull(number))?.state !== 'open') return lookAt(desk, number, {isLastTry})
   const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
+  // What went wrong with it is dealt with below in any case.
+  const seeIfMissing = () => { if (review?.isMissing) throw new Error('GitHub doesn’t say yet what an automatic review found') }
+  if (!state || state === 'passed') seeIfMissing()
   const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!, !state, review?.reasons ?? []))
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
@@ -349,14 +368,8 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
   if (!pull.isOurs) throw new Error('A request’s pull request goes somewhere else')
   if (run && state !== 'passed') {
-    if (found.proposal.reported?.endsWith(GAVE_UP)) return
-    if (isAsking(found.proposal)) found.proposal = await proposals.update(found.proposal, {reported: null}) // so that it's said again when it's true again
-    const why = await repair(desk, run, found.proposal, pull, state, checks.url)
-    if (!why) return
-    const [occasion, body] = [`${number}-${found.proposal.announced_at}-${pull.sha}-${GAVE_UP}`, describe(pull, run, null, state, [], {next: why})]
-    if ((await desk.runs.byId(run.id))!.stop_at === null) await tell(desk, found, occasion, body)
-    else await mention(desk, run, occasion, body)
-    return void await proposals.update(found.proposal, {reported: `${pull.sha}-${GAVE_UP}`, announced_at: desk.now})
+    await haveRepaired(desk, {...found, run}, pull, state, checks.url)
+    return seeIfMissing()
   }
   const result: Result = {...now, outcome: state}
   // The words only matter to somebody who may approve them.
@@ -431,6 +444,7 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promi
   const description = await sha256(wordsOf(pull))
   const review = found.run && await reviewed(desk, found.run, found.proposal, pull, description)
   if (review && (review.isAtIt || review.canBeTold)) return {problem: `I didn’t merge it, because ${FOUND}, and its session has to look into that. I’ll ask you again after that.`}
+  if (review?.isMissing) return {problem: 'I can’t read right now what an automatic review found in it, so I didn’t merge it. Please try again in a few minutes. If that goes on for half an hour, I’ll ask you without it.'}
   const checks = await github.checks(pull)
   const isRunning = onlyWaitsForChecks(pull, checks)
   if (isRunning && !mayRun) return {problem: 'I can’t merge it now, because its checks are running again. Please try once more when they’ve passed.'}
@@ -439,7 +453,7 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promi
   if (changes === 'conflict') return {problem: 'It doesn’t fit with other changes made since, so I didn’t merge it.'}
   if (changes.fingerprint !== approved.changes) return {problem: 'The main branch has changed, and merging this would now do something else than you read, so I didn’t merge it. Please read it again.'}
   const mark = review ? review.mark : ''
-  if (approved.words !== description + mark && approved.words.startsWith(description)) return {problem: `I didn’t merge it, because what an automatic review found in it has changed since you opened this page. Please read it again.`}
+  if (approved.words !== description + mark && approved.words.startsWith(description)) return {problem: `I didn’t merge it, because what I know of an automatic review of it has changed since you opened this page. Please read it again.`}
   if (approved.words !== description + mark) return {problem: 'Its title or description has changed since you opened this page, so I didn’t merge it. Please read it again.'}
   return {problem: null, found, pull, changes, isRunning, description}
 }

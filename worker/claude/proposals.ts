@@ -35,6 +35,8 @@ export interface Proposal {
   offer_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
+  /** Since when GitHub hasn't said what an automatic review found in it. Null if it did the last time. */
+  review_unread_at: number | null
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {
@@ -118,6 +120,11 @@ export const connectProposals = (db: Database) => {
     /** The main branch has moved, so each may have a conflict now, or a result that couldn't be had a moment ago. */
     lookAtAll: (now: number) => db.prepare("UPDATE claude_proposals SET look_at = ?, look_tries = 0 WHERE state = 'open'").bind(now).run(),
     lookAt: (number: number, at: number) => db.prepare("UPDATE claude_proposals SET look_at = min(coalesce(look_at, ?1), ?1) WHERE number = ?2 AND state = 'open'").bind(at, number).run(),
+    /** Notes whether that could be read, and returns since when it couldn't, or null. */
+    reviewRead: async ({number, review_unread_at: before}: Proposal, isRead: boolean, now: number): Promise<number | null> => {
+      if (isRead && before === null) return null
+      return (await first('UPDATE claude_proposals SET review_unread_at = CASE WHEN ? THEN NULL ELSE coalesce(review_unread_at, ?) END WHERE number = ? RETURNING *', isRead ? 1 : 0, now, number))!.review_unread_at
+    },
     /** The session of a request said something or left. If it had findings to look into, that may be its answer. */
     lookAfterReview: (runId: string, now: number) => db.prepare(`
       UPDATE claude_proposals SET look_at = ?1 WHERE run_id = ?2 AND state = 'open' AND EXISTS (SELECT 1 FROM claude_repairs r WHERE r.number = claude_proposals.number AND r.key LIKE 'review %')

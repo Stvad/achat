@@ -270,17 +270,6 @@ describe('approving', () => {
     expect((await news())[0].refers_to).toHaveLength(1)
   })
 
-  it('that was given merges nothing as long as GitHub doesn’t say what was found', async () => {
-    expect(await world.sign()).toBeNull()
-    pass(1)
-    world.graphqlFails = true
-    await world.finishChecks('success')
-    expect(world.merges).toEqual([])
-    world.graphqlFails = false
-    await minutes(3)
-    expect(world.merges).toHaveLength(1)
-  })
-
   it('isn’t held up in a plain request without findings', async () => {
     await enter({ownerSkipsApproval: true})
     await world.finishChecks('success')
@@ -654,7 +643,7 @@ it('counts a page that was opened before a finding as out of date, also if the s
   await world.session({seen: 1, said: {id: 'x', text: 'That’s wrong.'}})
   await minutes(2)
   expect(asked().at(-1)!.body).toContain('nothing has been changed since')
-  expect(await world.sign(page)).toContain('what an automatic review found in it has changed')
+  expect(await world.sign(page)).toContain('what I know of an automatic review of it has changed')
   expect(world.merges).toEqual([])
   expect(await world.sign()).toBeNull()
   expect(world.merges).toHaveLength(1)
@@ -683,4 +672,130 @@ it('says so beside the code of an extension that such a session writes', async (
   await news(1)
   await world.session({seen: 1, said: {id: 'x', text: 'Here:\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'}})
   expect(world.last().body).toContain('Its session has read what an automatic review found, which can have somebody else’s words in it.')
+})
+
+describe('when GitHub doesn’t say what was found', () => {
+  const UNREAD = 'I couldn’t read what an automatic review found in it, if anything'
+  const over = () => world.bodies().filter(body => body.startsWith('I haven’t merged it, because'))
+
+  it.each([[true], ['all but errors' as const]])('for a short time (%s), nobody is asked and nothing merges, and then it goes on', async how => {
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    world.graphqlFails = how
+    const before = world.said.length
+    await world.finishChecks('success')
+    await minutes(25)
+    expect([world.merges, world.said.length]).toEqual([[], before])
+    world.graphqlFails = false
+    await minutes(20)
+    expect(world.merges).toHaveLength(1)
+    expect(over()).toEqual([])
+  })
+
+  it('for half an hour, the owner is asked all the same, and hears it in the chat and on the page', async () => {
+    await enter({ownerSkipsApproval: true})
+    world.graphqlFails = true
+    await world.finishChecks('success')
+    await minutes(25)
+    expect(asked()).toEqual([])
+    await minutes(15)
+    expect(world.merges).toEqual([])
+    expect(asked()).toHaveLength(1)
+    expect(asked()[0].body).toContain(`because ${UNREAD}`)
+    expect((await shownOnPage())?.review).toBe(UNREAD)
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('also while the checks run, and an approval of that merges once they pass', async () => {
+    world.graphqlFails = true
+    await push('bbb')
+    await minutes(40)
+    expect(asked().at(-1)!.body).toContain(UNREAD)
+    expect(await world.sign()).toBeNull()
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('an approval from before no longer counts after half an hour, and the owner hears why', async () => {
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    world.graphqlFails = true
+    await world.finishChecks('success')
+    await minutes(40)
+    expect(world.merges).toEqual([])
+    expect(over()).toEqual([expect.stringContaining('because I can no longer read what an automatic review found in it.')])
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('and then it does, a finding goes to the session, though the owner was asked meanwhile', async () => {
+    world.graphqlFails = true
+    await world.finishChecks('success')
+    await minutes(40)
+    const page = (await world.openPage())!
+    world.graphqlFails = false
+    world.comments = [finding(1)]
+    expect(await world.sign(page)).toContain('its session has to look into that')
+    expect(world.merges).toEqual([])
+    expect(world.briefs[1], 'to a new one, because the one before has gone silent').toMatchObject({refers_to: [expect.stringContaining('(by an automatic reviewer)')]})
+  })
+
+  it('and then it does, and there’s nothing, the owner is asked for that, and not told that something was found', async () => {
+    world.graphqlFails = true
+    await push('bbb')
+    await minutes(40)
+    expect(await world.sign()).toBeNull()
+    pass(1)
+    world.graphqlFails = false
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(over()).toEqual([expect.stringContaining('because by now I know that an automatic review found nothing important in it.')])
+    expect(asked().at(-1)!.body).not.toContain('automatic review')
+  })
+
+  it('the page says so to who signs, and merges nothing', async () => {
+    await world.finishChecks('success')
+    const page = (await world.openPage())!
+    world.graphqlFails = true
+    expect(await world.sign(page)).toContain('I can’t read right now what an automatic review found in it')
+    pass(31)
+    expect(await world.sign(page)).toContain('what I know of an automatic review of it has changed')
+    expect(world.merges).toEqual([])
+  })
+
+  it.each<[string, () => unknown]>([
+    ['failed checks', () => world.finishChecks('failure')],
+    ['a conflict', () => { world.hasConflict = true; return world.finishChecks('success') }],
+  ])('the session hears of %s all the same, at once and once', async (_, happen) => {
+    world.graphqlFails = true
+    await happen()
+    expect(await news()).toEqual([expect.objectContaining({from: 'achat'})])
+    await minutes(45)
+    expect(await news(1)).toEqual([])
+  })
+
+  it('a session that has findings to look into goes on with them', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    await news(1)
+    world.graphqlFails = true
+    await look()
+    await minutes(45)
+    expect(asked()).toEqual([])
+  })
+
+  it.each<[string, () => unknown]>([
+    ['the checks had failed', async () => { await world.finishChecks('failure'); world.graphqlFails = false; await minutes(3) }],
+    ['it was a draft', async () => { await look(); world.graphqlFails = false; world.pull!.draft = true; await look() }],
+  ])('half an hour counts only without a break: not from before, when %s', async (_, happen) => {
+    world.graphqlFails = true
+    await happen()
+    pass(120)
+    world.graphqlFails = true
+    world.pull!.draft = false
+    await push('bbb')
+    await world.finishChecks('success')
+    expect(world.bodies().join()).not.toContain(UNREAD)
+    expect(asked().filter(({body}) => body.includes('The checks passed'))).toEqual([])
+  })
 })
