@@ -7,9 +7,10 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
-import {PATIENCE_MS} from './opening'
+import {ASK_AGAIN_MS, PATIENCE_MS} from './opening'
 import {SECOND_TAP_MS} from './settled'
 import {Timeline} from './Timeline'
+import {GIVE_UP_MS} from './useSeen'
 
 const line = (i: number, over: Partial<Message> = {}) => ({
   id: `${i}`, eventId: `$${i}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: i, mine: false, kind: 'm.text', body: `line ${i}`, highlighted: false,
@@ -23,7 +24,10 @@ let version = 0
 let unreadFrom: string | null | Promise<string>
 /** One that's longer than the screen. */
 let tall: number | null
+/** Nobody can say how far the account has read, though there may be a connection (`isLive`). */
 let isOffline: boolean
+let isLive: boolean
+let markedUnread: boolean
 /** When the last message was sent that was read, where `unreadFrom` says nothing. */
 let readTo: number
 const readAll = () => { [unreadFrom, readTo] = [null, messages.findLast(({eventId}) => eventId !== null)?.sentAt ?? -1] }
@@ -45,9 +49,9 @@ const chat = {
     return () => listeners.delete(listener)
   },
   version: () => version,
-  live: () => true,
+  live: () => isLive,
   messages: () => messages,
-  room: () => ({unreadInRoom: unread}),
+  room: () => ({unreadInRoom: unread, markedUnread}),
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1)},
   reading: {firstUnread: async () => {
     if (isOffline) throw new Error('offline')
@@ -77,7 +81,7 @@ const isOnScreen = (i: number) => {
   return top >= 0 && top <= VIEW - HEIGHT
 }
 beforeEach(() => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll(rows()))
@@ -89,7 +93,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, readTo, view] = [null, [], null, 0, null, null, false, -1, VIEW]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, markedUnread, readTo, view] = [null, [], null, 0, null, null, false, true, false, -1, VIEW]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -123,6 +127,7 @@ const pause = async () => {
   await tellOfScroll()
   await act(() => vi.advanceTimersByTimeAsync(600))
 }
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const scrollBy = async (by: number) => {
   timeline().scrollTop += by
   await pause()
@@ -279,7 +284,85 @@ it('has what’s here count as read when nobody can say what was missed', async 
   isOffline = true
   await load(lines(220, [50, 205]).slice(200))
   await pause()
+  expect(told).not.toContain('$204')
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
   expect(told.at(-1), 'only a mention that’s here holds it').toBe('$204')
+})
+
+it('goes by where the conversation opened while nobody can say more', async () => {
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$20').mockRejectedValue(new Error('refused'))
+  await open(lines(100, [60]))
+  await press('↓')
+  expect(shown()).toEqual(['@'])
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  expect([shown(), told.at(-1)]).toEqual([['@'], '$59'])
+})
+
+it('asks again before it gives up on what a list that started over lacks', async () => {
+  await open(lines(20))
+  isOffline = true
+  await load(lines(220, [50]).slice(200))
+  await pause()
+  const before = told.length
+  await wait(ASK_AGAIN_MS)
+  expect(told).toHaveLength(before)
+  isOffline = false
+  messages = lines(220, [50])
+  await wait(ASK_AGAIN_MS)
+  await load(messages)
+  await pause()
+  expect([shown(), told.at(-1)]).toEqual([['@'], '$49'])
+})
+
+it('doesn’t give up as long as there’s no connection, also if more comes meanwhile', async () => {
+  await open(lines(20))
+  const before = told.length
+  ;[isOffline, isLive] = [true, false]
+  await load(lines(220).slice(200))
+  await wait(3 * GIVE_UP_MS)
+  isLive = true
+  await load(lines(221).slice(200))
+  await pause()
+  expect(told).toHaveLength(before)
+})
+
+it('gives up in time also where something new comes all the while', async () => {
+  await open(lines(20))
+  isOffline = true
+  for (let i = 0; i <= GIVE_UP_MS / 1000 + 1; i++) {
+    await load(lines(220 + i).slice(200))
+    await wait(1000)
+  }
+  expect(told.at(-1)).toBe(true)
+})
+
+it('ignores an answer that’s older than the last question', async () => {
+  const late = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$20').mockReturnValueOnce(late.promise).mockResolvedValue('$100')
+  await open(lines(100, [60]))
+  await load(lines(101, [60])) // meanwhile, all of the others were read elsewhere
+  await press('↓')
+  expect(shown()).toEqual([])
+  await act(async () => late.resolve('$20'))
+  await load(messages)
+  expect(shown()).toEqual([])
+})
+
+it('counts again from the message that somebody marks as unread for the second time', async () => {
+  await open(lines(100))
+  for (let time = 0; time < 2; time++) {
+    ;[unreadFrom, markedUnread] = ['$50', true]
+    await load(messages)
+    await pause()
+    told = []
+    await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+    await pause()
+    expect(told, `the ${time + 1}. time`).toEqual(['$57'])
+    markedUnread = false
+    readAll()
+    await load(messages)
+    await pause()
+  }
 })
 
 it('hears of reading on another device also when just as much has come since', async () => {
@@ -306,6 +389,7 @@ it('goes on when nobody can say at first how far it was read', async () => {
   ;[isOffline, jumpsTo] = [true, 5]
   await open(lines(20))
   await scrollBy(1000)
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
   expect(told).toContain(true)
 })
 

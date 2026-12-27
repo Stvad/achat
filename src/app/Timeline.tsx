@@ -66,7 +66,7 @@ const isSent = ({status}: Message) => status === 'sent'
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. And not past a mention
  *  of them that they jumped over (`seen`), or no device would tell of it any more. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null}) => {
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -74,6 +74,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   const readTo = useRef<number | null>(null)
   /** The first unread message that was reckoned with there. */
   const begun = useRef<string | null>(null)
+  useLayoutEffect(() => { if (isMarked) begun.current = null }, [isMarked]) // it can be the same one again
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
 
@@ -216,8 +217,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const ready = settled && sure && !jump && !failed && !covered
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, ready)
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt})
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom})
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   const onScroll = () => {
     steady.onScroll()

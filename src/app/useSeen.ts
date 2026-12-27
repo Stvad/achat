@@ -3,6 +3,7 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import type {Scroller} from './keepPlace'
 import {allUnread, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
+import {ASK_AGAIN_MS} from './opening'
 import {rowsAt, TOP_GAP_PX} from './steadyScroll'
 
 /** The first and the last message on the screen. Half of one has to be there, or of a long one, half of
@@ -41,9 +42,13 @@ const createTracker = () => {
 }
 export type SeenTracker = ReturnType<typeof createTracker>
 
+/** How long it's asked again how far was read, once there's a connection. After that, nobody can say. */
+export const GIVE_UP_MS = 10_000
+
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
- *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], ready: boolean) => {
+ *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
+ *  `unreadFrom` the first unread one that the conversation opened at. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -71,21 +76,36 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   // Reading on another device changes the count, unless as much has come meanwhile.
   const unread = useChatData(c => (here === null ? c.room(roomId)?.unreadInRoom : c.threads.unread(roomId, here)) ?? 0, [roomId, here])
   const newest = messages.findLast(isSent)?.eventId
+  /** Since when nobody can say, though there's a connection. Without one, nothing that's held back could be told either. */
+  const refusedSince = useRef<number | null>(null)
   useEffect(() => {
     if (!ready) return
     let stale = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     const learn = (read: ReadTo | null) => {
       if (read) tracker.set({...tracker.get(), read})
       latest.current() // what this lets go is told at once, because they may leave
     }
-    chat.reading.firstUnread(roomId).then(from => { if (!stale) learn(readBefore(chat.messages(roomId), from)) }, () => {
+    const ask = () => void chat.reading.firstUnread(roomId).then(from => {
+      if (stale) return
+      refusedSince.current = null
+      learn(readBefore(chat.messages(roomId), from))
+    }, () => {
       if (stale) return
       const [now, seen] = [chat.messages(roomId), tracker.get()]
-      // What was known goes on being right, or too careful. If it's before all that's here, all of that is unread. If it was
-      // never known, the conversation has opened as if there was nothing unread, and this does the same.
-      learn(!seen.read ? readBefore(now, null) : isTooFarBack(now, seen) ? allUnread(now) : null)
+      refusedSince.current = chat.live() ? refusedSince.current ?? Date.now() : null
+      const isOver = refusedSince.current !== null && Date.now() - refusedSince.current >= GIVE_UP_MS
+      if (!isOver) timer = setTimeout(ask, ASK_AGAIN_MS)
+      // What was known goes on being right, or too careful, also what the conversation opened at.
+      if (!seen.read) learn(unreadFrom !== null || isOver ? readBefore(now, unreadFrom) : null)
+      // If it's before all that's here, all of that is unread.
+      else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
     })
-    return () => { stale = true }
-  }, [chat, roomId, tracker, ready, unread, newest, isLost])
+    ask()
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [chat, roomId, tracker, ready, unreadFrom, unread, newest, isLost])
   return {tracker, update, heldAt}
 }
