@@ -15,7 +15,7 @@ let page: HTMLElement
 let root: Root
 const chat = {
   subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, threads: {here: null},
-  attachments: {preview: async () => null}, media: () => new Promise(() => {}),
+  attachments: {preview: async () => null, blur: () => null}, media: () => new Promise(() => {}),
 } as unknown as ChatApi
 const change = (messages: Message[]) => act(async () => {
   shown = messages
@@ -88,4 +88,42 @@ it('shows no words of a picture that its sender hid', async () => {
   await change([hiding('<span data-mx-spoiler>who: the butler</span>')])
   expect(name()).toContain('Hidden words')
   expect(page.querySelector('img')!.alt).toBe('lake.jpg')
+})
+
+const stage = () => page.querySelector<HTMLElement>('.stage')!
+const pointer = (type: string, clientX: number, over: PointerEventInit = {}) => stage().dispatchEvent(new PointerEvent(type, {bubbles: true, button: 0, pointerId: 1, isPrimary: true, clientX, clientY: 0, ...over}))
+
+it('covers a picture that its sender hid when someone swipes to it, and loads it only after a tap', async () => {
+  const hidden = picture('8', 'they-marry.jpg', {eventId: '$hidden', attachment: {filename: 'they-marry.jpg', spoiler: 'the end of the film'} as Message['attachment']})
+  shown = [picture('7', 'lake.jpg', {eventId: '$1'}), hidden, picture('9', 'boat.jpg', {eventId: '$3'})]
+  vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: () => 'blob:x', revokeObjectURL: () => {}}))
+  const loads = [vi.spyOn(chat, 'media').mockResolvedValue(new Blob(['x'])), vi.spyOn(chat.attachments, 'preview').mockResolvedValue(null)]
+  const asked = () => loads.flatMap(load => load.mock.calls.map(([{attachment}]) => attachment!.filename))
+  const at = () => decodeURIComponent(location.hash.split('/').at(-1)!)
+  const swipe = (by: number) => act(async () => {
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200 + by)
+    stage().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1})) // a mouse that was dragged clicks, too
+  })
+  await open('$1')
+  HTMLElement.prototype.setPointerCapture ??= () => {}
+  await act(async () => { pointer('pointerdown', 200); pointer('pointerup', 80) })
+  expect(at()).toBe('$hidden')
+  expect(page.querySelector('img')).toBeNull()
+  expect(page.innerHTML).not.toContain('they-marry')
+  expect(stage().getAttribute('aria-label')).toBe('Show the hidden photo: the end of the film')
+  expect(asked()).not.toContain('they-marry.jpg')
+  await swipe(-120)
+  expect(at()).toBe('$3')
+  await act(async () => dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'})))
+  expect(at()).toBe('$hidden')
+  expect(asked(), 'swiping over it is no tap').not.toContain('they-marry.jpg')
+  const second = {pointerId: 2, isPrimary: false}
+  await act(async () => { pointer('pointerdown', 100); pointer('pointerdown', 260, second); pointer('pointerup', 100); pointer('pointerup', 260, second) })
+  await act(async () => { pointer('pointerdown', 200, {button: 2}); pointer('pointerup', 80, {button: 2}) })
+  expect(at(), 'neither two fingers nor the other button swipe').toBe('$hidden')
+  await swipe(30)
+  expect(asked(), 'nor does a short drag count as a tap').not.toContain('they-marry.jpg')
+  await act(async () => stage().click()) // as a key does, without a pointer
+  expect(page.querySelector('img')!.alt).toBe('they-marry.jpg')
 })

@@ -29,6 +29,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPins} from './pins'
 import {createPlaces} from './places'
+import {createOwnReactions} from './ownReactions'
 import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
@@ -243,6 +244,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts)
   const moderating = createModerating(core)
   const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
+  /** With what this person did to it that the engine doesn't show yet. */
+  const withOwn = (item: TimelineItemView) => ownReactions.shown(edits.shown(item))
   const calls = createCalls(core)
   /** `usual` is what the room has loaded up to the newest, where the replies are. */
   const threadsBegunIn = (roomId: string, items: readonly TimelineItemView[], usual: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
@@ -269,8 +273,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before
-    const inRoom = (open.get(roomId)?.items ?? []).map(edits.shown)
-    const here = (around === null ? timeline.items : timeline.items.map(late.shown)).map(edits.shown)
+    const inRoom = (open.get(roomId)?.items ?? []).map(withOwn)
+    const here = (around === null ? timeline.items : timeline.items.map(late.shown)).map(withOwn)
     const apart = withSendersApart([...inRoom, ...here])
     const items = here.map(apart)
     const usual = threadId === null && around === null ? items : inRoom.map(apart)
@@ -339,7 +343,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       lookAgain: replies.lookAgain,
     }),
     outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits}),
-    reactions: createReactions(core, late),
+    reactions: createReactions(core, ownReactions.toggle),
     reminders: createReminders(core),
     changes,
     marks: createMarks(core),

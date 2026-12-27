@@ -1018,6 +1018,20 @@ it('tells the server again by itself that a thread was read, when that failed fo
   expect(markRead, 'once it worked, no more').toHaveBeenCalledTimes(2)
 })
 
+it('goes on showing a thread as read after achat was closed before the server heard of it', async () => {
+  const closed = await setUp(both)
+  await vi.waitFor(() => expect(closed.chat.threads.unread(ROOM)).toBe(1))
+  closed.markRead.mockReturnValue(new Promise(() => {}))
+  void closed.chat.threads.markAllRead(ROOM)
+  await vi.waitFor(() => expect(closed.markRead).toHaveBeenCalled())
+  closed.chat.dispose()
+  const {chat, markRead} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  expect(chat.threads.unread(ROOM)).toBe(0)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]]))
+})
+
 it('marks the same one when it’s pressed again after a failure, not an earlier one that says it’s from later', async () => {
   const receipts: Given['receipts'] = {thread: '$seen', threadAt: 1}
   const {chat, markRead} = await setUp({room: [root, two], thread: [root, two], inbox: [notified('$new', 2)], receipts, counted: {unread: 1, notifying: 1, highlight: 0}})

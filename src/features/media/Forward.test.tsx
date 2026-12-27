@@ -7,6 +7,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../../shared/markdown'
 import {losesFormatting} from '@/chat/formatting'
+import {Attach} from './Attach'
 import {canForward, Forward, quoted} from './Forward'
 import {stagingOf} from './staging'
 
@@ -36,9 +37,9 @@ beforeEach(async () => {
   chat = {
     subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
-    attachments: {refusal: async () => null, location: {look: async () => 'none'}, send: vi.fn()},
+    attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
     drafts: createDevice().reopen(),
-    changes: {losesFormatting},
+    changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
   } as unknown as ChatApi
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
@@ -58,6 +59,50 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect([file.name, file.type, file.size, caption]).toEqual(['lake.jpg', 'image/jpeg', 1, ''])
   expect(location.hash).toBe('#/room/b')
   expect(chat.attachments.send).not.toHaveBeenCalled()
+})
+
+it('keeps a photo that its sender hid hidden: it’s neither named nor shown, and goes on with the mark, also after achat closed', async () => {
+  const device = createDevice()
+  chat.drafts = device.reopen()
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading the hidden photo…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  await vi.waitFor(async () => expect((await device.reopen().files.all('files')).length).toBe(1))
+  for (const again of [chat, {...chat, drafts: device.reopen()}]) {
+    await stagingOf(again).loaded
+    await act(async () => root.render(<AppProvider chat={again} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    const staged = page.querySelector('.staging li')!
+    expect(staged.querySelector('img')).toBeNull()
+    expect(staged.textContent).toContain('Hidden photo')
+    expect(staged.innerHTML).not.toContain('they-marry')
+  }
+  await stagingOf(chat).send('b')
+  expect(chat.attachments.send).toHaveBeenCalledWith('b', expect.objectContaining({spoiler: true}))
+})
+
+it('doesn’t name a hidden photo either when something is wrong with it', async () => {
+  const [refusal, look] = [vi.fn(async ({name}: File) => `${name} is too large.`), async () => 'unclear' as const]
+  Object.assign(chat.attachments, {refusal, location: {look, isKept: async () => false}})
+  chat.drafts.files.keep = async () => false
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  const said = async () => {
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    await act(async () => stagingOf(chat).send('b'))
+    expect(page.innerHTML).not.toContain('they-marry')
+    return page.textContent
+  }
+  expect(await said()).toMatch(/Hidden photo is too large.*Nothing was sent. First take out Hidden photo/)
+  refusal.mockResolvedValue(null as never)
+  stagingOf(chat).clear('b')
+  location.hash = FROM
+  media = Promise.withResolvers()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Forward roomId="a" argument="$1" /></AppProvider>))
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  expect(await said()).toMatch(/Hidden photo is not kept on this device.*First decide about Hidden photo.*Hidden photo may say where it was taken/)
 })
 
 it('puts a text in the text box of the conversation picked, as a quote, and sends nothing', async () => {
