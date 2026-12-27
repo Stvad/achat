@@ -77,6 +77,14 @@ it('says whether a file is too large without reading it, also when it would have
   expect(await setUp().attachments.refusal(file(5_000_001)), 'when the server doesn’t say').toBeNull()
 })
 
+it('asks for the limit again when the engine couldn’t find it out in time', async () => {
+  const over: {upload_size: number | null} = {upload_size: null}
+  const {attachments} = setUp(over)
+  expect(await attachments.refusal(file(5_000_001))).toBeNull()
+  over.upload_size = 5_000_000
+  expect(await attachments.refusal(file(5_000_001))).toBe('big.zip is too large. This server takes up to 5 MB.')
+})
+
 it('asks for the limit once for each sending when nobody answers, and again for the next', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {attachments, engine} = setUp()
