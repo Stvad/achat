@@ -35,9 +35,10 @@ const SIZED = [
 /** Where nothing says it. JPEG has no room for more. */
 const MAX_EXIF = 0xffff
 /** Lightroom and others say `exif:GPSLatitude`, drones `drone-dji:GpsLatitude` or, by mistake,
- *  `GpsLongtitude`, and there are more. Each stands as an attribute or as an element of its own. */
+ *  `GpsLongtitude`, and there are more. Each stands as an attribute or as an element of its own. What's before an
+ *  attribute matters: without it, the kind of a video's box could be taken for the beginning of its name. */
 const PLACE_NAME = String.raw`(?:[\w-]{1,40}:(?:gps\w+|latitude|longt?itude)|geo:(?:lat|long))\b`
-const XMP = new RegExp(String.raw`<(${PLACE_NAME})[^<>]*(?:/>|>[^<]*</\1>)|${PLACE_NAME}\s*=\s*(["'])[^"']*\2`, 'gi')
+const XMP = new RegExp(String.raw`<(${PLACE_NAME})[^<>]*(?:/>|>[^<]*</\1>)|(?<=[\s"'])${PLACE_NAME}\s*=\s*(["'])[^"']*\2`, 'gi')
 /** Whatever still says this after the rest is taken out was written in a way that isn't known here. */
 const LEFT_OVER = /gpsl(?:at|ongt?)itude|[:<"'](?:lat|longt?)itude\b/gi
 /** ISO 6709, such as +48.8582+002.2945/, which is how both iPhones and Android write it into videos. */
@@ -241,28 +242,37 @@ const SKIPPED = ['mdat', 'free', 'skip']
  *  are among the sound and pictures, so they stay. */
 const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd)/
 
+/** Everything but what's in those boxes. What lies between two of them is searched as one, because a wrong size
+ *  can end a box in the middle of a place. */
 const fromVideo = async (file: Blob): Promise<Cleaned> => {
   const parts: BlobPart[] = []
-  let [found, unclear, at] = [false, false, 0]
+  let [found, unclear, searched, at] = [false, false, 0, 0]
+  const search = async (end: number) => {
+    const bytes = new Uint8Array(await file.slice(searched, end).arrayBuffer())
+    unclear ||= TELEMETRY.test(asText(bytes))
+    const look = blankPlaces(bytes)
+    found ||= look.found
+    unclear ||= look.unclear
+    parts.push(bytes)
+  }
   while (at + 8 <= file.size) {
     const head = new DataView(await file.slice(at, at + 16).arrayBuffer())
     const short = head.getUint32(0)
     // 1 means that the size follows as a longer number, 0 that it goes on to the end.
-    const size = short === 1 && head.byteLength === 16 ? Number(head.getBigUint64(8)) : short || file.size - at
-    if (size < 8) break
-    const box = file.slice(at, at + size)
-    at += size
+    const isLong = short === 1 && head.byteLength === 16
+    const size = isLong ? Number(head.getBigUint64(8)) : short || file.size - at
+    const end = at + size
+    // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
+    if (size < (isLong ? 16 : 8) || end > file.size) break
     if (SKIPPED.includes(asText(new Uint8Array(head.buffer, 4, 4)))) {
-      parts.push(box)
-      continue
+      await search(at)
+      parts.push(file.slice(at, end))
+      searched = end
     }
-    const bytes = new Uint8Array(await box.arrayBuffer())
-    const look = blankPlaces(bytes.subarray(8)) // not its size and kind
-    found ||= look.found
-    unclear ||= look.unclear || TELEMETRY.test(asText(bytes))
-    parts.push(bytes)
+    at = end
   }
-  return {parts: found ? [...parts, file.slice(at)] : null, unclear}
+  await search(file.size)
+  return {parts: found ? parts : null, unclear}
 }
 
 /** How the pictures begin that achat can look through: JPEG, PNG, GIF, WebP, BMP, icons, HEIC with AVIF and
@@ -312,8 +322,15 @@ const SETTING = 'dev.achat.photo_location'
 /** More than long enough for a saved choice to come back with a sync. */
 const RETURN_MS = 60_000
 
+/** What the server has for a room. Each choice has its own `id`, or an old one that comes late couldn't be told
+ *  from the newest. */
+type Setting = {keep?: unknown; id?: unknown} | null
+
 interface Choice {
   keep: boolean
+  id: string
+  /** What the engine had when this was chosen. Undefined if that couldn't be read. */
+  before: Promise<Setting | undefined>
   savedAt: number | null
 }
 
@@ -321,38 +338,53 @@ export const createLocation = ({engine}: ChatCore): Location => {
   const {room_state: state} = engine.rpc
   /** Choices the server doesn't have yet, or hasn't sent back. */
   const chosen = new Map<string, Choice>()
+  /** Of every choice made here. */
+  const ids = new Set<unknown>()
   let saving: Promise<unknown> = Promise.resolve()
-  // One after the other, so that the last one stays.
+  // One after the other, so that the last one stays. By its turn there can be a newer one, or it was saved
+  // already: again would undo what another device said since.
   const save = (roomId: string, choice: Choice) => {
-    const done = saving.then(() => state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep}}))
-      .then(() => { choice.savedAt = Date.now() })
+    const done = saving.then(async () => {
+      if (choice.savedAt !== null || chosen.get(roomId) !== choice) return
+      await state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep, id: choice.id}})
+      choice.savedAt = Date.now()
+    })
     saving = done.catch(() => {})
     return done
   }
+  /** What this device last heard from the server, which can be older than what was chosen here. */
+  const read = (roomId: string) => state.accountData({room_id: roomId, event_type: SETTING}).catch(() => undefined) as Promise<Setting | undefined>
+  const isKept = async (roomId: string): Promise<boolean> => {
+    const choice = chosen.get(roomId)
+    const [setting, before] = [await read(roomId), await choice?.before]
+    if (chosen.get(roomId) !== choice) return isKept(roomId) // something was chosen or came back meanwhile
+    const onServer = setting?.keep === true
+    if (!choice) return onServer
+    if (setting?.id === choice.id) {
+      chosen.delete(roomId)
+      return onServer
+    }
+    // Another device said something since, before this yes or after it.
+    const isOlder = ids.has(setting?.id) || JSON.stringify(setting) === JSON.stringify(before)
+    if (choice.keep && (setting === undefined || !isOlder)) return onServer
+    if (choice.savedAt === null) {
+      void save(roomId, choice).catch(() => {})
+      return choice.keep
+    }
+    // A no counts until it's back. A yes that takes longer than that is in doubt.
+    const age = Date.now() - choice.savedAt
+    return choice.keep && age >= 0 && age < RETURN_MS
+  }
+
   return {
     look: async file => {
       const {file: cleaned, unclear} = await takeOutLocation(file)
       return unclear ? 'unclear' : cleaned === file || isHeic(file) ? 'none' : 'known'
     },
-    isKept: async roomId => {
-      const setting = await state.accountData({room_id: roomId, event_type: SETTING}).catch(() => null) as {keep?: unknown} | null
-      const onServer = setting?.keep === true
-      const choice = chosen.get(roomId)
-      if (!choice) return onServer
-      if (choice.savedAt === null) {
-        void save(roomId, choice).catch(() => {})
-        return choice.keep
-      }
-      if (choice.keep !== onServer) {
-        // Not back from the server yet. After a while it's rather that another device said otherwise,
-        // which counts at once if that means leaving places out.
-        if (!choice.keep || Date.now() - choice.savedAt < RETURN_MS) return choice.keep
-      }
-      chosen.delete(roomId)
-      return onServer
-    },
+    isKept,
     keep: async (roomId, keep) => {
-      const choice: Choice = {keep, savedAt: null}
+      const choice: Choice = {keep, id: crypto.randomUUID(), before: read(roomId), savedAt: null}
+      ids.add(choice.id)
       chosen.set(roomId, choice)
       await save(roomId, choice)
     },

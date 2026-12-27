@@ -1,4 +1,6 @@
+import fc from 'fast-check'
 import {expect, it} from 'vitest'
+import '../src/fuzz.testing'
 import {describeFailures} from './fuzz.mjs'
 
 const failed = (title, message) => ({status: 'failed', title, fullName: `group ${title}`, failureMessages: [message]})
@@ -20,4 +22,8 @@ it('says how to repeat each failure, and nothing about what passed', () => {
   expect(text).toContain('It didn’t even load.')
   expect(text).not.toContain('good')
   expect(text).not.toContain('fine')
+})
+
+it('lets the cases get as long as a test says', () => {
+  expect(Math.max(...fc.sample(fc.array(fc.nat(), {maxLength: 40}), {numRuns: 200, seed: 1}).map(({length}) => length))).toBeGreaterThan(30)
 })
