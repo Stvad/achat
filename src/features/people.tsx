@@ -165,7 +165,7 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
 /** The header only warns, so this is the one place that says it of every chat. */
 const whoCanRead = ({encrypted}: RoomSummary) => {
   if (encrypted === null) return 'It isn’t known yet whether this chat is encrypted.'
-  return encrypted ? 'Encrypted: only the people in this chat can read its messages. The servers that pass them on can’t.'
+  return encrypted ? 'Encrypted: only the people in this chat can read what’s written here, not whoever runs the servers. A message that wasn’t encrypted says so.'
     : 'Not encrypted: whoever runs the servers can read what’s written here.'
 }
 

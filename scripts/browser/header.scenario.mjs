@@ -30,6 +30,12 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     assert.ok(await isWhole(warning, header), `at ${width} px a long name must leave the warning whole`)
     assert.ok((await header.getByRole('link', {name: LONG}).boundingBox()).width > 60, `at ${width} px the name must still be there`)
   }
+  // As the controls of an extension, which can be of any width.
+  await header.locator('.chip').evaluate(chip => { for (let i = 0; i < 3; i++) chip.after(Object.assign(chip.cloneNode(true), {id: 'more'})) })
+  await page.setViewportSize({width: 320, height: 844})
+  assert.ok(await isWhole(warning, header), 'other controls in the header must leave the warning whole')
+  await shot('crowded')
+  await page.evaluate(() => document.querySelectorAll('#more').forEach(chip => chip.remove()))
   await page.setViewportSize({width: 390, height: 844})
   await warning.click()
   await page.getByText('Not encrypted: whoever runs the servers').waitFor()
@@ -58,8 +64,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.getByRole('textbox', {name: 'Message'}).waitFor()
   await header.getByRole('link', {name: 'New and secret'}).click()
   await page.getByText('Encrypted: only the people in this chat').waitFor()
-  const said = await page.evaluate(() => [...window.said].filter(words => words.includes('New and secret')))
-  assert.ok(said.length > 0 && said.every(words => !words.includes('ncrypted')), `It said ${said}`)
+  const said = await page.evaluate(() => [...window.said].filter(words => !words.includes('Everybody')))
+  assert.ok(said.length > 0 && said.every(words => !words.includes('Not encrypted')), `It said ${said}`)
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await back()
   step('an encrypted chat is at no moment called not encrypted, also right after joining')

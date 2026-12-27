@@ -69,7 +69,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
-          <h2><a href={aboutFrom(null)}>{plainName(room.name)}<NotEncrypted room={room} /></a></h2>
+          <h2><a href={aboutFrom(null)}><span className="name">{plainName(room.name)}</span><NotEncrypted room={room} /></a></h2>
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
         </header>
