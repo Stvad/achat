@@ -78,6 +78,6 @@ it.each<[string, Partial<Message>, [asMember: boolean, asAdmin: boolean]]>([
   ['one that isn’t sent yet', {mine: true, status: 'sending'}, [false, false]],
 ])('offers to delete %s', (_, over, expected) => {
   const message = {id: '1', eventId: '$1', roomId: ROOM, kind: 'm.text', status: 'sent', ...over} as Message
-  const canDelete = (may: boolean) => createChanges({engine: {rpc: {}}} as unknown as ChatCore, {begin: vi.fn(), mayDeleteOthers: roomId => roomId === ROOM && may}).canDelete(message)
+  const canDelete = (may: boolean) => createChanges({engine: {rpc: {}}} as unknown as ChatCore, {begin: vi.fn(), mayWrite: () => true, mayDeleteOthers: roomId => roomId === ROOM && may}).canDelete(message)
   expect([canDelete(false), canDelete(true)]).toEqual(expected)
 })

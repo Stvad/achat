@@ -21,14 +21,14 @@ export const foundIn = ({state, found: json, offer_id: offer, ended_because: end
   return found?.change.isRunning && (offer === null || ended !== null) ? null : found
 }
 
-/** `words`: the hash of what it says about itself. `since`: when we first saw its commit. `isRunning`: its checks are. */
-export const foundOf = (pull: Pull, changes: Changes, words: string, since: number, isRunning: boolean): Found => {
+/** `words`: the hash of what it says about itself, and a mark of what a review found and nobody has looked into. `review`: the same for people. `since`: when we first saw its commit. `isRunning`: its checks are. */
+export const foundOf = (pull: Pull, changes: Changes, words: string, since: number, isRunning: boolean, review: string[] = []): Found => {
   const {title, changed, untested, hasMore} = partsOf(pull)
   return {
     change: {
       commit: pull.sha, since, version: `${pull.sha}-${changes.fingerprint}-${words}`,
       title: plain(title), what: plain(changed), notTested: plain(untested), hasMore,
-      files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes), isRunning, isApproved: false,
+      files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes), isRunning, isApproved: false, review: review.join(', and ') || null,
     },
     approve: {pull: pull.number, sha: pull.sha, changes: changes.fingerprint, words},
   }

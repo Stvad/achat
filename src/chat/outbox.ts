@@ -5,10 +5,14 @@ import {isClosed, type ChatCore} from './core'
 import {alone, didFail, type OwnMessage} from './message'
 import type {NewestEdits} from './newestEdits'
 
+/** Until somebody has decided about that identity. In a closed room nothing asks them to. */
+const isHeldBack = ({send_state: state}: TimelineItemView) => state?.status === 'failed' && state.blocked?.kind === 'identity_changed'
+
 /** Why a message won't be sent, in words for the person. Null when there's nothing useful to say. */
-export const reasonNotSent = ({send_state: state}: TimelineItemView): string | null => {
+export const reasonNotSent = (item: TimelineItemView): string | null => {
+  const {send_state: state} = item
+  if (isHeldBack(item)) return 'Someone here has a new identity since you verified them'
   if (state?.status !== 'failed' || state.recoverable) return null
-  if (state.blocked?.kind === 'identity_changed') return 'Someone here has a new identity since you verified them'
   if (state.blocked?.kind === 'verify_this_device') return 'This device isn’t verified yet'
   // As the server says it, and as the engine does when it knows the server's limit by then.
   if (/M_TOO_LARGE|too large/i.test(state.error)) return 'It’s larger than the server takes'
@@ -36,7 +40,7 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
     })
   }
   return {
-    failed: roomId => [...itemsIn(roomId).filter(didFail).flatMap(item => {
+    failed: roomId => [...itemsIn(roomId).filter(item => didFail(item) || (isHeldBack(item) && isClosed(core, roomId))).flatMap(item => {
       const own = read(roomId, item)
       return own ? [alone(own)] : []
     }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, linked: [], body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],

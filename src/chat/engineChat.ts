@@ -199,7 +199,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return null
     },
   }
-  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
+  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
   const {checkIsOpen, addTo, ...replaced} = createReplaced(unguarded, {
     ownIn: roomId => (open.get(roomId)?.items ?? []).flatMap(item => {
       // With a `send_state`, it hasn't come back from the server, and its time is this device's.
@@ -248,9 +248,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     void changed(undefined, true) // a step may be showing until then
   })
   const drafts = createDrafts(session.userId)
-  const edits = createNewestEdits(core, drafts)
+  const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
-  const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
   const withOwn = (item: TimelineItemView) => ownReactions.shown(edits.shown(item))

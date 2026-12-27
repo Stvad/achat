@@ -47,8 +47,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
-  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
-  unsent: boolean
+  /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
+  unsent: 'waits' | 'failed' | null
   /** It was closed for a newer one, so nothing can be sent there any more. `ChatApi.replaced` knows where it goes on. */
   replaced: boolean
   /** You're in the one that it goes on in, which says so too. Then it's only there for its old messages. */
@@ -570,7 +570,8 @@ export interface ChatApi {
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
-     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should. */
+     *  opened lately, except changes that the server refused: those have the `eventId` of the message, and say what it should.
+     *  In a closed room, also what's held back because of a changed identity. */
     failed(roomId: string): readonly Message[]
     /** What was typed for such a change, to go on with it. Null for anything else. */
     refusedText(message: Message): OutgoingText | null

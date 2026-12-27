@@ -183,6 +183,19 @@ it('counts a new room as unconfirmed when it can’t be read at all', async () =
   vi.restoreAllMocks()
 })
 
+it('tells of what’s held back because of a changed identity only in a closed room, where nothing asks about that', async () => {
+  const waits = (id: string, blocked: object | null) => item(id, {is_own: true, sender: '@me:x', event_id: null, transaction_id: id, send_state: {status: 'failed', recoverable: true, error: '', blocked}})
+  const items = [waits('held back', {kind: 'identity_changed', user_ids: ['@bea:x']}), waits('no connection', null)]
+  const timeline = {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: async () => []}
+  const {chat, now} = await start({[OLD]: {}}, {timeline})
+  chat.messages(OLD)
+  await settle()
+  expect(chat.outbox.failed(OLD)).toEqual([])
+  now({[OLD]: {closed: goesOnIn(NEW)}})
+  await vi.waitFor(() => expect(chat.outbox.failed(OLD)).toMatchObject([{id: 'held back', notSentBecause: 'Someone here has a new identity since you verified them'}]))
+  chat.dispose()
+})
+
 describe('what this person wrote that got there only once the room was closed', () => {
   const HOUR = 3_600_000
   const closedAt = Date.now() - 2 * HOUR
