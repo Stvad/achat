@@ -2,6 +2,7 @@
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
 import {watchEdits} from './editWatch'
+import {endWithSignal} from './ending'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
@@ -14,7 +15,7 @@ const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editNews => send({editNews})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
+self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(endWithSignal(self.fetch.bind(self))), editNews => send({editNews})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {
