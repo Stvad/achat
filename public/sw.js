@@ -85,14 +85,16 @@ const namedIn = async (text, paths = new Set()) => {
 }
 /** How many versions are on their way here, and the deleting that they have to wait for. */
 let [beingKept, tidying] = [0, Promise.resolve()]
-/** Deletes the files that neither the page that `read` brings nor the newest one needs. Nothing if that's no page of achat. */
-const keepOnly = read => (tidying = tidying.then(async () => {
+/** Deletes the files that none of these needs: what runs from `entry`, the page that `read` brings, and the newest one. Nothing
+ *  if `read` brings no page of achat. Whoever keeps a version waits for it, so `read` mustn't wait for the server. */
+const keepOnly = (entry, read) => (tidying = tidying.then(async () => {
   const text = await read()
-  if (!partsIn(text).length) return
+  if (!entryIn(text)) return
   const cache = await caches.open(CACHE)
-  const named = await namedIn(text + await keptText(NEWEST))
+  const named = await namedIn(entry + text + await keptText(NEWEST))
   const old = (await cache.keys()).map(({url}) => new URL(url).pathname).filter(path => path.startsWith('/assets/') && !named.has(path))
   await Promise.all(old.map(path => cache.delete(path)))
+  old.forEach(path => sound.delete(path))
   hasMadeRoom ||= old.some(engineIn)
 }).catch(error => console.warn('Older versions are still here', error)))
 const partsIn = text => text.match(/\/assets\/[^"\s]+/g) ?? []
@@ -131,12 +133,13 @@ const settle = async (entry, engine) => {
   if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
+    const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
-    if (!beingKept) await keepOnly(() => next.clone().text())
+    if (!beingKept) await keepOnly(entry, () => text)
     await keepWhole(next, ++starts)
   }
   if (beingKept) return // it may need what would be deleted
-  await keepOnly(async () => {
+  await keepOnly(entry, async () => {
     const text = await keptText('/')
     return text.includes(entry) ? text : ''
   })

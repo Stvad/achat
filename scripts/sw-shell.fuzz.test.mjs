@@ -85,7 +85,7 @@ const setUp = () => {
     if (path === '/version.txt') return answer('abc', 'text/plain')
     const parts = partsOf(servedVersion, servedEngine)
     if (path !== '/' && (!parts.includes(path) || world.lacks === path)) return new Response('nothing', {status: 404, headers: {'content-type': 'text/plain'}}) // a deploy took it away
-    return parts.includes(path) ? answer(path.includes('index') ? `${path} import("./emoji-${servedVersion}.js")` : path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} <script type="module" crossorigin src="${parts[0]}"></script> <meta name="engine" content="e${servedEngine}"> <meta name="older-engines" content="${olderThan(servedEngine, urgent)}"> ${parts.join(' ')}`, 'text/html; charset=utf-8', {'Content-Security-Policy': `the rules of ${servedVersion}`})
+    return parts.includes(path) ? answer(path.includes('index') ? `${path} import("./emoji-${servedVersion}.js") "./worker-${servedVersion}.js"` : path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} <script type="module" crossorigin src="${parts[0]}"></script> <meta name="engine" content="e${servedEngine}"> <meta name="older-engines" content="${olderThan(servedEngine, urgent)}"> ${parts.join(' ')}`, 'text/html; charset=utf-8', {'Content-Security-Policy': `the rules of ${servedVersion}`})
   }
   const start = () => {
     const listeners = {}
@@ -1062,6 +1062,43 @@ describe('while a new engine is on its way', () => {
       await turns(120)
       expect(await phone.stored.get('/').clone().text()).toMatch(/^page 3/)
       expect(await phone.lacks()).toEqual([])
+    })
+
+    it('deletes nothing of the version that runs when it’s another that’s kept next', async () => {
+      const phone = await begin()
+      Object.assign(phone.world, {urgent: 2, isFullFor: 'wasm'})
+      for (const path of ['/', '/assets/index-2.js', '/assets/worker-2.js']) await phone.ask(path, path === '/' ? 'navigate' : 'cors')
+      phone.world.version = 3
+      await phone.sayTo('keep-newest').catch(() => {}) // another tab has asked
+      await phone.sayStarted(2)
+      await turns(40)
+      expect([...phone.stored.keys()]).toEqual(expect.arrayContaining(['/assets/index-2.js', '/assets/worker-2.js']))
+    })
+
+    it('keeps no version without the parts that it has deleted, when the new one is taken back', async () => {
+      const phone = await begin()
+      phone.world.fate = ['works', 'works', 'works', 'breaks off']
+      expect(await phone.open()).toBe(1)
+      await turns(30)
+      phone.world.fate = ['fails', 'fails']
+      await phone.sayStarted(2).catch(() => {}) // in another tab
+      await turns(40)
+      Object.assign(phone.world, {version: 1, engine: 1, fate: []})
+      await phone.sayStarted(1)
+      await turns(40)
+      expect(await phone.lacks()).toEqual([])
+    })
+
+    it('goes on keeping versions after a page that never came to its end', async () => {
+      const phone = await begin()
+      for (const path of ['/', '/newest']) phone.stored.delete(path)
+      Object.assign(phone.world, {engine: 1, fate: ['works', 'in pieces']})
+      void phone.sayStarted(1)
+      await turns(60)
+      expect(await phone.open()).toBe(2)
+      await turns(100)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(2)
     })
 
     it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {
