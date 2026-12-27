@@ -48,7 +48,7 @@ const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Mes
   return (
     <>
       <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}
-        // Not `onPointerEnter`: React doesn't tell of that if the mouse was over something that's gone, such as the reaction before this one.
+        // Not `onPointerEnter`: in Chromium, React doesn't tell of that if the mouse was over something that's gone, such as the reaction before this one.
         onPointerOver={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
         onPointerLeave={() => setUnder(null)}>{key} {count}</button>
       {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}

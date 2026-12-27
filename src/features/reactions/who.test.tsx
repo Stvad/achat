@@ -58,11 +58,10 @@ it('also when the reaction before it is taken back, and this one comes to be und
   const both = {...message, reactions: [{key: '🎉', count: 1, mine: true, by: ['@a']}, ...message.reactions]} as Message
   const show = (what: Message) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={what} /></AppProvider>))
   await show(both)
-  const gone = page.querySelector('button')!
   await point('pointerover', 'mouse')
   expect(tip()).toBe('You')
   await show(message)
-  // No browser says that the mouse left what isn't there any more.
-  await act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse', relatedTarget: gone})))
+  // No browser says that the mouse left what isn't there any more. Chromium says that it came from what that was in.
+  await act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse', relatedTarget: page.querySelector('.reactions')})))
   expect(tip()).toBe('Bea, You')
 })
