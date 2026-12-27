@@ -379,7 +379,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shared: createShared(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
-    reactionNotifications: createReactionRule(core),
+    reactionNotifications: {...createReactionRule(core), isSettled: unreadReactions.isSettled},
   }
   const whole: ChatApi = {
     ...chat,

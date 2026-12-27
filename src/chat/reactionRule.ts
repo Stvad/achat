@@ -70,7 +70,7 @@ const nextStep = (rules: readonly Raw[], me: string, wanted: boolean): Step | 'b
   return isSame(ours.actions, NOTIFY) ? null : {actions: NOTIFY}
 }
 
-export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCore): ChatApi['reactionNotifications'] => {
+export const createReactionRule = ({engine, userId, changed, onDispose}: ChatCore): Omit<ChatApi['reactionNotifications'], 'isSettled'> => {
   const {notifications, account} = engine.rpc
   let known: boolean | null = null
   let isBlocked = false
