@@ -158,7 +158,7 @@ const run = async () => {
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
   await phone.tab.locator('.act button').scrollIntoViewIfNeeded()
-  await phone.tab.locator('.act button:enabled').waitFor()
+  await phone.tab.locator('.act button[aria-disabled=false]').waitFor()
   await phone.tab.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'))
     document.querySelector('.act button').click()
@@ -282,9 +282,18 @@ const run = async () => {
   }
   await showOnlyButton()
   await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
-  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n[^]*it changes\n[^]*the server part, which also decides[^]*\nMerge #7$/i)
+  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n+Look closely: it changes the server part, which also decides[^]*\nMerge #7/)
   await wait(900)
   assert.equal(await merge.isDisabled(), true, 'not for long enough')
+  // With a keyboard or a screen reader: it can be reached and says why it waits, and pressing it does nothing yet.
+  await merge.focus()
+  assert.match(await merge.ariaSnapshot(), /button "Merge #7" \[disabled\]/)
+  await seen.tab.getByRole('button', {name: 'Merge #7', description: 'It works once all of this has been in view for a second.'}).waitFor()
+  // Whatever the button does begins with taking away what was said.
+  await seen.tab.locator('#said').evaluate(element => { element.textContent = 'said before' })
+  await seen.tab.keyboard.press('Enter')
+  await merge.evaluate(element => element.click())
+  assert.equal(await seen.tab.locator('#said').textContent(), 'said before')
   await focus(false)
   await wait(5000)
   assert.equal(await merge.isDisabled(), true, 'another window has the focus')
@@ -313,6 +322,30 @@ const run = async () => {
   await shoot(seen, 'small')
   await seen.tab.setViewportSize({width: 390, height})
   await merge.waitFor()
+  await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
+  await merge.focus()
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  assert.ok(await merge.evaluate(element => element === document.activeElement && !element.hasAttribute('aria-describedby')), 'it keeps the focus, and needs no reason any more')
+  assert.deepEqual(await merge.evaluate(element => ['first', 'second'].map(words => {
+    const said = document.querySelector('#said')
+    said.textContent = words
+    element.click()
+    return said.textContent
+  })), ['', 'second'], 'one press at a time')
+  // A phone with the largest text, the longest title that GitHub allows, and every sensitive part that there is.
+  const parts = Array.from({length: 19}, (_, i) => `the part number ${i + 1}, which has a rather long name`)
+  await seen.tab.setViewportSize({width: 360, height: 640})
+  for (const [title, few] of [['Word '.repeat(51), parts.slice(0, 2)], ['W'.repeat(256), parts]]) {
+    world.change = {...CHANGE, title, parts: few}
+    await seen.tab.reload()
+    await seen.tab.evaluate(() => { document.documentElement.style.fontSize = '34px' })
+    await seen.tab.evaluate(() => dispatchEvent(new Event('resize')))
+    await merge.waitFor()
+    assert.match(await atButton.innerText(), few === parts ? /it changes 19 sensitive parts/ : /it changes the part number 1, [^]*; the part number 2, /)
+  }
+  await shoot(seen, 'large')
+  world.change = CHANGE
   step('the button waits until what it merges has been in view for a second, in the window that’s used')
 
   // Code in achat's page, such as an extension of a room, has no way to this page's passkey, wherever it asks from.

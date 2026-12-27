@@ -40,14 +40,16 @@ const sign = async challenge => {
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
 }
 
-/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`. */
+/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`. It never is
+ *  `disabled`: that would take the focus from it. */
 const button = (label, work) => {
   let [isBusy, isHeld] = [false, false]
-  const update = () => { element.disabled = isBusy || isHeld }
+  const update = () => element.setAttribute('aria-disabled', isBusy || isHeld)
   const element = make('button', {type: 'button', hold: held => {
     isHeld = held
     update()
   }, onclick: async () => {
+    if (isBusy || isHeld) return
     isBusy = true
     update()
     say('')
@@ -59,6 +61,7 @@ const button = (label, work) => {
     isBusy = false
     update()
   }}, label)
+  update()
   return element
 }
 
@@ -69,14 +72,20 @@ for (const change of ['focus', 'blur', 'resize']) addEventListener(change, () =>
  *  has the focus. A tap before that brings it into view. Without the button where the window is too small. */
 const seenFirst = (action, ...words) => {
   const tooSmall = make('p', {}, 'This window is too small to show what you’d merge. Please make it larger, or its text smaller.')
-  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, ...words, action, tooSmall)
+  const why = make('p', {id: 'why', hidden: true}, 'It works once all of this has been in view for a second.')
+  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, ...words, action, tooSmall, why)
   let [isInView, wait] = [false, 0]
+  const hold = isHeld => {
+    action.hold(isHeld)
+    if (isHeld) action.setAttribute('aria-describedby', why.id)
+    else action.removeAttribute('aria-describedby')
+  }
   look = () => {
     clearTimeout(wait)
-    action.hold(true)
+    hold(true)
     ;[action.hidden, tooSmall.hidden] = [false, true]
     if (all.offsetHeight > innerHeight) [action.hidden, tooSmall.hidden] = [true, false]
-    else if (isInView) wait = setTimeout(() => action.hold(!document.hasFocus()), LOOK)
+    else if (isInView) wait = setTimeout(() => hold(!document.hasFocus()), LOOK)
   }
   // Almost, because a part of a pixel can be missing.
   new IntersectionObserver(entries => {
@@ -124,6 +133,7 @@ const showPull = async number => {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
     const {title, what, notTested, hasMore, files, parts, problem, since, isRunning, isApproved} = change
+    const named = parts.join('; ')
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
@@ -137,7 +147,8 @@ const showPull = async number => {
       link,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
-        make('h2', {}, `#${number}: ${title}`), parts.length ? make('div', {className: 'warning'}, make('p', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null),
+        // Short, so that it fits also with large text. All of it is at the top.
+        make('h2', {}, `#${number}: ${title}`), parts.length ? make('p', {className: 'warning'}, `Look closely: it changes ${named.length > 120 ? `${parts.length} sensitive parts, which are listed at the top` : named}.`) : null),
     )
   }
   await load()
