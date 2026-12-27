@@ -16,7 +16,7 @@ const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html
 group('a card', () => {
   it('has all that Claude’s message says', () => {
     const card = readCard(htmlOf(said('passed')))!
-    expect(card).toMatchObject({number: '12', state: 'ready', label: 'Ready for review', title: 'Show <code>dates</code> in bold', about: ['1 file, +5 −2 lines.']})
+    expect(card).toMatchObject({number: '12', state: 'ready', label: 'Ready for review', title: 'Show <code>dates</code> in bold', about: '1 file, +5 −2 lines.'})
     expect(card.description).toMatch(/Dates are bold\..*<li>also in threads<\/li>.*Not tested: An iPhone\./s)
     expect(card.remarks).toEqual(['The checks passed. It needs the owner’s approval, because it didn’t start with a request here. The owner merges it with their fingerprint.'])
     expect([card.page.href, card.approve?.href]).toEqual(['https://github.com/Stvad/achat/pull/12', BUTTON])
@@ -26,7 +26,7 @@ group('a card', () => {
   it.each<[string, string, {state: string; label: string; approve?: boolean}]>([
     ['whose checks still run', said('running'), {state: 'ready', label: 'Ready for review, checks running', approve: true}],
     ['that is approved already', said('approved'), {state: 'working', label: 'Approved, checks running'}],
-    ['that needs nobody', said('passed', []), {state: 'working', label: 'Merges by itself'}],
+    ['that needs nobody', said('passed', []), {state: 'working', label: 'Needs no approval'}],
     ['that GitHub doesn’t show in full', said('passed', ['x'], pull(), {...changes, isOnPage: false}), {state: 'stopped', label: 'Not ready'}],
     ['whose checks failed', said('failed'), {state: 'stopped', label: 'Can’t go in'}],
     ['with a conflict', said('conflict'), {state: 'stopped', label: 'Can’t go in'}],
@@ -45,7 +45,28 @@ group('a card', () => {
   })
 
   it('says when the description goes on', () => {
-    expect(readCard(htmlOf(said('passed', ['x'], pull({body: `${pull().body}\n\n## Details\nMore.`}))))!.about.at(-1)).toBe('Its description says more than this.')
+    expect(readCard(htmlOf(said('passed', ['x'], pull({body: `${pull().body}\n\n## Details\nMore.`}))))!.about).toBe('1 file, +5 −2 lines. Its description says more than this.')
+  })
+
+  it('tells the title from a description that begins with a list', () => {
+    expect(readCard(htmlOf(said('passed', ['x'], pull({body: '## What changed\n- one\n\n## Not tested\nA phone.'}))))).toMatchObject({title: 'Show <code>dates</code> in bold', description: '<ul><li>one</li></ul>Not tested: A phone.'})
+  })
+
+  it('doesn’t repeat that it’s merged', () => {
+    expect(readCard(htmlOf(brief(pull(), 'It’s merged.')))!.remarks).toEqual([])
+  })
+
+  it.each([
+    ['another pull request', BUTTON.replace('12', '13')], ['another place in achat', `${location.origin}/12`], ['no page', 'mailto:a@b.example/12'],
+  ])('has no button that leads to %s, and keeps the address', (_, button) => {
+    const card = readCard(htmlOf(said('passed')).replaceAll(BUTTON, button))!
+    expect(card.approve).toBeNull()
+    expect(card.remarks[0]).toContain(button)
+  })
+
+  it('has no button for a link that says something else', () => {
+    expect(readCard(htmlOf(said('passed')).replace(`>${BUTTON}<`, '>here<'))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'See '))!.approve).toBeNull()
   })
 
   it('takes nothing that the pull request says for Claude’s words', () => {
@@ -59,6 +80,8 @@ group('a card', () => {
     ['anything else that Claude says', htmlOf('It’s live.')],
     ['a quote', '<p>Look:</p><blockquote>Dates</blockquote><p><a href="https://github.com/Stvad/achat/pull/12">x</a></p>'],
     ['one without its link', '<p>It’s merged.</p><blockquote>Dates</blockquote>'],
+    ['one with a link to another repository', htmlOf(said('passed')).replaceAll('Stvad/achat', 'other/one')],
+    ['one with words outside of paragraphs', htmlOf(said('passed')).replace('<blockquote>', 'More.<blockquote>')],
     ['a state with something beside it that a card has no place for', `${htmlOf(said('passed'))}<ul><li>and this</li></ul>`],
   ])('isn’t made of %s', (_, html) => expect(readCard(html)).toBeNull())
 

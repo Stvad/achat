@@ -10,9 +10,9 @@ export const PullRequest = ({message}: {message: Message}) => {
     <article className="text pull-request" data-state={state}>
       <p className="pull-request-state"><b>{label}</b> <span className="quiet">#{number}</span></p>
       <h3><Formatted html={title} find={find} /></h3>
-      {description && <div className="pull-request-words"><Formatted html={description} find={find} /></div>}
+      {description && <blockquote><Formatted html={description} find={find} /></blockquote>}
       {remarks.map((html, i) => <p key={i} className="pull-request-remark"><Formatted html={html} find={find} /></p>)}
-      {about.length > 0 && <p className="pull-request-remark">{about.join(' ')}</p>}
+      {about && <p className="pull-request-remark quiet">{about}</p>}
       <p className="pull-request-links">
         {approve && <Link url={approve} words="">Approve and merge{approve.host !== location.host && ` on ${approve.host}`}</Link>}
         <Link url={page} words="">See it on GitHub</Link>

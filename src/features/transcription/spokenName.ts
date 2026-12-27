@@ -10,12 +10,9 @@ const LIKE_AT = ['add', 'but']
 const START = new RegExp(String.raw`^(?:(${GREETINGS}|${LIKE_AT.join('|')})[,.!]?\s+)?([\p{L}\p{N}]+)(?=[\s,.:;!?])`, 'iu')
 const begins = (before: string, words: string) => new RegExp(String.raw`^${before}\s+(?:${words})\b(?!['’])`, 'i')
 const POLITE = String.raw`please(?=\s)|(?:can|could|would|will) you`
-/** What people put between “I” and “want”, or before it. */
-const HEDGE = String.raw`(?:(?:still|also|really|just|actually|definitely|do|don['’]t)\s+){0,2}`
-const WISH = String.raw`(?:i think\s+)?(?:i\s+${HEDGE}(?:want|need|would)|we\s+${HEDGE}(?:want|need|should))`
 /** Words that can't go on after “Claude” when somebody talks about it: “Claude makes”, not “Claude make”. So
  *  not “put”, which is also the past, or “fix”, which is also a thing. */
-const REQUEST = String.raw`${POLITE}|${WISH}|i['’]d|let['’]?s|make|add|show|remove|turn|try|tell|give|find|write|stop`
+const REQUEST = String.raw`${POLITE}|i (?:want|need|would)|i['’]d|we (?:want|need|should)|let['’]?s|make|add|show|remove|turn|try|tell|give|find|write|stop`
 const isPolite = begins('', POLITE)
 const isRequest = begins('', REQUEST)
 /** The model puts a comma after a name that's called, and none in “Claude said”. */
@@ -23,11 +20,27 @@ const PAUSE = /^[,.:;!?]\s+(?!(?:who|which|and|or)\b)(?=\S)/i
 /** But also in “Claude, by the way, has …”. After a pause, those other words are requests too. */
 const isRequestAfterPause = begins('[,.:;!?]', String.raw`${REQUEST}|put|fix|change|build|move|help|look|check|use|do|don['’]t|rename|hide|open|explain|how|why|what|where`)
 
+const HEDGE = String.raw`(?:(?:still|also|really|just|actually|definitely|do(?: not)?|don['’]t) ){0,3}`
+/** As in “I still want”. Only after the name itself: “Okay cloud, we really need more storage”. */
+const WISH = String.raw`(?:i ${HEDGE}think )?(?:i ${HEDGE}(?:want|need|would)|we ${HEDGE}(?:want|need|should|would)|(?:i|we)['’]d)`
+const isWish = begins('', WISH)
+const isWishAfterPause = begins('[,.:;!?]', WISH)
+
+const wordsIn = (text: string) => text.match(/\S+/g)?.length ?? 0
+/** Whether somebody talks to Claude at some length, whatever about: “Claude, the list of photos is …”. In “Claude, by
+ *  the way, has …” a few words stand between commas, and short remarks can be about it as well. */
+const isTalkedTo = (rest: string): boolean => {
+  if (!rest.startsWith(',') || !PAUSE.test(rest)) return false
+  const [, first, end] = /^,\s+([^,.;:!?]*)(.?)/su.exec(rest)!
+  return wordsIn(rest.slice(1)) >= 8 && (end !== ',' || wordsIn(first) > 5)
+}
+
 /** Whether the word after the greeting is Claude being called, by what follows it. In doubt it isn't: then
  *  an answer with “@Claude” still does it, but a session that nobody wanted has begun. */
 const isCalled = (greeting: string, name: string, rest: string): boolean => {
   if (isRequestAfterPause.test(rest) && (name === NAME || (!!greeting && !LIKE_AT.includes(greeting) && LIKE_IT.has(name)))) return true
   if (LIKE_AT.includes(greeting)) return false
+  if (name === NAME && (isWishAfterPause.test(rest) || isTalkedTo(rest) || (!!greeting && isWish.test(rest)))) return true
   if (name === NAME) return greeting ? PAUSE.test(rest) || isRequest.test(rest) : isPolite.test(rest)
   return !!greeting && LIKE_IT.has(name) && isPolite.test(rest)
 }
