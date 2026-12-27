@@ -10,12 +10,13 @@ type Rpc = ChatCore['engine']['rpc']
 interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
 const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
 
-/** Whether nobody would read what's written there to this person. Asked of the server, because the engine's memory may be
- *  from before they left. */
-const isGone = async (rpc: Rpc, member: {room_id: string; user_id: string}): Promise<boolean> => {
+/** Asked of the server, because the engine's memory may be from before they left. Where it's `GONE`, nobody would read what's
+ *  written there to this person. */
+const membershipOf = async (rpc: Rpc, member: {room_id: string; user_id: string}): Promise<unknown> => {
   const state = await rpc.room_state.fullState({room_id: member.room_id}).catch(() => null) as StateEvent[] | null
-  return (state ? membershipIn(state, member.user_id) : (await rpc.members.member(member).catch(() => null))?.membership) === 'leave'
+  return state ? membershipIn(state, member.user_id) : (await rpc.members.member(member).catch(() => null))?.membership
 }
+const GONE = 'leave'
 
 /** How far the clocks of the server and the device may be apart. If it's more, trying again makes another room. */
 const CLOCKS_MS = 60_000
@@ -99,15 +100,23 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
     return toDirect.find(({room_id}) => theirs.some(invitation => invitation.room_id === room_id))?.room_id ?? null
   }
   return once(async personId => {
-    const there = rooms().find(room => room.state === 'joined' && personIn(room) === personId)
-    const invitation = await invitationFrom(personId)
-    if (invitation !== null && (!there || await isGone(rpc, {room_id: there.room_id, user_id: personId}))) return invitation
+    // `createDm` would take the one that the engine heard of first, whoever is still in it.
+    const chats = await Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && personIn(room) === personId)
+      .sort((a, b) => (b.latest_event?.timestamp ?? 0) - (a.latest_event?.timestamp ?? 0))
+      .map(async ({room_id}) => ({room_id, membership: await membershipOf(rpc, {room_id, user_id: personId})})))
+    const there = chats.find(({membership}) => membership === 'join') ?? chats.find(({membership}) => membership !== GONE)
+    const chat = there?.room_id ?? await invitationFrom(personId)
+    if (chat !== null) return chat
+    if (chats.length) {
+      await rpc.rooms.invite({room_id: chats[0].room_id, user_id: personId})
+      return chats[0].room_id
+    }
     if (!retries.has(personId)) retries.set(personId, createRetries(rpc, userId, rooms))
     const {findHalfMade, make} = retries.get(personId)!
-    const halfMade = there ? null : await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
+    const halfMade = await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.createDm({user_id: personId, encrypt_new: true}))
-    // It finds the old chat even when the other person has left it, where nobody would read what's written.
-    if (await isGone(rpc, {room_id: roomId, user_id: personId})) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
+    // It can still find an old chat that they've left, if achat hasn't heard of that one yet.
+    if (await membershipOf(rpc, {room_id: roomId, user_id: personId}) === GONE) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
     // From now on `createDm` finds this one too. The engine refuses it for somebody who isn't invited.
     if (halfMade) await rpc.account.setDirect({room_id: roomId, direct: true, user_id: personId})
     return roomId

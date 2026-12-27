@@ -1,5 +1,5 @@
-// Writing to somebody for the first time, without making a chat too many: when they've invited us, and when it fails although
-// the server has made the room.
+// Writing to somebody without making a chat too many, or going to a wrong one: when they've invited us, when it fails although
+// the server has made the room, and when they left an old chat for a new one.
 import assert from 'node:assert/strict'
 import {until} from './fixture.mjs'
 
@@ -68,4 +68,23 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await until('it to count as the chat with Bob', () => alice.getAccountData('m.direct')?.getContent()[bobId]?.includes(invited.roomId))
   assert.equal(await joined() - before, 2)
   step('it goes on with the chat that’s there once they can be invited')
+
+  const [old, newer] = [invited.roomId, (await bob.createRoom({preset: 'trusted_private_chat', is_direct: true, invite: [alice.getUserId()]})).room_id]
+  await bob.leave(old)
+  await toList()
+  await page.getByText('You’re invited').click()
+  await page.getByRole('button', {name: 'Accept'}).click()
+  await box.waitFor()
+  const isAt = roomId => decodeURIComponent(page.url()).endsWith(roomId)
+  const writesInNewer = async () => {
+    await write(bobId)
+    await box.waitFor()
+    assert.ok(isAt(newer), `it went to ${isAt(old) ? 'the old chat' : page.url()}`)
+  }
+  await writesInNewer()
+  await page.reload()
+  await box.waitFor()
+  await writesInNewer()
+  assert.equal(bob.getRoom(old).getMyMembership(), 'leave', 'nobody asks him back')
+  step('with an old chat that they left and a new one, it goes to the new one')
 }

@@ -79,6 +79,45 @@ describe('with an invitation that waits', () => {
   })
 })
 
+describe('with more than one chat with this person', () => {
+  const chat = (room_id: string, at: number, more: object = {}) => ({room_id, state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA], is_tombstoned: false, latest_event: {timestamp: at}, ...more})
+  /** The engine takes the first that it heard of, whoever is still in it. */
+  const go = async (rooms: ReturnType<typeof chat>[], beaIs: Record<string, string>, invitedBy: Record<string, string> = {}) => {
+    const [invite, createDm] = [vi.fn(async () => null), vi.fn(async () => rooms.find(({state}) => state === 'joined')?.room_id ?? '!made:x')]
+    const rpc = {
+      rooms: {createDm, invite}, account: {inviteTriage: async () => Object.entries(invitedBy).map(([room_id, inviter]) => ({room_id, inviter}))},
+      room_state: {fullState: async ({room_id}: {room_id: string}) => [membership(BEA, beaIs[room_id] ?? 'join')]},
+    }
+    const roomId = await createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore).direct(BEA)
+    return {roomId, asked: invite.mock.calls.flat()}
+  }
+  const [old, newer] = [chat('!old:x', 5), chat('!new:x', 3)]
+
+  it('goes to the one where both are, and asks nobody back into the other', async () => {
+    expect(await go([old, newer], {'!old:x': 'leave'})).toEqual({roomId: '!new:x', asked: []})
+    expect(await go([newer, old], {'!new:x': 'leave'})).toEqual({roomId: '!old:x', asked: []})
+  })
+
+  it('goes to the one with the newest message if both are in several', async () => {
+    expect((await go([newer, old], {})).roomId).toBe('!old:x')
+  })
+
+  it('rather goes where they are than where they’re only invited, and there rather than where they left', async () => {
+    expect(await go([old, newer], {'!old:x': 'invite'})).toEqual({roomId: '!new:x', asked: []})
+    expect(await go([old, newer], {'!old:x': 'leave', '!new:x': 'invite'})).toEqual({roomId: '!new:x', asked: []})
+  })
+
+  it('asks them back into the one with the newest message if they left all, unless they’ve invited this person', async () => {
+    const gone = {'!old:x': 'leave', '!new:x': 'leave'}
+    expect(await go([newer, old], gone)).toEqual({roomId: '!old:x', asked: [{room_id: '!old:x', user_id: BEA}]})
+    expect(await go([newer, old, chat('!third:x', 0, {state: 'invited'})], gone, {'!third:x': BEA})).toEqual({roomId: '!third:x', asked: []})
+  })
+
+  it('takes none that was closed, that’s with others too, or that isn’t direct', async () => {
+    for (const more of [{is_tombstoned: true}, {direct_targets: [BEA, '@c:x']}, {is_direct: false}]) expect((await go([newer, chat('!other:x', 9, more)], {})).roomId).toBe('!new:x')
+  })
+})
+
 describe('after writing to somebody for the first time failed', () => {
   const [ANN, CLEO] = ['@a:x', '@c:x']
   type State = Record<string, unknown>[]
