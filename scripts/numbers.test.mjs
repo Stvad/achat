@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect, it} from 'vitest'
-import {countWeek, findWorse, lastWeek, readWeeks, show, timeOf} from './numbers.mjs'
+import {addWeek, countWeek, findDeploy, findWorse, lastWeek, listRuns, pickComment, readWeeks, seeIfPassedLater, show, timeOf} from './numbers.mjs'
 
 const at = minutes => new Date(Date.UTC(2026, 11, 21) + minutes * 60_000).toISOString()
 const job = (name, from, to, conclusion = 'SUCCESS') => ({name, conclusion, startedAt: at(from), completedAt: at(to)})
@@ -12,7 +12,8 @@ it('tells waiting for a machine from work, also if parts run side by side', () =
   expect(timeOf(check(0))).toEqual({total: 7, waiting: 3})
   const deploy = {createdAt: at(0), jobs: [job('same', 1, 2), job('build', 0, 9), job('check / webkit 1/3', 4, 7), job('check / check', 7, 8), job('upload', 10, 11)]}
   expect(timeOf(deploy)).toEqual({total: 11, waiting: 1}) // the build took longest here
-  expect(timeOf({createdAt: at(0), jobs: [job('same', 0, 1), job('build', 0, 1), job('check', 1, 1, 'SKIPPED'), job('upload', 1, 2)]})).toEqual({total: 2, waiting: 0})
+  expect(timeOf({createdAt: at(0), jobs: [job('same', 0, 1), job('build', 0, 1), job('check', 1, 9, 'SKIPPED'), job('upload', 1, 2)]})).toEqual({total: 2, waiting: 0})
+  expect(timeOf({createdAt: at(0), jobs: [job('same', 0, 3), job('check / rest', 3, 5), job('upload', 5, 6)]})).toEqual({total: 6, waiting: 0})
 })
 
 it('takes the week from Monday to Monday that has ended', () => {
@@ -30,7 +31,7 @@ it('counts a week', () => {
     checks: [{conclusion: 'success'}, {conclusion: 'failure'}, {conclusion: 'cancelled'}, {conclusion: 'skipped'}, {conclusion: 'success', passedLater: true}],
     nights: [{conclusion: 'success', minutes: 8}, {conclusion: 'failure', minutes: 12}, {conclusion: 'cancelled', minutes: 1}],
   })
-  expect(week).toEqual({week: '2026-12-21', checked: {median: 9, waiting: 5, count: 2}, live: {median: 4, waiting: 1, count: 2},
+  expect(week).toEqual({week: '2026-12-21', checked: {median: 9, waiting: 5, count: 2}, live: {median: 4, waiting: 2, count: 2},
     repeated: {passedLater: 1, count: 3}, nights: {median: 10, found: 1, count: 2}})
 })
 
@@ -66,7 +67,60 @@ it('compares with the four weeks before, not with older ones', () => {
   expect(findWorse([5, 5, 5, 5, 5, 20, 20, 20, 20, 20].map((checked, n) => week(n, {checked})))).toEqual([])
 })
 
-it('keeps the weeks in the comment, and one that is counted again only once', () => {
+it('keeps the last twelve weeks, and one that is counted again only once', () => {
+  const weeks = [0, 1, 2].map(n => week(n))
+  expect(addWeek(weeks, week(3))).toEqual([...weeks, week(3)])
+  expect(addWeek(weeks, week(2, {checked: 9}))).toEqual([week(0), week(1), week(2, {checked: 9})])
+  const many = Array.from({length: 12}, (_, n) => ({week: `2026-01-${10 + n}`}))
+  expect(addWeek(many, {week: '2026-02-01'})).toEqual([...many.slice(1), {week: '2026-02-01'}])
+})
+
+it('takes only its own comment, the newest', () => {
+  const [bot, somebody] = [{login: 'github-actions[bot]'}, {login: 'somebody'}]
+  const ours = {user: bot, body: show([week(0)])}
+  expect(pickComment([{user: bot, body: 'found something'}, ours, {user: somebody, body: show([week(1)])}, {user: null, body: ours.body}])).toBe(ours)
+  expect(pickComment([])).toBeUndefined()
+})
+
+it('finds the deploy that brought a change', () => {
+  const deploy = (id, more) => ({id, run_attempt: 1, conclusion: 'success', updated_at: at(id), head_sha: `head ${id}`, ...more})
+  const has = (commit, head) => commit === 'a change' && head !== 'head 2'
+  const change = {mergedAt: at(1), commit: 'a change'}
+  const all = [deploy(6), deploy(5), deploy(1), deploy(2), deploy(3, {conclusion: 'cancelled'}), deploy(4, {run_attempt: 2})]
+  expect(findDeploy(all, change, has).id).toBe(5) // not before the merge, without the change, cancelled or repeated
+  expect(findDeploy([deploy(2)], change, has)).toBeUndefined()
+})
+
+it('tells what failed by chance', () => {
+  const run = (event, conclusion, more) => ({event, conclusion, run_attempt: 1, head_sha: 'one', ...more})
+  const later = (checks, attempts) => seeIfPassedLater(checks, () => attempts).map(({passedLater}) => passedLater)
+  expect(later([run('pull_request', 'success', {run_attempt: 3})], ['cancelled', 'failure'])).toEqual([true])
+  expect(later([run('pull_request', 'success', {run_attempt: 2})], ['cancelled'])).toEqual([false])
+  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success')])).toEqual([true, false])
+  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success', {head_sha: 'two'})])).toEqual([false, false])
+  expect(later([run('pull_request', 'failure'), run('pull_request', 'success')])).toEqual([false, false]) // main may have changed
+})
+
+it('lists every run once, however many there are', () => {
+  const from = Date.parse('2026-12-21')
+  const all = Array.from({length: 4321}, (_, i) => ({id: i, at: from + i * 137_000}))
+  all.push({id: 4321, at: from + 302_399_000}) // in the very second where the week is halved
+  const asked = []
+  const read = path => {
+    asked.push(path)
+    const {searchParams: ask} = new URL(path, 'https://x')
+    const [a, b] = ask.get('created').split('..').map(Date.parse)
+    const found = all.filter(run => run.at >= a && run.at <= b + 999)
+    const page = Number(ask.get('page'))
+    return {total_count: Math.min(found.length, 1000), workflow_runs: found.slice(0, 1000).slice(page * 100 - 100, page * 100)}
+  }
+  const listed = listRuns('check.yml', from, from + 7 * 24 * 3600_000 - 1000, '', read)
+  expect(listed.map(({id}) => id).toSorted((a, b) => a - b)).toEqual(all.map(({id}) => id))
+  expect(asked.length).toBeLessThan(70)
+  expect(() => listRuns('check.yml', from, from + 9000, '', () => ({total_count: 1000, workflow_runs: []}))).toThrow('More runs')
+})
+
+it('keeps the weeks in the comment', () => {
   const weeks = [week(0), week(1)]
   expect(readWeeks(show(weeks))).toEqual(weeks)
   expect(readWeeks('Somebody’s comment')).toBeNull()
