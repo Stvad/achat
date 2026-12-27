@@ -6,9 +6,9 @@ import './roomList.css'
 import {useStill} from './still'
 
 /** For choosing where something goes, in the order of the room list. Invitations are left out, because
- *  nothing can be sent there yet. */
+ *  nothing can be sent there yet, and rooms that were replaced, because nothing can any more. */
 export const RoomPicker = ({onPick}: {onPick: (roomId: string) => void}) => {
-  const rooms = useStill(useChatData(chat => (chat.ready() ? chat.rooms().filter(({invited}) => !invited) : null), []))
+  const rooms = useStill(useChatData(chat => (chat.ready() ? chat.rooms().filter(({invited, replaced}) => !invited && !replaced) : null), []))
   const [query, setQuery] = useState('')
   const {main, low} = useMemo(() => arrangeRooms(rooms ?? [], query), [rooms, query])
   const offered = [...main, ...low]

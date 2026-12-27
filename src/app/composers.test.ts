@@ -311,3 +311,50 @@ it('gives the same drafts in threads until something is written, for all the mes
   composers.in('$t').setText('a', 'more')
   expect([...composers.inThreads('a')]).toEqual([['$t', 'more']])
 })
+
+it('takes all the words that wait along to another room, for no message, above what’s written there', () => {
+  const device = createDevice()
+  const composers = createComposers(device.reopen())
+  const ann = {userId: '@ann:x', text: '@Ann'}
+  composers.setText('a', 'for nobody')
+  composers.start('a', mode('edit', {text: 'old words'}))
+  composers.setText('a', 'new words')
+  composers.start('a', reply)
+  composers.setText('a', `${composers.read('a').text}\nan answer to @Ann`)
+  composers.mention('a', ann)
+  composers.setText('b', 'begun there')
+  expect(composers.unsent('a').split('\n').toSorted()).toEqual(['an answer to @Ann', 'for nobody', 'new words'])
+  expect([...composers.rooms()]).toEqual(['a', 'b'])
+  composers.carry('a', 'b')
+  for (const now of [composers, createComposers(device.reopen())]) {
+    expect(now.read('b').text.split('\n')).toHaveLength(4)
+    expect(now.read('b').text).toMatch(/begun there$/)
+    expect(now.read('b')).toMatchObject({mode: null, mentions: [ann]})
+    expect([now.read('a').text, now.read('a').mode, now.unsent('a')]).toEqual(['', null, ''])
+    expect([...now.rooms()]).toEqual(['b'])
+  }
+})
+
+it('leaves behind a change that nobody made anything of, and a thread takes only its own words', () => {
+  const composers = createComposers()
+  composers.start('a', edit)
+  expect([composers.unsent('a'), composers.rooms().size]).toEqual(['', 0])
+  composers.carry('a', 'b')
+  expect(composers.read('b').text).toBe('')
+  composers.setText('a', 'in the room')
+  composers.in('$t').setText('a', 'in the thread')
+  expect([...composers.rooms()]).toEqual(['a'])
+  composers.in('$t').carry('a', 'b')
+  expect([composers.read('b').text, composers.read('a').text, composers.in('$t').read('a').text]).toEqual(['in the thread', 'in the room', ''])
+})
+
+it('answers and changes nothing of another conversation, or what’s written here would go there', () => {
+  const composers = createComposers(createDevice().reopen())
+  const about = (roomId: string) => ({id: 'reply', label: 'Reply', message: {id: '1', eventId: '$1', roomId} as Message})
+  expect(() => composers.start('!a:x', about('!b:x'))).toThrow('another conversation')
+  expect(() => composers.start('!a:x', {...about('!a:x'), replyTo: about('!b:x').message})).toThrow('another conversation')
+  expect(() => composers.in('$t').start('!a:x', about('!b:x'))).toThrow('another conversation')
+  composers.in('$t').start('!a:x', about('!a:x'))
+  expect(composers.in('$t').read('!a:x').mode?.id).toBe('reply')
+  expect(composers.read('!a:x').mode).toBeNull()
+})

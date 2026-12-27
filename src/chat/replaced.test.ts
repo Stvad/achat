@@ -1,0 +1,180 @@
+import {expect, it, vi} from 'vitest'
+import type {Message} from './api'
+import {fakeEngine, item} from './engine.testing'
+import {createEngineChat} from './engineChat'
+
+const [OLD, NEW] = ['!old:x.org', '!new']
+interface Fake {
+  state?: 'joined' | 'invited' | 'left'
+  /** What its `m.room.tombstone` says. */
+  closed?: unknown
+  /** Which room it says it replaces. */
+  after?: unknown
+  kind?: string
+}
+const view = (id: string, {state = 'joined', closed, kind = 'text'}: Fake) => ({
+  room_id: id, display_name: id, display_avatar_url: null, state, room_kind: kind, is_direct: false, direct_targets: [], tags: [], encrypted: true, is_tombstoned: closed !== undefined,
+  counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0,
+})
+
+const start = async (first: Record<string, Fake>, more: Record<string, unknown> = {}) => {
+  let rooms = first
+  const [send, react] = [vi.fn(async () => null), vi.fn(async () => null)]
+  const {engine, emit} = fakeEngine({
+    account: {data: async () => null, setReadReceipts: async () => null},
+    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null},
+    room_state: {
+      eventsRaw: async ({room_id}: {room_id: string}) => (rooms[room_id].closed === undefined ? [] : [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', content: rooms[room_id].closed}]),
+      event: async ({room_id}: {room_id: string}) => {
+        if (rooms[room_id]?.state === 'left') throw new Error('unknown_room')
+        return rooms[room_id].after === undefined ? {} : {predecessor: rooms[room_id].after}
+      },
+    },
+    rooms: {upgradeServers: async () => ['x.org', 'x.org', 'elsewhere.org']},
+    members: {member: async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'})},
+    messages: {send, react}, ...more,
+  } as never)
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  const now = (next: Record<string, Fake>) => {
+    rooms = next
+    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: Object.entries(rooms).filter(([, {state}]) => state !== 'left').map(([id, room]) => view(id, room))}]})
+  }
+  await vi.waitFor(() => { now(first); expect(chat.rooms().length).toBeGreaterThan(0) })
+  return {chat, now, send, react}
+}
+const goesOnIn = (id: unknown) => ({body: 'This room has been replaced', replacement_room: id})
+const after = (id: string) => ({room_id: id, event_id: '$last'})
+/** Everything that was asked has been answered by then. */
+const settle = () => new Promise(done => setTimeout(done, 250))
+
+it('says where a closed room goes on, and who said so', async () => {
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.next).toEqual({address: NEW, via: ['away.org', 'x.org', 'elsewhere.org']}))
+  expect(chat.replaced.by(OLD)).toMatchObject({by: {id: '@bea:away.org', name: 'Bea'}, joined: false, confirmed: false})
+  expect([chat.room(OLD)?.replaced, chat.room('!other:x.org')?.replaced]).toEqual([true, false])
+  expect(chat.replaced.by('!other:x.org')).toBeNull()
+  chat.dispose()
+})
+
+it.each([
+  ['no room at all', {}], ['nothing', null], ['a number', goesOnIn(5)], ['an address, which could lead elsewhere tomorrow', goesOnIn('#new:x.org')], ['a person', goesOnIn('@bea:x.org')],
+  ['two words', goesOnIn('!new and more')], ['a link', goesOnIn('https://matrix.to/#/!new')], ['itself', goesOnIn(OLD)], ['one with a character that turns text round', goesOnIn('!abc\u202Etxt')], ['one with a character nobody sees', goesOnIn('!new\u200B')], ['something endless', goesOnIn(`!${'a'.repeat(300)}`)],
+])('goes nowhere when the closed room names %s', async (_, closed) => {
+  const {chat} = await start({[OLD]: {closed}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({next: null, by: {id: '@bea:away.org'}}))
+  chat.dispose()
+})
+
+it('leaves the old room behind only once you’re in the new one, and that says so too', async () => {
+  const {chat, now} = await start({[OLD]: {closed: goesOnIn(NEW)}})
+  const isLeftBehind = () => chat.rooms().find(({id}) => id === OLD)?.leftBehind
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.next).toBeTruthy())
+  expect(isLeftBehind(), 'not in the new one').toBe(false)
+  now({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {state: 'invited', after: after(OLD)}})
+  await settle()
+  expect([isLeftBehind(), chat.replaced.by(OLD)?.joined], 'only invited').toEqual([false, false])
+  now({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {after: after(OLD)}})
+  await vi.waitFor(() => expect(isLeftBehind()).toBe(true))
+  expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: true})
+  expect(chat.replaced.before(NEW)).toBe(OLD)
+  now({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {state: 'left'}})
+  await vi.waitFor(() => expect(isLeftBehind(), 'left the new one again').toBe(false))
+  chat.dispose()
+})
+
+it.each([['no other', undefined], ['another one', after('!another:x.org')], ['nonsense', 'nonsense']])('takes no room’s word for it when the new one says it replaces %s', async (_, says) => {
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {after: says}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.joined).toBe(true))
+  await settle()
+  expect(chat.replaced.by(OLD)?.confirmed).toBe(false)
+  expect([chat.room(OLD)?.leftBehind, chat.replaced.before(NEW)]).toEqual([false, null])
+  chat.dispose()
+})
+
+it('takes no notice of a room that says it replaces one which goes on', async () => {
+  const {chat} = await start({[OLD]: {}, [NEW]: {after: after(OLD)}})
+  await settle()
+  expect([chat.room(OLD)?.leftBehind, chat.replaced.before(NEW)]).toEqual([false, null])
+  chat.dispose()
+})
+
+it('never leaves behind all of several rooms, whatever they say of each other', async () => {
+  const [a, b, c] = ['!a:x.org', '!b:x.org', '!c:x.org']
+  const {chat, now} = await start({[a]: {closed: goesOnIn(b), after: after(b)}, [b]: {closed: goesOnIn(a), after: after(a)}})
+  await vi.waitFor(() => expect(chat.replaced.by(a)?.confirmed && chat.replaced.by(b)?.confirmed).toBe(true))
+  expect(chat.rooms().map(({leftBehind}) => leftBehind)).toEqual([false, false])
+  now({[a]: {closed: goesOnIn(b)}, [b]: {closed: goesOnIn(c), after: after(a)}, [c]: {after: after(b)}})
+  await vi.waitFor(() => expect(chat.rooms().map(({leftBehind}) => leftBehind), 'replaced twice').toEqual([true, true, false]))
+  now({[a]: {closed: goesOnIn(b)}, [b]: {closed: goesOnIn(c), after: after(a)}})
+  await vi.waitFor(() => expect(chat.rooms().map(({leftBehind}) => leftBehind), 'the newest isn’t there').toEqual([false, false]))
+  chat.dispose()
+})
+
+it('follows when whoever closed it says something else', async () => {
+  const {chat, now} = await start({[OLD]: {closed: goesOnIn(NEW)}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.next?.address).toBe(NEW))
+  now({[OLD]: {closed: goesOnIn('!newer')}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.next?.address).toBe('!newer'))
+  chat.dispose()
+})
+
+it('doesn’t lead to a space, where nobody could write', async () => {
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {after: after(OLD), kind: 'space'}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.next).toBeTruthy())
+  await settle()
+  expect([chat.replaced.by(OLD)?.joined, chat.room(OLD)?.leftBehind]).toEqual([false, false])
+  chat.dispose()
+})
+
+it('sends nothing into a closed room, also as an admin, whom the server would let', async () => {
+  const {chat, send, react} = await start({[OLD]: {closed: goesOnIn(NEW)}, '!other:x.org': {}})
+  await expect(chat.sendText(OLD, {body: 'hi'})).rejects.toThrow('This chat is closed')
+  await expect(chat.reactions.toggle({roomId: OLD, eventId: '$1'} as Message, '👍')).rejects.toThrow('This chat is closed')
+  expect([send, react].flatMap(({mock}) => mock.calls)).toEqual([])
+  await chat.sendText('!other:x.org', {body: 'hi'})
+  expect(send).toHaveBeenCalledTimes(1)
+  chat.dispose()
+})
+
+it('offers nothing in a closed room that would only be refused', async () => {
+  const offeredIn = async (closed?: unknown) => {
+    const {chat} = await start({[OLD]: {closed}})
+    await vi.waitFor(() => { chat.messages(OLD); expect(chat.messages(OLD)).toHaveLength(2) })
+    const [theirs, mine] = chat.messages(OLD)
+    const file = {...mine, attachment: {}} as typeof mine
+    const offered = [chat.replies.canReply(theirs), chat.reactions.canReact(theirs), chat.changes.canEdit(mine), chat.changes.canCaption(file)]
+    chat.dispose()
+    return offered
+  }
+  expect(await offeredIn()).toEqual([true, true, true, true])
+  expect(await offeredIn(goesOnIn(NEW))).toEqual([false, false, false, false])
+})
+
+it('tries again when it couldn’t be read, and doesn’t call that a no', async () => {
+  const [closings, starts] = [vi.fn(async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}]), vi.fn(async () => ({predecessor: after(OLD)}))]
+  closings.mockRejectedValueOnce(new Error('busy'))
+  starts.mockRejectedValueOnce(new Error('busy'))
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state: {eventsRaw: closings, event: starts}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: null}), 3000)
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.confirmed).toBe(true), 3000)
+  chat.dispose()
+})
+
+it('keeps the name of who closed it when that can’t be looked up any more', async () => {
+  const member = vi.fn(async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'}) as object | null)
+  const {chat, now} = await start({[OLD]: {closed: goesOnIn(NEW)}}, {members: {member}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.by.name).toBe('Bea'))
+  member.mockResolvedValue(null)
+  now({[OLD]: {closed: goesOnIn('!newer')}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({next: {address: '!newer'}, by: {name: 'Bea'}}))
+  chat.dispose()
+})
+
+it('counts a new room as unconfirmed when it can’t be read at all', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const room_state = {eventsRaw: async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}], event: async () => { throw new Error('broken') }}
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: false}), 4000)
+  chat.dispose()
+  vi.restoreAllMocks()
+})

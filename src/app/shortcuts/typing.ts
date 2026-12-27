@@ -16,8 +16,8 @@ export const quietly = (write: () => void) => {
     isOurs = false
   }
 }
-/** For every change to what's in a field: typed, pasted, cut, dictated. */
-export const noteInput = ({target}: Event) => { if (!isOurs && isWrittenIn(target)) typed++ }
+/** For every change to what's in a field: typed, pasted, cut, dictated. What's in a dialog goes with it. */
+export const noteInput = ({target}: Event) => { if (!isOurs && isWrittenIn(target) && !(target as Element).closest('dialog')) typed++ }
 
 const isModifier = ({key}: KeyboardEvent) => ['Shift', 'Control', 'Alt', 'Meta'].includes(key)
 
