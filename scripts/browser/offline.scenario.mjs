@@ -86,13 +86,11 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await context.setOffline(true)
   await sign.waitFor()
   await bob.sendTextMessage(roomId, 'said meanwhile')
-  const heard = await Promise.all(page.workers().map(worker => worker.evaluateHandle(() => {
-    const event = new Promise(resolve => addEventListener('online', () => resolve(true), {once: true}))
-    return {event}
-  })))
+  const inWorkers = act => Promise.all(page.workers().map(worker => worker.evaluate(act)))
+  await inWorkers(() => addEventListener('online', () => { self.testIsBack = true }))
   await context.setOffline(false)
-  // Chromium says it only to the page, and in there somebody waits for it.
-  assert.ok(await Promise.any(heard.map(handle => handle.evaluate(({event}) => event))), 'the engine must hear that the connection is back')
+  // Chromium says it only to the page.
+  await until('the engine to hear that the connection is back', async () => (await inWorkers(() => self.testIsBack)).some(Boolean))
   await inConversation(page, 'said meanwhile').waitFor()
   await page.locator('.sync-notice').waitFor({state: 'detached'})
   step('says the same when the connection goes again soon after')
