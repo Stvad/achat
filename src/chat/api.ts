@@ -528,6 +528,7 @@ export interface ChatApi {
     /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
      *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
+    /** Also what others wrote, where this account may and while the room is open. */
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>

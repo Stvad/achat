@@ -25,6 +25,7 @@ import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createLive} from './live'
+import {createModerating} from './moderating'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
@@ -112,11 +113,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     open.set(place, timeline)
+    if (threadId === null) moderating.follow(roomId)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
     const [oldest] = open.keys()
     if (open.size > KEPT_OPEN) {
       open.get(oldest)!.close()
+      moderating.leave(oldest)
       open.delete(oldest)
       readers.delete(oldest)
       shown.delete(oldest)
@@ -173,7 +176,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }})
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
-  const changes = createChanges(core, edits)
+  const moderating = createModerating(core)
+  const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */

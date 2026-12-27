@@ -11,7 +11,7 @@ const all = resolveFacetRuntimeSync(features).read(actionsFacet).filter((action)
 it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing after a No', async ({run}) => {
   const did = vi.fn(async () => {})
   const chat = {changes: {setCaption: did, delete: did}, outbox: {drop: did, refusedText: () => null}} as unknown as ChatApi
-  const at = {message: {status: 'failed'} as Message, chat} as Place<'message'>
+  const at = {message: {mine: true, status: 'failed'} as Message, chat} as Place<'message'>
   for (const [answer, times] of [[false, 0], [true, 1]] as const) {
     const ask = vi.fn(() => answer)
     vi.stubGlobal('confirm', ask)
@@ -42,5 +42,18 @@ it.each([
   vi.stubGlobal('confirm', ask)
   await dropIt(status, {drop: vi.fn(), refusedText: () => refused})
   expect(ask).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
+  vi.unstubAllGlobals()
+})
+
+it.each([
+  ['your own', {mine: true}, 'Delete this message for everyone?'],
+  ['somebody else’s', {mine: false}, 'Delete the message from Bea (@b:x) for everyone?'],
+  ['one of two people with the same name', {mine: false, senderName: 'Bea (@b:x)'}, 'Delete the message from Bea (@b:x) for everyone?'],
+  ['someone whose name tries to say something else', {mine: false, senderName: 'you?\n\n\u202Ekeep'}, 'Delete the message from you? keep (@b:x) for everyone?'],
+])('says whose message is deleted: %s', async (_, over, question) => {
+  const ask = vi.fn(() => false)
+  vi.stubGlobal('confirm', ask)
+  await all.find(({id}) => id === 'delete')!.run({message: {senderId: '@b:x', senderName: 'Bea', ...over} as Message} as Place<'message'>)
+  expect(ask).toHaveBeenCalledExactlyOnceWith(question)
   vi.unstubAllGlobals()
 })
