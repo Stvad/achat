@@ -48,6 +48,25 @@ describe('requests', () => {
     expect(await (await worker.fetch(new Request(`${APP}/anything`), env())).text()).toBe('the app')
   })
 
+  it('says of a file that isn’t there that it isn’t, and has nobody keep that', async () => {
+    // As Cloudflare does: also what isn't there gets the headers for its address (public/_headers).
+    const forGood = {'cache-control': 'public, max-age=31536000, immutable'}
+    const ask = (status: number) => worker.fetch(new Request(`${APP}/assets/index-1.js`), {...env(), ASSETS: {fetch: async () => new Response(status === 200 ? 'code' : null, {status, headers: forGood})}})
+    const [there, missing] = [await ask(200), await ask(404)]
+    expect([there.status, there.headers.get('cache-control')]).toEqual([200, forGood['cache-control']])
+    expect([missing.status, missing.headers.get('cache-control'), missing.headers.get('content-type')]).toEqual([404, 'no-store', 'text/plain; charset=utf-8'])
+  })
+
+  it('lets no window at any of its addresses ask for a passkey', async () => {
+    const gone = {...env(), ASSETS: {fetch: async () => new Response(null, {status: 404})}}
+    for (const path of ['/none', '/merge', '/merge/7', '/push/key', '/push/none', '/claude/none', '/claude/room']) {
+      const {headers} = await worker.fetch(new Request(`${APP}${path}`), gone)
+      expect([path, headers.get('permissions-policy')]).toEqual([path, expect.stringContaining('publickey-credentials-get=(), publickey-credentials-create=()')])
+      expect([path, headers.get('content-security-policy')]).toEqual([path, expect.stringMatching(/frame-ancestors 'none'.*sandbox/)])
+      expect([path, headers.get('cross-origin-opener-policy')]).toEqual([path, 'same-origin'])
+    }
+  })
+
   it('hands out the public key only', async () => {
     const text = await (await worker.fetch(new Request(`${APP}/push/key`), env())).text()
     expect(JSON.parse(text)).toEqual({publicKey: vapidPublicKey(vapid)})

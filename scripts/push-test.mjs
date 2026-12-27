@@ -135,10 +135,13 @@ const run = async () => {
     return service.pushes.slice(before)
   }
 
-  const [home, unknown] = await Promise.all([fetch(url), fetch(`${url}/no/such/page`, {headers: {'sec-fetch-mode': 'navigate'}})])
-  for (const response of [home, unknown]) {
-    assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'none'/)
-    assert.match(await response.text(), /<div id="root">/)
+  const home = await fetch(url)
+  assert.match(home.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+  assert.match(await home.text(), /<div id="root">/)
+  // What public/_headers says about files that never change must not have a browser keep that there is none.
+  for (const path of ['/assets/index-gone1234.js', '/assets/sable_wasm_bg-gone1234.wasm', '/sw/gone.js', '/gone.png', '/no/such/page', '/merge']) {
+    const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
+    assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
   const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
   assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
@@ -188,6 +191,19 @@ const run = async () => {
   const page = await context.newPage()
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  // As code in an extension could. Whether a window gets loose or refuses, it must never come to asking the person.
+  const asked = await page.evaluate(async paths => Object.fromEntries(await Promise.all(paths.map(async path => {
+    const opened = open(path)
+    const limit = Date.now() + 5000
+    const isLoose = () => { try { return opened.closed || opened.origin !== origin } catch { return true } }
+    while (!isLoose() && !(opened.location.pathname === path && opened.document.readyState === 'complete') && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 20))
+    if (isLoose()) return [path, 'loose']
+    const answer = Promise.resolve(opened.navigator.credentials.get({publicKey: {challenge: new Uint8Array(8), rpId: location.hostname, timeout: 1000}})).then(() => 'asked', ({message}) => (/not enabled in this document/.test(message) ? 'forbidden' : `asked: ${message}`))
+    return [path, await Promise.race([answer, new Promise(resolve => setTimeout(resolve, 3000, 'asked'))])]
+  }))), ['/none', '/assets/none.js', '/merge', '/push/none', '/push/key', '/claude/none', '/version.txt'])
+  for (const [path, came] of Object.entries(asked)) assert.match(came, /^(loose|forbidden)$/, path)
+  await Promise.all(context.pages().filter(open => open !== page).map(open => open.close()))
+  step('no window at any address of ours can be made to ask for a passkey')
   const devtools = await context.newCDPSession(page)
   // Chromium silently drops a push for a service worker that is still activating.
   const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {

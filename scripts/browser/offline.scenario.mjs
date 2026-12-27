@@ -5,7 +5,7 @@ import {chooseFiles, eventsIn, inConversation, openRoom, plainText, sendInThread
 
 const parts = readFileSync('dist/index.html', 'utf8').match(/\/assets\/[^"\s]+/g)
 
-export const run = async ({page, browserName, app, context, answers, problems, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, context, answers, problems, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: unseen} = await alice.createRoom({name: 'Never opened', invite: [bob.getUserId()]})
   await bob.joinRoom(unseen)
   await plainText(bob, unseen, 'nobody has looked here')
@@ -97,12 +97,13 @@ export const run = async ({page, browserName, app, context, answers, problems, a
   await page.goto('about:blank')
   await page.goto(`${app}/#/`)
   await until('the new page', () => page.evaluate(() => !!document.querySelector('script[src="/assets/index-newer.js"]')))
-  // WebKit reads the page it gets as if it were the script.
-  if (browserName === 'webkit') await until('its complaint', () => problems.length === 1 && /not a valid JavaScript MIME type|Unexpected token '<'/.test(problems[0]) && problems.pop())
   await context.setOffline(true)
   await start()
   await openRoom(page, /Secret plans/)
   await inConversation(page, 'written underground').waitFor()
   await context.setOffline(false)
   step('and opens the version before when a deploy’s new one isn’t all there')
+
+  // WebKit calls it an error of the page that a script isn't there.
+  problems.splice(0, Infinity, ...problems.filter(problem => !problem.includes('/assets/index-newer.js')))
 }
