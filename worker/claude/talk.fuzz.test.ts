@@ -11,7 +11,7 @@ const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
 const isPicture = (text: string) => /[02468]\.$/.test(text)
 const step = fc.record({
-  act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
+  act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'leave', 'asks', 'asks', 'says', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
   minutes: fc.nat(40), pick: fc.nat(10),
 })
 
@@ -28,7 +28,12 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     const got: string[] = []
     let seen = 0
     let isGone = false // the session, as far as itself knows
+    /** The step in which its last words asked something, unless somebody has stopped it since. */
+    let question: number | null = null
+    let isStopped = false // the latest session
     const isLost = (text: string) => world.bodies().some(body => body.includes(`“${text}” didn’t reach`))
+    /** Until something that a person wrote after it has reached a session. */
+    const isOpen = () => question !== null && got.every(text => Number(/\d+/.exec(text)?.[0]) < question! || isLost(text))
     const call = async (report: object, arrives = true) => {
       const session = world.briefs.length
       const reply = await world.session({seen, ...report}) as Reply | number
@@ -49,12 +54,16 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     const ids: string[] = []
     let stoppedAt = -1
     const write = async (text: string) => {
-      const briefs = world.briefs.length
+      const [briefs, wasOpen] = [world.briefs.length, isOpen()]
       const {id, status} = await world.write(OWNER, text, {...(isPicture(text) && {msgtype: 'm.image', filename: 'a.png', url: `mxc://x/${briefs}`}), 'm.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
       // The homeserver tries until we take it.
       for (let last = status; last !== 200;) last = await world.push(id)
       ids.push(id)
-      if (world.briefs.length > briefs) [seen, isGone] = [0, false] // the new session counts anew
+      const hasStarted = world.briefs.length > briefs
+      expect(world.briefs.length - briefs).toBeLessThanOrEqual(1)
+      if (hasStarted && !text.startsWith('@Claude')) expect(wasOpen, 'started without @Claude, though nothing was asked').toBe(true)
+      if (isGone && wasOpen && text !== 'stop') expect(hasStarted, 'an answer to an open question').toBe(true)
+      if (hasStarted) [seen, isGone, question, isStopped] = [0, false, null, false] // the new session counts anew
       return briefs
     }
     for (const [i, {act, minutes, pick}] of steps.entries()) {
@@ -67,6 +76,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         await write('stop')
         expect(world.rows('SELECT id FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL')).toEqual([])
         stoppedAt = written.length
+        ;[question, isStopped] = [null, true]
       } else if (act === 'homeserverFails') world.refusesMessages = 1
       else if (act === 'wait') vi.setSystemTime(Date.now() + minutes * MINUTE)
       else if (act === 'hourly') {
@@ -77,6 +87,11 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const briefs = world.briefs.length
         if (ids.length) await world.push(ids[pick % ids.length])
         expect(world.briefs).toHaveLength(briefs)
+      }
+      else if (act === 'asks' || act === 'says') {
+        const before = world.sent.length
+        if (!isGone) await call({state: 'busy', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})
+        if (world.sent.length > before) question = act === 'asks' && !isStopped ? i : null
       }
       else if (!isGone) await call({state: act === 'leave' ? 'leaving' : 'listening'}, act !== 'answerLost')
     }
