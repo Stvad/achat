@@ -31,7 +31,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await toList()
   await page.getByText('You’re invited').click()
   await page.getByRole('button', {name: 'Decline'}).click()
-  await page.getByText('You’re invited').waitFor({state: 'detached'})
+  await until('the invitation to be gone', async () => await page.getByText('You’re invited').count() === 0) // from the list and the chat, which don't go at once
   await page.getByRole('button', {name: 'People', exact: true}).click()
   assert.equal(await joined(), before)
   step('writing to somebody who has invited us, or asking to verify them, leads to their invitation')
