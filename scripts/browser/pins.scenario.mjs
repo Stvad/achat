@@ -165,7 +165,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await panel.getByRole('button', {name: /Shore Lane 5/}).click()
   await onScreen(row('Shore Lane 5'))
   assert.equal(hasRead(below), false, 'nothing unseen counts as read')
-  await page.getByRole('button', {name: 'Go to the newest message'}).click()
+  await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
   await until('all to be read', () => hasRead(below))
   await page.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
   await line.getByRole('button').click()
