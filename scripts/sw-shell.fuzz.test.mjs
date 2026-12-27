@@ -46,6 +46,7 @@ const setUp = () => {
       await works()
       if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
       stored.set(pathOf(request), new Response(body, {headers}))
+      if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
     keys: async () => {
       if (world.isListingSlow) await turns(20)
@@ -61,14 +62,24 @@ const setUp = () => {
     world.asked?.(pathOf(request))
     if (!world.isOnline || fate === 'fails') throw new TypeError('offline')
     if (fate === 'hangs') return never()
-    if (fate === 'crawls') await turns(12)
+    if (fate.startsWith('crawls')) await turns(12)
     if (fate === 'takes very long') await turns(80)
     if (world.isWifiPage) return new Response('Welcome', {headers: {'content-type': 'text/html'}})
     if (world.hasTrouble) return new Response('sorry', {status: 503})
     const path = pathOf(request)
     if (fate === 'in pieces') return new Response(new ReadableStream({start: body => { world.send = piece => (piece ? body.enqueue(new TextEncoder().encode(piece)) : body.close()) }}), {headers: {'content-type': 'application/wasm'}})
-    const answer = (text, type, headers = {}) => new Response(fate === 'breaks off'
-      ? new ReadableStream({start: body => { body.enqueue(new TextEncoder().encode(text.slice(0, 5))); body.error(new TypeError('cut')) }}) : text, {headers: {...headers, 'content-type': type}})
+    const inTwo = (text, then) => new ReadableStream({start: body => {
+      body.enqueue(new TextEncoder().encode(text.slice(0, 5)))
+      then(body, () => { body.enqueue(new TextEncoder().encode(text.slice(5))); body.close() })
+    }})
+    const cut = body => body.error(new TypeError('cut'))
+    const bodies = {
+      'breaks off': text => inTwo(text, cut),
+      'crawls and breaks off': text => inTwo(text, cut),
+      'stalls': text => inTwo(text, (_, end) => void turns(45).then(end)),
+      'stalls and breaks off': text => inTwo(text, body => void turns(45).then(() => cut(body))),
+    }
+    const answer = (text, type, headers = {}) => new Response(bodies[fate]?.(text) ?? text, {headers: {...headers, 'content-type': type}})
     if (path === '/version.txt') return answer('abc', 'text/plain')
     const parts = partsOf(servedVersion, servedEngine)
     if (path !== '/' && !parts.includes(path)) return new Response('nothing', {status: 404, headers: {'content-type': 'text/plain'}}) // a deploy took it away
@@ -175,11 +186,43 @@ fuzz('opens with a connection, with what’s new or while a new engine is on its
 }))
 
 const loss = fc.record({how: fc.constantFrom('the cache', 'an entry', 'a body', 'a body', 'what’s in one', 'all bodies'), which: fc.nat(20), after: fc.oneof(fc.constant(0), fc.nat(40))})
+/** With the pauses, a download can end long after another one of the same part began. */
+const visits = fc.array(fc.record({
+  act: fc.constantFrom('open', 'open', 'open', 'deploy', 'deploy an engine'),
+  fate: fc.array(fc.oneof({weight: 3, arbitrary: fc.constant('works')}, {weight: 2, arbitrary: fc.constantFrom('stalls', 'crawls and breaks off', 'stalls and breaks off', 'crawls')}), {maxLength: 5}),
+  pause: fc.nat(60),
+}), {maxLength: 8, size: 'max'})
 
-fuzz('opens with a connection at the latest at the second start, whatever the browser has lost of what was kept', 150, fc.asyncProperty(fc.array(fc.record({act: acts, fate: fates, loss: fc.option(loss)}), {maxLength: 12, size: 'max'}), loss, async (steps, last) => {
+const keepsEveryPart = async steps => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, stored} = setUp()
+  world.isWritingSlow = true
+  const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
+  for (const {act, fate, pause} of steps) {
+    if (act !== 'open') {
+      world.version++
+      if (act !== 'deploy') world.engine++
+      continue
+    }
+    world.fate = [...fate]
+    await open()
+    await turns(pause)
+    expect(await lacks()).toEqual([])
+  }
+  await turns(100)
+  expect(await lacks(), 'once everything has ended').toEqual([])
+  vi.restoreAllMocks()
+}
+fuzz('keeps every part of the version that’s kept, however its downloads overlap', 400, fc.asyncProperty(visits, keepsEveryPart))
+it('keeps a part that was written just before the download that took over is answered', () => keepsEveryPart([
+  {act: 'open', fate: [], pause: 3}, {act: 'deploy an engine'}, {act: 'open', fate: ['works', 'crawls and breaks off'], pause: 10}, {act: 'open', fate: [], pause: 0},
+]))
+
+fuzz('opens with a connection at the latest at the second start, whatever the browser has lost of what was kept', 150, fc.asyncProperty(fc.array(fc.record({act: acts, fate: fates, loss: fc.option(loss), fullFor: fc.option(fc.constantFrom('wasm', 'worker', 'index', 'newest', 'before'), {freq: 3})}), {maxLength: 12, size: 'max'}), loss, async (steps, last) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {world, open, end, lose, sayTo} = setUp()
-  for (const {act, fate, loss} of steps) {
+  for (const {act, fate, loss, fullFor} of steps) {
+    world.isFullFor = fullFor
     if (loss) world.loss = {...loss}
     if (act.startsWith('deploy')) {
       world.version++
@@ -196,14 +239,14 @@ fuzz('opens with a connection at the latest at the second start, whatever the br
       await turns(30)
     }
   }
-  Object.assign(world, {isOnline: true, hasTrouble: false, isStorageBroken: false, fate: [], loss: null})
+  Object.assign(world, {isOnline: true, hasTrouble: false, isStorageBroken: false, isFullFor: null, fate: [], loss: null})
   lose(last)
   await open()
   await turns(30)
   expect(await open(), 'the second start').not.toBeNull()
   await turns(30)
   await open()
-  await turns(30)
+  await turns(100) // what's still on its way from earlier
   world.isOnline = false
   expect(await open(), 'without a connection, once it’s all here again').not.toBeNull()
   vi.restoreAllMocks()
@@ -237,6 +280,31 @@ describe('when the browser has lost something of what was kept', () => {
     await turns(10)
     phone.world.isOnline = false
     expect(await phone.ask(ENGINE)).toBe(ENGINE)
+  })
+
+  it('loads broken parts anew, also if there once was no room for them', async () => {
+    const phone = await begin()
+    const parts = ['/assets/index-1.js', '/assets/worker-1.js', ENGINE]
+    phone.stored.set('/no-room', new Response(JSON.stringify(Object.fromEntries(parts.map(path => [path, phone.world.now])))))
+    for (const path of parts) phone.lose({how: 'a body', path})
+    await phone.open()
+    await turns(30)
+    expect(await phone.open()).toBe(1)
+  })
+
+  it('keeps a part whose download ended after all, though the one that took over breaks off', async () => {
+    const phone = await begin()
+    phone.stored.delete(ENGINE)
+    phone.world.fate = ['stalls', 'crawls and breaks off']
+    void phone.ask(ENGINE).catch(() => {})
+    await turns(38)
+    phone.world.now += 5000
+    phone.world.fate.unshift('works') // the page
+    await phone.ask('/', 'navigate')
+    await turns(60)
+    expect(phone.world.fate, 'both were asked for').toEqual([])
+    phone.world.isOnline = false
+    expect(await phone.open()).toBe(1)
   })
 
   it('doesn’t hand out the broken part any more while the new one is on its way', async () => {
