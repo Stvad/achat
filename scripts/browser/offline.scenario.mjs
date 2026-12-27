@@ -38,7 +38,7 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   const find = async () => {
     await page.getByRole('searchbox').fill('existed')
-    await page.getByRole('link', {name: /written before achat existed/}).first().waitFor({timeout: 40_000})
+    await page.getByRole('link', {name: /before achat existed/}).first().waitFor({timeout: 40_000})
   }
   await find() // the search has to have got to it
   assert.equal(await sign.count(), 0)
