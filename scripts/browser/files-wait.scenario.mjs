@@ -100,7 +100,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await context.setOffline(true)
   await sendFile('regret.bin', Buffer.alloc(1000, 1))
   await say('not held up')
-  await message('not held up').waitFor() // it moves the file's "Cancel" up, and during the click that would lose it
+  await message('not held up').waitFor() // it moves the file's "Cancel" up
   await message('regret.bin').getByText('Not sent yet. Trying again…').waitFor() // from then on it asks
   page.once('dialog', dialog => dialog.accept())
   await message('regret.bin').getByRole('button', {name: 'Cancel'}).click()

@@ -27,14 +27,20 @@ const step = fc.oneof(
   /** What was missed comes into the list, and achat hears later that it's complete. */
   {weight: 2, arbitrary: fc.record({act: fc.constant('fill' as const), isDrawn: fc.boolean()})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('arrived' as const)})},
+  /** Some of what comes is missing in between, and a moment later achat knows that, as in a thread after a gap in syncing. */
+  {weight: 3, arbitrary: fc.record({act: fc.constant('missAgain' as const), answers: fc.nat(3), missing: fc.array(kind, {minLength: 1, maxLength: 6}), kinds: fc.array(kind, {minLength: 1, maxLength: 8}), finds: fc.nat(3), isFilled: fc.boolean()})},
+  /** Another device marks the chat as unread from there. */
+  {weight: 2, arbitrary: fc.record({act: fc.constant('mark' as const), answers: fc.nat(3), from: share})},
+  /** Until then, or for a second, the list stays as it is. */
   {weight: 3, arbitrary: fc.record({act: fc.constant('touch' as const)})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('letGo' as const), how: fc.constantFrom('pointercancel', 'pointerup', 'click')})},
   {weight: 7, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(3), ok: mostly})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, 600, 5000)})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('look' as const), isVisible: fc.boolean()})},
 )
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
-const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]}) => {
+const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown = true}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]; isKnown?: boolean}) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
@@ -52,9 +58,12 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
     /** What was said while the device was away, and isn't here yet when the chat opens. */
     const gapFrom = Math.floor(gapAt * said.length)
     let hidden = new Set(Array.from({length: Math.min(gapSize, said.length - 1 - gapFrom)}, (_, i) => gapFrom + i).filter(n => n > read))
-    const news = Promise.withResolvers<boolean>()
-    const hasMissed = hidden.size > 0
-    let isFilled = !hasMissed
+    let news = Promise.withResolvers<boolean>()
+    /** Whether achat has heard that some are missing, and that they've come. */
+    let [isBehind, isFilled] = [isKnown && hidden.size > 0, hidden.size === 0]
+    let marked: number | null = null
+    /** The room itself is never behind. It only knows at first that something may be missing. */
+    let isFirstGap = isBehind
     const change = () => {
       list = said.slice(loadedFrom).map((one, i) => {
         const n = loadedFrom + i
@@ -65,10 +74,13 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
       }).filter(({sentAt}) => !hidden.has(sentAt))
     }
     change()
-    const isNew = (n: number) => n > read && !said[n].mine
+    const isNew = (n: number) => (n > read || (marked !== null && n >= marked)) && !said[n].mine
     const listeners = new Set<() => void>()
+    let drawnMark = false
+    let drawnBehind = false
     const draw = () => act(async () => {
       version++
+      ;[drawnMark, drawnBehind] = [marked !== null, isBehind && !isFirstGap]
       count = said.filter((_, n) => isNew(n)).length
       listeners.forEach(listener => listener())
     })
@@ -88,19 +100,19 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
         listeners.add(listener)
         return () => listeners.delete(listener)
       },
-      version: () => version, live: () => true, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: false}),
-      history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
+      version: () => version, live: () => true, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: drawnMark}),
+      history: {hasOlder: () => false, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
       reading: {
-        missed: () => (hasMissed ? news.promise : null),
+        missed: () => (isBehind ? news.promise : null),
         position: () => {
-          const now = `${read}`
+          const now = `${read} ${marked}`
           return later(() => now)
         },
         firstUnread: async () => {
-          const readThen = read
+          const [readThen, markedThen] = [read, marked]
           // It searches at one time, and answers at a later one.
           const found = await later(() => {
-            const first = said.findIndex(({mine}, n) => n > readThen && !mine && !hidden.has(n))
+            const first = said.findIndex(({mine}, n) => !hidden.has(n) && ((n > readThen && !mine) || (markedThen !== null && n >= markedThen)))
             const from = first < 0 ? readThen : first
             if (from < loadedFrom) {
               loadedFrom = Math.max(0, from)
@@ -116,9 +128,9 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
           const drawn = Math.max(-1, ...rows().map(numberOf))
           expecting(() => {
             expect(last, 'nothing is read before it’s drawn').toBeLessThanOrEqual(drawn)
-            expect(missed(last), 'no mention is read that nobody has seen').toEqual([])
+            expect(missed(last).filter(n => isBehind || !hidden.has(n)), 'no mention is read that nobody has seen').toEqual([])
           })
-          read = Math.max(read, last)
+          ;[read, marked] = [Math.max(read, last), null]
         },
       },
       around: {here: null}, threads: {here: null, of: async () => null},
@@ -142,32 +154,70 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
       await act(async () => { ['wheel', 'scroll'].forEach(type => timeline().dispatchEvent(new Event(type, {bubbles: true}))) })
     }
     const atEnd = () => rows().length * HEIGHT - VIEW
+    const answerNext = async () => {
+      answer(0, true)
+      await settle()
+    }
+    const fill = async (isDrawn: boolean) => {
+      if (!isBehind) return
+      hidden = new Set()
+      isFilled = true
+      change()
+      if (isDrawn) await draw()
+    }
+    const arrive = async () => {
+      if (!isBehind || !isFilled) return
+      isBehind = false
+      await act(async () => news.resolve(true))
+    }
 
     count = said.filter((_, n) => isNew(n)).length
     await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([timelineButtonsFeature])}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+    const shown = () => rows().map(row => row.dataset.id).join()
+    /** While a finger is down, and for no longer than a tap can take. */
+    let still: {shown: string; until: number} | null = null
     for (const now of steps) {
       if (now.act === 'arrive') {
         said.push(...now.kinds.slice(0, MOST - said.length))
         change()
         if (now.isDrawn) await draw()
       } else if (now.act === 'arriveBetween') {
-        for (let i = 0; i < now.answers; i++) {
-          answer(0, true)
-          await settle()
-        }
+        for (let i = 0; i < now.answers; i++) await answerNext()
         said.push(...now.kinds.slice(0, MOST - said.length))
         change()
-        answer(0, true)
-        await settle()
-      } else if (now.act === 'fill') {
-        hidden = new Set()
-        isFilled = true
-        change()
-        if (now.isDrawn) await draw()
-      } else if (now.act === 'arrived') {
-        if (isFilled) await act(async () => news.resolve(true))
-      } else if (now.act === 'touch') await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
-      else if (now.act === 'draw') await draw()
+        await answerNext()
+      } else if (now.act === 'missAgain') {
+        for (let i = 0; i < now.answers; i++) await answerNext()
+        if (isBehind) continue
+        if (!hidden.size) {
+          const missing = now.missing.slice(0, Math.max(0, MOST - said.length - 1))
+          hidden = new Set(missing.map((_, i) => said.length + i))
+          said.push(...missing, ...now.kinds.slice(0, MOST - said.length - missing.length))
+          change()
+          await draw()
+        } // or some have been missing from the start
+        for (let i = 0; i < now.finds; i++) await answerNext()
+        ;[isBehind, isFilled, isFirstGap, news] = [true, false, false, Promise.withResolvers()]
+        await draw()
+        if (now.isFilled) {
+          await fill(true)
+          await arrive()
+        }
+      } else if (now.act === 'mark') {
+        for (let i = 0; i < now.answers; i++) await answerNext()
+        // The page hears only whether there's a mark. So it can't notice that one is moved.
+        const from = Math.floor(now.from * said.length)
+        if (marked === null && !drawnMark && !hidden.has(from)) marked = from
+        await draw()
+      } else if (now.act === 'fill') await fill(now.isDrawn)
+      else if (now.act === 'arrived') await arrive()
+      else if (now.act === 'touch') {
+        still = {shown: shown(), until: Date.now() + 1000}
+        await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+      } else if (now.act === 'letGo') {
+        still = null
+        await act(async () => void timeline().dispatchEvent(new Event(now.how, {bubbles: true})))
+      } else if (now.act === 'draw') await draw()
       else if (now.act === 'scroll') await scrollTo(now.to * atEnd())
       else if (now.act === 'readElsewhere') {
         read = Math.max(read, Math.floor(now.upTo * said.length) - 1)
@@ -186,11 +236,14 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
       }
       look()
       rethrow()
+      if (still && Date.now() < still.until) expect(shown(), 'nothing moves under a finger').toBe(still.shown)
     }
 
-    hidden = new Set()
-    change()
-    await act(async () => news.resolve(true))
+    if (isBehind || hidden.size) {
+      isBehind = true
+      await fill(true)
+      await arrive()
+    }
     visible = 'visible'
     await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
     await draw()
@@ -217,6 +270,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
     expect(mentions(), 'nothing is held any more').toBe(0)
     expect(said.filter((_, n) => isNew(n)), 'and all of it is read').toEqual([])
   } finally {
+    dispatchEvent(new Event('pointercancel')) // or the next one would begin with a finger down
     await act(async () => root.unmount())
     page.remove()
     vi.useRealTimers()
@@ -241,7 +295,19 @@ it.each<[string, Story]>([
     before: [mention, own], readAtFirst: 0, gap: [0, 1],
     steps: [{act: 'arrive', kinds: [mention], isDrawn: false}, {act: 'answer', pick: 0, ok: true}, {act: 'arrive', kinds: [own, own], isDrawn: false}, {act: 'answer', pick: 0, ok: true}],
   }],
+  ['a thread turns out to be missing one above the line where it opened', {
+    before: [mention, own], readAtFirst: 0, gap: [0, 1], isKnown: false,
+    steps: [{act: 'wait', ms: 5000}, {act: 'touch'}, {act: 'answer', pick: 0, ok: false}, {act: 'missAgain', answers: 2, missing: [own], kinds: [own], finds: 1, isFilled: false}, {act: 'arrive', kinds: [own, own, own], isDrawn: false}],
+  }],
+  ['another device marks the chat as unread from further up just after it opened', {
+    before: [mention, own, own, own, mention], readAtFirst: .1667, gap: [0, 0],
+    steps: [{act: 'mark', answers: 2, from: 0}, {act: 'scroll', to: 1}],
+  }],
+  ['another device does that while somebody scrolls here', {
+    before: [mention, own, own, own, mention], readAtFirst: .1667, gap: [0, 0],
+    steps: [{act: 'answer', pick: 0, ok: true}, {act: 'answer', pick: 0, ok: true}, {act: 'scroll', to: .5001}, {act: 'scroll', to: 1}, {act: 'mark', answers: 0, from: 0}],
+  }],
 ])('no mention is lost when %s', (_, story) => play(story))
 
 fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
-  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.nat(10))}), play))
+  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean()}), play))

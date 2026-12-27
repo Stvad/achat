@@ -196,6 +196,8 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
 
+It says nothing either when the server wouldn't delete a message: that just shows again. The worker watches for that, too (`src/engine/refusedDeletions.ts`), and achat says so wherever the person is by then. It doesn't for a deletion from before achat was closed.
+
 ## Rooms that were replaced
 
 Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.
@@ -245,7 +247,7 @@ Reading a room tells the server that you've read everything up to there, threads
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). The address changes only a moment later, so `leave.ts` goes back once until then, however often it's asked. To replace an address, use `goInstead`, which keeps it, and the older place too.
 
-**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, the shell's notices about syncing, recovery and new versions, and the sections of Settings that appear or change once something is known. Browsers can scroll along when something grows above, but not at the top of a page. Other notices still move the room list when they appear.
+**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers a conversation, the room list, the one for choosing where something goes, the shell's notices about syncing, recovery and new versions, and the sections of Settings that appear or change once something is known. In a conversation, what comes during a tap shows right after it, and counts as read no sooner. It still moves when something in it grows by itself, such as a preview that has loaded. Browsers can scroll along when something grows above, but not at the top of a page. Other notices still move the room list when they appear.
 
 ## Notifications
 

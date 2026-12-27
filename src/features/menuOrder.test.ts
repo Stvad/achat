@@ -28,6 +28,7 @@ const menu = (message: Message, actions: readonly MessageAction[] = all) => {
 it.each<[string, Message, string[]]>([
   ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
   ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
+  ['a photo that its sender hid', {...photo, attachment: {filename: 'lake.jpg', spoiler: ''}} as unknown as Message, ['Reply', 'Reply in a thread', 'Forward', 'Show what’s hidden', 'Save', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
   ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here', 'Delete for everyone']],
   ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here', 'Remove text', 'Delete for everyone']],
   ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],

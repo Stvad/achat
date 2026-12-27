@@ -3,6 +3,7 @@ import type {Happening, Message} from '@/chat/api'
 import {useChatData, useFacet} from './context'
 import {dayOf} from './dates'
 import {happeningWordsFacet, type LinePart} from './extensionPoints'
+import {useStill} from './still'
 import './Happened.css'
 
 /** Of more sentences in a row than this, the older ones wait behind a button. */
@@ -11,7 +12,7 @@ const AT_FIRST = 10
 /** Only those that a line says something of, or there would be a day with nothing in it. */
 export const useHappenings = (roomId: string) => {
   const words = useFacet(happeningWordsFacet)
-  return useChatData(chat => chat.happenings(roomId), [roomId]).filter(one => (words.find(({id}) => id === one.kind)?.say([one]) ?? []).length > 0)
+  return useStill(useChatData(chat => chat.happenings(roomId), [roomId])).filter(one => (words.find(({id}) => id === one.kind)?.say([one]) ?? []).length > 0)
 }
 
 /** Each as long as `belong` holds between its first and the next. */

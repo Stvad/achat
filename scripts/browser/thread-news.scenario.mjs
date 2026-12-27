@@ -225,6 +225,27 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await row(/Long read/).getByText('read on the other device').waitFor()
   step('threads can be marked as read from outside, and those read on another device are read here')
 
+  const {event_id: untoldId} = await sendInThread(bob, longRoom, farId, 'read just before closing')
+  await badge(/Long read/).waitFor()
+  const closed = Promise.withResolvers()
+  let isAsked = false
+  // It never gets to the server, also not once the page is gone.
+  gate.meddle = ({method, path}) => {
+    if (method !== 'POST' || !/\/receipt\//.test(path)) return undefined
+    isAsked ||= decodeURIComponent(path).includes(untoldId)
+    return closed.promise.then(() => ({status: 503}))
+  }
+  await markAsRead()
+  await until('achat to tell the server', () => isAsked)
+  assert.equal((await receiptsIn(alice, longRoom))[untoldId]?.['m.read']?.[alice.getUserId()], undefined)
+  gate.meddle = null
+  await page.reload()
+  closed.resolve()
+  await row(/Long read/).waitFor()
+  await until('the server to hear of it after all', async () => (await receiptsIn(alice, longRoom))[untoldId]?.['m.read']?.[alice.getUserId()]?.thread_id === farId, 30_000)
+  assert.equal(await badge(/Long read/).count(), 0)
+  step('what was read is told also when achat was closed before the server had heard of it')
+
   const {event_id: secondId} = await sendInThread(bob, roomId, rootId, 'and some bread')
   await goTo(roomId, 'message', firstId)
   await onScreen(rowIn(thread, 'I bring the salad'))

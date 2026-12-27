@@ -61,7 +61,7 @@ export const ACCESS = {
   outbox: {failed: 'open', refusedText: 'open', isHeldUp: 'open', canRetry: 'open', canDrop: 'open', retry: 'tap', drop: 'tap'},
   reactions: {canReact: 'open', recent: 'open', frequent: 'open', toggle: 'tap'},
   reminders: {list: 'open', canRemind: 'open', set: 'tap', move: 'tap', remove: 'tap', version: 'closed', prepare: 'closed', dropUnreadable: 'closed'},
-  changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap'},
+  changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap', onDeleteRefused: 'closed'},
   marks: {unread: 'tap', favourite: 'tap', lowPriority: 'tap', notify: 'tap'},
   pictures: {url: 'picture'},
   people: {me: 'open', inRoom: 'open', former: 'open', watch: 'open', known: 'open', met: 'open', banned: 'open', profile: 'tap', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
@@ -145,7 +145,7 @@ export const SCOPE = {
   outbox: {failed: NOTHING, refusedText: {not: null}, isHeldUp: NO, canRetry: NO, canDrop: NO, retry: 'later', drop: 'later'},
   reactions: {canReact: NO, recent: 'any', frequent: 'any', toggle: 'later'},
   reminders: {list: itsReminders, canRemind: NO, set: 'later', move: moveReminder, remove: removeReminder, version: 'never', prepare: 'neverLater', dropUnreadable: 'neverLater'},
-  changes: {canEdit: NO, losesFormatting: NO, canCaption: NO, canDelete: NO, edit: 'later', setCaption: 'later', addCaption: 'later', delete: 'later'},
+  changes: {canEdit: NO, losesFormatting: NO, canCaption: NO, canDelete: NO, edit: 'later', setCaption: 'later', addCaption: 'later', delete: 'later', onDeleteRefused: 'never'},
   marks: {unread: 'later', favourite: 'later', lowPriority: 'later', notify: 'later'},
   pictures: {url: 'any'},
   people: {

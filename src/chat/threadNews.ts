@@ -229,7 +229,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
         const isAllLoaded = hasAllAfter(items, threadId, after)
         // What's from before the beginning stays old, also if it turns out to come after what was read here.
-        const later = replies.filter(reply => comesAfter(reply, after) && (receipt !== null || reply.at > beginning) && !(isAllLoaded && reply.inPassing))
+        const later = replies.filter(reply => reply.eventId !== after.eventId && comesAfter(reply, after) && (receipt !== null || reply.at > beginning) && !(isAllLoaded && reply.inPassing))
         return {unread: later.length, mayBeFewer: later.some(({eventId, inPassing}) => inPassing !== false || unreadable.has(eventId)), notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
       const counted: News = answer && receipt !== null ? {...unreadIn(roomId, answer, items), notifying: answer.notifying, mentions: answer.highlight} : tally({eventId: null, at: beginning})
