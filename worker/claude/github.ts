@@ -68,8 +68,9 @@ export interface GitHub {
   mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. */
   changes(pull: Pull): Promise<Changes | 'conflict'>
-  /** `isApproved`: with the owner's passkey. Only then `mayChangeWorkflows` can be true. */
-  merge(pull: Pull, how: {isApproved: boolean; mayChangeWorkflows: boolean}): Promise<Merge>
+  /** `isApproved`: with the owner's passkey. Only then `mayChangeWorkflows` can be true. That takes a token of its own,
+   *  and so some time, so then `counts` is asked right before merging: whether it's all as it was approved. */
+  merge(pull: Pull, how: {isApproved: boolean; mayChangeWorkflows: boolean; counts: () => Promise<boolean>}): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
   /** Removes what's left of `changes` that were cut off. */
@@ -230,10 +231,11 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
         await write('DELETE', `git/refs/heads/${branch}`).catch(() => {}) // `tidy` does it then
       }
     },
-    merge: async ({number, title, sha}, {isApproved, mayChangeWorkflows}) => {
+    merge: async ({number, title, sha}, {isApproved, mayChangeWorkflows, counts}) => {
       if (mayChangeWorkflows && !isApproved) throw new Error('A change to a workflow merges only with the owner’s passkey')
       const token = mayChangeWorkflows ? await tokens.forWorkflows() : undefined
       if (token === null) return 'not allowed'
+      if (mayChangeWorkflows && !await counts()) return 'changed'
       const words = isApproved ? 'Approved with the owner’s passkey.' : 'Asked for in the group chat.'
       const response = await call(`pulls/${number}/merge`, {
         // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own

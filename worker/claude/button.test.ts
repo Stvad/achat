@@ -18,6 +18,13 @@ const shown = async (number = 12) => (await world.button().show(number))!
 const read = async () => (await shown()).approve!
 const press = (approved?: Approved, device?: string) => world.sign(approved, device)
 
+/** The main branch moves each time that a token for workflows has been asked for, so right before the merge. */
+const moving = () => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+  const response = await world.fakeFetch(url, init)
+  if (String(init?.body).includes('"workflows"')) Object.assign(world, {main: `${world.main}+`})
+  return response
+})
+
 beforeEach(async () => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -383,6 +390,14 @@ describe('a change to a workflow', () => {
     expect([world.merges, wide()]).toEqual([[], []])
   })
 
+  it('isn’t merged if the main branch moves right before that', async () => {
+    await ready()
+    const approved = await read()
+    moving()
+    expect(await press(approved)).toContain('has changed')
+    expect(world.merges).toEqual([])
+  })
+
   const MISSING = 'GitHub doesn’t let my app change workflows'
   it('says so when the app may not do that', async () => {
     world.mayChangeWorkflows = false
@@ -442,13 +457,22 @@ describe('a change whose branch is older than a change to a workflow', () => {
   it('isn’t tried again if the main branch has moved just then, because then it might be one', async () => {
     await ready()
     const approved = await read()
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      const response = await world.fakeFetch(url, init)
-      if (url.endsWith('/pulls/12/merge')) Object.assign(world, {main: `${world.main}+`})
-      return response
-    })
-    await press(approved)
-    expect([world.merges, wide()]).toEqual([[], []])
+    moving()
+    expect(await press(approved)).toContain('has changed')
+    expect(world.merges).toEqual([])
+    expect(wide().length).toBeGreaterThan(0)
+  })
+
+  it('nor if it was approved before, and then the passkey isn’t named when it’s merged some other way', async () => {
+    await world.openPull()
+    expect(await press()).toBeNull()
+    moving()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    vi.stubGlobal('fetch', world.fakeFetch)
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last().body).toMatch(/^Merged\. /)
   })
 
   it('waits for the owner where plain requests merge by themselves', async () => {

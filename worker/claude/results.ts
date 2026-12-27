@@ -163,10 +163,15 @@ const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, devi
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const isApproved = device !== null
   const touches = workflowsIn(changes.files).length > 0
-  let outcome = await desk.github.merge(pull, {isApproved, mayChangeWorkflows: touches})
+  const tryIt = (mayChangeWorkflows: boolean) => desk.github.merge(pull, {isApproved, mayChangeWorkflows, counts: () => counts().catch(async error => {
+    // Nothing was merged with the note above, and whoever looks next begins anew.
+    if (device !== null) await desk.proposals.unsign(pull.number, pull.sha, device)
+    throw error
+  })})
+  let outcome = await tryIt(touches)
   // GitHub also takes it for a change to a workflow if only the main branch has changed one since the branch began. We
   // know that merging changes none, as long as the main branch is still the one that we looked at.
-  if (outcome === 'not allowed' && isApproved && !touches && await counts()) outcome = await desk.github.merge(pull, {isApproved, mayChangeWorkflows: true})
+  if (outcome === 'not allowed' && isApproved && !touches) outcome = await tryIt(true)
   // Again, because another signature for the same commit can have replaced the note, or taken it back. If the rest
   // fails, whoever looks next has to know.
   if (outcome === 'merged' && device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
