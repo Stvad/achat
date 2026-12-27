@@ -199,6 +199,7 @@ const run = async () => {
   /** The owner reads it on the page, and presses the button. */
   const approve = async (number, button = `Merge #${number}`) => {
     await tab.goto(`${page}${number}`)
+    await tab.getByRole('button', {name: button, exact: true}).scrollIntoViewIfNeeded() // it works only once it can be seen
     await tab.getByRole('button', {name: button, exact: true}).click()
   }
   step('a link from the Mac lets the owner’s device in, at an address where nothing of achat is, and the chat hears of it')
@@ -358,8 +359,9 @@ const run = async () => {
   assert.match(asking.content.body, /needs the owner’s approval, because it didn’t start with a request here[^\n]*it changes the server part/)
   const response = await tab.goto(`${page}10`)
   assert.equal(response.headers()['cross-origin-opener-policy'], 'same-origin')
-  await tab.getByRole('heading', {name: 'Remind later'}).waitFor()
+  await tab.getByRole('heading', {level: 1, name: 'Remind later'}).waitFor()
   const merges = github.merges.length
+  await tab.getByRole('button', {name: 'Merge #10'}).scrollIntoViewIfNeeded()
   await tab.getByRole('button', {name: 'Merge #10'}).click()
   await tab.getByText('This is merged.').waitFor()
   assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])

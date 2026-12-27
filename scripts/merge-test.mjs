@@ -74,7 +74,11 @@ const openPhone = async (options = {}) => {
   await devtools.send('WebAuthn.enable')
   const {authenticatorId} = await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {
     protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
-  return {tab, press: name => tab.getByRole('button', {name}).click(), reads: text => tab.getByText(text).first().waitFor({timeout: 10_000}),
+  return {tab, press: async name => {
+    // A button for merging works only once it can be seen.
+    await tab.getByRole('button', {name}).scrollIntoViewIfNeeded()
+    await tab.getByRole('button', {name}).click()
+  }, reads: text => tab.getByText(text).first().waitFor({timeout: 10_000}),
     refuse: isRefused => devtools.send('WebAuthn.setUserVerified', {authenticatorId, isUserVerified: !isRefused})}
 }
 const shoot = async ({tab}, name) => shots && void await tab.screenshot({path: join(shots, `merge-${name}.png`), fullPage: true})
@@ -153,9 +157,11 @@ const run = async () => {
   world.late += 6 * 60_000
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.locator('.act button').scrollIntoViewIfNeeded()
+  await phone.tab.locator('.act button:enabled').waitFor()
   await phone.tab.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'))
-    document.querySelector('button').click()
+    document.querySelector('.act button').click()
   })
   await phone.reads('It has changed since you opened this.')
   await phone.tab.waitForLoadState('networkidle')
@@ -210,7 +216,7 @@ const run = async () => {
   const opening = phone.tab.context().waitForEvent('page')
   await phone.tab.getByRole('link').click()
   const sheet = await opening
-  await sheet.getByText('Show the weekday').waitFor()
+  await sheet.getByRole('heading', {level: 1, name: 'Show the weekday'}).waitFor()
   // It can be gone before the click is reported.
   await Promise.all([sheet.waitForEvent('close'), sheet.getByRole('button', {name: 'Back to achat'}).click().catch(() => {})])
   assert.equal(phone.tab.url(), `${achat}/`)
@@ -221,6 +227,93 @@ const run = async () => {
   await phone.reads('It can’t close itself here')
   await phone.reads('something to read')
   step('it opens beside achat, and “Back to achat” closes it, or says that it can’t')
+
+  const seen = await openPhone({viewport: {width: 390, height: 420}})
+  const merge = seen.tab.getByRole('button', {name: 'Merge #7'})
+  const atButton = seen.tab.locator('.act')
+  /** Opens it from achat with a link to the words on the button. */
+  const jump = async () => {
+    await seen.tab.goto(achat)
+    await seen.tab.getByRole('link').evaluate(link => { link.href += '#:~:text=Merge%20%237' })
+    const opening = seen.tab.context().waitForEvent('page')
+    await seen.tab.getByRole('link').click()
+    return opening
+  }
+  const stays = await jump()
+  await stays.getByRole('button', {name: 'Merge #7'}).waitFor()
+  // The same without the header, so that we know when the browser has gone to those words.
+  await seen.tab.context().route(`${page}7`, async route => {
+    const response = await route.fetch()
+    await route.fulfill({response, headers: {...response.headers(), 'document-policy': ''}})
+  })
+  const goes = await jump()
+  await goes.waitForFunction(() => scrollY > 0)
+  assert.equal(await stays.evaluate(() => scrollY), 0)
+  await Promise.all([goes.close(), stays.close()])
+  await seen.tab.context().unrouteAll()
+  step('it opens at the top, whatever the link says')
+
+  /** Stops the page's time, so that it only passes when we say so. */
+  await seen.tab.clock.install()
+  await seen.tab.goto(`${page}7`)
+  await atButton.waitFor()
+  await seen.tab.clock.pauseAt(Date.now() + 60 * 60_000)
+  const wait = ms => seen.tab.clock.runFor(ms)
+  const settle = () => seen.tab.evaluate(() => new Promise(resolve => { const observer = new IntersectionObserver(() => { observer.disconnect(); resolve() }); observer.observe(document.body) }))
+  const scroll = async to => {
+    await seen.tab.evaluate(top => scrollTo(0, top), to)
+    await settle()
+  }
+  const focus = hasFocus => seen.tab.evaluate(has => {
+    document.hasFocus = () => has
+    dispatchEvent(new Event(has ? 'focus' : 'blur'))
+  }, hasFocus)
+  const merges = world.merged.length
+  const height = await atButton.evaluate(element => element.offsetHeight + 2) // just enough
+  await seen.tab.setViewportSize({width: 390, height})
+  await scroll(0)
+  await wait(5000)
+  assert.equal(await merge.isDisabled(), true, 'it isn’t in view')
+  const showOnlyButton = async () => {
+    await scroll(await merge.evaluate(element => element.getBoundingClientRect().top + scrollY - 10))
+    assert.ok(await merge.evaluate(element => element.getBoundingClientRect().top < 20))
+    await wait(5000)
+    assert.equal(await merge.isDisabled(), true, 'only the button is in view')
+  }
+  await showOnlyButton()
+  await scroll(await atButton.evaluate(element => element.getBoundingClientRect().top + scrollY - 1))
+  assert.match(await atButton.innerText(), /^#7: Show the weekday <b>beside<\/b> each date\n[^]*it changes\n[^]*the server part, which also decides[^]*\nMerge #7$/i)
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'not for long enough')
+  await focus(false)
+  await wait(5000)
+  assert.equal(await merge.isDisabled(), true, 'another window has the focus')
+  await focus(true)
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'it begins anew with the focus')
+  await wait(200)
+  assert.equal(await merge.isDisabled(), false)
+  await focus(false)
+  await focus(true)
+  assert.equal(await merge.isDisabled(), true, 'and each time')
+  await wait(1100)
+  assert.equal(await merge.isDisabled(), false)
+  await showOnlyButton()
+  const {x, y} = await merge.boundingBox()
+  await seen.tab.mouse.click(x + 20, y + 5)
+  await settle()
+  await wait(900)
+  assert.equal(await merge.isDisabled(), true, 'the tap only brought it into view')
+  await wait(200)
+  assert.equal(await merge.isDisabled(), false)
+  assert.equal(world.merged.length, merges)
+  await seen.tab.setViewportSize({width: 390, height: height - 20})
+  await seen.reads('This window is too small to show what you’d merge')
+  assert.equal(await merge.count(), 0)
+  await shoot(seen, 'small')
+  await seen.tab.setViewportSize({width: 390, height})
+  await merge.waitFor()
+  step('the button waits until what it merges has been in view for a second, in the window that’s used')
 
   // Code in achat's page, such as an extension of a room, has no way to this page's passkey, wherever it asks from.
   const evil = await openPhone()

@@ -19,6 +19,11 @@ a { color: var(--accent); }
 section, details, li { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 section p { white-space: pre-wrap; }
 .warning { background: var(--warning); }
+.act { display: grid; gap: .6rem; }
+.act .warning { padding: .5rem .7rem; border-radius: 8px; font-size: .9rem; }
+.act h2 { color: inherit; }
+.act button:disabled { pointer-events: none; } /* so that a tap reaches what's around it */
+[hidden] { display: none; }
 summary { cursor: pointer; }
 ul { display: grid; gap: .5rem; padding: 0; list-style: none; }
 details li { padding: .4rem 0 0; border: 0; font-size: .9rem; }

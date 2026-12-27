@@ -774,10 +774,12 @@ describe('a message from a version that asked for a ✅, or for the fingerprint 
     expect(world.said.slice(edits)).toEqual([{id, text: expect.stringContaining('The owner can approve it now')}])
   })
 
-  it('by itself, within a quarter of an hour of the move', async () => {
+  it('by itself, within a quarter of an hour of the move, which also takes back every link that lets a device in', async () => {
     await offered()
     from('passkey-running')
+    world.rows("INSERT INTO merge_invitations VALUES ('hash', 9e15) RETURNING *")
     await move()
+    expect(world.rows('SELECT * FROM merge_invitations')).toEqual([])
     const edits = world.said.length
     for (let minute = 0; minute < 15; minute++) await world.nextMinute()
     expect(world.said.slice(edits)).toHaveLength(1)

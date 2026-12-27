@@ -40,19 +40,51 @@ const sign = async challenge => {
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
 }
 
-/** A button that works once at a time, and says what went wrong. */
+/** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`. */
 const button = (label, work) => {
-  const element = make('button', {type: 'button', onclick: async () => {
-    element.disabled = true
+  let [isBusy, isHeld] = [false, false]
+  const update = () => { element.disabled = isBusy || isHeld }
+  const element = make('button', {type: 'button', hold: held => {
+    isHeld = held
+    update()
+  }, onclick: async () => {
+    isBusy = true
+    update()
     say('')
     try {
       await work()
     } catch (error) {
       say(error.message)
     }
-    element.disabled = false
+    isBusy = false
+    update()
   }}, label)
   return element
+}
+
+const LOOK = 1000
+let look = () => {}
+for (const change of ['focus', 'blur', 'resize']) addEventListener(change, () => look())
+/** What a button does and the button, which waits until all of that has been in view for a second, in the window that
+ *  has the focus. A tap before that brings it into view. Without the button where the window is too small. */
+const seenFirst = (action, ...words) => {
+  const tooSmall = make('p', {}, 'This window is too small to show what you’d merge. Please make it larger, or its text smaller.')
+  const all = make('div', {className: 'act', onclick: () => isInView || all.scrollIntoView({block: 'nearest'})}, ...words, action, tooSmall)
+  let [isInView, wait] = [false, 0]
+  look = () => {
+    clearTimeout(wait)
+    action.hold(true)
+    ;[action.hidden, tooSmall.hidden] = [false, true]
+    if (all.offsetHeight > innerHeight) [action.hidden, tooSmall.hidden] = [true, false]
+    else if (isInView) wait = setTimeout(() => action.hold(!document.hasFocus()), LOOK)
+  }
+  // Almost, because a part of a pixel can be missing.
+  new IntersectionObserver(entries => {
+    isInView = entries.at(-1).intersectionRatio > .98
+    look()
+  }, {threshold: .98}).observe(all)
+  look()
+  return make('section', {}, all)
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -104,7 +136,8 @@ const showPull = async number => {
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
-      problem ? make('p', {}, problem) : isApproved ? null : button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
+      problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
+        make('h2', {}, `#${number}: ${title}`), parts.length ? make('div', {className: 'warning'}, make('p', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null),
     )
   }
   await load()
