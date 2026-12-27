@@ -11,12 +11,12 @@ const verify = async (alice, bob, roomId) => {
   await theirs.accept()
   await until('both to be ready', () => mine.phase === 3 && theirs.phase === 3)
   await mine.startVerification('m.sas.v1')
-  await Promise.all([mine, theirs].map(async request => {
+  await Promise.all([[mine, alice, bob], [theirs, bob, alice]].map(async ([request, me, other]) => {
     const verifier = await until('the comparison', () => request.verifier)
     const shown = new Promise(resolve => verifier.on('show_sas', resolve))
-    const verified = verifier.verify()
+    void verifier.verify().catch(() => {}) // now and then it never says that it's over
     await (verifier.getShowSasCallbacks() ?? await shown).confirm() // they can have been there first
-    await verified
+    await until('the other to count as verified', async () => (await me.getCrypto().getUserVerificationStatus(other.getUserId())).isCrossSigningVerified())
   }))
 }
 
