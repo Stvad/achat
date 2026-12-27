@@ -2,6 +2,7 @@ import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import {applyDiffs, startsOver} from './diffs'
 import {follow} from './follow'
+import {createLockedReplies} from './lockedReplies'
 
 const PAGE = 40
 const PAGE_ARRIVES_MS = 2000
@@ -23,6 +24,8 @@ export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
   readonly opened: Promise<unknown>
+  /** See `createLockedReplies`. */
+  threadOf(item: TimelineItemView): Promise<string | null>
   /** Nothing older exists. Can turn false again: after a gap in syncing, the list starts over with the newest messages. */
   readonly reachedStart: boolean
   /** Only for a thread: the server doesn't show us how it began, as to somebody who joined the room later. */
@@ -76,8 +79,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let failures = 0
   let nextTry: ReturnType<typeof setTimeout> | undefined
 
+  const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
+
   const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
     items.push(...answer.items)
+    fillIn()
     void changed()
   }, event => {
     /** Something sent from here appears. */
@@ -92,6 +98,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
       applyDiffs(items, event.diffs)
+      fillIn()
       if (isNew) {
         catchUp()
         startedOver()
@@ -237,7 +244,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   catchUp()
 
   return {
-    items, changesWithin, loadOlder, catchUp, close, opened: followed.started,
+    items, changesWithin, threadOf, loadOlder, catchUp, close, opened: followed.started,
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
       if (threadId === null) return false

@@ -1,7 +1,10 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {EngineError, frameAttachment, startEngine} from './engine'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 it('lets the engine finish writing before it ends, except when another one has taken its place', async () => {
   const workers: {postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void}[] = []
@@ -21,6 +24,20 @@ it('lets the engine finish writing before it ends, except when another one has t
   void late.stop()
   void late.stop(true)
   expect(workers[1].terminate).toHaveBeenCalled()
+})
+
+it('gives the engine time to save its login, but ends one that never finishes', async () => {
+  vi.useFakeTimers()
+  const terminate = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = vi.fn()
+    terminate = terminate
+  })
+  void startEngine().stop()
+  await vi.advanceTimersByTimeAsync(18_000)
+  expect(terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(7000)
+  expect(terminate).toHaveBeenCalled()
 })
 
 it('puts a file and its thumbnail behind a header the engine can read', async () => {

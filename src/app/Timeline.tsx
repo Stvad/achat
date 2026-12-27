@@ -256,7 +256,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
           <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
-          <MessageList messages={part} before={rest.at(-1)} unreadFrom={unreadFrom} />
+          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
         </ol>
       </div>
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
