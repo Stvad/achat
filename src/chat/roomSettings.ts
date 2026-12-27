@@ -11,6 +11,8 @@ const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
 
 export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
+  /** The last change of a role in each room. The engine sends everyone's role each time, from what it has, so the next one has to wait until that's back. */
+  const lastRole = new Map<string, Promise<void>>()
   return {
     allowed: async roomId => {
       const permissions = await rpc.members.permissions({room_id: roomId})
@@ -38,9 +40,12 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
       return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
     },
     setRole: async (roomId, personId, role) => {
-      await rpc.members.setUserPowerLevel({room_id: roomId, user_id: personId, power_level: LEVEL[role]})
-      // The engine sends everyone's role each time, from what it has. Before this is back, the next one would undo it.
-      await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
+      const change = (lastRole.get(roomId) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        await rpc.members.setUserPowerLevel({room_id: roomId, user_id: personId, power_level: LEVEL[role]})
+        await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
+      })
+      lastRole.set(roomId, change)
+      await change
     },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {

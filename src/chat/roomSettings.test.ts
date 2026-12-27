@@ -87,3 +87,20 @@ it('doesn’t wait for that forever', async () => {
   await vi.advanceTimersByTimeAsync(60_000)
   expect(ended).toHaveBeenCalled()
 })
+
+it('changes one role at a time in a room, because the second would undo the first', async () => {
+  vi.useFakeTimers()
+  const levels: Record<string, number> = {}
+  const setUserPowerLevel = vi.fn(async ({user_id}: {user_id: string}) => { if (user_id === '@bad:x') throw new Error('no') })
+  const {setRole} = settings({setUserPowerLevel, member: async ({user_id}: {user_id: string}) => ({power_level: levels[user_id]})})
+  const sentTo = () => setUserPowerLevel.mock.calls.map(([{user_id}]) => user_id)
+  void setRole('!r:x', '@ann:x', 'admin')
+  void setRole('!r:x', '@bad:x', 'admin').catch(() => {})
+  void setRole('!r:x', '@bea:x', 'admin')
+  void setRole('!other:x', '@cat:x', 'admin')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(sentTo()).toEqual(['@ann:x', '@cat:x'])
+  levels['@ann:x'] = 100
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(sentTo(), 'one that fails holds up nobody').toEqual(['@ann:x', '@cat:x', '@bad:x', '@bea:x'])
+})
