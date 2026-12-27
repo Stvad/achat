@@ -1,9 +1,10 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
+import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
 import type {Message} from '@/chat/api'
-import {canForward, openForward} from './Forward'
+import {captionOf} from '@/chat/words'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -99,6 +100,14 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
 export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
+const ForwardButton = ({message, onError}: {message: Message; onError: (why: string) => void}) => {
+  const forward = useAction('message', 'forward', usePlaceOf(message))
+  return forward && <button className="chip" onClick={() => void forward().catch((e: Error) => onError(e.message))}>Forward</button>
+}
+
+/** For somebody who can't see it. */
+export const altOf = (message: Message) => captionOf(message) || message.body
+
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
@@ -109,6 +118,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */
   const [unreadable, setUnreadable] = useState<string | null>(null)
+  const [problem, setProblem] = useState('')
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
@@ -126,18 +136,20 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
     <div className="viewer">
-      {url ? <Zoomable key={message.id} url={url} alt={message.caption ?? message.body} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
+      {url ? <Zoomable key={message.id} url={url} alt={altOf(message)} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}
       {at < pictures.length - 1 && <button className="viewer-step" data-side="right" aria-label="Next picture" onClick={() => go(1)}>›</button>}
       <footer>
         <span className="viewer-about">
-          {message.caption && <span>{message.caption}</span>}
+          {message.caption && <span>{captionOf(message) || 'Hidden words'}</span>}
           {/* The shell's own label is in the conversation, which this covers, and swiping gets here without passing it. */}
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
-        {canForward(message) && <button className="chip" onClick={() => openForward(message)}>Forward</button>}
+        {problem && <p className="error" role="alert">{problem}</p>}
+        <ForwardButton message={message} onError={setProblem} />
+        {/* Not the action, which loads the file first: a phone opens its share sheet only right after a tap. */}
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>

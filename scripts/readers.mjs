@@ -10,10 +10,10 @@ const READERS = [
   [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],
   [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts', 'worker/claude/early.test.ts']],
   [/^merge\/page\//, ['scripts/merge-device.test.mjs']],
-  [/^(merge\/)?wrangler\.jsonc$/, ['merge/host.test.ts']],
+  [/^(merge\/)?wrangler\.jsonc$/, ['merge/host.test.ts', 'src/features/pullRequests/pullCard.test.ts']],
 ]
 export const readersOf = files => [...new Set(READERS.flatMap(([which, tests]) => (files.some(file => which.test(file)) ? tests : [])))]
 
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8'}).split('\n').filter(Boolean)
 /** As Vitest's `--changed`: what this branch changes, committed or not. */
-export const changedSince = base => [...git('diff', '--name-only', '--merge-base', base), ...git('ls-files', '--others', '--exclude-standard')]
+export const changedSince = base => [...git('diff', '--name-only', git('merge-base', base, 'HEAD')[0]), ...git('ls-files', '--others', '--exclude-standard')]

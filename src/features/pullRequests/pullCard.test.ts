@@ -1,11 +1,13 @@
+import {readFileSync} from 'node:fs'
 import {describe as group, expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
 import type {Changes, Pull} from '../../../worker/claude/github'
 import {around, brief, describe, type Outcome} from '../../../worker/claude/report'
 import {inWords} from '../../../worker/claude/words'
-import {cardOf, readCard} from './pullCard'
+import {APPROVAL_PAGE, cardOf, readCard} from './pullCard'
 
-const BUTTON = 'https://merge.example/12'
+const BUTTON = `${APPROVAL_PAGE}12`
+const HOST = new URL(APPROVAL_PAGE).host
 const pull = (more: Partial<Pull> = {}) => ({number: 12, title: 'Show `dates` in bold', body: '## What changed\nDates are bold.\n\n- everywhere\n- also in threads\n\n## Not tested\nAn iPhone.', ...more}) as Pull
 const changes = {files: [{path: 'src/a.ts', added: 5, removed: 2}], count: 1, complete: true, isOnPage: true} as Changes
 const htmlOf = (body: string) => String(inWords(body).formatted_body)
@@ -66,16 +68,26 @@ group('a card', () => {
 
   it.each([
     ['another pull request', BUTTON.replace('12', '13')], ['another place in achat', `${location.origin}/merge/12`], ['no page', 'mailto:a@b.example/12'],
+    ['another host', 'https://evil.example/12'], ['a host that begins like ours', `https://${HOST}.evil.example/12`], ['a host that ends like ours', `https://evil-${HOST}/12`],
+    ['another host, with ours as the name before it', `https://${HOST}@evil.example/12`], ['ours with a name before it', `https://ann@${HOST}/12`],
+    ['another port', `https://${HOST}:8443/12`], ['ours without encryption', `http://${HOST}/12`], ['a host with a look-alike letter', `https://${HOST.replace('a', '\u0430')}/12`],
+    ['another page of ours', `${APPROVAL_PAGE}add#/12`], ['ours with something behind it', `${BUTTON}?to=/12`],
   ])('has no button that leads to %s, and keeps the address', (_, button) => {
     const card = readCard(htmlOf(said('passed')).replaceAll(BUTTON, button))!
     expect(card.approve).toBeNull()
     expect(card.remarks[0]).toContain(button)
   })
 
+  it('has no button once it’s merged', () => {
+    expect(readCard(htmlOf(`${said('passed')}\n\nIt’s merged.`))).toMatchObject({state: 'merged', approve: null})
+  })
+
   it('has no button for a link that says something else', () => {
     expect(readCard(htmlOf(said('passed')).replace(`>${BUTTON}<`, '>here<'))!.approve).toBeNull()
     expect(readCard(htmlOf(said('passed')).replace(`href="${BUTTON}"`, 'href="https://evil.example/12"'))!.approve).toBeNull()
     expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'See '))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace('with their fingerprint: ', 'with <a href="https://x.example/">their fingerprint: </a>'))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'Don’t.<!-- with their fingerprint: -->'))!.approve).toBeNull()
   })
 
   it('takes nothing that the pull request says for Claude’s words', () => {
@@ -89,15 +101,24 @@ group('a card', () => {
     ['anything else that Claude says', htmlOf('It’s live.')],
     ['a quote', '<p>Look:</p><blockquote>Dates</blockquote><p><a href="https://github.com/Stvad/achat/pull/12">x</a></p>'],
     ['one without its link', '<p>It’s merged.</p><blockquote>Dates</blockquote>'],
+    ['one with a link to a part of the pull request', htmlOf(said('passed')).replaceAll('/pull/12', '/pull/12/files')],
+    ['one whose link leads elsewhere than it says', htmlOf(said('passed')).replace('href="https://github.com/', 'href="https://x.example/')],
+    ['one with a number that GitHub wouldn’t write', htmlOf(said('passed')).replaceAll('/pull/12', '/pull/012')],
     ['one with a link to another repository', htmlOf(said('passed')).replaceAll('Stvad/achat', 'other/one')],
     ['one with words outside of paragraphs', htmlOf(said('passed')).replace('<blockquote>', 'More.<blockquote>')],
     ['a state with something beside it that a card has no place for', `${htmlOf(said('passed'))}<ul><li>and this</li></ul>`],
   ])('isn’t made of %s', (_, html) => expect(readCard(html)).toBeNull())
 
+  it('knows the page that Claude links to', () => {
+    const settings = readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, '')
+    expect(APPROVAL_PAGE).toBe((JSON.parse(settings) as {vars: {MERGE_PAGE: string}}).vars.MERGE_PAGE)
+  })
+
   it('is only made of what Claude wrote', () => {
-    const message = {kind: 'm.text', senderName: 'Claude', content: {html: htmlOf(said('passed'))}} as unknown as Message
+    const message = {kind: 'm.text', senderName: 'Claude', trustIssue: null, content: {html: htmlOf(said('passed'))}} as unknown as Message
     expect(cardOf(message)).not.toBeNull()
     expect(cardOf({...message, senderName: 'Claude (@posing:x)'})).toBeNull()
     expect(cardOf({...message, senderName: 'Ann'})).toBeNull()
+    expect(cardOf({...message, trustIssue: {text: 'Not encrypted', level: 'warning'}}), 'nor of a message with a warning').toBeNull()
   })
 })
