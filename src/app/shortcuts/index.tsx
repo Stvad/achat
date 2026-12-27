@@ -8,6 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
+import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 import {noteInput, noteKey} from './typing'
@@ -148,6 +149,7 @@ export const Shortcuts = () => {
         close()
         if (shown.by) wakeTextBox() // before whatever comes next
       }} /></ReachedContext>}</Sheet>}
+      <Missed />
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

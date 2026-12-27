@@ -3,7 +3,7 @@ import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import {readRoute, type Route} from '../route'
-import type {Sheets, Shown} from '../sheets'
+import type {Missed, Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 import {isWrittenIn, quietly, sinceNow} from './typing'
 
@@ -55,17 +55,25 @@ const whereabouts = () => {
   return roomId ?? `screen ${screen}`
 }
 /** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
- *  `open`, `show` and `compose` do nothing: the next key would be for what they don't expect. */
+ *  `open`, `show` and `compose` only offer it (`Missed`): the next key would be for what they don't expect. */
 export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
   let at = whereabouts()
   const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
-  const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) return
+  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Missed | null) => (given: Given) => {
+    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) {
+      const missed = offer(given)
+      return missed && sheets.miss(missed)
+    }
     act(given)
     at = whereabouts() // it can have led there itself
   }
-  return {...means, open: whileThere(means.open), show: whileThere(showNow), ...(means.compose && {compose: whileThere(means.compose)})}
+  return {
+    ...means,
+    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is somewhere else.', button: 'Go there', see: () => means.open(href)})),
+    show: whileThere(showNow, sheet => ({words: `“${sheet.label}” is there.`, button: 'Show', see: () => showNow(sheet)})),
+    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({words: `“${label}” didn’t begin, because you were at something else.`}))}),
+  }
 }
 
 interface Around {

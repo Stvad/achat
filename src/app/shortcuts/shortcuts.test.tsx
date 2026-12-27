@@ -409,7 +409,6 @@ it('opens something late in the same conversation, also after a thread was opene
 })
 
 it('keeps a sheet that’s shown right after going somewhere, until the next address', async () => {
-  const label = () => document.querySelector('dialog')?.getAttribute('aria-label')
   let isThere = told()
   await press('o', {ctrlKey: true})
   await isThere()
@@ -424,6 +423,57 @@ it('keeps a sheet that’s shown right after going somewhere, until the next add
   expect(label(), 'the address of a message leads on by itself').toBe('At a message')
   await goTo(roomHref(NEXT))
   expect(label()).toBeUndefined()
+})
+
+const line = () => document.querySelector('.missed')
+/** A tap right after it came was meant for what was there before. */
+const pressLine = (afterMs = 1000) => act(async () => {
+  const click = new MouseEvent('click', {bubbles: true, cancelable: true})
+  line()!.querySelector('button')!.dispatchEvent(Object.defineProperty(click, 'timeStamp', {value: performance.now() + afterMs}))
+})
+const label = () => document.querySelector('dialog')?.getAttribute('aria-label')
+it('says that there’s something to see when it comes while somebody writes, and shows it when they want', async () => {
+  await press('l', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  expect(label()).toBeUndefined()
+  expect(line()!.textContent).toContain('“Later” is there')
+  await pressLine(0)
+  expect(label()).toBeUndefined()
+  await pressLine()
+  expect(label()).toBe('Later')
+  expect(line()).toBeNull()
+})
+
+it('offers to go where a late action leads, unless they’re there', async () => {
+  await press('u', {ctrlKey: true}) // to this room
+  await goTo(roomHref(NEXT))
+  await act(async () => ready.resolve())
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  await pressLine()
+  expect(readRoute(location.hash).roomId).toBe(ROOM)
+  expect(line()).toBeNull()
+  ready = Promise.withResolvers()
+  box().focus()
+  await press('u', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  expect(line()).toBeNull()
+})
+
+it('goes after a while, which begins once nothing is open over it', async () => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
+  onTestFinished(() => void vi.useRealTimers())
+  await press('l', {ctrlKey: true})
+  await render(true)
+  await act(async () => ready.resolve())
+  await act(async () => vi.advanceTimersByTime(60_000))
+  expect(line()).not.toBeNull()
+  await render()
+  await act(async () => vi.advanceTimersByTime(9000))
+  expect(line()).not.toBeNull()
+  await act(async () => vi.advanceTimersByTime(2000))
+  expect(line()).toBeNull()
 })
 
 it('leaves the focus to whoever writes somewhere else by the time it writes', () => {
@@ -500,12 +550,14 @@ it('puts the text box in no other mode late, while someone writes', async () => 
     viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
   })
   const mode = {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}
-  const means = whileHere(here.means, createSheets())
+  const sheets = createSheets()
+  const means = whileHere(here.means, sheets)
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
   await write()
   means.compose(mode)
   expect(start).toHaveBeenCalledOnce()
+  expect(sheets.missed()?.words).toContain('Replying')
 })
 
 it('takes no Enter for the text box that comes right after one for a sheet', async () => {

@@ -10,14 +10,23 @@ export interface Shown extends SheetToShow {
   address: string
 }
 
+/** What an action wanted to show or to do, when the person was at something else by then. */
+export interface Missed {
+  words: string
+  button?: string
+  see?: () => void
+}
+
 /** The sheet that an action opened. There's one for all of achat, so that it doesn't matter where the action was reached. */
 export const createSheets = () => {
   let shown: Shown | null = null
   let count = 0
+  let missed: Missed & {nth: number} | null = null
   const listeners = new Set<() => void>()
+  const tell = () => listeners.forEach(listener => listener())
   const set = (next: Shown | null) => {
     shown = next
-    listeners.forEach(listener => listener())
+    tell()
   }
   return {
     subscribe: (listener: () => void) => {
@@ -25,6 +34,12 @@ export const createSheets = () => {
       return () => void listeners.delete(listener)
     },
     shown: () => shown,
+    missed: () => missed,
+    /** Only the last one, which is most likely what it was about. */
+    miss: (what: Missed | null) => {
+      missed = what && {...what, nth: ++count}
+      tell()
+    },
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
     openerFor: (by: Shown['by']) => {
       const nth = ++count
