@@ -40,7 +40,7 @@ const ARRIVED = 'arrived'
 export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
 
-/** For the two above. */
+/** Whether an address goes on to another one by itself, as the two above do. */
 export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null
 
 export interface Route {

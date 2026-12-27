@@ -1,6 +1,6 @@
 import {useEffect, useSyncExternalStore} from 'react'
 import {useSheets} from '../context'
-import {useSettled} from '../settled'
+import {Settled} from '../settled'
 
 const SHOWN_S = 10
 
@@ -8,7 +8,7 @@ const SHOWN_S = 10
 export const Missed = () => {
   const sheets = useSheets()
   const missed = useSyncExternalStore(sheets.subscribe, sheets.missed)
-  const settled = useSettled<HTMLDivElement>()
+  const offer = missed?.offer
   useEffect(() => {
     if (!missed) return
     let left = SHOWN_S
@@ -17,15 +17,15 @@ export const Missed = () => {
     return () => clearInterval(timer)
   }, [missed, sheets])
   return (
-    <div {...settled}>
+    <Settled>
       {missed && (
         <p key={missed.nth} className="toast missed" role="status">
-          {missed.words} {missed.see && <button className="chip" onClick={() => {
+          {missed.words} {offer && <button className="chip" onClick={() => {
             sheets.miss(null)
-            missed.see!()
-          }}>{missed.button}</button>}
+            offer.see()
+          }}>{offer.button}</button>}
         </p>
       )}
-    </div>
+    </Settled>
   )
 }

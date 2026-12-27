@@ -105,6 +105,8 @@ const press = async (key: string, more: KeyboardEventInit = {}, isReal = true) =
   await act(async () => { document.activeElement!.dispatchEvent(event) })
   return event.defaultPrevented
 }
+/** Of the sheet that's open. */
+const label = () => document.querySelector('dialog')?.getAttribute('aria-label')
 const focused = () => document.activeElement?.textContent
 /** As the browser says of typing, pasting, cutting, dictation and signs with AltGr alike. */
 const write = (isReal = true) => act(async () => {
@@ -261,7 +263,7 @@ it('and so does one that comes a while after its keys', async () => {
     await Promise.resolve()
     tell()
   })
-  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Later')
+  expect(label()).toBe('Later')
   expect(document.querySelector('dialog')?.open).toBe(true)
 })
 
@@ -269,7 +271,7 @@ it('a sheet that changes while it’s open keeps what was typed in it', async ()
   await press('t', {ctrlKey: true})
   document.querySelector('input')!.value = 'words'
   await act(async () => ready.resolve())
-  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Found')
+  expect(label()).toBe('Found')
   expect(document.querySelector('input')!.value).toBe('words')
 })
 
@@ -396,7 +398,7 @@ it('opens something late in the same conversation, also after a thread was opene
   await press('l', {ctrlKey: true})
   await goTo(threadHref(ROOM, '$t'))
   await act(async () => ready.resolve())
-  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('Later')
+  expect(label()).toBe('Later')
   await goTo(roomHref(ROOM))
   expect(document.querySelector('dialog'), 'and it goes with the next address').toBeNull()
   ready = Promise.withResolvers()
@@ -405,7 +407,7 @@ it('opens something late in the same conversation, also after a thread was opene
   await isThere()
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
-  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('There')
+  expect(label()).toBe('There')
 })
 
 it('keeps a sheet that’s shown right after going somewhere, until the next address', async () => {
@@ -431,13 +433,12 @@ const pressLine = (afterMs = 1000) => act(async () => {
   const click = new MouseEvent('click', {bubbles: true, cancelable: true})
   line()!.querySelector('button')!.dispatchEvent(Object.defineProperty(click, 'timeStamp', {value: performance.now() + afterMs}))
 })
-const label = () => document.querySelector('dialog')?.getAttribute('aria-label')
 it('says that there’s something to see when it comes while somebody writes, and shows it when they want', async () => {
   await press('l', {ctrlKey: true})
   await write()
   await act(async () => ready.resolve())
   expect(label()).toBeUndefined()
-  expect(line()!.textContent).toContain('“Later” is there')
+  expect(line()!.textContent).toContain('“Later” is ready')
   await pressLine(0)
   expect(label()).toBeUndefined()
   await pressLine()
@@ -540,7 +541,7 @@ it('opens something late also for somebody who moved a slider', async () => {
   await press('l', {ctrlKey: true})
   await write()
   await act(async () => ready.resolve())
-  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Later')
+  expect(label()).toBe('Later')
 })
 
 it('puts the text box in no other mode late, while someone writes', async () => {

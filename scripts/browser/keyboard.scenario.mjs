@@ -363,7 +363,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
   assert.equal(await weather.count(), 0)
   assert.equal(await box.inputValue(), 'hm')
-  const offer = page.getByRole('status').filter({hasText: '“Sunny” is there.'})
+  const offer = page.getByRole('status').filter({hasText: '“Sunny” is ready.'})
   await offer.waitFor()
   await shot('offered-late', page)
   const {width, height} = page.viewportSize()

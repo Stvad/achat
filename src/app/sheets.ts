@@ -13,8 +13,7 @@ export interface Shown extends SheetToShow {
 /** What an action wanted to show or to do, when the person was at something else by then. */
 export interface Missed {
   words: string
-  button?: string
-  see?: () => void
+  offer?: {button: string; see: () => void}
 }
 
 /** The sheet that an action opened. There's one for all of achat, so that it doesn't matter where the action was reached. */
@@ -35,7 +34,7 @@ export const createSheets = () => {
     },
     shown: () => shown,
     missed: () => missed,
-    /** Only the last one, which is most likely what it was about. */
+    /** Only the last one is kept. Null once it was seen or its time is over. */
     miss: (what: Missed | null) => {
       missed = what && {...what, nth: ++count}
       tell()
@@ -47,7 +46,7 @@ export const createSheets = () => {
       return Object.assign(open, {isShown: () => shown?.nth === nth})
     },
     /** The browser tells of a new address a moment later, when an action that went there can have shown something already. */
-    arrivedAt: (address: string) => {
+    movedTo: (address: string) => {
       if (shown && shown.address !== address) set(leadsOn(readRoute(shown.address)) ? {...shown, address} : null)
     },
     /** Not one that has taken its place since. */

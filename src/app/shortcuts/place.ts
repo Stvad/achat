@@ -55,7 +55,8 @@ const whereabouts = () => {
   return roomId ?? `screen ${screen}`
 }
 /** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
- *  `open`, `show` and `compose` only offer it (`Missed`): the next key would be for what they don't expect. */
+ *  `open` and `show` only offer it, and `compose` only says that it didn't start (`Missed`): the next key would be for what they
+ *  don't expect. */
 export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
   let at = whereabouts()
   const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
@@ -70,9 +71,9 @@ export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick
   }
   return {
     ...means,
-    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is somewhere else.', button: 'Go there', see: () => means.open(href)})),
-    show: whileThere(showNow, sheet => ({words: `“${sheet.label}” is there.`, button: 'Show', see: () => showNow(sheet)})),
-    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({words: `“${label}” didn’t begin, because you were at something else.`}))}),
+    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => means.open(href)}})),
+    show: whileThere(showNow, sheet => ({words: `“${sheet.label}” is ready.`, offer: {button: 'Show', see: () => showNow(sheet)}})),
+    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({words: `“${label}” didn’t start, because you were doing something else.`}))}),
   }
 }
 
