@@ -36,7 +36,7 @@ const chat = {
 } as unknown as ChatApi
 const all = [
   peopleFeature,
-  actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', run: () => done('thanked')}),
+  actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', inBar: '♥', run: () => done('thanked')}),
   change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, label: 'Thank them', run: at => { done('before'); return thank.run(at) }})),
   change(actionsFacet, 'leave', (leave: RoomAction) => ({...leave, label: 'Go', run: at => { done('before'); return leave.run(at) }})),
 ]
@@ -69,6 +69,13 @@ const row = () => document.querySelector<HTMLElement>('.message')!
 it('from the menu of a message', async () => {
   await showMessages()
   await press('Message options')
+  await press('Thank them')
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+})
+
+it('from the bar at a message under a mouse', async () => {
+  await showMessages()
+  await act(async () => void document.querySelector('.bubble')!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: 7})))
   await press('Thank them')
   expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
 })

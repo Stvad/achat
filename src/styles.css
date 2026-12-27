@@ -85,6 +85,7 @@ label input { color: var(--ink); font-size: 1rem; }
 /* Or they'd lie over the first thing in a panel, too. */
 .room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
+/* No `container-type` here or anywhere around the messages: Safari then loses the end of a conversation that starts over (`opening`). */
 .timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
 .timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
@@ -113,8 +114,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .way-back ~ .toast { bottom: 5rem; }
 /* Up and down scroll the conversation. Sideways is ours, for swiping. */
 .message { position: relative; touch-action: pan-y; }
-.message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
-.message[data-swipe] > .bubble { transition: none; }
+.message > .bubble { transition: transform .18s; }
+/* Only then: a transform keeps everything in it under the day's heading, the bar too. */
+.message[data-swipe] > .bubble { transform: translateX(var(--swipe, 0)); transition: none; }
 .message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: calc(var(--beside, 0px) + .4rem); top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
 .message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
 .sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; text-decoration: none; }
@@ -124,7 +126,21 @@ label input { color: var(--ink); font-size: 1rem; }
 .mine > .bubble { background: var(--mine); }
 .more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
 .more:focus-visible { opacity: 1; }
-@media (hover: hover) { .message:hover .more { opacity: 1; } }
+/* A mouse has it in the bar. By itself it would be where the bar has an emoji a moment later. */
+.bubble .more:not(:focus-visible) { pointer-events: none; }
+/* From near the bubble's right end to the conversation's. The bar begins at the left of it, so that it covers few words, or goes over it to
+   the left if it's wider. */
+.message-bar-place { --most: calc(var(--conversation, 100vw) - 2rem - var(--beside, 0px)); position: absolute; z-index: 2; top: -1.55rem; left: calc(100% - 2.5rem); right: calc(100% - var(--most)); display: flex; flex-direction: row-reverse; pointer-events: none; }
+.mine .message-bar-place { left: calc(100% - var(--most)); right: .3rem; }
+.message-bar { flex: none; display: flex; align-items: center; max-width: var(--most); margin-right: auto; padding: 1px 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .15); pointer-events: auto; -webkit-user-select: none; user-select: none; }
+.mine .message-bar { margin-right: 0; }
+/* The menu stays in reach, whatever extensions put here. */
+.message-bar .tools { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.message-bar button { position: static; flex: none; min-width: 32px; max-width: 6rem; height: 30px; padding: 0 .25rem; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 1.1rem; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 1; }
+/* Also with a mouse at a tablet, where it otherwise takes no taps. */
+.message .message-bar .more { pointer-events: auto; }
+.message-bar button:hover { background: var(--line); }
+.message-bar button[aria-pressed=true] { background: var(--mine); }
 /* A phone shows the menu on a long press, which would otherwise select the text. Copying is in the menu. */
 @media (hover: none) {
   .more:not(:focus-visible) { pointer-events: none; }

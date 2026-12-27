@@ -17,13 +17,15 @@ export interface Missed {
   offer?: {button: string; see: () => void}
 }
 
-/** The sheet that an action opened. There's one for all of achat, so that it doesn't matter where the action was reached. */
+/** What an action opened, and why one failed. There's one for all of achat, so that it doesn't matter where the action was reached,
+ *  or whether that's still there. */
 export const createSheets = () => {
   let shown: Shown | null = null
   let count = 0
   let missed: Missed & {nth: number} | null = null
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
+  const failures = new Set<(error: unknown) => void>()
   const set = (next: Shown | null) => {
     shown = next
     tell()
@@ -51,6 +53,12 @@ export const createSheets = () => {
       if (!shown || shown.address === address) return
       const [before, now] = [shown.address, address].map(readRoute)
       set(leadsOn(before) && now.roomId === before.roomId ? {...shown, address} : null)
+    },
+    /** Says why to whoever is there. */
+    failed: (error: unknown) => failures.forEach(tell => tell(error)),
+    onFailed: (tell: (error: unknown) => void) => {
+      failures.add(tell)
+      return () => void failures.delete(tell)
     },
     /** Not one that has taken its place since. */
     closed: (nth: number) => { if (shown?.nth === nth) set(null) },
