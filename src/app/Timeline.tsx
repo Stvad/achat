@@ -1,16 +1,17 @@
 import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
+import {useAway} from './away'
 import {forgetNewestJump, useChat, useChatData, useJump, useJumpTarget, useMove, useWholeChat} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {TimelineWays} from './extensionPoints'
 import type {Jump} from './jumps'
-import {rowOf, useKeepPlace, type Scroller} from './keepPlace'
+import {useKeepPlace} from './keepPlace'
 import {uncovered} from './leave'
 import {MessageList} from './MessageList'
 import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
-import {placeIn, rowsAt, useSteadyScroll, type Place} from './steadyScroll'
+import {placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
@@ -286,7 +287,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const scroller = useRef<HTMLDivElement>(null)
   const [top, bottom] = [useRef<HTMLLIElement>(null), useRef<HTMLLIElement>(null)]
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
-  const steady = useSteadyScroll(scroller, part, !isOld)
+  const {isAway, isHidden} = useAway()
+  const steady = useSteadyScroll(scroller, part, !isOld, isAway)
   const {away, lost, goToBottom} = steady
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
@@ -299,13 +301,14 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, isCurrent, search, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
+  const {isForJump, showing, unreadFrom, isCurrent, search, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn: messages === loaded})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
-  const ready = !isOld && settled && sure && !jump && !failed && !covered
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom, isCurrent, search})
+  const isLooking = !isOld && settled && counts && !jump && !failed && !covered
+  const ready = isLooking && sure
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, unreadFrom, isCurrent, search})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */

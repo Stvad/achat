@@ -1,42 +1,57 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS, useOpening} from './opening'
+import type {Message} from '@/chat/api'
+import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS, useOpening, WAKE_MS} from './opening'
+import {TOP_GAP_PX} from './steadyScroll'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
 let [isHeldUp, isBehind]: boolean[] = []
+let messages: Message[] = []
 const firstUnread = vi.fn(() => search.promise)
 const asked = vi.fn((): Promise<boolean> | null => missed && missed.promise)
-const chat = {reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
+const chat = {messages: () => messages, reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
-const [goTo, atBottom] = [vi.fn(), {current: true}]
+const [goTo, goToBottom, goOn, atBottom] = [vi.fn(), vi.fn(), vi.fn(), {current: true}]
+let stopped = false
+const isStopped = () => stopped
 let root: Root
 /** How far the line is above the top of what's on screen. */
 let above = 0
 let opening: ReturnType<typeof useOpening>
 /** Every `showing` that was drawn, to see that a conversation never vanishes. */
 let shown: boolean[]
-const Room = ({drawn = true, jumping = false, failed = false}) => {
+let sureWhileAway: boolean
+const Room = ({drawn = true, jumping = false, failed = false, isAway = false, isHidden = false, isAllDrawn = true}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  opening = useOpening('!r', scroller, drawn, {goTo, atBottom}, {jumping, failed})
+  opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped}, {jumping, failed, isAway, isHidden, isAllDrawn})
   shown.push(opening.showing)
+  if (isAway) sureWhileAway ||= opening.sure
   return <><div ref={scroller}>{drawn && opening.unreadFrom && <p className="unread-line" />}</div><textarea /></>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+/** It comes while nobody has drawn anything new. */
+const say = (eventId: string, mine = false) => { messages = [...messages, {eventId, mine} as Message] }
 const find = (id: string | null) => act(async () => search.resolve(id))
 const isOpen = (sure: boolean, unreadFrom: string | null = null) => expect(opening).toMatchObject({showing: true, sure, unreadFrom})
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
-  goTo.mockClear()
+  goTo.mockReset()
+  goToBottom.mockReset()
+  goOn.mockReset()
+  for (const go of [goTo, goToBottom, goOn]) go.mockImplementation(() => { stopped = false })
   firstUnread.mockClear()
   atBottom.current = true
   shown = []
+  sureWhileAway = false
   missed = null
+  messages = []
+  stopped = false
   above = 500
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.className === 'unread-line' ? new DOMRect(0, -above, 300, 30) : new DOMRect(0, 0, 300, 600)
@@ -233,10 +248,21 @@ describe('when what was missed hasn’t arrived yet', () => {
     await touch()
     await act(async () => opening.vouch())
     isOpen(false)
+    say('$new')
     await arrive(true, '$new')
     isOpen(false, '$new')
     expect(goTo).not.toHaveBeenCalled()
     await act(async () => opening.vouch())
+    isOpen(true, '$new')
+  })
+
+  it('believes somebody who went to the end when it was all there already, and only then hears that it is', async () => {
+    await draw()
+    await find('$new')
+    say('$new')
+    await touch()
+    await act(async () => opening.vouch())
+    await arrive(true, '$new')
     isOpen(true, '$new')
   })
 
@@ -422,6 +448,7 @@ describe('when a thread falls behind while it’s open', () => {
     await draw()
     await find(null)
     await fallBehind()
+    say('$later')
     await catchUp(false, '$later')
     await draw()
     isOpen(true)
@@ -439,5 +466,297 @@ describe('when a thread falls behind while it’s open', () => {
     isBehind = false
     await draw()
     isOpen(true)
+  })
+})
+
+describe('while somebody was away', () => {
+  /** At the end, where all has been read. */
+  const open = async () => {
+    say('$old')
+    await draw()
+    await find(null)
+    isOpen(true)
+  }
+  const leave = async (how: 'hidden' | 'cut off' = 'hidden') => {
+    if (how === 'cut off') missed = Promise.withResolvers()
+    await draw({isAway: true, isHidden: how === 'hidden'})
+    stopped = atBottom.current // as the view does by itself
+    search = Promise.withResolvers()
+  }
+  const comeBack = async () => {
+    await draw()
+    await pass(0)
+  }
+
+  it('goes to the first message that came while the page was hidden', async () => {
+    await open()
+    await leave()
+    expect(sureWhileAway, 'from the first drawing on, or what comes with it counts as read').toBe(false)
+    say('$new')
+    await comeBack()
+    expect(opening.sure, 'until it’s known what was missed').toBe(false)
+    atBottom.current = false // there's more below than fits
+    await find('$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+    expect(shown.slice(shown.indexOf(true))).not.toContain(false)
+  })
+  it('goes on from a line that wasn’t sure yet, also if nothing had arrived when it opened', async () => {
+    ;[isBehind, missed] = [true, Promise.withResolvers()]
+    await draw({isAway: true})
+    await find('$third') // of those that are here
+    expect(goTo).toHaveBeenCalledOnce()
+    ;[atBottom.current, above, search] = [false, -TOP_GAP_PX, Promise.withResolvers()]
+    await draw()
+    isBehind = false
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await find('$first')
+    isOpen(true, '$first')
+    expect(goTo).toHaveBeenCalledTimes(2)
+  })
+  it('goes there after a sleep that was too short to be noticed, when it comes a moment later', async () => {
+    await open()
+    await leave()
+    await comeBack()
+    await pass(WAKE_MS - 100)
+    say('$new')
+    await draw()
+    expect(opening.sure, 'it can have been held up').toBe(false)
+    expect([goToBottom.mock.calls, goOn.mock.calls], 'nor is it followed').toEqual([[], []])
+    await pass(100)
+    await find('$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+  it.each(['a room', 'a thread that had just fallen behind'])('looks again if it was hidden before anybody knew what was there: %s', async what => {
+    say('$old')
+    if (what === 'a room') await draw({isAway: true, isHidden: true})
+    else {
+      await draw()
+      await find(null)
+      ;[isBehind, missed] = [true, Promise.withResolvers()]
+      await draw()
+      await draw({isAway: true, isHidden: true})
+    }
+    await find(null)
+    say('$new')
+    isBehind = false
+    search = Promise.withResolvers()
+    await act(async () => {
+      missed?.resolve(false)
+      missed = null
+    })
+    await comeBack()
+    await find('$new')
+    expect(opening.unreadFrom).toBe('$new')
+  })
+  it('asks only now and then while a room can’t be opened', async () => {
+    await open()
+    asked.mockClear()
+    asked.mockImplementation(() => (asked.mock.calls.length < 50 ? Promise.reject(new Error('it didn’t open')) : new Promise(() => {})))
+    await draw({isAway: true})
+    for (let seconds = 0; seconds < 3 * ASK_AGAIN_MS / 1000 + 1; seconds++) await pass(1000)
+    expect(asked.mock.calls.length).toBeLessThan(6)
+  })
+  it('looks again after it failed, also when nothing more has come', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => search.reject(new Error('the connection was gone by then')))
+    isOpen(false)
+    await leave('cut off')
+    await comeBack()
+    await act(async () => missed!.resolve(false))
+    await find('$new')
+    isOpen(true, '$new')
+  })
+  it('believes nobody about what isn’t drawn yet', async () => {
+    await open()
+    await leave('cut off')
+    await draw()
+    say('$new')
+    await act(async () => opening.vouch())
+    await act(async () => missed!.resolve(true))
+    isOpen(false)
+    await leave('cut off')
+    say('$newer')
+    await draw({isAllDrawn: false})
+    await act(async () => opening.vouch())
+    await draw()
+    await act(async () => missed!.resolve(true))
+    isOpen(false)
+  })
+  it('goes on counting what’s seen after sending something without a connection', async () => {
+    await open()
+    await leave('cut off')
+    await act(async () => opening.clear())
+    expect(opening).toMatchObject({counts: true, sure: false})
+  })
+  it('goes there after the connection was gone, once it’s all there', async () => {
+    await open()
+    await leave('cut off')
+    say('$new')
+    await comeBack()
+    expect(firstUnread).toHaveBeenCalledOnce()
+    await act(async () => missed!.resolve(true))
+    await find('$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+  it('goes by the messages too, when the last of them came just before anybody noticed', async () => {
+    await open()
+    say('$new')
+    await leave('cut off')
+    await comeBack()
+    await act(async () => missed!.resolve(false))
+    await find('$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+  it('goes on as before when nothing came, or only something of one’s own', async () => {
+    await open()
+    await leave()
+    say('$mine', true)
+    await comeBack()
+    await pass(WAKE_MS)
+    isOpen(true)
+    expect(firstUnread).toHaveBeenCalledOnce()
+    expect(goToBottom).toHaveBeenCalledOnce()
+  })
+  it('goes to the end when it was all read on another device', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await comeBack()
+    expect(goToBottom).not.toHaveBeenCalled()
+    await find(null)
+    isOpen(true)
+    expect(goToBottom).toHaveBeenCalledOnce()
+  })
+  it('leaves somebody where they are who had scrolled up, or does something before it’s found', async () => {
+    await open()
+    atBottom.current = false
+    await leave()
+    say('$new')
+    await comeBack()
+    await find('$new')
+    isOpen(false, '$new')
+    await leave()
+    stopped = true
+    say('$newer')
+    await comeBack()
+    await act(async () => void dispatchEvent(new Event('keydown')))
+    await find('$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+    expect(goOn, 'and follows no further').toHaveBeenCalled()
+  })
+  it('leaves somebody at the message they were on their way to when they left', async () => {
+    await draw({jumping: true})
+    await draw({jumping: true, isAway: true, isHidden: true})
+    say('$new')
+    await draw()
+    search.resolve('$new')
+    await pass(0)
+    expect(opening.unreadFrom).toBe('$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+  it('leaves somebody at the message they went to without a connection', async () => {
+    await open()
+    await leave('cut off')
+    await draw({isAway: true, jumping: true})
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    await draw({isAway: true})
+    stopped = false
+    say('$new')
+    await comeBack()
+    await act(async () => missed!.resolve(true))
+    await find('$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+  it('goes also for somebody who had done something before they left', async () => {
+    await open()
+    await act(async () => void dispatchEvent(new Event('keydown')))
+    await leave()
+    say('$new')
+    await comeBack()
+    await find('$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+  it('stays at the line where somebody was reading', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await comeBack()
+    await find('$new')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, -TOP_GAP_PX]
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$newer')
+    expect(opening.unreadFrom).toBe('$newer')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+  it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await draw({isAllDrawn: false})
+    await pass(0)
+    await find('$new')
+    expect(goTo).not.toHaveBeenCalled()
+    await draw()
+    await pass(0)
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+  it('asks only once somebody is back', async () => {
+    await open()
+    asked.mockClear()
+    await leave()
+    await pass(60_000)
+    expect(asked).not.toHaveBeenCalled()
+    await comeBack()
+    expect(asked).toHaveBeenCalled()
+  })
+  it('counts what somebody sees without a connection, and says nothing of it', async () => {
+    await open()
+    await leave('cut off')
+    expect(opening).toMatchObject({counts: true, sure: false})
+  })
+  it('still goes there when a lost place was given up, but only from the end', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => opening.doubt())
+    await find('$new')
+    expect(goTo).toHaveBeenCalledOnce()
+    goTo.mockClear()
+    // Also if the end of it is only noticed during the search.
+    stopped = false
+    await leave('cut off')
+    say('$later')
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await comeBack()
+    await act(async () => opening.doubt())
+    await find('$later')
+    expect(goTo).toHaveBeenCalledOnce()
+    goTo.mockClear()
+    atBottom.current = false
+    await leave()
+    say('$newer')
+    await comeBack()
+    await act(async () => opening.doubt())
+    atBottom.current = true
+    await find('$new')
+    expect(goTo).not.toHaveBeenCalled()
   })
 })
