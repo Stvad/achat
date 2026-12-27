@@ -358,4 +358,8 @@ it('doesn’t quote words that the sender hid, loaded or not', async () => {
   await load()
   expect(quote()?.text).toBe('who: …!')
   expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
+  const photo = setUp({source: {sender: '@b:x', content: {msgtype: 'm.image', filename: NAME, body: 'who: the butler!', formatted_body: html}}})
+  await photo.load()
+  expect(photo.quote()?.text).toBe('Photo: who: …!')
+  expect(quote([item('q', {content: {kind: 'image', filename: NAME, caption: 'who: the butler!', html}})])?.text).toBe('Photo: who: …!')
 })
