@@ -7,6 +7,7 @@ import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
 import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
+import {forgetUploadLimit} from '@/engine/uploadLimit'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
@@ -35,6 +36,8 @@ import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
+import {Shortcuts} from './shortcuts'
+import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {UnkeptNotice} from './UnkeptNotice'
 import {noteStarted, useUpdateReady} from './updates'
@@ -107,7 +110,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useStill(useUpdateReady())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
-  const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
@@ -155,6 +158,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           </Boundary>
         </main>
       </div>
+      <Boundary fallback={null}><Shortcuts /></Boundary>
     </AppProvider>
   )
 }
@@ -179,7 +183,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

@@ -49,7 +49,7 @@ export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | 
     !going.length ? 'The session has ended already.'
       : going.some(run => isRecent(run, now)) ? 'I’ll stop after what I’m doing right now.'
       : 'I’ll stop. I haven’t heard from the session for a while, so if it’s still there, that’s when it next calls.',
-    [...stopped].every(run => run.is_draft === 1) ? 'Its pull request is a draft, so nothing more happens with it.' : 'If there’s a pull request, it waits for a ✅. If you don’t want it, just leave it.',
+    [...stopped].every(run => run.is_draft === 1) ? 'Its pull request is a draft, so nothing more happens with it.' : 'If there’s a pull request, it waits for the owner’s approval. If you don’t want it, just leave it.',
   ].join(' ')
 }
 

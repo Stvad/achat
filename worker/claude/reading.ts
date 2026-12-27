@@ -3,11 +3,11 @@ import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
 import {MAX_TEXT, pictureOf, seenText, textOf, withoutInvisible} from './request'
 import {RESULT} from './results'
-import type {Role, Settings} from './settings'
+import type {Settings} from './settings'
 
 interface Writer {
   sender: string
-  role: Role | 'claude' | 'member'
+  role: 'owner' | 'claude' | 'member'
 }
 export interface Message extends Writer {
   id: string
@@ -43,7 +43,7 @@ export interface Page {
 const MAX_PICTURE = 50 * 1024 * 1024
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 
-const writerOf = ({sender}: MatrixEvent, {claude, people}: Settings): Writer => ({sender, role: sender === claude ? 'claude' : people.get(sender) ?? 'member'})
+const writerOf = ({sender}: MatrixEvent, {claude, owner}: Settings): Writer => ({sender, role: sender === claude ? 'claude' : sender === owner ? 'owner' : 'member'})
 
 const toMessage = (event: MatrixEvent, settings: Settings, pulls: Map<string, number[]>): Message | null => {
   const {content} = event

@@ -30,7 +30,15 @@ To change the last patch instead, write `git diff HEAD~1` over it.
 
 The build refuses to touch the source while it has changes that no patch contains.
 
-The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. Both we have are for [one bug, reported there](https://github.com/matrix-org/matrix-rust-sdk/issues/7661). Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. The first two are for [one bug, reported there](https://github.com/matrix-org/matrix-rust-sdk/issues/7661). Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+
+Tests of the library that a patch brings run with its own test suite, which CI doesn't do. It takes about 4 GB and a few minutes the first time:
+
+```bash
+cd .local/engine/matrix-rust-sdk
+RUSTUP_HOME=$PWD/../rustup CARGO_HOME=$PWD/../cargo RUSTUP_TOOLCHAIN=<rust in upstream.json> CARGO_TARGET_DIR=<somewhere to delete> \
+  ../cargo/bin/cargo test --locked -p matrix-sdk --features testing --test integration event_cache
+```
 
 ## Moving to a newer upstream
 
@@ -50,6 +58,12 @@ Commit in the source before going on to the next patch. Never resolve `protocol.
 Upstream's stores can change between commits. Try the new engine on a test account that the old one signed in, before anyone's phone gets it.
 
 An older engine can also meet what a newer one has stored. Without a connection, or with a slow one, achat opens the version it has kept, and that can be the one before. `settle` in `public/sw.js` deletes its page when the version that runs has another engine, but only once that engine runs, so achat can be closed in between. So far that's harmless, because all our engines are built from the same upstream commit and store everything in the same way. It isn't any more once `upstream.json` moves. Before that goes live, either see the old engine open what the new one has written, in both browsers and without losing keys, or have the older page deleted before the new engine opens the stores.
+
+## Going back to the version before
+
+- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release.
+- **What it does to a device:** at its next start with a connection it gets the older version. It stays signed in, and keeps its messages and keys, also those that came while the newer one ran. That holds for engines from the same upstream commit. Tried on 26 December 2026 with `0cfba5a071b32aa0`, `8a61fb866e8892a1`, back and forth again, in Chromium and WebKit, not on a phone.
+- **What comes back:** the faults that the newer one repaired. What it has already repaired in the stored messages stays.
 
 ## License
 

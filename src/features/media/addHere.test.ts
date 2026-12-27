@@ -1,13 +1,16 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {composersOf} from '@/app/context'
+import {shortcutsFacet, type ShortcutPlace} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {mediaFeature} from '.'
 import {addHere} from './addHere'
 import {stagingOf} from './staging'
 
-const setUp = () => {
-  const chat = {attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: createDevice().reopen()} as unknown as ChatApi
-  return {composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
+const setUp = ({mayWrite = true} = {}) => {
+  const chat = {identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: createDevice().reopen()} as unknown as ChatApi
+  return {chat, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
 }
 const mode = {id: 'x', label: 'x', message: {id: '1'} as Message}
 const bob = {userId: '@bob:x', text: '@Bob'}
@@ -31,4 +34,32 @@ it('leaves a change to a message alone', () => {
   add()
   expect(staged().caption).toBe('')
   expect(composers.read('!a').text).toBe('old words')
+})
+
+/** Picks a file as soon as it's asked for one. */
+const pressAttach = (chat: ChatApi) => {
+  const picking = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    Object.defineProperty(this, 'files', {value: [new File(['x'], 'one')]})
+    this.onchange!(new Event('change'))
+  })
+  try {
+    const {run} = resolveFacetRuntimeSync(mediaFeature).read(shortcutsFacet).find(({id}) => id === 'attach')!
+    void run({chat, roomId: '!a'} as ShortcutPlace)
+  } finally {
+    picking.mockRestore()
+  }
+}
+
+it('does the same by keys', () => {
+  const {chat, composers, staged} = setUp()
+  composers.setText('!a', 'look')
+  pressAttach(chat)
+  expect(staged().caption).toBe('look')
+  expect(composers.read('!a').text).toBe('')
+})
+
+it('takes no files by keys while a warning stands in place of the text box, where nobody would see them', () => {
+  const {chat, staged} = setUp({mayWrite: false})
+  expect(() => pressAttach(chat)).toThrow('answer that warning')
+  expect(staged().items).toEqual([])
 })

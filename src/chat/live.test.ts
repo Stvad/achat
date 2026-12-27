@@ -153,3 +153,24 @@ it('starts over after the device was asleep', async () => {
   await pass(500)
   expect(isLive()).toBe(true)
 })
+
+it('waits for a thread that may lack replies, also when achat has long been in touch', async () => {
+  const answer = Promise.withResolvers<object>()
+  const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 1, items: [item('old')]}), refreshThread: () => answer.promise}})
+  let hear: (answered: boolean) => void = () => {}
+  engine.onRoomsAnswered = (listener: Parameters<Engine['onRoomsAnswered']>[0]) => {
+    hear = listener
+    return () => {}
+  }
+  const {missedIn, isLive} = createLive({engine, onDispose: () => {}, changed: vi.fn()} as unknown as ChatCore)
+  hear(true)
+  await pass(2000)
+  expect(isLive()).toBe(true)
+  expect(missedIn(openTimeline(engine, '!r', async () => {}))).toBeNull()
+  const thread = openTimeline(engine, '!r', async () => {}, '$root')
+  const missed = missedIn(thread)
+  expect(missed).not.toBeNull()
+  answer.resolve({added_reply: '$old', complete: true})
+  expect(await missed).toBe(true)
+  expect(missedIn(thread)).toBeNull()
+})

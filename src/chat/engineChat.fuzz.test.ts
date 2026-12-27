@@ -212,7 +212,11 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
           await vi.advanceTimersByTimeAsync(300)
           for (const {eventId, thread} of messagesIn(from, place)) if (thread) expect(thread.unread, `new in ${eventId}`).toBe(from.threads.unread(roomId, eventId!))
           // How many are new depends on what was loaded before, too.
-          return {ofLoaded, messages: messagesIn(from, place).map(one => ({...one, thread: one.thread && {...one.thread, unread: 0}}))}
+          return {ofLoaded, messages: messagesIn(from, place).map(one => {
+            // Only one that was open meanwhile can know what a sent message was called before, and never by another's name.
+            if (one.status === 'sent' && one.transactionId !== null) expect(one.transactionId).toBe(`sending ${one.eventId!.slice(1)}`)
+            return {...one, transactionId: one.status === 'sent' ? null : one.transactionId, thread: one.thread && {...one.thread, unread: 0}}
+          })}
         }
         const seen = await all(chat)
         expect(seen, place).toEqual(await all(fresh))

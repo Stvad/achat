@@ -62,6 +62,17 @@ it.each([['tap', tap], ['press of Enter', enter]])('sends one message for a doub
   expect([went, box().value]).toEqual([['yes, to $2', 'no, to $1'], ''])
 })
 
+it('Escape gives up an answer, and means nothing else after that', async () => {
+  const press = async () => {
+    const event = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})
+    await act(async () => void box().dispatchEvent(event))
+    return event.defaultPrevented
+  }
+  expect(page.textContent).toContain('Reply to $2')
+  expect(await press()).toBe(true)
+  expect(page.textContent).not.toContain('Reply to $2')
+})
+
 it('sends one message however long Enter is held down', async () => {
   await enter(1000)
   for (const time of [1500, 1530, 1560]) await enter(time, true)

@@ -96,7 +96,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]})
     const eventId = (threadId === null ? main : threads.find(({root_event_id}) => root_event_id === threadId))?.receipt_event_id ?? null
-    const receipt = eventId !== null ? {eventId, at: null} : threadId !== null ? {eventId: null, at: await threadsSince(roomId, main.receipt_event_id)} : undefined
+    const receipt = eventId !== null ? {eventId, at: null} : threadId !== null ? {eventId: null, at: (await threadsSince(roomId, main.receipt_event_id)).at} : undefined
     return {receipt, here: readHere.get(placeOf(roomId, threadId))}
   }
 

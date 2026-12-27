@@ -1,0 +1,35 @@
+# Once a week, how long changes take to be live, and what fails by chance. One comment that's updated, and
+# an issue only if something got clearly worse (docs/decisions/0016-fast-requests.md).
+name: Weekly numbers
+
+on:
+  schedule:
+    - cron: '41 3 * * 1' # for the week until Sunday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  numbers:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # to tell which deploy had which change
+          filter: blob:none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node scripts/numbers.mjs 191
+        env:
+          GH_TOKEN: ${{ github.token }}

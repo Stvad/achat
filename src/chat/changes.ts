@@ -1,6 +1,7 @@
 import type {ChatApi, Message, OutgoingText} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
+import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
 import {toOutgoing} from '../../shared/markdown'
 
@@ -8,7 +9,7 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
+export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
     const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
@@ -28,8 +29,8 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     return sent
   }
   const said = (message: Message): string | null => {
-    const now = item(message)?.content
-    return now ? ('caption' in now ? now.caption : 'body' in now ? now.body : null) : null
+    const now = item(message)
+    return (now && textOf(now)) ?? null
   }
   /** The engine tells whoever the original didn't mention. So what an edit before this one said would be told again. */
   const toEdit = async (message: Message, text: OutgoingText, before: readonly (string | null)[]) => {
@@ -38,10 +39,25 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
     return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
-  const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => inTurn(message, async now => {
-    await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})
-    return text.body
-  })
+  /** `failed` is what `begin` gave. */
+  const handOver = async (edit: () => Promise<unknown>, failed: () => void) => {
+    const tooLong = setTimeout(failed, SENT_WITHIN_MS)
+    try {
+      await edit()
+    } catch (error) {
+      failed()
+      throw error
+    } finally {
+      clearTimeout(tooLong)
+    }
+  }
+  const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
+    const failed = begin(message, toOutgoing(text))
+    return inTurn(message, async now => {
+      await handOver(async () => messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more}), failed)
+      return text.body
+    })
+  }
   return {
     canEdit: message => message.mine && message.kind === 'm.text' && message.status === 'sent',
     losesFormatting,
@@ -57,7 +73,7 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
       await inTurn(message, async typed => {
         const now = item(message)?.content
         if (typed || !now || !('caption' in now) || now.caption !== null) return typed
-        await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})})
+        await handOver(() => messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})}), begin(message, {body, formatted: null}))
         isAdded = true
         return body
       })

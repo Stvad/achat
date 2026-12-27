@@ -5,13 +5,15 @@ import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
+import {takeFocus} from './shortcuts/focus'
+import {isComposing} from './shortcuts/keys'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
 const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
-export const Composer = ({roomId}: {roomId: string}) => {
+export const Composer = ({roomId, covered = false}: {roomId: string; covered?: boolean}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
@@ -23,9 +25,12 @@ export const Composer = ({roomId}: {roomId: string}) => {
   const sent = useRef<{time: number; spot?: DOMRect; typed?: boolean}>({time: -Infinity})
   const inThread = chat.threads.here !== null
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
+  /** Then the focus is for what lies over it. */
+  const startedCovered = useRef(covered)
   // Beside the room there are two, and someone who opened a thread wants this one.
   useEffect(() => {
-    if (inThread && hasRoomBeside() && !touch.matches) box.current?.focus({preventScroll: true})
+    const byKeyboard = !startedCovered.current && takeFocus()
+    if (byKeyboard || (inThread && hasRoomBeside() && !touch.matches)) box.current?.focus({preventScroll: true})
   }, [inThread])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)
@@ -61,8 +66,11 @@ export const Composer = ({roomId}: {roomId: string}) => {
     if (isThere && event.timeStamp - time < SECOND_TAP_MS) event.stopPropagation()
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
-    if (event.key === 'Escape' && mode) return composers.finish(roomId)
+    if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
+    if (event.key === 'Escape' && mode) {
+      event.preventDefault() // or it would mean something else after that (`src/app/shortcuts`)
+      return composers.finish(roomId)
+    }
     // On phones Enter makes a new line, as in every other phone chat app.
     if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()

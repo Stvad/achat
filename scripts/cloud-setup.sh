@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets up the machine on which Claude works on requests. The cloud environment's own setup script only
 # fetches this one from the main branch and runs it (docs/asking-claude.md), so a change here arrives
-# by itself, when Anthropic renews its copy of the machine. No ✅ in the chat can change it.
+# by itself, when Anthropic renews its copy of the machine.
 # These machines have Node 22 and 24, but the checks run on 26. Without a browser, Claude can't look at its work.
 npm install --global n || true
 N_PREFIX=/opt/node26 n install 26 || true

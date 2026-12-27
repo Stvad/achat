@@ -19,5 +19,3 @@ export const openPrompts = () => {
     close: () => terminal.close(),
   }
 }
-
-export const readIds = text => text.split(/[\s,]+/).filter(Boolean)

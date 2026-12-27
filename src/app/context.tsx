@@ -18,6 +18,8 @@ interface App {
   extensions: Extensions | null
   composers: Composers
   jumps: Jumps
+  /** The conversations as the room list shows them. It says so itself. */
+  shownRooms: {current: readonly string[]}
 }
 const Context = createContext<App | null>(null)
 
@@ -34,7 +36,7 @@ const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions}), [chat, runtime, extensions])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions, shownRooms: {current: []}}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -50,6 +52,13 @@ export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; th
   const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId)}), [app, roomId, threadId])
   return <Context value={value}>{children}</Context>
 }
+
+/** For what isn't inside a conversation: gives what's inside one, as `useChat` and `useComposers` would there. */
+export const useViewIn = () => {
+  const {wholeChat} = useApp()
+  return useCallback((roomId: string, threadId: string | null) => viewIn(wholeChat, roomId, threadId), [wholeChat])
+}
+export const useShownRooms = () => useApp().shownRooms
 
 const Covered = createContext(false)
 /** Says that something lies over what's inside. */

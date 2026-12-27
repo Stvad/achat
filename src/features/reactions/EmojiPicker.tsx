@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
+import {isComposing} from '@/app/shortcuts'
 import {emojiGroups, findEmoji, type Emoji} from './emoji'
 import {savedSkinTone, saveSkinTone, TONES, withTone} from './skinTone'
 
@@ -18,7 +19,7 @@ const Tones = ({tone, onChoose}: {tone: number | null; onChoose: (tone: number) 
   </div>
 )
 
-export default function EmojiPicker({frequent, onPick}: {frequent: () => Promise<readonly string[]>; onPick: (emoji: string) => void}) {
+export default function EmojiPicker({frequent, byKeyboard, onPick}: {frequent: () => Promise<readonly string[]>; byKeyboard?: boolean; onPick: (emoji: string) => void}) {
   const [query, setQuery] = useState('')
   const [tone, setTone] = useState(savedSkinTone)
   const [choosing, setChoosing] = useState(false)
@@ -33,7 +34,8 @@ export default function EmojiPicker({frequent, onPick}: {frequent: () => Promise
   return (
     <div className="emoji-picker">
       <div className="emoji-top">
-        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search emoji" aria-label="Search emoji" />
+        <input type="search" autoFocus={byKeyboard} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search emoji" aria-label="Search emoji"
+          onKeyDown={e => { if (e.key === 'Enter' && !isComposing(e.nativeEvent) && found?.length) onPick(withTone(found[0].text, tone)) }} />
         <button ref={toneButton} aria-label={`Skin tone: ${tone === null ? 'not chosen' : TONES[tone]}`} title="Skin tone" aria-expanded={choosing} onClick={() => setChoosing(now => !now)}>{withTone(SAMPLE, tone)}</button>
       </div>
       {choosing && <Tones tone={tone} onChoose={chosen => {
