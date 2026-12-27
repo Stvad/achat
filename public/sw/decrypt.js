@@ -1,8 +1,8 @@
 // Reads one encrypted message for a notification, with a key that the engine has already stored on
-// this device. It only reads: the engine's database is never created, changed, or kept from being
+// this device, or a message that the engine has kept. It only reads: the engine's databases are never created, changed, or kept from being
 // deleted. A key that came while achat was closed isn't there yet, because only the engine fetches keys.
 //
-// The database belongs to matrix-sdk-indexeddb (crypto_store/mod.rs), the encryption is Megolm
+// The messages belong to matrix-sdk-indexeddb too (event_cache_store). The database with the keys belongs to matrix-sdk-indexeddb (crypto_store/mod.rs), the encryption is Megolm
 // (https://gitlab.matrix.org/matrix-org/olm/-/blob/master/docs/megolm.md).
 {
   const SESSIONS = 'inbound_group_sessions3'
@@ -22,18 +22,23 @@
     return answer(request)
   }
 
-  const findSession = async (roomId, sessionId) => {
-    const names = (await indexedDB.databases()).map(({name}) => name).filter(name => /^achat.*::matrix-sdk-crypto$/.test(name))
+  /** The first that `read` finds in the engine's databases of this kind. */
+  const findIn = async (kind, store, read) => {
+    const names = (await indexedDB.databases()).map(({name}) => name).filter(name => name.startsWith('achat') && name.endsWith(`::${kind}`))
     for (const name of names) {
       const database = await openExisting(name)
       try {
-        const row = await answer(database.transaction(SESSIONS, 'readonly').objectStore(SESSIONS).get(`${roomId}\u001D${sessionId}`))
-        if (row) return asJson(bytes(row.pickled_session))
+        const found = await read(database.transaction(store, 'readonly').objectStore(store))
+        if (found) return found
       } finally {
         database.close() // until then, signing out can't delete it
       }
     }
   }
+  const findSession = (roomId, sessionId) => findIn('matrix-sdk-crypto', SESSIONS, async store => {
+    const row = await answer(store.get(`${roomId}\u001D${sessionId}`))
+    return row && asJson(bytes(row.pickled_session))
+  })
 
   const hmac = async (key, data) =>
     new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), data))
@@ -109,4 +114,18 @@
     const {type, content, room_id} = await open(session, bytes(ciphertext))
     return room_id === roomId ? {type, content} : null
   }
+  /** What was sent, or undefined if the engine couldn't read it. */
+  const eventOf = row => {
+    const {Decrypted, PlainText} = asJson(bytes(row.content)).content.kind
+    return (Decrypted ?? PlainText)?.event
+  }
+  /** A message of `sender`'s as it reads now, if the engine has kept it. */
+  self.keptMessage = ({roomId, eventId, sender}) => findIn('event_cache', 'events', async store => {
+    const row = await answer(store.index('events_room').get([roomId, eventId]))
+    const event = row && eventOf(row)
+    if (event?.sender !== sender) return undefined
+    const edits = (await answer(store.index('events_relation').getAll([roomId, eventId, 'm.replace']))).map(eventOf).filter(edit => edit?.sender === sender && edit.content?.['m.new_content'])
+    const last = edits.reduce((last, edit) => (last?.origin_server_ts > edit.origin_server_ts ? last : edit), undefined)
+    return {type: event.type, content: last ? last.content['m.new_content'] : event.content}
+  })
 }

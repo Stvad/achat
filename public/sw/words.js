@@ -154,5 +154,28 @@
     }
   }
 
-  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody}
+  const SHORT = 80
+  /** One's own message, as the last line of what people reacted with. Empty if there's nothing to say of it. */
+  const quote = ({type, content}) => {
+    const text = tidy(describe(type, content))
+    const chars = [...text]
+    const short = chars.length > SHORT ? `${chars.slice(0, SHORT).join('')}…` : text
+    const isWords = !!short && type === 'm.room.message' && !Object.hasOwn(KIND, content.msgtype) && !hidesWords(content)
+    return isWords ? `“${short.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')}”` : short
+  }
+
+  /** An emoji, or a few words. Not a picture of somebody's own: its address says nothing. */
+  const [LONGEST_EMOJI, REACTING] = [30, 5]
+  const emoji = key => {
+    const chars = [...oneLine(key)]
+    return key?.startsWith?.('mxc:') ? '' : chars.length > LONGEST_EMOJI ? `${chars.slice(0, LONGEST_EMOJI).join('')}…` : chars.join('')
+  }
+  /** One line for each person, the newest last. Without the name if the title is `titled` with it. */
+  const reactedWith = (reactions, titled) => [...Map.groupBy(reactions, ({id}) => id).values()].slice(-REACTING).map(all => {
+    const [{who}, keys] = [all.at(-1), [...new Set(all.flatMap(({key}) => key || []))].join(' ')]
+    if (!who) return 'New reaction'
+    return who === titled ? ['Reacted', keys].filter(Boolean).join(' ') : fromLeft(who, [' reacted', keys].filter(Boolean).join(' '))
+  }).join('\n')
+
+  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody, quote, emoji, reactedWith}
 }

@@ -37,6 +37,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   topic: room.topic_preview ?? '',
   unread: room.counts.notifying,
   unreadInRoom: room.counts.notifying, // src/chat/threadNews.ts adds the others to `unread`
+  unreadReactions: 0, // src/chat/unreadReactions.ts takes them out of both
   mentions: room.counts.highlight,
   quietNews: room.unread > 0, // `counts` leaves out what the room's setting silences
   newOnlyInThreads: 0, // src/chat/threadNews.ts knows them

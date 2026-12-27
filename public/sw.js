@@ -426,6 +426,17 @@ const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
 
+/** The message that somebody reacted to, if this is about one. */
+const reactedTo = ({event}) => {
+  const about = event?.type === 'm.reaction' && event.content?.['m.relates_to']?.event_id
+  return typeof about === 'string' && about ? about : undefined
+}
+/** That message, in a few words. Undefined, after a second at most, if this device doesn't have it, or if it isn't from who was said to have written it. */
+const readReactedTo = async ({roomId, event: {content}}, eventId) => {
+  const message = await Promise.race([self.keptMessage({roomId, eventId, sender: content['dev.achat.reacts_to']}), pause(READ_MS)])
+  return (message && self.words.quote(message)) || undefined
+}
+
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
   // achat itself warns about a message that should have been encrypted. A notification has no place for
@@ -450,6 +461,8 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
 /** One notification for each thread, and one for what's said in the room itself. The room's id alone is for
  *  a message that may be in either. src/features/messagePush.ts takes them down by these. */
 const tagOf = (roomId, threadId) => (threadId === undefined ? roomId : `${roomId} ${threadId ?? 'room'}`)
+/** One for each message that somebody reacted to. */
+const reactionTag = (roomId, about) => [roomId, 'reactions', ...(about ? [about] : [])].join(' ')
 
 let turn = Promise.resolve()
 /** One at a time and in the order they came, because each adds to what the last one shows. One that
@@ -483,8 +496,9 @@ const knownOf = async roomId => {
 }
 
 /** What a notification says, by its data: as many of its messages as aren't read yet. */
-const sayingOf = ({heading, titled, lines, count, show}) => {
-  const {newest, toBody} = self.words
+const sayingOf = ({heading, titled, lines, count, show, reactions, about}) => {
+  const {newest, toBody, reactedWith} = self.words
+  if (reactions) return {title: heading, body: [reactedWith(reactions, titled), about].filter(Boolean).join('\n')}
   const unread = newest(lines, count)
   return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body: toBody(unread, unread.some(({who}) => who !== titled))}
 }
@@ -492,23 +506,45 @@ const sayingOf = ({heading, titled, lines, count, show}) => {
 /** How many are unread where a notification is about, by what the app kept of its room (`KnownCounts` in src/features/messagePush.ts). */
 const leftIn = (counts, threadId) => counts && (threadId === undefined ? counts.all : threadId === null ? counts.room : counts.threads[threadId] ?? 0)
 
-/** The data of a notification with one more message in it than `last`, that of the one it replaces. `text` is undefined if it can't be told. */
-const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
+/** Who did something, where, and whether the title already says who. */
+const placeOf = ({sender, ...push}, {room, show}) => {
   const {words} = self
-  const threadId = isOpen(show) ? push.threadId : undefined
   const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
-  const title = words.oneLine(room.look?.title)
-  const roomName = isOpen(show) ? title || (room.name ?? words.oneLine(push.room)) : ''
+  const roomName = isOpen(show) ? words.oneLine(room.look?.title) || (room.name ?? words.oneLine(push.room)) : ''
+  // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
+  // group anyone can take the group's, and then write "Ann: I quit".
+  return {who, where: roomName || who, titleSaysWho: !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)}
+}
+
+/** The data of a notification with one more reaction in it than `last`. `about` is the message, if that may be shown and is known. */
+const composeReaction = (push, {room, text: about, show = 'nothing', last}) => {
+  const {roomId, eventId, sender, event: {content}} = push
+  const {who, where, titleSaysWho} = placeOf(push, {room, show})
+  const {reactions = [], ids = [], arrived, about: before} = last?.show === show ? last : {}
+  const isRepeated = ids.includes(eventId)
+  const mine = {id: isOpen(show) ? sender?.id : undefined, who, key: show === 'message' ? self.words.emoji(content['m.relates_to'].key) : ''}
+  return {
+    isRepeated,
+    data: {
+      roomId, eventId: isOpen(show) ? reactedTo(push) : undefined, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), show,
+      reactions: isRepeated ? reactions : [...reactions, mine].slice(-REMEMBERED), about: show === 'message' ? about ?? before : undefined,
+      heading: where || 'achat', titled: titleSaysWho ? who : null,
+    },
+  }
+}
+
+/** The data of a notification with one more message in it than `last`, that of the one it replaces. `text` is undefined if it can't be told. */
+const compose = (push, {room, text, show = 'nothing', last}) => {
+  const {words} = self
+  const {roomId, eventId} = push
+  const threadId = isOpen(show) ? push.threadId : undefined
+  const {who, where, titleSaysWho} = placeOf(push, {room, show})
   const {lines: earlier = [], arrived, ids = [arrived], had = earlier.reduce((sum, {count = 1}) => sum + count, 0), count = had} = last?.show === show ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
   const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
   const added = isRepeated || !words.isCounted(text) ? 0 : 1
   const left = leftIn(room.counts, threadId)
-  // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
-  // group anyone can take the group's, and then write "Ann: I quit".
-  const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
-  const where = roomName || who
   return {
     isRepeated,
     data: {
@@ -567,35 +603,38 @@ const countAgain = ({isSure}) => inTurn(async () => {
 
 const handleMessage = async push => {
   const {roomId, unread} = push
+  const about = reactedTo(push)
   const looked = lookIn(roomId)
-  const reading = knownOf(roomId).then(({room, show}) => (show === 'message' ? readMessage(push, room.encrypted) : undefined))
+  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? undefined : about ? readReactedTo(push, about) : readMessage(push, room.encrypted)))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    const actions = push.event?.type === 'm.room.member' ? [] : [REPLY]
+    const actions = about || push.event?.type === 'm.room.member' ? [] : [REPLY]
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId)
       const {room, show} = known
-      const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      const tag = about ? reactionTag(roomId, isOpen(show) && about) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
       const last = coming.get(tag) ?? there.find(one => one.tag === tag)?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-      const {data, isRepeated} = compose(push, {room, text, show, last})
+      const {data, isRepeated} = (about ? composeReaction : compose)(push, {room, text, show, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
       const now = Date.now()
-      const sounded = Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (data?.roomId === roomId && data.sounded <= now ? data.sounded : 0)))
+      const lastSound = kind => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (data?.roomId === roomId && data[kind] <= now ? data[kind] : 0)))
+      // A reaction is quiet after either, but the message that comes after it isn't.
+      const sounded = Math.max(lastSound('sounded'), about ? lastSound('buzzed') : 0)
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
-      data.sounded = isSilent ? sounded : now
+      data[about ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
       await give(tag, data, {...(isOpen(show) ? look : LOOK), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
-      else if (show && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      else if (show && !about && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
       if (!isOutdated) return
     }
   })

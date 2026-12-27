@@ -75,6 +75,15 @@ describe('the Matrix push gateway', () => {
       expect(await passedOn({...from, type: 'm.room.message', content: {'m.relates_to': relation}}), JSON.stringify(relation)).toMatchObject({threadId: null})
   })
 
+  it('passes on what somebody reacted with, and to which message, but not that it’s in no thread', async () => {
+    const relation = {rel_type: 'm.annotation', event_id: '$mine', key: '👍'}
+    const reaction = (content: object) => passedOn({...from, type: 'm.reaction', content})
+    const pushed = await reaction({'m.relates_to': relation, 'dev.achat.reacts_to': '@me:x', other: 'x'})
+    expect(pushed).toEqual({...base, sender, room, event: {type: 'm.reaction', content: {'m.relates_to': {event_id: '$mine', key: '👍'}, 'dev.achat.reacts_to': '@me:x'}}})
+    expect((await reaction({'m.relates_to': {event_id: {}, key: 'x'.repeat(5000)}, 'dev.achat.reacts_to': []})).event!.content).toEqual({'m.relates_to': {key: 'x'.repeat(100)}})
+    expect((await reaction({'m.relates_to': null})).event!.content).toEqual({'m.relates_to': {}})
+  })
+
   it('takes the largest message there is, because a homeserver repeats a call that is refused, and nothing else gets through', async () => {
     const [largest, escaped] = [65_000, '\\u00e9']
     const body = JSON.stringify({notification: notification({...from, type: 'm.room.message', content: {body: 'TEXT'}})}).replace('TEXT', escaped.repeat(largest))

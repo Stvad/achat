@@ -11,6 +11,17 @@ import {WAIT_MS} from './connection'
 const chat = vi.hoisted(() => ({
   listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
 }))
+/** Whether those about reactions are on for the account, and what was asked of them. */
+const reactions = vi.hoisted(() => ({
+  isOn: null as boolean | null, asked: [] as string[], isFailing: false,
+  become: (what: string, isOn: boolean | null) => {
+    reactions.asked.push(what)
+    if (reactions.isFailing) throw new Error('no connection')
+    reactions.isOn = isOn
+    chat.count++
+    chat.listeners.forEach(listener => listener())
+  },
+}))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
@@ -20,7 +31,11 @@ vi.mock('@/chat/engineChat', () => ({
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
-      register: async ({key}: {key: string}) => void registered.add(key),
+      register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
+    },
+    reactionNotifications: {
+      isOn: () => reactions.isOn,
+      keep: async () => reactions.become('keep', reactions.isOn ?? true), leave: async () => reactions.become('leave', null), set: async (on: boolean) => reactions.become(`${on}`, on),
     },
   }),
 }))
@@ -115,6 +130,7 @@ beforeEach(() => {
   localStorage.clear()
   registered.clear()
   chat.listeners.clear()
+  Object.assign(reactions, {isOn: null, asked: [], isFailing: false})
   chat.settled = true
   chat.live = true
   chat.threads = {}
@@ -170,6 +186,64 @@ describe('after achat was stopped while extensions ran', () => {
     localStorage.setItem(OPEN, '1')
     localStorage.setItem(NOTE, JSON.stringify({running: ['own one'], started: []}))
     expect(await again()).toBe('started')
+  })
+})
+
+describe('notifications about reactions', () => {
+  const box = () => page.querySelector<HTMLInputElement>('.reaction-notifications input')
+  const SETTINGS = '#/screen/settings'
+
+  it('are set up where this device has notifications on, and only there', async () => {
+    await open(SETTINGS)
+    expect([reactions.asked, box()]).toEqual([[], null])
+    wantNotifications()
+    await open(SETTINGS)
+    expect([reactions.asked, box()?.checked]).toEqual([['keep'], true])
+  })
+
+  it('can be turned off and on for the account, and say so if that didn’t work', async () => {
+    wantNotifications()
+    await open(SETTINGS)
+    await act(async () => box()!.click())
+    await settle()
+    expect([reactions.asked, box()!.checked]).toEqual([['keep', 'false'], false])
+    reactions.isFailing = true
+    await act(async () => box()!.click())
+    await settle()
+    expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, 'no connection'])
+  })
+
+  it('are there to turn off as long as they’re on for the account, also with notifications off here', async () => {
+    reactions.isOn = true
+    await open(SETTINGS)
+    expect([reactions.asked, box()?.checked]).toEqual([[], true])
+  })
+
+  it('end with the last device that has notifications on', async () => {
+    wantNotifications()
+    await open(SETTINGS)
+    registered.add('another device')
+    await press('Turn off')
+    await settle()
+    expect(reactions.asked).toEqual(['keep'])
+    registered.clear()
+    await press('Turn on')
+    await settle()
+    await press('Turn off')
+    await settle()
+    expect(reactions.asked).toEqual(['keep', 'keep', 'leave'])
+  })
+
+  it('are tried again once there’s a connection', async () => {
+    reactions.isFailing = true
+    wantNotifications()
+    await open()
+    const online = () => act(async () => void dispatchEvent(new Event('online')))
+    ;[reactions.isFailing, reactions.asked] = [false, []]
+    await online()
+    await online()
+    await settle()
+    expect(reactions.asked).toEqual(['keep'])
   })
 })
 

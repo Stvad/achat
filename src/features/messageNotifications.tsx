@@ -1,15 +1,17 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
+import {readRoute} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
-  subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
+  clearReactions, clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  subscribeToState, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
 import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
+import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
@@ -57,16 +59,24 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     done = null
     follow()
   }
+  const onOpened = () => {
+    const {roomId} = readRoute(location.hash)
+    if (roomId !== null && isLookedAt()) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
+  }
   const onReturn = () => {
     if (!isLookedAt()) return
+    onOpened()
     pictures.retry()
     followAnew()
   }
   follow()
+  onOpened()
+  addEventListener('hashchange', onOpened)
   document.addEventListener('visibilitychange', onReturn)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && JSON.stringify([...looksOf(done)]) !== said) followAnew() })]
   return () => {
+    removeEventListener('hashchange', onOpened)
     document.removeEventListener('visibilitychange', onReturn)
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
@@ -74,13 +84,14 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
 }
 
 const useMessagePush = () => {
-  const {notifications} = useChat()
+  const chat = useChat()
+  const {notifications} = chat
   const state = useStill(useSyncExternalStore(subscribeToState, messagePushState))
   const {busy, error, attempt} = useAttempt()
   return {
     state, busy, error,
     turnOn: () => void attempt(() => turnOnMessagePush(notifications)),
-    turnOff: () => void attempt(() => turnOffMessagePush(notifications)),
+    turnOff: () => void attempt(() => turnOffNotifications(chat)),
     show: (what: Shown) => void attempt(() => showInNotifications(notifications, what)),
   }
 }
@@ -143,6 +154,7 @@ const Notifications = () => {
         </span>
       )}
       {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
+      <AboutReactions />
       {error && <p className="error" role="alert">{error}</p>}
     </SettingsSection>
   )
@@ -150,6 +162,7 @@ const Notifications = () => {
 
 export const messageNotificationsFeature = [
   backgroundFacet.of({id: 'keep-notifications-working', start: chat => keepMessagePushWorking(chat.notifications)}),
+  backgroundFacet.of({id: 'keep-reaction-notifications', start: keepReactionNotifications}),
   backgroundFacet.of({fixed: true, id: 'notifications-follow-rooms', start: followRooms}),
   noticesFacet.of({id: 'ask-for-notifications', Component: Notice}),
   settingsFacet.of({id: 'notifications', Component: Notifications}),
