@@ -194,6 +194,41 @@ it('Escape closes what’s over the conversation, but not over something that’
   expect(location.hash).toBe(roomHref(ROOM))
 })
 
+it('leaves a page beside the conversation open while someone is in that, and gets to both', async () => {
+  const about = panelHref(ROOM, 'about')
+  location.hash = about
+  const room = document.body.appendChild(Object.assign(document.createElement('div'), {className: 'room'}))
+  const panel = room.appendChild(Object.assign(document.createElement('section'), {className: 'panel beside'}))
+  const button = panel.appendChild(document.createElement('button'))
+  document.querySelector<HTMLElement>('.thread')!.toggleAttribute('inert', true) // it's under that
+  await press('Escape')
+  expect(done.mock.calls).toEqual([['read']])
+  expect(location.hash).toBe(about)
+  await press('F6', {shiftKey: true})
+  expect(focused()).toBe('two')
+  await press('Escape')
+  expect([location.hash, document.activeElement]).toEqual([about, box()])
+  await press('F6')
+  expect(document.activeElement).toBe(button)
+  await press('F6', {shiftKey: true})
+  expect(document.activeElement).toBe(box())
+  await press('F6')
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  timeline.dataset.away = ''
+  const canGoToNewest = () => runtime.read(actionsFacet).find(({id}) => id === 'newest')!.applies!({} as never)
+  expect(canGoToNewest()).toBe(true)
+  panel.classList.remove('beside')
+  expect(canGoToNewest(), 'nobody sees where that would lead').toBe(false)
+  panel.classList.add('beside')
+  delete timeline.dataset.away
+  await press('Escape')
+  expect(location.hash).toBe(roomHref(ROOM))
+  location.hash = about
+  box().focus()
+  await press('.', {ctrlKey: true})
+  expect(location.hash).toBe(roomHref(ROOM))
+})
+
 it('does it once for as long as the keys are held', async () => {
   await press('h', {ctrlKey: true})
   expect(await press('h', {ctrlKey: true, repeat: true})).toBe(true)

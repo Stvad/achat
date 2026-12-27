@@ -6,6 +6,7 @@ import {addHere, carryFiles, takeAllBack} from './addHere'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
+import {canOpen, openPdf} from './openPdf'
 import {Viewer} from './Viewer'
 import './media.css'
 
@@ -20,6 +21,7 @@ export const mediaFeature = [
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
   actionsFacet.of({about: 'message', id: 'forward', before: 'copy-link', after: 'copy-place', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
+  actionsFacet.of({about: 'message', id: 'open-file', before: 'save-file', after: 'forward', label: 'Open', applies: ({message}) => canOpen(message), run: ({message, chat}) => openPdf(() => chat.media(message))}),
   actionsFacet.of({
     about: 'message', id: 'save-file', before: 'copy-link', after: 'forward', label: 'Save', applies: ({message}) => !!message.attachment,
     run: async ({message, chat}) => void await save(await chat.media(message), message.attachment!.filename),

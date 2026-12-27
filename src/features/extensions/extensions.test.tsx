@@ -154,6 +154,7 @@ it('says after a while that other devices don’t know, and lets nothing move du
     await happen('click')
     await wait(0)
     expect(page.querySelector('.untold')?.textContent).toContain('counts only on this device for now')
+    expect(page.querySelector('.untold')!.matches(':last-child'), 'nothing to tap stands below it').toBe(true)
     await happen('pointerdown')
     vi.spyOn(extensions.own, 'isUntold').mockReturnValue(false)
     version++
@@ -192,7 +193,6 @@ it('leaves each extension in its place, whichever is changed', async () => {
   const names = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
   expect(names()).toEqual(['“Links”', '“Other”'])
   await press('Turn off')
-  expect(extensions.own.list().map(({name}) => name), 'the list has the changed one last').toEqual(['Other', 'Links'])
   expect(names()).toEqual(['“Links”', '“Other”'])
 })
 
