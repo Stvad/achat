@@ -1,6 +1,7 @@
 import {EngineError, type Engine} from '@/engine/engine'
-import type {TimelineItemView} from '@/engine/generated/protocol'
-import {applyDiffs, startsOver} from './diffs'
+import type {TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import {isRefused} from './core'
+import {applyDiffs, inDiffs, startsOver} from './diffs'
 import {follow} from './follow'
 import {createLockedReplies} from './lockedReplies'
 
@@ -17,7 +18,6 @@ const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
-const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
@@ -28,6 +28,9 @@ export interface Timeline {
   threadOf(item: TimelineItemView): Promise<string | null>
   /** Nothing older exists. Can turn false again: after a gap in syncing, the list starts over with the newest messages. */
   readonly reachedStart: boolean
+  /** Another number once older messages were loaded, the list started over, or some are gone: one that couldn't be
+   *  decrypted goes when it turns out to be something that isn't listed. */
+  readonly loads: number
   /** Only for a thread: the server doesn't show us how it began, as to somebody who joined the room later. */
   readonly isCutOff: boolean
   /** Loads one page of older messages, which may contain nothing visible, and resolves once they are
@@ -54,6 +57,13 @@ export interface Timeline {
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 export const roomOf = (place: string) => place.split(' ', 1)[0]
 
+/** Not for what's new at the end, nor for a line that's no event, such as the one after what's read. */
+const isLoad = (diff: VectorDiff<TimelineItemView>, items: readonly TimelineItemView[]): boolean => {
+  if (diff.op === 'push_back' || diff.op === 'set') return false
+  if (diff.op === 'insert' || diff.op === 'push_front') return diff.value.event_id !== null
+  return diff.op !== 'remove' || items[diff.index]?.event_id !== null
+}
+
 export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}, arrive: (items: readonly TimelineItemView[]) => void = () => {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
@@ -62,6 +72,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let changes = 0
   /** How many older pages have brought something. */
   let pages = 0
+  let loads = 0
   /** How many times the list has started over. */
   let starts = 0
   let isOpen = true
@@ -99,16 +110,21 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         starts++
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
-      arrive(event.diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? diff.value : [])))
-      applyDiffs(items, event.diffs)
+      arrive(inDiffs(event.diffs))
+      for (const diff of event.diffs) {
+        if (isLoad(diff, items)) loads++
+        applyDiffs(items, [diff])
+      }
       fillIn()
       if (isNew) {
         catchUp()
         startedOver()
       }
       waiting.forEach(resolve => resolve())
-    } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
-    else return
+    } else if (event.type === 'timeline_pagination') {
+      reachedStart = event.reached_start
+      if (!event.loading) loads++ // a page can be only what isn't in the list
+    } else return
     void changed(sending)
   })
 
@@ -149,7 +165,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     try {
       return await asked
     } catch (error) {
-      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.errcode ?? '')) throw error
+      if (threadId === null || !isRefused(error)) throw error
       isCutOff = true
       return null
     }
@@ -256,6 +272,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       return gotMissing
     },
     get reachedStart() { return reachedStart || isCutOff },
+    get loads() { return loads },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
     get isHeldUp() { return isHeldUp },

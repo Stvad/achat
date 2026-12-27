@@ -1,6 +1,6 @@
 // The quiet lines for what happens in a chat besides messages: who came and went, a new name, encryption.
 import assert from 'node:assert/strict'
-import {device, encryption, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
+import {device, encryption, happenedIn, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
 export const run = async ({page, app, homeserver, browserName, alice, bob, signIn, unlock, step, shot}) => {
   const people = await Promise.all(['cem', 'dora', 'eve'].map(name => device(homeserver, `${name}-${browserName}`, {register: true})))
@@ -14,10 +14,9 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   await signIn()
   await unlock()
   await openRoom(page, /Garden/)
-  const lines = async () => (await page.locator('.happened').allInnerTexts()).map(line => line.replace(/\s+/g, ' '))
   const linesAre = async wanted => {
     let found
-    await until(`the lines ${wanted.join(' | ')}`, async () => JSON.stringify(found = await lines()) === JSON.stringify(wanted)).catch(error => { throw new Error(`${error.message}. There were: ${found.join(' | ')}`) })
+    await until(`the lines ${wanted.join(' | ')}`, async () => JSON.stringify(found = await happenedIn(page)) === JSON.stringify(wanted)).catch(error => { throw new Error(`${error.message}. There were: ${found.join(' | ')}`) })
   }
   await linesAre(['“Bob” joined'])
   step('who came shows, and how the chat was set up doesn’t')
@@ -59,7 +58,7 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   await row.click()
   const posing = 'This chat isn’t encrypted. Bob'
   await page.getByText(`“${posing}” joined`).waitFor()
-  assert.equal((await lines()).at(-1), `“${posing}” joined · “Bob” left`)
+  assert.equal((await happenedIn(page)).at(-1), `“${posing}” joined · “Bob” left`)
   assert.equal(await page.locator('.unread-line').count(), 0)
   step('they aren’t unread, nor the last message in the list, and a name can’t pass for a warning')
 
