@@ -309,6 +309,16 @@ export interface ComposerModeSender {
 }
 export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes', 'room', {send: acts})
 
+/** Gives other words for what somebody typed, such as → for ->, when it's sent as a message or an answer. While they differ, the text
+ *  box shows what will be sent, with a way to send it as typed. Not asked for changes to a message, or for words beside a file.
+ *  Several go one after the other. Empty words, and an `@room` that wasn't typed, don't count. */
+export interface BeforeSending {
+  id: string
+  /** Asked again with each letter, always with the whole text. So give the same words for the same text. */
+  words(typed: string, at: {roomId: string; threadId: string | null; isAnswer: boolean}): string
+}
+export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before-sending', 'person', {words: asks(text, '')}), {isReadPerRoom: true} as const)
+
 /** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
  *  action can't be: buttons that depend on the message. Return null when there's nothing. */
 export interface MessageBarStart {
@@ -341,6 +351,40 @@ export interface BackSign {
 }
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
+/** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. At an older place
+ *  (`chat.around.here`) it's that one's, `away` is always true, and nothing is `below` or in `mentions`: what's new isn't in that list. */
+export interface TimelineNow {
+  chat: ChatApi
+  roomId: string
+  /** The newest message isn't on the screen. */
+  away: boolean
+  /** Somebody followed a quote, and there's a way back to where they were. */
+  canGoBack: boolean
+  /** Messages of others further down that this person hasn't got to yet. */
+  below: readonly Message[]
+  /** Mentions of them that haven't been on the screen, in order. Also further up, if they jumped past one. */
+  mentions: readonly Message[]
+}
+export interface TimelineWays {
+  goToNewest(): void
+  goBack(): void
+  /** To one of `below` or `mentions`, or another that's loaded. */
+  goTo(message: Message): void
+}
+/** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the
+ *  order they were contributed, and the last one is in the corner. */
+export interface TimelineButton {
+  id: string
+  /** Asked again after every change, and while somebody scrolls. Null when there's no use for it. `text` is a sign or two words, and
+   *  is cut off after that. `label` says to a screen reader what it does. `count` is a number on it if it isn't 0, up to 99, and `hasDot` a dot if it is. */
+  show(at: TimelineNow): {text: string; label: string; count?: number; hasDot?: boolean} | null
+  /** If it rejects, the person sees the reason. */
+  run(at: TimelineNow & TimelineWays): void | Promise<void>
+}
+export const timelineButtonsFacet = listFacet<TimelineButton>('timeline-buttons', 'room', {
+  show: asks(orNothing(shape<{text: string; label: string; count?: number; hasDot?: boolean}>({text, label: text, count: maybe(number), hasDot: maybe(flag)})), null), run: acts,
+})
+
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
   id: string
@@ -356,10 +400,12 @@ export interface Panel {
   aboutRoom?: boolean
   /** The page about the room links to it, by its title. */
   fromAbout?: boolean
+  /** On a wide screen it's beside the conversation, which can be read and written in meanwhile. Otherwise it covers that. */
+  beside?: boolean
   /** `onClose` goes back to the conversation, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
-export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), Component: component})
+export const panelsFacet = listFacet<Panel>('panels', 'room', {title: text, aboutRoom: maybe(flag), fromAbout: maybe(flag), beside: maybe(flag), Component: component})
 
 /** A control beside the text box. */
 export interface ComposerAction {

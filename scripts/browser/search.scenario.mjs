@@ -24,6 +24,13 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await keysInBackup(alice, 3)
 
   refuseOnce('sable_search_worker_bg') // as a bad network does
+  // However it's written and whoever by, what was found is in sight, and nothing makes the page itself scroll.
+  await bob.setDisplayName('Somebody with quite a long name to read')
+  await bob.sendTextMessage(other, `${'Good shoes help. '.repeat(4)}Look at https://example.org/a-long-address/without-a-place-to-break kayak`)
+  await bob.sendTextMessage(other, `${'Donaudampfschifffahrtsgesellschaft '.repeat(3)}kayak`)
+  await bob.sendTextMessage(other, `${'山の上はとても寒い。'.repeat(8)}kayak`)
+  for (let i = 1; i <= 25; i++) await bob.sendTextMessage(other, `kayak ${i}`)
+
   await page.goto(app)
   await signIn()
   await unlock()
@@ -52,6 +59,36 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await found.waitFor()
   assert.equal(await search.inputValue(), 'canoe', 'back must lead to the results')
   step('a result opens its conversation at the message, however old, and back leads to the results')
+
+  await page.setViewportSize({width: 1280, height: 800})
+  await search.fill('canoe')
+  await oldResult.click()
+  await onScreen(message('who has a canoe?'))
+  assert.equal(await search.inputValue(), '', 'the list stays beside the conversation, so it’s for all of them again')
+  await page.getByRole('link', {name: /Busy room/}).waitFor()
+  assert.equal(await found.count(), 0)
+  await search.fill('lake h')
+  await page.locator('.rooms').getByRole('link', {name: /Lake house/}).click()
+  await message('We meet at').waitFor()
+  assert.equal(await search.inputValue(), '')
+  await page.setViewportSize({width: 390, height: 844})
+  await page.evaluate(() => { location.hash = '#/' })
+  step('on a wide screen it opens beside the list, and that shows all conversations again')
+
+  for (const [width, height] of [[390, 844], [1280, 800], [320, 640]]) {
+    await page.setViewportSize({width, height})
+    await search.fill('kayak')
+    await found.getByRole('link', {name: /寒/}).waitFor()
+    const hidden = await found.locator('.words').evaluateAll(all => all.filter(words => {
+      const [mark, box] = [words.querySelector('mark').getBoundingClientRect(), words.getBoundingClientRect()]
+      return mark.bottom > box.bottom + 1 || mark.right > box.right + 1
+    }).map(words => words.textContent))
+    assert.deepEqual(hidden, [], `at ${width}`)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `only the list scrolls, at ${width}`)
+    await shot(`many-${width}`)
+  }
+  await page.setViewportSize({width: 390, height: 844})
+  step('what was found is always in sight, and only the list scrolls')
 
   await search.fill('jetty')
   await found.getByRole('link', {name: /We meet at the jetty/}).click()

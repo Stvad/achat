@@ -333,7 +333,8 @@ export interface FoundMessage {
   id: string
   roomId: string
   roomName: string
-  senderName: string
+  /** Who wrote it, for beside the name of its chat: "You", or null if that chat is only with this person and has their name. */
+  from: string | null
   body: string
   sentAt: number
   /** The words of `body` that matched. */
@@ -479,7 +480,7 @@ export interface ChatApi {
   }
   /** src/chat/reading.ts */
   reading: {
-    /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
+    /** Loads back to the first message you haven't read, or from which the room was marked as unread, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
@@ -585,13 +586,15 @@ export interface ChatApi {
     /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
      *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
+    /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {
-    unread(roomId: string): Promise<void>
+    /** It opens there again if `from` has the server's id of a message, on this person's other devices too. */
+    unread(roomId: string, from?: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
     /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */

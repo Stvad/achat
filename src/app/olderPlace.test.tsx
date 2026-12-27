@@ -4,6 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {Conversation} from './Conversation'
 import {aroundHref, panelHref, roomHref, routeNow, threadHref, useRoute} from './route'
@@ -65,7 +66,7 @@ const Room = () => {
   jump = useJump()
   return roomId && <Conversation roomId={ROOM} around={around} covered={false} textBox={false} />
 }
-const runtime = resolveFacetRuntimeSync([])
+const runtime = resolveFacetRuntimeSync([timelineButtonsFeature])
 let page: HTMLElement
 let root: Root
 const go = (href: string) => act(async () => {
@@ -79,7 +80,8 @@ const open = async (href: string) => {
 }
 const shown = () => [...page.querySelectorAll('.message .text')].map(text => text.textContent)
 const isOld = () => !!page.querySelector('.older-place')
-const toNewest = () => page.querySelector<HTMLElement>('.to-newest')
+const button = (label: string) => page.querySelector<HTMLElement>(`button[aria-label^="${label}"]`)
+const toNewest = () => button('Go to the newest message')
 const old = (eventId: string) => aroundHref(roomHref(ROOM), eventId)
 
 beforeEach(() => {
@@ -183,6 +185,7 @@ it('says that there’s something new also where nobody is told of it', async ()
   await open(old('$2'))
   await change(() => { quietNews = true })
   expect(toNewest()?.getAttribute('aria-label')).toBe('Go to the newest message. There’s something new')
+  expect(toNewest()?.querySelector('.badge.dot')).not.toBeNull()
 })
 
 it('leaves only once for a double tap on the button', async () => {
@@ -326,7 +329,7 @@ const layOut = () => {
   return {topOf: (eventId: string) => topOf(page.querySelector(`[data-event="${eventId}"]`)!)}
 }
 const lines = (from: number, to: number) => Array.from({length: to - from}, (_, i) => line(`${from + i}`))
-const wayBack = () => page.querySelector<HTMLElement>('.way-back')
+const wayBack = () => button('Back to where you were')
 const scrollTo = (top: number) => act(async () => {
   const timeline = page.querySelector('.timeline')!
   timeline.scrollTop = top
@@ -346,7 +349,7 @@ it('after a quote, the button leads from there back to the same place, and doesn
   const before = topOf('$125')
   await act(() => jump(ROOM, '$2'))
   await at('$2')
-  expect([wayBack()?.getAttribute('aria-label'), toNewest()?.hidden]).toEqual(['Back to where you were', true])
+  expect([wayBack()?.getAttribute('aria-label'), toNewest()]).toEqual(['Back to where you were', null])
   await change(() => {
     newest = lines(100, 170)
     unread = 10
@@ -382,7 +385,21 @@ it('has the way out also while it looks for the message', async () => {
   places.$2 = lines(1, 60)
   find = () => new Promise(() => {})
   await open(old('$2'))
-  expect(toNewest()?.hidden).toBe(false)
+  expect(toNewest()).not.toBeNull()
+})
+
+it('counts nothing as new that’s only loaded there, mentions neither', async () => {
+  layOut()
+  const seen = new Set<string>()
+  places.$2 = lines(1, 20)
+  await open(old('$2'))
+  await at('$2')
+  const look = new MutationObserver(() => page.querySelectorAll('.timeline-buttons button').forEach(one => seen.add(one.getAttribute('aria-label')!)))
+  look.observe(page, {subtree: true, childList: true, attributes: true})
+  await change(() => { places.$2 = [...lines(1, 20), ...lines(20, 40).map(message => ({...message, highlighted: true}))] })
+  await scrollTo(300)
+  look.disconnect()
+  expect([[...seen], [...page.querySelectorAll('.timeline-buttons button')].map(one => one.getAttribute('aria-label'))]).toEqual([['Go to the newest message'], ['Go to the newest message']])
 })
 
 it('without a word when that place is gone by then', async () => {
@@ -436,7 +453,7 @@ it('leaves no button behind that leads nowhere, when the old message is gone by 
     expect([location.hash, isOld()]).toEqual([roomHref(ROOM), false])
   })
   await scrollTo(1030)
-  expect([wayBack(), toNewest()?.hidden]).toEqual([null, false])
+  expect([wayBack(), !!toNewest()]).toEqual([null, true])
 })
 
 it('there’s no way back but to the newest from an address, as a link or a search result has', async () => {
@@ -445,7 +462,7 @@ it('there’s no way back but to the newest from an address, as a link or a sear
   await open(roomHref(ROOM))
   await act(() => jump(ROOM, '$2', {replace: true}))
   await at('$2')
-  expect([wayBack(), toNewest()?.hidden]).toEqual([null, false])
+  expect([wayBack(), !!toNewest()]).toEqual([null, true])
 })
 
 it('shows the newest message there when only that came meanwhile, and there’s nothing left to tell of it', async () => {

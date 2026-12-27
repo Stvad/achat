@@ -5,8 +5,10 @@ import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {repliesFeature} from '@/features/replies'
+import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, ThreadProvider, useJump} from './context'
 import {SECOND_TAP_MS} from './settled'
+import {GO_TO_NEWEST} from './shortcuts/focus'
 import {Timeline} from './Timeline'
 
 const beside = vi.hoisted(() => ({is: false}))
@@ -92,7 +94,7 @@ const FromThread = () => {
   const jump = useJump()
   return <button className="from-thread" onClick={() => void jump('!r', '$460')} />
 }
-const runtime = resolveFacetRuntimeSync(repliesFeature)
+const runtime = resolveFacetRuntimeSync([repliesFeature, timelineButtonsFeature])
 const open = async (atMessage = false) => {
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r">{atMessage && <JumpAtOnce />}<Timeline roomId="!r" covered={false} /><ThreadProvider roomId="!r" threadId="$1"><FromThread /></ThreadProvider></RoomProvider></AppProvider>))
   await tellOfScroll()
@@ -104,7 +106,7 @@ const scrollBy = async (by: number) => {
   await tellOfScroll()
 }
 const [BACK, NEWEST] = ['Back to where you were', 'Go to the newest message']
-const button = (name: string) => page.querySelector<HTMLElement>(`button[aria-label="${name}"]:not([hidden])`)
+const button = (name: string) => page.querySelector<HTMLElement>(`button[aria-label^="${name}"]`)
 const press = async (element: HTMLElement) => {
   await act(async () => element.click())
   await tellOfScroll()
@@ -210,7 +212,8 @@ it('nor back by one step more', async () => {
 it('marking the conversation as read goes to the newest message all the same', async () => {
   await open()
   await follow(490)
-  await press(page.querySelector<HTMLElement>('.to-newest')!) // as `mark-read` does
+  await act(async () => void timeline().dispatchEvent(new Event(GO_TO_NEWEST))) // as `mark-read` does
+  await tellOfScroll()
   expect(isOnScreen(499)).toBe(true)
   expect(button(BACK)).toBeNull()
 })

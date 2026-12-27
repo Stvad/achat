@@ -1,4 +1,5 @@
 import {actionsFacet, composerModesFacet, type Place, type Subjects} from '@/app/extensionPoints'
+import {plainName} from '@/app/TrustSign'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
@@ -35,6 +36,17 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
   return editing ? {message, editing} : null
 }
 
+/** They can't be seen, and could turn round the rest of the question or push it out of sight. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+const LONGEST_NAME = 60
+/** Always with the whole id, because anyone can take any name, also one that has the id of somebody else in it. */
+const whoWrote = ({senderName, senderId}: Message) => {
+  const name = senderName.endsWith(`(${senderId})`) ? senderName.slice(0, -senderId.length - 2) : senderName
+  if (name === senderId) return senderId
+  const letters = [...plainName(name.replace(INVISIBLE, ''))]
+  return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${senderId})`
+}
+
 export const messageActionsFeature = [
   actionsFacet.of({
     about: 'writing', id: 'edit-last', label: 'Edit your last message', listedAs: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
@@ -56,7 +68,7 @@ export const messageActionsFeature = [
   actionsFacet.of({
     about: 'message', id: 'delete', label: 'Delete for everyone', destructive: true, keys: 'Delete', applies: ({message, chat}) => chat.changes.canDelete(message),
     run: async ({message, chat}) => {
-      if (confirm('Delete this message for everyone?')) await chat.changes.delete(message)
+      if (confirm(message.mine ? 'Delete this message for everyone?' : `Delete the message from ${whoWrote(message)} for everyone?`)) await chat.changes.delete(message)
     },
   }),
 ]
