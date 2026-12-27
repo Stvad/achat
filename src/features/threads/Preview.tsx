@@ -1,7 +1,6 @@
 import {Picture} from '@/app/Picture'
+import {QuoteWarning} from '@/app/QuoteWarning'
 import type {ThreadEnd, ThreadSummary} from '@/chat/api'
-import {QuoteWarning} from '../replies'
-import {wordsOf} from './words'
 
 const MOST_SHOWN = 4
 
@@ -14,9 +13,9 @@ export const Participants = ({people}: Pick<ThreadSummary, 'people'>) => people.
 )
 
 /** The warning has a place of its own, because a sender could push it out of sight with a long name. */
-export const LastReply = ({last: {mine, senderName, trustIssue, ...last}}: {last: ThreadEnd}) => (
+export const LastReply = ({last: {mine, senderName, trustIssue, words}}: {last: ThreadEnd}) => (
   <span className="thread-end">
     {trustIssue && <QuoteWarning issue={trustIssue} />}
-    <span className="thread-last"><b>{mine ? 'You' : senderName}</b> <span>{wordsOf(last)}</span></span>
+    <span className="thread-last"><b>{mine ? 'You' : senderName}</b> <span>{words}</span></span>
   </span>
 )

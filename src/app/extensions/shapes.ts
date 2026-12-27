@@ -50,6 +50,8 @@ export const onlyOurs = <Value>(value: unknown, _: Guard, before?: unknown): Val
   return value as Value | undefined
 }
 export const maybe = <Value>(check: Check<Value>): Check<Value | undefined> => (value, guard, before) => (value === undefined ? undefined : check(value, guard, before))
+/** For an answer that may be that there's nothing. */
+export const orNothing = <Value>(check: Check<Value>): Check<Value | null> => (value, guard, before) => (value === null || value === undefined ? null : check(value, guard, before))
 /** Without the items that are no use, so that one mistake doesn't cost all the others. */
 export const list = <Item>(check: Check<Item>): Check<readonly Item[]> => (value, guard) => {
   if (!Array.isArray(value)) throw new Error('should be a list')

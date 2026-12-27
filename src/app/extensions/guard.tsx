@@ -33,6 +33,19 @@ const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
 const SLOW_TIMES = 2
 
+/** How long each extension has taken so far, while several questions count as one. */
+let together: Map<object, number> | null = null
+/** For many questions at once, such as whether each action applies: one after the other, quick answers add up, too. */
+export const askTogether = <Answer,>(ask: () => Answer): Answer => {
+  const before = together
+  together ??= new Map()
+  try {
+    return ask()
+  } finally {
+    together = before
+  }
+}
+
 const isChat = (value: object): value is ChatApi | RoomChat => 'sendText' in value && 'messages' in value
 /** Changes the chat in what a function is called with: as an argument, or as the `chat` of one. */
 const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi | RoomChat): unknown[] => given.map(each => {
@@ -153,7 +166,11 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       const wasAsked = isAsked
       isAsked = true
       try {
-        return check(run(act, ms => { if (ms > SLOWEST_MS && ++slow === SLOW_TIMES) onSlow() }))
+        return check(run(act, ms => {
+          const all = ms + (together?.get(called) ?? 0)
+          together?.set(called, all > SLOWEST_MS ? 0 : all)
+          if (all > SLOWEST_MS && ++slow === SLOW_TIMES) onSlow()
+        }))
       } catch (error) {
         console.warn('An extension couldn’t answer', error)
         return otherwise()

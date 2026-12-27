@@ -1,6 +1,6 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until} from './fixture.mjs'
+import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until, untilHeard} from './fixture.mjs'
 import {confirmSaved, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
@@ -98,8 +98,8 @@ export const run = async world => {
 
   const achat = await deviceIdOf(homeserver, first.token)
   const other = await device(homeserver, user)
-  await until('her other app to see achat as verified', () => seesAsVerified(other, id, achat))
-  await until('Bob’s app to see it too', () => seesAsVerified(bob, id, achat))
+  await untilHeard(other, 'her other app to see achat as verified', () => seesAsVerified(other, id, achat))
+  await untilHeard(bob, 'Bob’s app to see it too', () => seesAsVerified(bob, id, achat))
   other.stopClient()
   step('other apps see this device as verified')
 
