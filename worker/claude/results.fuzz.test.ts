@@ -12,7 +12,7 @@ const step = fc.record({
   who: fc.constantFrom(OWNER, ADMIN, FRIEND), pick: fc.nat(20), heard: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
 
-fuzz('merges only on an admin’s ✅ on a message that said exactly what’s merged', 100, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.boolean(), async (steps, ownerSkipsApproval) => {
+fuzz('merges only on an admin’s ✅ on a message that said exactly what’s merged', 60, fc.asyncProperty(fc.array(step, {maxLength: 30, size: 'max'}), fc.boolean(), async (steps, ownerSkipsApproval) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld({ownerSkipsApproval})

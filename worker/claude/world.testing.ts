@@ -5,7 +5,7 @@ import {vi} from 'vitest'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
-const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
+const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 1024, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
 interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number; patch?: string | null}
 
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
@@ -27,14 +27,20 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const counted: typeof db = {...db, prepare: sql => { queries++; return db.prepare(sql) }}
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
+  /** The main branch before `pull` was merged, and what that changed. */
+  let before = null as null | {main: string; files: File[]}
   const world = {
     joinedAt: 0,
+    /** By how much the clock of somebody's homeserver is ahead. */
+    ahead: {} as Record<string, number>,
     invited: new Map<string, string>(),
     rows,
     /** How many the Worker has made. Cloudflare allows 50 a call. */
     queries: () => queries,
     events,
     sent: [] as Sent[],
+    /** The same with every change of a message, as people see it, in the order in which it happened. */
+    said: [] as {id: string; text: string}[],
     briefs: [] as Record<string, unknown>[],
     /** The same as they were sent. */
     rawBriefs: [] as string[],
@@ -158,6 +164,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
       if (relation === 'm.replace') {
         events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
+        world.said.push({id: root!, text: String((content['m.new_content'] as Content).body)})
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
@@ -166,6 +173,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
+      world.said.push({id, text: String(content.body)})
       byTxn.set(txn, {id, at: Date.now()})
       events.set(id, {sender: CLAUDE, type: 'm.room.message', content, origin_server_ts: Date.now()})
       return json({event_id: id})
@@ -177,6 +185,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
+    /** What merging `pull` into that commit of the main branch would change. */
+    const changesTo = (main?: string) => (main === world.main ? world.files : main === before?.main ? before?.files : undefined)
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
@@ -212,12 +222,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
         return json({}, 502)
       }
       if (world.hasConflict || pull!.mergeable === false) return json({message: 'Merge conflict'}, 409)
-      return world.files.length ? json({sha: 'preview', parents: [{sha: world.previews.get(`refs/heads/${base}`)}, {sha: head}]}, 201) : new Response(null, {status: 204})
+      return changesTo(world.previews.get(`refs/heads/${base}`))?.length ? json({sha: 'preview', parents: [{sha: world.previews.get(`refs/heads/${base}`)}, {sha: head}]}, 201) : new Response(null, {status: 204})
     }
     if (path === `compare/${world.main}...${world.main}`) return json({files: []})
     if (path === `compare/${pull?.head.sha}...${world.main}`) return json({status: world.files.length ? 'diverged' : 'ahead'})
     if (path === 'git/matching-refs/heads/claude-preview/') return json([...world.previews.keys()].map(ref => ({ref})))
-    if (path === `compare/${world.main}...preview` || path === `compare/${world.main}...${pull?.head.sha}`) return json({merge_base_commit: {sha: world.hasNewestMain ? world.main : 'older'}, files: (path.endsWith('...preview') ? world.files : world.onPage ?? world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    const [, base] = new RegExp(`^compare/(.+)[.]{3}(preview|${pull?.head.sha})$`).exec(path) ?? []
+    const files = changesTo(base)
+    if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
@@ -232,6 +244,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       if (pull!.merged_at) return json({message: 'Pull Request is not mergeable'}, 405)
       world.merges.push({sha, number})
       Object.assign(pull!, MERGED)
+      before = {main: world.main, files: world.files}
+      Object.assign(world, {main: `${world.main}-merged`, files: []})
       return json({merged: true})
     }
     if (number) {
@@ -297,7 +311,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
   const put = (sender: string, content: Content, type = 'm.room.message') => {
     const id = `$event-${count++}`
-    events.set(id, {sender, type, content, origin_server_ts: Date.now()})
+    events.set(id, {sender, type, content, origin_server_ts: Date.now() + (world.ahead[sender] ?? 0)})
     return id
   }
   /** Someone writes something, and the homeserver pushes it. */

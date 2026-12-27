@@ -1,0 +1,78 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {Composer} from './Composer'
+import type {ComposerMode} from './composers'
+import {AppProvider, useComposers} from './context'
+import {composerModesFacet} from './extensionPoints'
+
+const answerTo = (eventId: string): ComposerMode => {
+  const message = {eventId, roomId: 'a', senderId: '@b:x'} as Message
+  return {id: 'reply', message, label: `Reply to ${eventId}`, replyTo: message}
+}
+let went: string[]
+let composers: ReturnType<typeof useComposers>
+let root: Root
+let page: HTMLElement
+const Tap = () => {
+  composers = useComposers()
+  return null
+}
+const box = () => page.querySelector('textarea')!
+const button = () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send')!
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  went = []
+  const chat = {
+    subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(),
+    sendText: async (_: string, {body}: {body: string}) => void went.push(body),
+  } as unknown as ChatApi
+  const replies = composerModesFacet.of({id: 'reply', send: async ({body}, about) => void went.push(`${body}, to ${about.eventId}`)})
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([replies])}><Tap /><Composer roomId="a" /></AppProvider>))
+  // An answer that didn't send waits, because the box has another one.
+  await act(async () => {
+    composers.start('a', answerTo('$2'))
+    composers.setText('a', 'yes')
+    composers.restore('a', {body: 'no'}, answerTo('$1'))
+  })
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.unstubAllGlobals()
+})
+
+const at = (time: number, event: Event) => Object.defineProperty(event, 'timeStamp', {value: time})
+const tap = (time: number) => act(async () => void button().dispatchEvent(at(time, new MouseEvent('click', {bubbles: true}))))
+const enter = (time: number, repeat = false) => act(async () => void box().dispatchEvent(at(time, new KeyboardEvent('keydown', {key: 'Enter', repeat, bubbles: true, cancelable: true}))))
+
+it.each([['tap', tap], ['press of Enter', enter]])('sends one message for a double %s, although another one comes into the box', async (_, send) => {
+  await send(1000)
+  expect([went, box().value]).toEqual([['yes, to $2'], 'no'])
+  await send(1200)
+  expect([went, box().value]).toEqual([['yes, to $2'], 'no'])
+  await send(3000)
+  expect([went, box().value]).toEqual([['yes, to $2', 'no, to $1'], ''])
+})
+
+it('sends one message however long Enter is held down', async () => {
+  await enter(1000)
+  for (const time of [1500, 1530, 1560]) await enter(time, true)
+  expect(went).toEqual(['yes, to $2'])
+})
+
+it.each([['tapping', tap], ['pressing Enter', enter]])('sends what someone types quickly after sending, by %s', async (_, send) => {
+  await send(1000)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), 'no!')
+    box().dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await send(1300)
+  expect(went).toEqual(['yes, to $2', 'no!, to $1'])
+})
