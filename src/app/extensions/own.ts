@@ -196,7 +196,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
       // Kept before it's sent: if achat is closed before the answer, this device would ask about its own list, and tell nobody
       // what's decided here.
-      if (!copy.follows) set({follows: {id: crypto.randomUUID(), revision: 0}})
+      if (!copy.follows) {
+        try {
+          set({follows: {id: crypto.randomUUID(), revision: 0}})
+        } catch (error) {
+          console.warn('Whose list this is couldn’t be kept', error) // it counts until achat is closed, and an off has to get out now
+        }
+      }
       const {id, revision} = copy.follows!
       return told = {id, revision: Math.max(isOurs && now ? now.revision : 0, revision) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
     })

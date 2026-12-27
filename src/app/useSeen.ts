@@ -2,7 +2,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import type {Scroller} from './keepPlace'
-import {allUnread, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
+import {allUnread, isKnownIn, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
 import {ASK_AGAIN_MS} from './opening'
 import {rowsAt, TOP_GAP_PX} from './steadyScroll'
 
@@ -73,9 +73,19 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   }, [])
 
   const {here} = chat.threads
-  // Reading on another device changes the count, unless as much has come meanwhile.
+  // Reading on another device changes the count, unless as much has come meanwhile (`isHeld`).
   const unread = useChatData(c => (here === null ? c.room(roomId)?.unreadInRoom : c.threads.unread(roomId, here)) ?? 0, [roomId, here])
   const newest = messages.findLast(isSent)?.eventId
+  /** Another device can have read the mention that holds something back, and then nothing else has to change here. */
+  const isHeld = ready && heldAt !== null
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    if (!isHeld) return
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') setTurn(now => now + 1) }, ASK_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [isHeld])
+  /** What `position` said before the last answer. */
+  const answeredFor = useRef<string | null>(null)
   /** Since when nobody can say, though there's a connection. Without one, nothing that's held back could be told either. */
   const refusedSince = useRef<number | null>(null)
   useEffect(() => {
@@ -86,26 +96,35 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       if (read) tracker.set({...tracker.get(), read})
       latest.current() // what this lets go is told at once, because they may leave
     }
-    const ask = () => void chat.reading.firstUnread(roomId).then(from => {
+    const ask = async () => {
+      const position = await chat.reading.position(roomId).catch(() => null)
       if (stale) return
-      refusedSince.current = null
-      learn(readBefore(chat.messages(roomId), from))
-    }, () => {
+      const [now, seen] = [chat.messages(roomId), tracker.get()]
+      const isStillTrue = position !== null && position === answeredFor.current && isKnownIn(now, seen)
+      if (isStillTrue) return
+      await chat.reading.firstUnread(roomId).then(from => {
+        if (stale) return
+        [refusedSince.current, answeredFor.current] = [null, position]
+        learn(readBefore(chat.messages(roomId), from))
+      }, refused)
+    }
+    const refused = () => {
       if (stale) return
+      answeredFor.current = null
       const [now, seen] = [chat.messages(roomId), tracker.get()]
       refusedSince.current = chat.live() ? refusedSince.current ?? Date.now() : null
       const isOver = refusedSince.current !== null && Date.now() - refusedSince.current >= GIVE_UP_MS
-      if (!isOver) timer = setTimeout(ask, ASK_AGAIN_MS)
+      if (!isOver) timer = setTimeout(() => void ask(), ASK_AGAIN_MS)
       // What was known goes on being right, or too careful, also what the conversation opened at.
       if (!seen.read) learn(unreadFrom !== null || isOver ? readBefore(now, unreadFrom) : null)
       // If it's before all that's here, all of that is unread.
       else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
-    })
-    ask()
+    }
+    void ask()
     return () => {
       stale = true
       clearTimeout(timer)
     }
-  }, [chat, roomId, tracker, ready, unreadFrom, unread, newest, isLost])
+  }, [chat, roomId, tracker, ready, unreadFrom, unread, newest, isLost, turn])
   return {tracker, update, heldAt}
 }

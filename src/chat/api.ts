@@ -1,11 +1,13 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
+import type {Shared} from './shared'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
+export type {SharedItem, SharedKind} from './shared'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -189,6 +191,9 @@ export interface Message {
   /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
+
+/** What's needed to load a message's file. */
+export type FileOf = Pick<Message, 'kind' | 'attachment' | 'content'>
 
 /** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never the first unread one, nor the
  *  last one. In the list of rooms, the engine counts a call between two people as unread. */
@@ -444,9 +449,11 @@ export interface ChatApi {
   happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
-  media(message: Message): Promise<Blob>
+  media(message: FileOf): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
+  shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
   places: Places
   /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */
@@ -471,6 +478,9 @@ export interface ChatApi {
     /** Loads back to the first message you haven't read, or from which the room was marked as unread, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
+    /** Another text whenever that can have another answer, because more was read, here or on another device, or something was marked
+     *  as unread. It says nothing else. It's here at once, while finding the first unread message can take many requests. */
+    position(roomId: string): Promise<string>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
      *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
      *  when the conversation couldn't be opened. */

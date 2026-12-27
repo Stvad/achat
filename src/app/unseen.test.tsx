@@ -27,6 +27,9 @@ let tall: number | null
 /** Nobody can say how far the account has read, though there may be a connection (`isLive`). */
 let isOffline: boolean
 let isLive: boolean
+/** What the engine says about how far was read. Something else each time if it's null. */
+let position: string | null
+let positions = 0
 let markedUnread: boolean
 /** When the last message was sent that was read, where `unreadFrom` says nothing. */
 let readTo: number
@@ -57,7 +60,7 @@ const chat = {
     if (isOffline) throw new Error('offline')
     // What came since it opened, or since everything was read, is unread.
     return await unreadFrom ?? messages.find(({sentAt, eventId, mine}) => sentAt > readTo && eventId !== null && !mine)?.eventId ?? null
-  }, missed: () => null, markRead: async (_: string, upTo?: Message) => {
+  }, position: async () => position ?? `${positions++}`, missed: () => null, markRead: async (_: string, upTo?: Message) => {
     if (broken) throw broken
     told.push(upTo ? upTo.eventId! : true)
     if (!upTo) readAll()
@@ -81,7 +84,7 @@ const isOnScreen = (i: number) => {
   return top >= 0 && top <= VIEW - HEIGHT
 }
 beforeEach(() => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll(rows()))
@@ -93,7 +96,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, markedUnread, readTo, view] = [null, [], null, 0, null, null, false, true, false, -1, VIEW]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, markedUnread, readTo, view, position] = [null, [], null, 0, null, null, false, true, false, -1, VIEW, null]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -334,6 +337,66 @@ it('gives up in time also where something new comes all the while', async () => 
     await wait(1000)
   }
   expect(told.at(-1)).toBe(true)
+})
+
+it('notices in a while when a mention was read on another device and nothing else has changed', async () => {
+  ;[unreadFrom, unread, position] = ['$20', 80, 'here']
+  await open(lines(100, [60]))
+  await press('↓')
+  await wait(ASK_AGAIN_MS)
+  expect(shown()).toEqual(['@'])
+  ;[unreadFrom, position] = ['$61', 'further']
+  await wait(ASK_AGAIN_MS)
+  expect(shown()).toEqual([])
+  await pause()
+  expect(told.at(-1)).toBe(true)
+})
+
+it('looks for the first unread message again only once more was read', async () => {
+  ;[unreadFrom, position] = ['$20', 'here']
+  await open(lines(100, [60]))
+  const search = vi.spyOn(chat.reading, 'firstUnread')
+  await press('↓')
+  for (let i = 1; i < 5; i++) await load(lines(100 + i, [60]))
+  await wait(5 * ASK_AGAIN_MS)
+  expect(search).not.toHaveBeenCalled()
+  position = 'further'
+  await load(lines(106, [60]))
+  expect(search).toHaveBeenCalledOnce()
+  await load(lines(107, [60]).slice(90))
+  expect(search, 'or when the list doesn’t go back that far').toHaveBeenCalledTimes(2)
+})
+
+it('asks again once something is there, or what was read before that would be new', async () => {
+  position = 'here'
+  await open([])
+  await load(lines(100, [3]).slice(90))
+  readAll()
+  await load(lines(100, [3]))
+  await pause()
+  expect(shown()).toEqual([])
+  expect(told.at(-1)).toBe(true)
+})
+
+it('asks again later after it has given up', async () => {
+  position = 'here'
+  await open(lines(20))
+  isOffline = true
+  await load(lines(220, [50, 205]).slice(200))
+  await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  expect(shown()).toEqual(['@'])
+  isOffline = false
+  await load(lines(221, [50, 205]))
+  await pause()
+  expect(shown()).toEqual(['@2'])
+})
+
+it('doesn’t go on asking when nothing is held back', async () => {
+  await open(lines(100))
+  await wait(ASK_AGAIN_MS)
+  const before = positions
+  await wait(10 * ASK_AGAIN_MS)
+  expect(positions).toBe(before)
 })
 
 it('ignores an answer that’s older than the last question', async () => {

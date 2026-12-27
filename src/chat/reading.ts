@@ -179,6 +179,14 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const from = indexOfMarked()
       return room.items.find((item, i) => item.event_id !== null && (item.event_id === since || (i >= from && countsIn(null)(item))))?.event_id ?? null
     },
+    position: async roomId => {
+      const threadId = threadIn(roomId)
+      const [{main, threads}, marked] = await Promise.all([
+        timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]}),
+        threadId === null ? unreadFromIn(core.engine, roomId) : null,
+      ])
+      return JSON.stringify([main.receipt_event_id, threads.find(({root_event_id}) => root_event_id === threadId)?.receipt_event_id, marked])
+    },
     missed: roomId => missedIn(timelineOf(roomId, threadIn(roomId))),
     markRead: async (roomId, upTo?: Message) => {
       const threadId = threadIn(roomId)
