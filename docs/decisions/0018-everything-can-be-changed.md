@@ -102,6 +102,12 @@ You switch it on, tap something, and achat says what that is ("Reactions, under 
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
+Nobody checks such an extension before it's turned on, unlike a pull request. So:
+
+- **The Worker says who is behind it,** in its own words below the session's: who asked, and whether somebody else's words, a link or a picture came with the request. The page with the code shows that, too.
+- **Only what the asker typed makes it an extension,** and only their own earlier requests are gone on from. The session is told who wrote what.
+- **The page says when the sender isn't verified,** also where a message wouldn't, and when the conversation isn't encrypted.
+
 ## Sandbox
 
 An extension can reach what achat can, keys included. Until that changes, everyone who turns one on trusts whoever wrote it with all of that, and only the code and the warning tell them so.

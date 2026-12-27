@@ -16,7 +16,7 @@ const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
       <p className="quiet" role="status">
         {!place ? problem ?? 'Finding where you are…' : <>Found you{place.accuracy !== null && ` within ${formatDistance(place.accuracy)}`}. <a href={mapsHref(place)} target="_blank" rel="noreferrer noopener">Check on Google Maps</a></>}
       </p>
-      {readable && <p className="quiet">This chat isn’t encrypted, so its servers can read where you are too.</p>}
+      {readable && <p className="quiet encryption">This chat isn’t encrypted, so its servers can read where you are too.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="share-place-actions">
         <button className="chip" disabled={busy} onClick={close}>Cancel</button>

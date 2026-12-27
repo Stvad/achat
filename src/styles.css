@@ -1,13 +1,23 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f4ef, #17181a);
-  --panel: light-dark(#fffefa, #1f2123);
-  --ink: light-dark(#22241f, #e9e7e1);
-  --quiet: light-dark(#6a6c63, #9b9d96);
-  --line: light-dark(#e2dfd5, #303336);
-  --accent: light-dark(#1f5c4d, #7cc4ae);
-  --on-accent: light-dark(#fffefa, #12211c);
-  --mine: light-dark(#dcebe3, #24403a);
+  /* achat's own. What draws with these stays as it is, whatever an extension brings (`themesFacet`). */
+  --own-bg: light-dark(#f6f4ef, #17181a);
+  --own-panel: light-dark(#fffefa, #1f2123);
+  --own-ink: light-dark(#22241f, #e9e7e1);
+  --own-quiet: light-dark(#6a6c63, #9b9d96);
+  --own-line: light-dark(#e2dfd5, #303336);
+  --own-accent: light-dark(#1f5c4d, #7cc4ae);
+  --own-on-accent: light-dark(#fffefa, #12211c);
+  --own-mine: light-dark(#dcebe3, #24403a);
+  /* What everything else is drawn with. */
+  --bg: var(--own-bg);
+  --panel: var(--own-panel);
+  --ink: var(--own-ink);
+  --quiet: var(--own-quiet);
+  --line: var(--own-line);
+  --accent: var(--own-accent);
+  --on-accent: var(--own-on-accent);
+  --mine: var(--own-mine);
   --error: light-dark(#a3341f, #f0a08e);
   /* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. */
   scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
@@ -168,7 +178,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .shell > main > .screen > :not(.bar) { flex: 1; padding-inline: max(1rem, 50% - 20rem); padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
 /* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both. */
-.room { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.room { background: var(--bg); color: var(--ink); flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .room[data-beside] { grid-template-columns: minmax(0, 1fr) clamp(20rem, 40%, 30rem); }
 .room[data-beside] > .thread { position: relative; border-left: 1px solid var(--line); }
@@ -190,3 +200,22 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
 }
+
+/* Whether to trust something, and what's decided about keys, devices and extensions, has to be readable whatever colours an
+   extension brings. So there all colours are achat's own again. */
+[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .extensions, .undecided-extension, .active-extensions, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .error) {
+  --bg: var(--own-bg);
+  --panel: var(--own-panel);
+  --ink: var(--own-ink);
+  --quiet: var(--own-quiet);
+  --line: var(--own-line);
+  --accent: var(--own-accent);
+  --on-accent: var(--own-on-accent);
+  --mine: var(--own-mine);
+  background-color: var(--panel); color: var(--ink);
+}
+[data-themed] :is(.trust, .encryption) { padding: .1rem .35rem; border-radius: 6px; }
+[data-themed] .verified-sign { color: var(--accent); }
+[data-themed] :is(.trust.warning, .verified-sign[data-warns], .doubt b, .not-sent, .error) { color: var(--error); }
+[data-themed] :is(.trust-sign, .quote-sign, .verified-sign, .active-extensions, .not-sent) { border-radius: 4px; }
+[data-themed] :is(.extensions, .settings, .recovery) { background-color: var(--bg); }
