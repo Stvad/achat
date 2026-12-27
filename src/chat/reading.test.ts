@@ -166,6 +166,20 @@ describe('telling the server how far threads were read', () => {
     expect(markRead).toHaveBeenCalledTimes(2)
   })
 
+  it('doesn’t give up what was read in private while it can’t be told anyway', async () => {
+    const {share, markRead, setReadReceipts, read, again} = setUp()
+    await share({reading: false})
+    markRead.mockImplementationOnce(refuse('unavailable'))
+    await read()
+    setReadReceipts.mockRejectedValue(new Error('it failed'))
+    await share({reading: true}).catch(() => {})
+    for (let i = 0; i < 10; i++) await again()
+    setReadReceipts.mockResolvedValue(null)
+    await share({reading: false})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(2)
+  })
+
   it('doesn’t go back to an earlier place that waited for a change of the choice', async () => {
     const {reading, share, markRead, setReadReceipts} = setUp()
     await share({reading: true})
