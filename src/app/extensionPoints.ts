@@ -2,6 +2,7 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
+import {unreadable} from './contrast'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
@@ -321,7 +322,8 @@ export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {labe
 export const THEME_COLOURS = ['bg', 'panel', 'ink', 'quiet', 'line', 'accent', 'on-accent', 'mine'] as const
 /** Such as `#1f5c4d`. One for both, or one for a light and one for a dark screen. */
 export type Colour = string | {light: string; dark: string}
-/** Other colours, for one room or for all of achat. Where several change the same one, the last wins. */
+/** Other colours, for one room or for all of achat. Where several change the same one, the last wins. What's written
+ *  has to stay readable: together with what it leaves as it is, one that doesn't is refused (src/app/contrast.ts). */
 export interface Theme {
   id: string
   colours: Partial<Record<typeof THEME_COLOURS[number], Colour>>
@@ -332,8 +334,14 @@ const cssColour: Check<string> = value => {
   return value
 }
 const colour: Check<Colour> = (value, guard) => (typeof value === 'object' ? exactly<{light: string; dark: string}>({light: cssColour, dark: cssColour})(value, guard) : cssColour(value, guard))
+const colours = exactly(Object.fromEntries(THEME_COLOURS.map(name => [name, maybe(colour)])) as Shape<Theme['colours']>) as Check<Theme['colours']>
 export const themesFacet = listFacet<Theme>('themes', 'room', {
-  colours: exactly(Object.fromEntries(THEME_COLOURS.map(name => [name, maybe(colour)])) as Shape<Theme['colours']>) as Check<Theme['colours']>,
+  colours: (value, guard) => {
+    const checked = colours(value, guard)
+    const problem = unreadable(checked)
+    if (problem) throw new Error(`can’t stay like that: ${problem}`)
+    return checked
+  },
 })
 
 /** Something over everything else, whatever is on the screen. Render nothing when there's nothing. */

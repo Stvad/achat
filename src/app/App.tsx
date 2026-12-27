@@ -42,30 +42,13 @@ import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpe
 import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
-import {hasColours, useTheme} from './theme'
+import {Themed} from './Themed'
 import {UnkeptNotice} from './UnkeptNotice'
 import {Waiting} from './Waiting'
 import {noteStarted, useUpdate} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
-
-/** Colours for all of achat. What a room brings counts only inside it. */
-const Themed = () => {
-  const theme = useTheme()
-  useEffect(() => {
-    if (!hasColours(theme)) return
-    const {style} = document.documentElement
-    document.documentElement.dataset.themed = ''
-    const colours = Object.entries(theme)
-    colours.forEach(([name, colour]) => style.setProperty(name, colour))
-    return () => {
-      colours.forEach(([name]) => style.removeProperty(name))
-      delete document.documentElement.dataset.themed
-    }
-  }, [theme])
-  return null
-}
 
 const Overlays = () => <Contributions items={useFacet(overlaysFacet)} props={{}} />
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
