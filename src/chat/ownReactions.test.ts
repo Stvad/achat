@@ -1,4 +1,5 @@
 import {beforeEach, afterEach, expect, it, vi} from 'vitest'
+import {EngineError} from '@/engine/engine'
 import type {ReactionGroup} from '@/engine/generated/protocol'
 import type {Message, Reaction} from './api'
 import type {ChatCore} from './core'
@@ -257,6 +258,107 @@ it('looks after it for as long after a slow answer as after a quick one', async 
   elsewhere() // the first one, which the list had missed
   await vi.advanceTimersByTimeAsync(1000)
   expect(react).toHaveBeenCalledTimes(3)
+})
+
+/** A server whose look-up of reactions, for the engine too, says what was there a moment ago. */
+const lagging = (lag: number) => {
+  const world = start({isInUsual: false})
+  let [isThere, isSaid] = [false, false]
+  const set = (now: boolean) => {
+    isThere = now
+    setTimeout(() => { isSaid = now }, lag)
+  }
+  world.react.mockImplementation(async () => {
+    if (!isSaid && isThere) throw new EngineError('messages.react', JSON.stringify({code: 'failed', report: {frames: [], http: {status: 400, errcode: 'M_DUPLICATE_ANNOTATION'}}}))
+    set(!isSaid)
+    return null
+  })
+  world.reactionEventIds.mockImplementation(async () => (isSaid ? ['$r'] : []))
+  return {...world, isThere: () => isThere}
+}
+const mine = {...message, reactions: [{key: '👍', count: 1, mine: true, by: ['@me:x']}]}
+
+it.each([50, 200, 450, 800])('isn’t misled by a server that says what was there %i ms ago', async lag => {
+  for (const pause of [0, 5000]) {
+    const {own, isThere} = lagging(lag)
+    await own.toggle(message, '👍')
+    await vi.advanceTimersByTimeAsync(pause)
+    const second = own.toggle(mine, '👍')
+    await vi.advanceTimersByTimeAsync(60_000)
+    await second
+    expect(isThere(), `after ${pause} ms`).toBe(false)
+  }
+})
+
+it('asks again when a look-up fails and it was clicked again meanwhile', async () => {
+  const {own, react, reactionEventIds} = start({isInUsual: false})
+  await own.toggle(message, '👍')
+  const {promise, reject} = Promise.withResolvers<string[]>()
+  reactionEventIds.mockReturnValueOnce(promise)
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(10)
+  void own.toggle(message, '👍')
+  void own.toggle(message, '👍')
+  reject(new Error('offline'))
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(react).toHaveBeenCalledTimes(2)
+})
+
+it('keeps newer clicks when the first call fails after it was given up', async () => {
+  const {own, react, changed} = start({isInUsual: false})
+  const {promise, reject} = Promise.withResolvers<null>()
+  react.mockReturnValueOnce(promise)
+  own.toggle(message, '👍').catch(() => {})
+  own.toggle(message, '👍').catch(() => {})
+  await vi.advanceTimersByTimeAsync(31_000)
+  await own.toggle(message, '👍')
+  reject(new Error('offline'))
+  await vi.advanceTimersByTimeAsync(2000)
+  changed.mockClear()
+  void own.toggle(mine, '👍')
+  expect(changed, 'it knows of the one before, and looks after this').toHaveBeenCalled()
+})
+
+it('leaves it to another device soon after clicks that weren’t fast', async () => {
+  const {own, react, elsewhere, isThere} = start()
+  await own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(25_000)
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(5000)
+  elsewhere()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect([react.mock.calls.length, isThere()]).toEqual([2, true])
+})
+
+it('asks nothing more once the chat is over, also while it waits for the server', async () => {
+  for (const pause of [0, 10, 400]) {
+    const {own, react, reactionEventIds, end} = start({isInUsual: false, ignores: call => call > 1})
+    await own.toggle(message, '👍')
+    reactionEventIds.mockImplementation(async () => {
+      if (reactionEventIds.mock.calls.length > 20) throw new Error('without end') // or this would never fail
+      return new Promise(() => {})
+    })
+    // Then it's at the look before it tells the engine again.
+    if (pause === 400) reactionEventIds.mockResolvedValueOnce(['$r']).mockResolvedValueOnce(['$r'])
+    const second = own.toggle(message, '👍')
+    await vi.advanceTimersByTimeAsync(pause)
+    const asked = [reactionEventIds.mock.calls.length, react.mock.calls.length]
+    end()
+    await second
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([reactionEventIds.mock.calls.length, react.mock.calls.length], `after ${pause} ms`).toEqual(asked)
+  }
+})
+
+it('asks nothing once the chat is over while the first click is on its way', async () => {
+  const {own, react, reactionEventIds, end} = start({isInUsual: false})
+  react.mockReturnValueOnce(new Promise(() => {}))
+  void own.toggle(message, '👍')
+  const second = own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(10)
+  end()
+  await second
+  expect(reactionEventIds).not.toHaveBeenCalled()
 })
 
 it('stops when the chat is closed meanwhile', async () => {

@@ -1,5 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
+import {EngineError} from '@/engine/engine'
 import type {ReactionGroup, TimelineItemView} from '@/engine/generated/protocol'
 import {fuzz} from '@/fuzz.testing'
 import type {Message} from './api'
@@ -28,21 +29,40 @@ interface Ways {
   /** How long the engine takes to answer after it has done it, and how long its list takes to show that. */
   answersAfter?: number
   showsAfter?: number
+  /** How far what the server says is behind what it has. */
+  lag?: number
+}
+const DUPLICATE = new EngineError('messages.react', JSON.stringify({code: 'failed', report: {frames: [], http: {status: 400, errcode: 'M_DUPLICATE_ANNOTATION', message: null, body: null, url: null}}}))
+/** By number. Remembers how it was. */
+class OnServer extends Map<number, Key> {
+  private past: {at: number; all: ReadonlyMap<number, Key>}[] = []
+  override set(nr: number, key: Key) {
+    super.set(nr, key)
+    this.past.push({at: Date.now(), all: new Map([...this])})
+    return this
+  }
+  override delete(nr: number) {
+    const isGone = super.delete(nr)
+    this.past.push({at: Date.now(), all: new Map([...this])})
+    return isGone
+  }
+  before(ms: number): ReadonlyMap<number, Key> {
+    return ms ? this.past.findLast(({at}) => at <= Date.now() - ms)?.all ?? new Map<number, Key>() : this
+  }
 }
 const after = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms) })
 /** Until then, clicks count as fast. */
 const FAST_MS = 10_000
 
-const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0, showsAfter = 0}: Ways) => {
+const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0, showsAfter = 0, lag = 0}: Ways) => {
   vi.useFakeTimers()
   try {
     let nr = 0
     const own = new Map<Key, Own>()
     const others = new Map<Key, string[]>(KEYS.map(key => [key, []]))
-    /** On the server, by number. */
-    const there = new Map<number, Key>()
+    const there = new OnServer()
     const isThere = (key: Key) => [...there.values()].includes(key)
-    const numberOf = (key: Key) => [...there].find(([, one]) => one === key)?.[0]
+    const numberOf = (key: Key, all: ReadonlyMap<number, Key> = there) => [...all].find(([, one]) => one === key)?.[0]
     let queue: {nr: number; key: Key; isTakenBack: boolean}[] = []
     /** What the engine hears next, within a few seconds even on a busy phone, and what's to be removed once the server has it. */
     const [news, removals]: (() => void)[][] = [[], []]
@@ -71,11 +91,12 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
     const react = async (key: Key) => {
       await after(3)
       if (!isInRoom || !isLoaded) {
-        const found = numberOf(key)
+        const found = numberOf(key, there.before(lag))
         await after(answersAfter)
         if (refuses) throw new Error('refused')
+        if (found === undefined && isThere(key)) throw DUPLICATE
         if (found !== undefined) there.delete(found)
-        else if (!isThere(key)) there.set(++nr, key)
+        else there.set(++nr, key)
         return null
       }
       const mine = own.get(key)
@@ -103,7 +124,7 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
         calls++
         return react(key).finally(() => { calls-- })
       },
-      reactionEventIds: async ({key}: {key: Key}) => (isThere(key) ? [`$${numberOf(key)}`] : []),
+      reactionEventIds: async ({key}: {key: Key}) => (numberOf(key, there.before(lag)) === undefined ? [] : ['$r']),
     }})
     const server = () => {
       if (removals.length) return removals.shift()!()
@@ -155,9 +176,12 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
     const clickedAt = new Map<Key, number>()
     const isRecent = (key: Key) => Date.now() - (clickedAt.get(key) ?? -Infinity) < FAST_MS
     const fast = new Set<Key>()
+    const elsewhereAt = new Map<Key, number>()
     const click = (key: Key) => {
       // Otherwise it isn't on the screen, or nobody could say what this person wants.
       if (!isLoaded || (isShown(key) !== wanted.get(key) && !refuses)) return
+      // Nor does anybody see here what another device did before the server's own look-up does.
+      if (Date.now() - (elsewhereAt.get(key) ?? -Infinity) < lag) return
       if (isRecent(key)) fast.add(key)
       else fast.delete(key)
       clickedAt.set(key, Date.now())
@@ -171,6 +195,7 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
       const found = numberOf(key)
       if (found !== undefined) there.delete(found)
       else there.set(++nr, key)
+      elsewhereAt.set(key, Date.now())
       flip(key)
     }
 
@@ -214,4 +239,5 @@ fuzz('ends as it was clicked last, however fast, here and on the server', 300, f
 fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(steps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {answersAfter})))
 fuzz('does so where the list shows it only after the answer', 150, fc.asyncProperty(steps, fc.constantFrom(40, 400, 2000), (all, showsAfter) => play(all, {showsAfter})))
 fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(steps, fc.constantFrom(0, 100, 1500), (all, answersAfter) => play(all, {isInRoom: false, answersAfter})))
+fuzz('does so there while the server says what was so a moment ago', 150, fc.asyncProperty(steps, fc.constantFrom(20, 100, 250, 500), (all, lag) => play(all, {isInRoom: false, lag})))
 fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(steps, all => play(all, {refuses: true})))

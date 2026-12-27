@@ -1,3 +1,4 @@
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {eventIdOf, isClosed, remembered, type ChatCore} from './core'
@@ -5,8 +6,10 @@ import type {LateReactions} from './lateReactions'
 
 /** How long after a click another on the same reaction can meet what's still on its way. */
 const REMEMBERED_MS = 60_000
-/** How long it's looked after once it's right. The server's word on earlier clicks can still change it. */
+/** How long it's looked after once it's right, if clicks came faster than that. The server's word on the first can still change it. */
 const WATCHED_MS = 10_000
+/** What the server says is there can be out of date by a moment. */
+const LAG_MS = 1000
 /** Until then, somebody may click again before the list shows the first click. */
 const UNSEEN_MS = 1000
 /** How long to wait before telling the engine, by how often it was told since the last click. */
@@ -27,6 +30,8 @@ interface Clicked {
   /** Shows the message as it's to be, while it's looked after. Null after a single click: the engine is told of that once, like
    *  of anything else, and what comes of it stays. */
   lay: ((item: TimelineItemView) => TimelineItemView) | null
+  /** The last click came while the one before could still be on its way. */
+  isFast: boolean
   /** How often the engine was told since the last click. */
   told: number
   /** How many calls haven't been answered. */
@@ -38,6 +43,8 @@ interface Clicked {
   wake: () => void
 }
 
+/** The server has the same reaction already. */
+const isDuplicate = (error: unknown) => error instanceof EngineError && error.errcode === 'M_DUPLICATE_ANNOTATION'
 const has = ({reactions}: TimelineItemView, key: string, person: string) => reactions.some(each => each.key === key && each.senders.includes(person))
 const withReaction = (key: string, me: string, on: boolean) => remembered((item: TimelineItemView): TimelineItemView => {
   const {reactions, content} = item
@@ -101,28 +108,37 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
     if (isClosed({rooms}, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
     if (!await takeBack(message, key)) await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
   }
-  const isThere = async (one: Clicked): Promise<boolean> => {
+  /** Undefined if it has to be asked again: the look-up failed, but there's a newer click. Also once the chat is over. */
+  const isThere = async (one: Clicked): Promise<boolean | undefined> => {
     const listed = inList(one)
     if (listed !== undefined) return listed
-    const isDone = () => one.open === 0
-    await answered(one, isDone)
-    let ids: readonly string[] = []
-    const {message, key} = one
-    void call(one, messages.reactionEventIds({room_id: message.roomId, event_id: eventIdOf(message), key, sender: userId}).then(found => { ids = found }, error => { one.failure = {error} }))
-    await answered(one, isDone)
+    await answered(one, () => one.open === 0)
+    if (isOver) return undefined
+    const {message, key, lay} = one
+    let found: boolean | undefined
+    void call(one, messages.reactionEventIds({room_id: message.roomId, event_id: eventIdOf(message), key, sender: userId}).then(ids => { found = ids.length > 0 }, error => {
+      if (one.lay === lay) one.failure = {error} // or it was clicked again, which deserves a look of its own
+    }))
+    await answered(one, () => one.open === 0)
     if (one.failure) throw one.failure.error
-    return ids.length > 0
+    return found
   }
 
   const lookAfter = async (one: Clicked) => {
     const isClicked = () => one.told === 0
+    /** For which click the server was asked twice. */
+    let sure: Clicked['lay'] = null
     while (!isOver) {
       const now = await isThere(one)
+      if (now === undefined) continue
       if (now === one.on) {
         one.done?.resolve()
         one.done = null
         one.told ||= 1
-        if (await until(one, () => isClicked() || inList(one) === !one.on, one.at + WATCHED_MS - Date.now())) continue
+        const isSure = inList(one) !== undefined || sure === one.lay
+        sure = one.lay
+        const left = one.isFast ? one.at + WATCHED_MS - Date.now() : 0
+        if (await until(one, () => isClicked() || inList(one) === !one.on, isSure ? left : LAG_MS) || !isSure) continue
         return
       }
       const patience = PATIENCE_MS[one.told]
@@ -130,9 +146,10 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
       // It may be about to change by itself.
       if (patience && await until(one, () => isClicked() || !!one.failure || inList(one) === one.on, patience) && !one.failure) continue
       if (one.failure) throw one.failure.error
+      if (patience && inList(one) === undefined && await isThere(one) !== !one.on) continue
       const before = inList(one)
       let isAnswered = false
-      void call(one, tell(one).catch(error => { if (!isClicked()) one.failure = {error} }).then(() => { isAnswered = true }))
+      void call(one, tell(one).catch(error => { if (!isClicked() && !isDuplicate(error)) one.failure = {error} }).then(() => { isAnswered = true }))
       // The answer can come much later than the list has it, because the engine also notes on the server which emoji are used.
       await answered(one, () => isAnswered || (before !== undefined && inList(one) !== before))
       one.at = Date.now()
@@ -145,12 +162,12 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
     const last = clicked.get(place)
     const isShown = inList({message, key, on: false}) ?? message.reactions.some(each => each.key === key && each.mine)
     if (!last) {
-      const one: Clicked = {message, key, on: !isShown, at: Date.now(), wasShown: false, lay: null, told: 0, open: 0, failure: null, done: null, wake: () => {}}
+      const one: Clicked = {message, key, on: !isShown, at: Date.now(), wasShown: false, lay: null, isFast: false, told: 0, open: 0, failure: null, done: null, wake: () => {}}
       clicked.set(place, one)
       try {
         await call(one, tell(one))
       } catch (error) {
-        if (!one.lay) clicked.delete(place)
+        if (clicked.get(place) === one && !one.lay) clicked.delete(place)
         throw error
       }
       return
@@ -158,7 +175,8 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
     const isUnseen = !last.wasShown && Date.now() - last.at < UNSEEN_MS
     const on = !(last.lay || isUnseen ? last.on : isShown)
     const isLookedAfter = last.lay !== null
-    Object.assign(last, {message, on, at: Date.now(), wasShown: false, lay: withReaction(key, userId, on), told: 0, failure: null})
+    const isFast = Date.now() - last.at < WATCHED_MS
+    Object.assign(last, {message, on, at: Date.now(), wasShown: false, lay: withReaction(key, userId, on), isFast, told: 0, failure: null})
     const {promise} = last.done ??= Promise.withResolvers<void>()
     void changed(message.roomId)
     if (isLookedAfter) last.wake()
