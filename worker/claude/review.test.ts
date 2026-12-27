@@ -562,3 +562,44 @@ it('takes no time over what a stranger wrote, however long it is', async () => {
   expect(asked()).toHaveLength(1)
   expect(asked()[0].body).toContain('more comments on GitHub than I read')
 })
+
+it('counts a page that was opened before a finding as out of date, also if the session changed nothing', async () => {
+  await world.finishChecks('success')
+  const page = (await world.openPage())!
+  world.comments = [finding(1)]
+  await minutes(5)
+  await world.session({seen: 1})
+  pass(1)
+  await world.session({seen: 1, said: {id: 'x', text: 'That’s wrong.'}})
+  await minutes(2)
+  expect(asked().at(-1)!.body).toContain('nothing has been changed since')
+  expect(await world.sign(page)).toContain('what an automatic review found in it has changed')
+  expect(world.merges).toEqual([])
+  expect(await world.sign()).toBeNull()
+  expect(world.merges).toHaveLength(1)
+})
+
+it('has the owner look at a later request, too, that takes up something from that thread while its session is at work', async () => {
+  await enter({ownerSkipsApproval: true})
+  world.comments = [finding(1)]
+  await world.finishChecks('success')
+  await news(1)
+  await push('bbb')
+  await world.finishChecks('success')
+  const {id: about} = asked().at(-1)!
+  expect(await world.sign()).toBeNull()
+  await world.session({seen: 1, state: 'leaving'})
+  pass(50 * 60)
+  const {id: other} = await world.write(OWNER, '@Claude something else')
+  await world.session()
+  await world.write(OWNER, 'as in this', {'m.relates_to': {rel_type: 'm.thread', event_id: other, is_falling_back: false, 'm.in_reply_to': {event_id: about}}})
+  expect(world.rows('SELECT look_because FROM claude_runs ORDER BY created_at DESC LIMIT 1')).toEqual([{look_because: expect.stringContaining('somebody else')}])
+})
+
+it('says so beside the code of an extension that such a session writes', async () => {
+  world.comments = [finding(1)]
+  await world.finishChecks('success')
+  await news(1)
+  await world.session({seen: 1, said: {id: 'x', text: 'Here:\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'}})
+  expect(world.last().body).toContain('Its session has read what an automatic review found, which can have somebody else’s words in it.')
+})

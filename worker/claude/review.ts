@@ -3,6 +3,7 @@
 // comments. Its words can have come from anywhere too, so they count as somebody else's.
 import {mayAsk, type Desk} from './desk'
 import type {Finding, Pull} from './github'
+import {sha256} from './hash'
 import type {Proposal, Repair} from './proposals'
 import {handOver, PUSH} from './repair'
 import {withoutInvisible} from './request'
@@ -72,8 +73,8 @@ export interface Reviewed {
   canBeTold: boolean
   /** Why it waits for the owner: each finishes "because …". */
   reasons: string[]
-  /** Stands for what the owner hears of that. Empty if nothing was found that nobody has looked into. It's part of what they
-   *  approve, so that an approval doesn't cover what's found later. */
+  /** Stands for all of that. It's part of what the owner approves, so that an approval covers only what was known by then.
+   *  Begins with a + if something was found that nobody has looked into, and is empty if nothing was found. */
   mark: string
 }
 export const reviewed = async (desk: Desk, {id}: Run, {reported}: Proposal, pull: Pull, description: string): Promise<Reviewed> => {
@@ -95,7 +96,9 @@ export const reviewed = async (desk: Desk, {id}: Run, {reported}: Proposal, pull
   const isInVain = repairs.some(one => isReview(one) && (one.problem !== null || (one.is_start && !one.was_lost && !hasCalled(run, one) && now - one.at >= AT_IT)))
   const canBeTold = fresh.length > 0 && !isAsked && rounds.length < ROUNDS && tries.length < TRIES && !isInVain
     && run.stop_at === null && await mayAsk(desk, run.asker, run.asked_at ?? run.created_at)
-  return {isAtIt: isAtIt(rounds, run, is, now), fresh, canBeTold, reasons: [...because, ...(left === 0 ? [] : [leftWords(left)])], mark: left === 0 ? '' : `+${left ?? 'unread'}`}
+  const reasons = [...because, ...(left === 0 ? [] : [leftWords(left)])]
+  const mark = reasons.length ? `${left === 0 ? '~' : '+'}${(await sha256(JSON.stringify([reasons, [...told], fresh.map(finding => finding.id)]))).slice(0, 16)}` : ''
+  return {isAtIt: isAtIt(rounds, run, is, now), fresh, canBeTold, reasons, mark}
 }
 
 const inWordsOf = ({path, line, sha, words}: Finding) =>

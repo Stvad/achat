@@ -67,9 +67,10 @@ const line = (value: unknown, max: number) => {
 
 /** What we know ourselves about the code of an extension in a session's words. People turn it on without anyone else having
  *  looked, so this has to be there whatever the session says. */
-const behindIt = ({settings}: Desk, {asker, look_because: because}: Run): string => [
+const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: because}: Run): Promise<string> => [
   `${asker} asked for this extension.`,
   asker !== settings.owner ? 'What it does follows their words, and perhaps those of others that came with them.' : because && `${because[0].toUpperCase()}${because.slice(1)}.`,
+  await runs.wereReviewed([id]) && 'Its session has read what an automatic review found, which can have somebody else’s words in it.',
   'Nobody has checked its code: read it before you turn it on.',
 ].filter(Boolean).join(' ')
 
@@ -83,7 +84,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
-  const body = extensionsIn(theirs).length ? `${theirs}\n${behindIt(desk, run)}` : theirs
+  const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
   // if it can't go on by itself.
   if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})

@@ -65,8 +65,8 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 }
 
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps.
- *  `others`: files that were sent together with `event`. */
-const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = []) => {
+ *  `others`: files that were sent together with `event`. `self`: the request that they're for, if it's there already. */
+const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = [], self: Run | null = null) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
   // Claude's own say the same in both versions, the addresses of links included.
   const textIn = (message: MatrixEvent) => {
@@ -86,10 +86,11 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+    || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length, pictures, note, before,
+    texts, isClear: texts.length === messages.length, pictures, note,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
   }
 }
@@ -101,7 +102,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others)
+  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run)
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
@@ -134,7 +135,7 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string, othe
   const {matrix, runs, builder, settings} = desk
   const event = await matrix.event(run.event_id)
   const request = event && parseRequest(event, settings.claude)
-  const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo) : {texts: [], lookBecause: null}
+  const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
   if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
   const {key, hash} = await createKey()
   const again = await runs.takeOver(run, hash, desk.now)
@@ -195,12 +196,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   }
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
-  const {texts, isClear, pictures, lookBecause, note, before} = await read(desk, event, thread, request.refersTo, others)
+  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, request.refersTo, others)
   if (text === null || !isClear) return refuse(UNCLEAR)
-  const isOthers = !owner || (!lookBecause && await runs.wereReviewed(before.map(({id}) => id)))
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: isOthers ? OTHERS_WORDS : lookBecause,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
