@@ -25,7 +25,7 @@ const attachment = fc.record({
   kind: fc.constantFrom('image', 'video', 'audio', 'file', 'sticker'),
   filename: aText, body: anything, mime: aText, size: aNumber,
   width: aNumber, height: aNumber, duration_ms: aNumber, voice: fc.oneof(fc.boolean(), anything),
-  waveform: fc.oneof(fc.array(aNumber, {maxLength: 20}), anything), animated: anything,
+  waveform: fc.oneof(fc.array(aNumber, {maxLength: 20}), anything), animated: anything, spoiler: aText,
   blurhash: fc.oneof(fc.string({maxLength: 40}), fc.constant('LEHV6nWB2yk8pyo0adR*.7kCMdnj'), anything),
 }, {requiredKeys: ['kind']}) as unknown as fc.Arbitrary<TimelineItemContentView>
 const progress = fc.record({status: fc.constant('sending'), progress: fc.option(fc.record({current: fc.nat(3), total: fc.nat(3)}))}) as unknown as fc.Arbitrary<SendStateView>
@@ -35,6 +35,7 @@ fuzz('makes something that can be shown of whatever comes with a file', 400, fc.
   expect(typeof given.filename === 'string' && given.filename !== '').toBe(true)
   for (const size of [given.size, given.width, given.height, given.durationMs]) expect(size === null || (Number.isFinite(size) && size > 0)).toBe(true)
   expect(given.waveform.every(level => level >= 0 && level <= 1)).toBe(true)
+  expect(given.spoiler === null || typeof given.spoiler === 'string').toBe(true)
   if (given.upload) expect(Number.isFinite(given.upload.sent / given.upload.total)).toBe(true)
   if (given.durationMs) expect(formatDuration(given.durationMs / 1000)).toMatch(/^(\d+:)?\d+:\d\d$/)
   if (given.size) expect(formatSize(given.size)).not.toMatch(/NaN|Infinity/)

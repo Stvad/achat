@@ -1,0 +1,116 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {SECOND_TAP_MS} from '@/app/settled'
+import type {ChatApi, Message} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {mediaFeature} from '.'
+import {actionsFacet} from '@/app/extensionPoints'
+import {Picture, Video} from './Picture'
+
+const file = (id: string, kind: string, spoiler: string | null) => ({
+  id, eventId: `$${id}`, transactionId: null, roomId: '!r:x', kind, body: 'they-marry.jpg', caption: null, status: 'sent', content: {source: 'x'},
+  attachment: {filename: 'they-marry.jpg', width: 300, height: 200, blurhash: null, durationMs: null, spoiler},
+}) as unknown as Message
+let page: HTMLElement
+let root: Root
+const preview = vi.fn(async () => new Blob(['x']))
+const media = vi.fn(() => new Promise<Blob>(() => {}))
+const chat = {subscribe: () => () => {}, version: () => 0, messages: () => [], threads: {here: null}, attachments: {preview, blur: () => null}, media} as unknown as ChatApi
+const show = (message: Message) => act(async () => root.render(
+  <AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}>{message.kind === 'm.video' ? <Video message={message} /> : <Picture message={message} />}</AppProvider>,
+))
+const button = () => page.querySelector('button')!
+const tap = () => act(async () => button().click())
+const later = () => new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20))
+const goTo = (hash: string) => act(async () => {
+  location.hash = hash
+  dispatchEvent(new HashChangeEvent('hashchange'))
+})
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
+    observe() { this.report([{isIntersecting: true}]) }
+    disconnect() {}
+  })
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+  vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await goTo('#/room/!r%3Ax')
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  await goTo('#/')
+  await later() // or the tap before keeps the next one from counting
+  page.remove()
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('neither shows, loads nor names a photo that its sender hid, until someone taps it', async () => {
+  await show(file('1', 'm.image', 'the end of the film'))
+  expect(page.textContent).toContain('the end of the film')
+  expect(button().getAttribute('aria-label')).toBe('Show the hidden photo: the end of the film')
+  expect(page.innerHTML).not.toContain('they-marry')
+  expect(preview).not.toHaveBeenCalled()
+  const before = button()
+  await tap()
+  expect(page.querySelector('img')).not.toBeNull()
+  expect(page.textContent).not.toContain('the end of the film')
+  expect(button(), 'keeps the keyboard’s place').toBe(before)
+  expect(location.hash, 'the first tap only shows it').toBe('#/room/!r%3Ax')
+  await tap()
+  expect(location.hash, 'nor does the second half of a double tap open it').toBe('#/room/!r%3Ax')
+  await later()
+  await tap()
+  expect(location.hash).toContain('/photo/')
+})
+
+it('covers one that was hidden without a reason, and none that wasn’t', async () => {
+  await show(file('2', 'm.image', ''))
+  expect(button().getAttribute('aria-label')).toBe('Show the hidden photo')
+  expect(preview).not.toHaveBeenCalled()
+  await show(file('3', 'm.image', null))
+  expect(preview).toHaveBeenCalledOnce()
+  expect(button().getAttribute('aria-label')).toBe('Open they-marry.jpg')
+})
+
+it('shows a hidden video at the first tap, and plays it at the next', async () => {
+  await show(file('4', 'm.video', ''))
+  expect(button().getAttribute('aria-label')).toBe('Show the hidden video')
+  expect(page.querySelector('.video-play')).toBeNull()
+  await tap()
+  expect(media).not.toHaveBeenCalled()
+  expect(preview).toHaveBeenCalledOnce()
+  await later()
+  await tap()
+  expect(media).toHaveBeenCalledOnce()
+})
+
+it('goes on showing it beside the chat, and covers it again once they leave the chat', async () => {
+  const hidden = file('5', 'm.image', '')
+  await show(hidden)
+  await tap()
+  await goTo('#/room/!r%3Ax/photo/%245')
+  expect(page.querySelector('img')).not.toBeNull()
+  await goTo('#/room/!another%3Ax')
+  expect(page.querySelector('img')).toBeNull()
+  await goTo('#/room/!r%3Ax')
+  expect(page.querySelector('img')).toBeNull()
+})
+
+it('can be done without the tap, such as by a shortcut', async () => {
+  const uncovering = resolveFacetRuntimeSync(mediaFeature).read(actionsFacet).find(({id}) => id === 'uncover')!
+  const at = (message: Message) => ({message, chat}) as never
+  const hidden = file('6', 'm.image', '')
+  await show(hidden)
+  expect(uncovering.applies!(at(hidden))).toBe(true)
+  expect(uncovering.applies!(at(file('7', 'm.image', null)))).toBe(false)
+  await act(async () => void uncovering.run(at(hidden)))
+  expect(page.querySelector('img')).not.toBeNull()
+  expect(uncovering.applies!(at(hidden))).toBe(false)
+})

@@ -25,6 +25,15 @@ it('doesn’t take the sender’s word for what makes no sense', () => {
   expect(read({kind: 'audio', filename: 'v', waveform: Array(5000).fill(1)})?.waveform.length).toBe(1024)
 })
 
+it('says whether its sender hid it, and why', () => {
+  const spoiler = (given: unknown) => read({kind: 'image', filename: 'a.png', spoiler: given})?.spoiler
+  expect(spoiler('the end of the film')).toBe('the end of the film')
+  expect(spoiler(''), 'without a reason').toBe('')
+  expect(spoiler(' \n ')).toBe('')
+  expect(spoiler(null)).toBeNull()
+  expect(read({kind: 'sticker', body: 'wave'})?.spoiler).toBeNull()
+})
+
 it('says how far an upload is', () => {
   const upload = (state: object | null) => toAttachment({kind: 'file', filename: 'a'} as TimelineItemContentView, state as never)?.upload
   expect(upload({status: 'sending', progress: {index: 0, current: 3, total: 10}})).toEqual({sent: 3, total: 10})

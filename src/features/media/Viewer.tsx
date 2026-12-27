@@ -2,9 +2,12 @@ import {useEffect, useRef, useState, type PointerEvent, type ReactNode} from 're
 import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
+import {dropSecondTap} from '@/app/settled'
 import {save} from '@/app/save'
 import type {FileOf, Message, TrustIssue} from '@/chat/api'
 import {captionOf} from '@/chat/words'
+import {Cover} from './Cover'
+import {showLabel, uncover, useCovered} from './covered'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -12,7 +15,46 @@ const DOUBLE_TAP = {ms: 300, px: 30, scale: 2.5}
 const SWIPE_PX = 60
 const TAP_PX = 10
 
-const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: string; onSwipe(by: -1 | 1): void; onClose(): void; onError(): void}) => {
+interface Ways {
+  onSwipe(by: -1 | 1): void
+  onClose(): void
+}
+/** Goes where a finger went that moved this far, and says whether it leads anywhere. */
+const follow = (x: number, y: number, {onSwipe, onClose}: Ways): boolean => {
+  if (Math.abs(x) > SWIPE_PX && Math.abs(x) > Math.abs(y)) onSwipe(x < 0 ? 1 : -1)
+  else if (y > SWIPE_PX * 1.5) onClose()
+  else return false
+  return true
+}
+
+/** One that its sender hid, until someone taps. A phone has no other way past it than swiping. */
+const Covered = ({picture, onShow, ...ways}: Ways & {picture: FileOf; onShow(): void}) => {
+  const start = useRef({x: 0, y: 0})
+  /** A mouse that was dragged clicks too. */
+  const moved = useRef(false)
+  return (
+    <button
+      className="stage" aria-label={showLabel(picture)}
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        start.current = {x: event.clientX, y: event.clientY}
+        moved.current = false
+      }}
+      onPointerUp={event => {
+        const [x, y] = [event.clientX - start.current.x, event.clientY - start.current.y]
+        moved.current = Math.hypot(x, y) > TAP_PX
+        follow(x, y, ways)
+      }}
+      onClick={event => {
+        if (moved.current) return
+        dropSecondTap(event)
+        onShow()
+      }}
+    ><Cover file={picture} /></button>
+  )
+}
+
+const Zoomable = ({url, alt, onError, ...ways}: Ways & {url: string; alt: string; onError(): void}) => {
   const stage = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLImageElement>(null)
   const [view, setView] = useState<View>(FIT)
@@ -74,9 +116,7 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
     const [x, y] = [event.clientX - start.current.x, event.clientY - start.current.y]
     setPush({x: 0, y: 0})
     if (pinched.current) return void (pinched.current = false)
-    if (view.scale === 1 && Math.abs(x) > SWIPE_PX && Math.abs(x) > Math.abs(y)) return onSwipe(x < 0 ? 1 : -1)
-    if (view.scale === 1 && y > SWIPE_PX * 1.5) return onClose()
-    if (Math.hypot(x, y) > TAP_PX) return
+    if ((view.scale === 1 && follow(x, y, ways)) || Math.hypot(x, y) > TAP_PX) return
     const last = lastTap.current
     const double = event.timeStamp - last.at < DOUBLE_TAP.ms && Math.hypot(event.clientX - last.x, event.clientY - last.y) < DOUBLE_TAP.px
     lastTap.current = {at: double ? -Infinity : event.timeStamp, x: event.clientX, y: event.clientY}
@@ -114,8 +154,10 @@ export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {
   const chat = useChat()
   const at = pictures.findIndex(({eventId, transactionId}) => argument !== null && [eventId, transactionId].includes(argument))
   const message = pictures[at] as Viewable | undefined
-  const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!), {online: true})
-  const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
+  const isCovered = useCovered(message, message ? pictureId(message) : '')
+  const wanted = message && !isCovered ? message.id : null
+  const preview = useBlobUrl(wanted, () => chat.attachments.preview(message!), {online: true})
+  const full = useBlobUrl(wanted, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */
   const [unreadable, setUnreadable] = useState<string | null>(null)
   const go = (by: number) => {
@@ -135,7 +177,8 @@ export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {
   const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
     <div className="viewer">
-      {url ? <Zoomable key={message.id} url={url} alt={altOf(message)} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
+      {isCovered ? <Covered key={message.id} picture={message} onSwipe={go} onClose={onClose} onShow={() => uncover(pictureId(message))} />
+        : url ? <Zoomable key={message.id} url={url} alt={altOf(message)} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}
       {at < pictures.length - 1 && <button className="viewer-step" data-side="right" aria-label="Next picture" onClick={() => go(1)}>›</button>}

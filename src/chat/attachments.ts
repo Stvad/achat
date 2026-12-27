@@ -24,6 +24,8 @@ export interface Attachment {
   /** Loudness over time, 0 to 1. Empty when the sender gave none. */
   waveform: readonly number[]
   blurhash: string | null
+  /** Set when its sender hid it, so that it shows only after a tap: why, or empty if they didn't say. */
+  spoiler: string | null
   animated: boolean
   /** Set while your own file is on its way. */
   upload: {sent: number; total: number} | null
@@ -85,6 +87,7 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
     waveform: Array.isArray(given.waveform)
       ? given.waveform.slice(0, MAX_WAVEFORM).map(level => (positive(level) === null ? 0 : Math.min(1, level))) : [],
     blurhash: blurhash && isBlurhashValid(blurhash).result ? blurhash : null,
+    spoiler: typeof given.spoiler === 'string' ? given.spoiler.trim() : null,
     animated: given.animated === true || given.mime === 'image/gif',
     upload: progress && progress.total > 0 ? {sent: progress.current, total: progress.total} : null,
   }
