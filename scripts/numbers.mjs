@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+// Once a week: how long a change takes to be live, how much of that is waiting for a machine, how often a check
+// fails by chance, and how the nightly random tests went. All of it goes into one comment that's updated, and
+// into an issue only if something got clearly worse (.github/workflows/numbers.yml, decision 16).
+//   node scripts/numbers.mjs <issue with the comment> [--dry-run]
+// GitHub gives workflows 1000 requests an hour, which the checks need too. So this counts only one week, and
+// takes the earlier ones from the comment.
+import {execFileSync, spawnSync} from 'node:child_process'
+import {appendFileSync} from 'node:fs'
+
+const REPOSITORY = 'Stvad/achat'
+const DAY = 24 * 60 * 60_000
+const BOT = 'github-actions[bot]'
+
+// ——— What the numbers are ———
+
+const median = values => {
+  if (!values.length) return null
+  const sorted = values.toSorted((a, b) => a - b)
+  const middle = sorted.length >> 1
+  return rounded(sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2)
+}
+const rounded = number => Math.round(number * 10) / 10
+const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 60_000
+
+/** How long a run of check.yml or deploy.yml took in all, and how much of that no job needed. */
+export const timeOf = ({createdAt, jobs}) => {
+  const ran = jobs.filter(({conclusion}) => conclusion === 'SUCCESS')
+    .map(({name, startedAt, completedAt}) => ({name: name.split(' / ').at(-1), completedAt, took: minutesBetween(startedAt, completedAt)})) // a deploy calls its checks “check / rest”
+  const took = name => ran.find(job => job.name === name)?.took ?? 0
+  const sideBySide = ran.filter(({name}) => !['same', 'check', 'build', 'upload'].includes(name)).map(job => job.took)
+  const needed = Math.max(took('same') + Math.max(0, ...sideBySide) + took('check'), took('build')) + took('upload')
+  const total = Math.max(...ran.map(({completedAt}) => minutesBetween(createdAt, completedAt)))
+  return {total, waiting: Math.max(0, total - needed)}
+}
+
+/** The Monday on which the newest week began that is over. */
+export const lastWeek = now => {
+  const today = Math.floor(now.getTime() / DAY) * DAY
+  const daysSinceMonday = (new Date(today).getUTCDay() + 6) % 7
+  return new Date(today - (daysSinceMonday + 7) * DAY).toISOString().slice(0, 10)
+}
+
+const sumUp = times => ({median: median(times.map(({total}) => total)), waiting: median(times.map(({waiting}) => waiting)), count: times.length})
+const isDone = ({conclusion}) => conclusion === 'success' || conclusion === 'failure'
+
+export const countWeek = (week, {pulls, checks, nights}) => {
+  const ownChecks = pulls.flatMap(({runs}) => runs.filter(run => run.workflow === 'Check' && run.event === 'pull_request' && run.conclusion === 'SUCCESS').slice(0, 1))
+  const done = nights.filter(isDone)
+  return {
+    week,
+    checked: sumUp(ownChecks.map(timeOf)),
+    live: sumUp(pulls.filter(({deploy}) => deploy).map(({mergedAt, deploy}) => {
+      const {total, waiting} = timeOf(deploy)
+      return {total: total + minutesBetween(mergedAt, deploy.createdAt), waiting}
+    })),
+    repeated: {passedLater: checks.filter(({passedLater}) => passedLater).length, count: checks.filter(isDone).length},
+    nights: {median: median(done.map(({minutes}) => minutes)), found: done.filter(({conclusion}) => conclusion === 'failure').length, count: done.length},
+  }
+}
+
+// ——— What got worse ———
+
+const inMinutes = number => `${number} min`
+const share = ({passedLater, count}) => passedLater / count
+/** What somebody would do something about. `least`: a smaller difference isn't worth it. */
+const WATCHED = [
+  {what: 'ready until checked', of: week => week.checked.median, enough: week => week.checked.count >= 10, least: 2, say: week => inMinutes(week.checked.median), saySome: inMinutes},
+  {what: 'merged until live', of: week => week.live.median, enough: week => week.live.count >= 10, least: 2, say: week => inMinutes(week.live.median), saySome: inMinutes},
+  {what: 'checks that failed, and passed when repeated', of: week => share(week.repeated), enough: week => week.repeated.count >= 50, least: 0.05,
+    say: ({repeated}) => `${repeated.passedLater} of ${repeated.count}`, saySome: some => `${Math.round(some * 100)}%`},
+  {what: 'the nightly random tests', of: week => week.nights.median, enough: week => week.nights.count >= 3, least: 2, say: week => inMinutes(week.nights.median), saySome: inMinutes},
+]
+const CLEARLY = 1.5
+
+/** The newest week against the usual one of the four before it. */
+export const findWorse = weeks => {
+  const now = weeks.at(-1)
+  return WATCHED.flatMap(({what, of, enough, least, say, saySome}) => {
+    const before = weeks.slice(-5, -1).filter(enough).map(of).toSorted((a, b) => a - b)
+    if (!enough(now) || before.length < 2) return []
+    const usual = (before[(before.length - 1) >> 1] + before[before.length >> 1]) / 2
+    return of(now) >= usual * CLEARLY && of(now) - usual >= least ? [{what, now: say(now), before: saySome(usual)}] : []
+  })
+}
+
+// ——— The comment ———
+
+const START = '<!-- numbers: '
+const dayOf = week => new Date(week).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})
+const cell = ({median: middle, waiting}) => middle === null ? '–' : `${middle} min (${waiting} waiting)`
+
+export const show = weeks => `${START}${JSON.stringify(weeks)} -->
+**How the last weeks went.** Counted by itself every Monday, for the week that has ended. Times are medians.
+
+| Week from | A pull request, ready until checked | A change, merged until live | Checks that failed, and passed when repeated | Nightly random tests |
+|---|---|---|---|---|
+${weeks.toReversed().map(({week, checked, live, repeated, nights}) => `| ${[dayOf(week), cell(checked), cell(live),
+    repeated.count ? `${repeated.passedLater} of ${repeated.count}` : '–',
+    nights.count ? `${nights.median} min, found something in ${nights.found} of ${nights.count}` : '–'].join(' | ')} |`).join('\n')}
+
+“Waiting” is time in which nothing ran, mostly for lack of a machine. If a number gets clearly worse than in the four weeks before, there's an issue about it. How it's counted: \`scripts/numbers.mjs\`.
+`
+
+/** Null if it's another comment. Throws if it's ours and unreadable, or the weeks in it would be lost. */
+export const readWeeks = text => {
+  if (!text.startsWith(START)) return null
+  const weeks = JSON.parse(text.slice(START.length, text.indexOf(' -->\n')))
+  if (!Array.isArray(weeks) || !weeks.every(each => /^\d{4}-\d\d-\d\d$/.test(each.week) && WATCHED.every(({enough}) => typeof enough(each) === 'boolean'))) throw new Error('The weeks in the comment can’t be read.')
+  return weeks
+}
+
+// ——— Asking GitHub ———
+
+const gh = (args, input) => execFileSync('gh', args, {input, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'inherit']})
+const api = path => JSON.parse(gh(['api', `repos/${REPOSITORY}/${path}`]))
+const JOBS = 'checkSuites(first: 40) {nodes {createdAt conclusion workflowRun {databaseId event workflow {name}} checkRuns(first: 30) {nodes {name conclusion startedAt completedAt}}}}'
+const ask = (query, variables = {}) => JSON.parse(gh(['api', 'graphql', '-f', `query=${query}`, ...Object.entries(variables).flatMap(([name, value]) => value ? ['-f', `${name}=${value}`] : [])])).data
+const runsOf = ({checkSuites}) => checkSuites.nodes.filter(({workflowRun}) => workflowRun).map(({createdAt, conclusion, workflowRun, checkRuns}) =>
+  ({id: workflowRun.databaseId, workflow: workflowRun.workflow.name, event: workflowRun.event, createdAt, conclusion, jobs: checkRuns.nodes}))
+
+const daysOf = week => Array.from({length: 7}, (_, i) => new Date(Date.parse(week) + i * DAY).toISOString().slice(0, 10))
+
+/** Day by day, because GitHub finds a thousand at most. */
+const listRuns = (workflow, days, more = '') => days.flatMap(day => {
+  const runs = []
+  for (let page = 1; ; page++) {
+    const {workflow_runs: some, total_count: count} = api(`actions/workflows/${workflow}/runs?per_page=100&page=${page}&created=${day}${more}`)
+    runs.push(...some)
+    if (count > 1000) throw new Error(`More runs of ${workflow} on ${day} than GitHub lists.`)
+    if (some.length < 100) return runs
+  }
+})
+
+const listMerged = days => days.flatMap(day => {
+  const pulls = []
+  for (let after = null; ;) {
+    const {search} = ask(`query($q: String!, $after: String) {search(query: $q, type: ISSUE, first: 50, after: $after) {pageInfo {hasNextPage endCursor}
+      nodes {... on PullRequest {mergedAt mergeCommit {oid} commits(last: 1) {nodes {commit {${JOBS}}}}}}}}`, {q: `repo:${REPOSITORY} is:pr is:merged base:main merged:${day}`, after})
+    pulls.push(...search.nodes)
+    if (!search.pageInfo.hasNextPage) return pulls
+    after = search.pageInfo.endCursor
+  }
+})
+
+const withJobs = deploys => {
+  const found = []
+  for (let i = 0; i < deploys.length; i += 20) {
+    const some = deploys.slice(i, i + 20)
+    const {repository} = ask(`{repository(owner: "Stvad", name: "achat") {${some.map(({head_sha: sha}, n) => `c${n}: object(oid: "${sha}") {... on Commit {${JOBS}}}`).join('\n')}}}`)
+    some.forEach(({id}, n) => found.push(...runsOf(repository[`c${n}`]).filter(run => run.id === id)))
+  }
+  return found
+}
+
+const hasCommit = (commit, head) => spawnSync('git', ['merge-base', '--is-ancestor', commit, head]).status === 0
+
+const fetchWeek = week => {
+  const days = daysOf(week)
+  const dayAfter = new Date(Date.parse(week) + 7 * DAY).toISOString().slice(0, 10) // for what's merged on Sunday night
+  const checks = listRuns('check.yml', days)
+  const byItself = new Set(checks.filter(run => run.run_attempt === 1).map(({id}) => id)) // a repeated one says nothing about time
+  const deploys = listRuns('deploy.yml', [...days, dayAfter], '&status=success').filter(run => run.run_attempt === 1).toSorted((a, b) => a.id - b.id)
+  const pulls = listMerged(days).map(({mergedAt, mergeCommit, commits}) => ({
+    mergedAt,
+    runs: runsOf(commits.nodes[0].commit).filter(({id}) => byItself.has(id)),
+    deployed: deploys.find(run => run.updated_at > mergedAt && hasCommit(mergeCommit.oid, run.head_sha)),
+  }))
+  const jobs = new Map(withJobs([...new Set(pulls.flatMap(({deployed}) => deployed ?? []))]).map(run => [run.id, run]))
+  // The same run again, or one that was started by hand for the same commit. Not another one of the same pull
+  // request: main may have changed in between, and that's what it's tested with.
+  const passed = new Set(checks.filter(run => run.event === 'workflow_dispatch' && run.conclusion === 'success').map(run => run.head_sha))
+  const failedBefore = ({id, run_attempt: last}) => Array.from({length: last - 1}, (_, i) => i + 1).some(n => api(`actions/runs/${id}/attempts/${n}`).conclusion === 'failure')
+  return {
+    pulls: pulls.map(({deployed, ...pull}) => ({...pull, deploy: deployed && jobs.get(deployed.id)})),
+    checks: checks.map(run => ({conclusion: run.conclusion, passedLater: run.conclusion === 'success' ? failedBefore(run)
+      : run.conclusion === 'failure' && run.event === 'workflow_dispatch' && passed.has(run.head_sha)})),
+    nights: listRuns('fuzz-nightly.yml', days, '&event=schedule').map(run => ({conclusion: run.conclusion, minutes: minutesBetween(run.run_started_at, run.updated_at)})),
+  }
+}
+
+const findComment = issue => {
+  const comments = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${REPOSITORY}/issues/${issue}/comments?per_page=100`])).flat()
+  return comments.filter(({user, body}) => user?.login === BOT && readWeeks(body)).at(-1)
+}
+
+const sayWorse = (worse, issue) => {
+  const body = `In the week that has ended, compared with the usual one of the four before:\n\n${worse.map(({what, now, before}) => `- **${what}**: ${now}, usually ${before}`).join('\n')}\n\nAll weeks are in the comment under #${issue}. This opened by itself (\`scripts/numbers.mjs\`).\n`
+  gh(['label', 'create', 'numbers', '--repo', REPOSITORY, '--description', 'Something takes longer or fails more often than it used to', '--force'])
+  const open = JSON.parse(gh(['issue', 'list', '--repo', REPOSITORY, '--label', 'numbers', '--state', 'open', '--json', 'number']))[0]
+  gh(open ? ['issue', 'comment', String(open.number), '--repo', REPOSITORY, '--body-file', '-']
+    : ['issue', 'create', '--repo', REPOSITORY, '--title', 'Something got slower or fails more often', '--label', 'numbers', '--body-file', '-'], body)
+}
+
+if (import.meta.main) {
+  const [issue, flag] = process.argv.slice(2)
+  if (!/^\d+$/.test(issue ?? '')) throw new Error('Which issue has the comment?')
+  const week = lastWeek(new Date())
+  const comment = findComment(issue)
+  const before = (comment ? readWeeks(comment.body) : []).filter(each => each.week < week)
+  const weeks = [...before, countWeek(week, fetchWeek(week))].slice(-12)
+  const text = show(weeks)
+  const worse = findWorse(weeks)
+  console.log(text, worse)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text)
+  if (flag !== '--dry-run') {
+    const input = JSON.stringify({body: text})
+    if (comment) gh(['api', '-X', 'PATCH', `repos/${REPOSITORY}/issues/comments/${comment.id}`, '--input', '-'], input)
+    else gh(['api', `repos/${REPOSITORY}/issues/${issue}/comments`, '--input', '-'], input)
+    if (worse.length) sayWorse(worse, issue)
+  }
+}
