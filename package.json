@@ -26,6 +26,7 @@
     "engine:fetch": "node scripts/engine-fetch.mjs",
     "engine:build": "node scripts/engine-build.mjs",
     "engine:publish": "node scripts/engine-publish.mjs",
+    "engine:update": "node scripts/engine-update.mjs",
     "speech:fetch": "node scripts/speech-fetch.mjs",
     "icons": "node scripts/icons.mjs",
     "vapid": "node scripts/vapid.mjs",

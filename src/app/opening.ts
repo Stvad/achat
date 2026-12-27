@@ -2,7 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObjec
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import {afterTaps} from './still'
-import {rowOf, TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
+import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
 export const PATIENCE_MS = 4000
@@ -18,6 +18,8 @@ interface Opening {
   showing: boolean
   searching: boolean
   unreadFrom: string | null
+  /** The message that the line is above: usually that one. */
+  line: string | null
   /** Whether `unreadFrom` is from the last search. If that failed or isn't done, what was missed can be above it. */
   isCurrent: boolean
   /** Whether everything above what's on screen is known to have been read. */
@@ -32,8 +34,8 @@ interface Opening {
    *  should be, or stays because the person has done something. */
   view: 'ahead' | 'onward' | 'there' | 'theirs'
 }
-const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, isCurrent: false, sure: false, marked: false, wasAway: false, missed: null, view: 'there'}
-const DONE: Opening = {showing: true, searching: false, unreadFrom: null, isCurrent: true, sure: true, marked: false, wasAway: false, missed: null, view: 'theirs'}
+const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, line: null, isCurrent: false, sure: false, marked: false, wasAway: false, missed: null, view: 'there'}
+const DONE: Opening = {showing: true, searching: false, unreadFrom: null, line: null, isCurrent: true, sure: true, marked: false, wasAway: false, missed: null, view: 'theirs'}
 
 const TOUCHES = ['pointerdown', 'wheel', 'keydown', 'input'] as const // dictating is only `input`
 /** Tells when the person does something, anywhere on the page: they may be writing, or following a quote from
@@ -46,12 +48,12 @@ export const useTouched = (listens: boolean, tell: () => void) => useEffect(() =
 
 const newestIn = (messages: readonly Message[]) => messages.findLast(({eventId, mine}) => eventId !== null && !mine)?.eventId ?? null
 
-/** Achat's own id of the first message of others after one of them, if that's further down than the first unread one. */
+/** The first message of others after one of them, if that's further down than the first unread one. */
 const firstAfter = (messages: readonly Message[], since: string | null, unreadFrom: string) => {
   const from = messages.findIndex(({eventId}) => eventId === since)
   if (since !== null && from < 0) return null
   const first = messages.findIndex(({eventId, mine}, i) => i > from && eventId !== null && !mine)
-  return first > messages.findIndex(({eventId}) => eventId === unreadFrom) ? messages[first].id : null
+  return first > messages.findIndex(({eventId}) => eventId === unreadFrom) ? messages[first].eventId : null
 }
 
 /** Another text if there are others, or more. */
@@ -60,6 +62,11 @@ const allIn = (messages: readonly Message[]) => `${messages.length} ${newestIn(m
 const isInView = (row: Element, scroller: Element) => {
   const [{top, bottom}, frame] = [row.getBoundingClientRect(), scroller.getBoundingClientRect()]
   return top >= frame.top && bottom <= frame.bottom
+}
+
+const isLineInSight = (scroller: Element) => {
+  const [line, frame] = [scroller.querySelector('.unread-line')?.getBoundingClientRect(), scroller.getBoundingClientRect()]
+  return !!line && line.bottom > frame.top && line.top < frame.bottom
 }
 
 /** The view still stands where it was sent. */
@@ -110,7 +117,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   if (isMarked !== wasMarked) setMarks({wasMarked: isMarked, marks: isMarked ? marks + 1 : marks})
   const withMark = useCallback((now: typeof opening): typeof opening =>
     (now.marks === marks ? now : {...now, marks, searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'}), [marks, jumping])
-  const {showing, searching, unreadFrom, isCurrent, sure, marked, wasAway, missed: missedSince, view, arrivals} = withMark(opening)
+  const {showing, searching, unreadFrom, isCurrent, sure, line, marked, wasAway, view, arrivals} = withMark(opening)
   useLayoutEffect(() => { if (opening.marks !== marks) setOpening(withMark) }, [opening.marks, marks, withMark])
   /** Whether it was settled where the conversation opens when somebody was here last. Before that nobody was away: right after achat
    *  has started, or while a thread is behind, the view may still go on from the line it has. */
@@ -171,16 +178,24 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     let stale = false
     chat.reading.firstUnread(roomId).then(id => {
       if (stale) return
-      if (id === null) change({showing: true, searching: false, unreadFrom: null, isCurrent: true, sure: true})
+      const messages = chat.messages(roomId)
+      // Nothing comes or goes between the messages that somebody is reading.
+      const staysInSight = !atBottom.current && !isStopped() && isLineInSight(scroller.current!)
+      const lineFor = ({wasAway, line, missed}: Opening) => {
+        if (wasAway && staysInSight) return line
+        // Something further up can still be unread, such as a mention that was jumped past, or what nobody had said was read yet.
+        return (id !== null && missed?.since !== undefined && firstAfter(messages, missed.since, id)) || id
+      }
+      if (id === null) setOpening(now => ({...now, showing: true, searching: false, unreadFrom: null, line: lineFor(now), isCurrent: true, sure: true}))
       else {
         const atLine = isAtLine(scroller.current!)
-        setOpening(now => ({...now, searching: false, unreadFrom: id, isCurrent: true,
+        setOpening(now => ({...now, searching: false, unreadFrom: id, line: lineFor(now), isCurrent: true,
           view: now.view === 'theirs' ? 'theirs' : atLine && now.unreadFrom !== id && !now.wasAway ? 'onward' : 'ahead'}))
       }
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }
     // Also again if it isn't done when the news has come: it began with what had been read before.
-  }, [chat, roomId, scroller, searching, search, behind, change])
+  }, [chat, roomId, scroller, atBottom, isStopped, searching, search, behind, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)
@@ -204,15 +219,13 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
     if (!row || !isAllDrawn) return // or what's drawn after a tap would be followed to the end
     if (view === 'onward' || (view === 'ahead' && (atBottom.current || isStopped() || !showing))) {
-      // Something further up can still be unread, such as a mention that was jumped past. Whoever was at the end has left that behind.
-      const missed = unreadFrom && isStopped() && missedSince?.since !== undefined ? firstAfter(chat.messages(roomId), missedSince.since, unreadFrom) : null
-      goTo((missed === null ? null : rowOf(scroller, missed)) ?? row, 'top')
+      goTo(row, 'top')
       return arrive({showing: true, sure: true})
     }
     if (view === 'ahead') arrive() // at the line already, or moved without a touch, as by a screen reader
     // Not while it searches again: what was missing in a thread can be above the line it had.
     if (!sure && !searching && isInView(row, scroller.current!)) change({sure: true})
-  }, [chat, roomId, scroller, unreadFrom, missedSince, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, arrive, change])
+  }, [scroller, unreadFrom, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, arrive, change])
   useEffect(() => {
     if (!unreadFrom || (view !== 'ahead' && view !== 'onward')) return
     return afterTaps(() => LANDING_MS, () => arrive({showing: true})) // It was deleted just then.
@@ -230,7 +243,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     isForJump: forJump && jumping,
     /** Whether what's on the screen counts as seen. Also without a connection, when nothing can be told. */
     counts: sure && !marked && (wasAway || (!behind && !isBehind)),
-    showing, unreadFrom, isCurrent, search, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
+    showing, unreadFrom, line, isCurrent, search, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
     /** Who was at the end before they were away can still go to the first message they missed. */
     doubt: useCallback(() => {
       const wasAtEnd = isStopped()
