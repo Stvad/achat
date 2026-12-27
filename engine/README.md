@@ -43,11 +43,11 @@ RUSTUP_HOME=$PWD/../rustup CARGO_HOME=$PWD/../cargo RUSTUP_TOOLCHAIN=<rust in up
 
 ## Moving to a newer upstream
 
-We take everything that Sable has, every day, instead of picking out fixes: we have changed little, and it stays little only if we don't fall behind. `.github/workflows/engine-update.yml` does it at night, on one of GitHub's Macs, and offers it as one pull request, a draft on the branch `engine-update`. Without anything new there is none, and it never merges.
+We take everything that Sable has, every day, instead of picking out fixes: we have changed little, and it stays little only if we don't fall behind. `.github/workflows/engine-update.yml` does it at night, on one of GitHub's Macs, and offers it as one pull request, a draft on the branch `engine-update`. That took 18 minutes and 5 GB on 27 December 2026. It can also be started by hand. Without anything new there is none, and it never merges.
 
 - **Whether the owner has to agree** is the first thing in the pull request, with the reasons. When they don't, every check has to have passed, and a Claude session has to have read what changed. The rule, and what it risks, is [decision 23](../docs/decisions/0023-the-engine-every-day.md), which holds once the owner has approved it. Engine changes of our own always wait for them.
 - **To have it checked and merged**, mark it as ready. That has to be done by a person or a session: what a workflow does with its own token doesn't start the checks that a merge needs. Until then it's made anew whenever Sable has something new. After that it's left as it is.
-- **To repair it**, push a commit to `engine-update` that changes only `engine/`, and start the workflow by hand. It builds what's there, so this needs no Mac, and it never throws away a commit that isn't its own.
+- **To repair it**, push a commit to `engine-update` that changes only `engine/`, and start the workflow by hand. It builds what's there, so this needs no Mac, and it never throws away a commit that isn't its own. The log of its first job says which patch no longer fits, and where. What it leaves out is in [#634](https://github.com/Stvad/achat/issues/634).
 
 **A security fix doesn't always come that way.** The same workflow compares the published advisories of matrix-rust-sdk with our version. If one is for ours, and Sable's newest version hasn't got the fix either, it opens an issue with the label "security update". That's the only case for a patch of our own before Sable has it. Begin it with the id of the advisory. The owner agrees before it goes live.
 

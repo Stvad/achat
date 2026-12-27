@@ -6,7 +6,7 @@ const READERS = [
   [/^public\//, ['service-worker', 'message-notification', 'start', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
-  [/^engine\/upstream\.json$/, ['scripts/engine-update.test.mjs', 'scripts/engine-offer.test.mjs']],
+  [/^engine\/upstream\.json$/, ['update', 'offer', 'flow'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^scripts\/cloud-/, ['scripts/cloud-hook.test.mjs']],
   [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],
   [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts', 'worker/claude/early.test.ts']],

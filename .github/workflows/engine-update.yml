@@ -9,8 +9,6 @@ on:
   schedule:
     - cron: '37 2 * * *'
   workflow_dispatch:
-  push: # TEMPORARY, to try it before it's on main
-    branches: [claude/dreamy-wright-h6n2jy-upstream]
 
 permissions: {}
 cache-mode: none
