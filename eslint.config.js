@@ -35,8 +35,8 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(context|dates|extensionPoints|gestures|route|save|stayOpen|Picture|RoomPicker|pictureText|SettingsSection|Sheet|ActionSheet|TrustSign|When)$|@/facets/)',
-      'Features may import only react, emoji data, each other, @/chat/api, @/facets, and context, dates, extensionPoints, gestures, route, save, stayOpen, Picture, pictureText, RoomPicker, SettingsSection, Sheet, ActionSheet, TrustSign and When from @/app.',
+      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(arrangeRooms|context|dates|extensionPoints|gestures|route|save|shortcuts|stayOpen|ActionSheet|Boundary|Picture|RoomPicker|pictureText|SettingsSection|Sheet|TrustSign|When)$|@/facets/)',
+      'Features may import only react, emoji data, each other, @/chat/api, @/facets, and arrangeRooms, context, dates, extensionPoints, gestures, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Picture, pictureText, RoomPicker, SettingsSection, Sheet, TrustSign and When from @/app.',
     ),
   },
   {

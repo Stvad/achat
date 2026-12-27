@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
+import {isComposing} from '@/app/shortcuts'
 import {formatSize} from '../format'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
@@ -161,9 +162,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || touch.matches) return
+    if (event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent) || touch.matches) return
     event.preventDefault()
-    send()
+    if (!event.repeat) send() // it may have been pressed to choose the file
   }
   return (
     <>

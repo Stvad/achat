@@ -1,14 +1,16 @@
-import {memo, useMemo, useState} from 'react'
+import {memo, useLayoutEffect, useMemo, useState} from 'react'
 import type {RoomSummary} from '@/chat/api'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useDraft, useFacet, useThreadDrafts, useWaitingFiles} from './context'
+import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
 import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
 import {roomHref} from './route'
+import {PlaceKeys} from './shortcuts/PlaceKeys'
+import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
 import {When} from './When'
 
@@ -20,7 +22,7 @@ const Badge = ({room}: {room: RoomSummary}) => {
   return null
 }
 
-const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: boolean; onMenu: (roomId: string) => void}) => {
+const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   // Someone may think it was sent, for example if the phone closed achat right then.
@@ -40,6 +42,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
         <span className="preview">{room.invited ? 'You’re invited' : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
+      {place !== undefined && <PlaceKeys place={place} />}
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}
     </li>
   )
@@ -59,20 +62,30 @@ const MutedIcon = () => (
   <svg viewBox="0 0 16 16" width="13" height="13"><path d="M4 11V7a4 4 0 0 1 6.6-3M12 7v4l1.2 1.5H5.500M7 14.500h2M2.500 2.500l11 11" /></svg>
 )
 
+/** Only for those, or every row would be drawn anew when one moves to the top. */
+const placeWithKeys = (i: number) => (i < MOST_PLACES ? i + 1 : undefined)
+
 /** Rows of rooms kept out of the way. Says on the outside whether there's a mention inside. */
-const LowPriority = ({rooms, selected, onMenu}: {rooms: readonly RoomSummary[]; selected: string | null; onMenu: (roomId: string) => void}) => {
-  const [open, setOpen] = useState(false)
+const LowPriority = ({rooms, open, onToggle, selected, before, onMenu}: {
+  rooms: readonly RoomSummary[]
+  open: boolean
+  onToggle: () => void
+  selected: string | null
+  /** How many are above these. */
+  before: number
+  onMenu: (roomId: string) => void
+}) => {
   const mentions = rooms.reduce((sum, room) => sum + room.mentions, 0)
   return (
     <>
       <li className="low-priority">
-        <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button aria-expanded={open} onClick={onToggle}>
           <span>Low priority</span>
           {mentions > 0 ? <span className="badge" aria-label={`${mentions} mentions`}>@</span> : rooms.some(room => room.quietNews) && <span className="badge dot quiet-news" />}
           <span className="quiet">{rooms.length} {open ? '▴' : '▾'}</span>
         </button>
       </li>
-      {open && rooms.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} onMenu={onMenu} />)}
+      {open && rooms.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(before + i)} room={room} selected={room.id === selected} onMenu={onMenu} />)}
     </>
   )
 }
@@ -89,6 +102,9 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const menuRoom = rooms.find(({id}) => id === menuFor)
   const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
+  const [lowOpen, setLowOpen] = useState(false)
+  const shownRooms = useShownRooms()
+  useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])
   return (
     <>
       <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
@@ -103,8 +119,8 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       <div className="rooms-area">
         <div className="rooms-scroller">
           <ul className="rooms">
-            {main.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
-            {low.length > 0 && <LowPriority rooms={low} selected={selected} onMenu={setMenuFor} />}
+            {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
+            {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={setMenuFor} />}
             {!main.length && !low.length && <li className="quiet pad">{!rooms.length ? 'No conversations yet.' : query ? 'No conversation with that name.' : 'Nothing here.'}</li>}
           </ul>
           {query.trim() && <Contributions items={sections} props={{query: query.trim()}} />}

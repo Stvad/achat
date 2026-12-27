@@ -67,3 +67,11 @@ GitHub gives this account twenty machines at a time, and a check takes seven. On
 - **Pull requests that only change documents** get no rule of their own. They took 5%.
 - **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
 - **More machines** would need a paid plan, or a request to GitHub's support. The owner decided against the plan on 2026-12-26, so it stays at twenty. In a replay of the checks from 21:00 to 00:20 UTC that evening, a check took 25 minutes (median) with fourteen machines for pull requests, and 5 to 7 with twice as many.
+
+## Seeing when it gets slow again
+
+Every Monday, `numbers.yml` counts the week that has ended and puts it into one comment under #191: how long until a pull request is checked and until a change is live, how much of that is waiting, how many checks failed and passed when repeated, and how the nightly random tests went. It opens an issue only if one of them is at least half as much again as usual in the four weeks before, by more than somebody would shrug at (`WATCHED` in `scripts/numbers.mjs`).
+
+- **It keeps earlier weeks in the comment itself**, and counts only the last one. Counting five each time would take a good part of the 1000 requests an hour that GitHub gives all workflows together.
+- **It counts only what GitHub lists**: times and results, no titles or names.
+- **A check that was repeated doesn't count for the times**, or a repetition the next morning would look like a slow check.
