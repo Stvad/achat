@@ -5,9 +5,9 @@
 const MARKS = [
   'II*\0', 'MM\0*', // EXIF
   'itud', 'ITUD', 'geo:', 'GEO:', ':gps', ':Gps', ':GPS', // XMP
-  'loci', '\xa9xyz', 'keys', // the boxes and lists in which videos have a place
-  'gpmd', 'camm', 'rtmd', 'djmd', 'gps ', 'mett', 'RVMI', 'hdlr', 'keyd', // tracks
-  'eGPS', 'GPSD', 'LIGO', '8db4', // what cameras put elsewhere
+  'loci', '\xa9xyz', '@xyz', 'keys', // the boxes and lists in which videos have a place
+  'gpmd', 'camm', 'rtmd', 'djmd', 'mett', 'RVMI', 'hdlr', 'keyd', // tracks
+  'gps ', 'gps0', 'eGPS', 'GPSD', 'LIGO', 'RMC,', 'GGA,', 'NCTG', '8db4', // what cameras put elsewhere
 ]
 /** Coordinates begin with up to six digits, and then a fraction or the next number. */
 const LONGEST_START = '+485129.5'.length

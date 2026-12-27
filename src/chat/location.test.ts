@@ -532,7 +532,7 @@ it('says so about every kind of video that it can’t read', async () => {
 it.each(['webm', 'matroska'])('asks about a WebM or MKV only if it says something about a place, as one does that was made from a phone’s video (%s)', async kind => {
   const webm = (said: string) => new File([matroska(kind), 'x'.repeat(5e6), said, 'x'.repeat(5e6)], 'a')
   for (const said of ['ENCODER', 'gPs(1', 'gPs', 'gPsx', 'GPs1', 'gPs3']) expect(await mayStillTell(webm(said)), said).toBe(false) // three letters are there by chance
-  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude', '<geo:lat>48.8582</geo:lat>', 'geo:long="2.2945"', '+4851.49+00217.67/', 'GPS(2.2945,48.8582,15)']) expect(await mayStillTell(webm(said)), said).toBe(true)
+  for (const said of ['LOCATION', '+48.8582+002.2945/', 'GPS_Pos', 'GPS (2.2945, 48.8582, 15)', 'latitude', 'longtitude', '<geo:lat>48.8582</geo:lat>', 'geo:long="2.2945"', '+4851.49+00217.67/', 'GPS(2.2945,48.8582,15)', 'GPS(E: 2.294500, N: 48.858200, 35.00m)']) expect(await mayStillTell(webm(said)), said).toBe(true)
   // Wherever that is, although it's read piece by piece.
   const [length, from] = [matroska(kind).length, 2 ** 22 - 9]
   for (let at = from; at < from + 12; at++) expect(await mayStillTell(new File([matroska(kind), 'x'.repeat(at - length), 'LOCATION', 'x'.repeat(99)], 'a'))).toBe(true)
@@ -638,16 +638,21 @@ it.each([['mov', fragmentedMov], ['mp4', fragmentedMp4]])('looks for places betw
   await expectClean(after)
 })
 
-it('finds a place wherever it is in a large video, and keeps the rest', async () => {
-  const [size, length] = [PIECE * 2 + 1000, 18]
+const numbers = '\0\0\0\0\x15\x47\0\0\0\x02\x4b\x64\0\x30\x5b\x22\0\x23\0\0earth\0\0'
+it.each([
+  ['words', latin1('+48.8582+002.2945/'), latin1(' '.repeat(18))],
+  ['numbers', box('loci', numbers), box('free', '\0'.repeat(numbers.length))],
+])('finds a place wherever it is in a large video, and keeps the rest (%s)', async (_, place, blank) => {
+  const size = PIECE * 2 + 1000
   const around = new Uint8Array(size).fill(0x81)
-  const head = joined(box('ftyp', 'isom'), uint32(size + length + 8), latin1('mdat'))
+  const head = joined(box('ftyp', 'isom'), uint32(size + place.length + 8), latin1('mdat'))
   // What's read at once ends at a multiple of PIECE. What begins shortly before that is looked at with the next piece.
   const ends = [PIECE, PIECE - LAST, 2 * PIECE - LAST]
-  await Promise.all([0, size, ...ends.flatMap(end => [-19, -18, -17, -9, -1, 0, 1].map(by => end + by - head.length))].map(async at => {
-    const file = (inside: string) => new File([head, around.subarray(0, at), inside, around.subarray(at)], 'a.mp4')
-    const after = await withoutLocation(file('+48.8582+002.2945/'))
-    expect(Buffer.from(await after.arrayBuffer()).equals(Buffer.from(await file(' '.repeat(length)).arrayBuffer())), `${at}`).toBe(true)
+  const nearby = [-place.length - 1, -place.length, -9, -8, -7, -5, -4, -3, -1, 0, 1]
+  await Promise.all([0, size, ...ends.flatMap(end => nearby.map(by => end + by - head.length))].map(async at => {
+    const file = (inside: Uint8Array<ArrayBuffer>) => new File([head, around.subarray(0, at), inside, around.subarray(at)], 'a.mp4')
+    const after = await withoutLocation(file(place))
+    expect(Buffer.from(await after.arrayBuffer()).equals(Buffer.from(await file(blank).arrayBuffer())), `${at}`).toBe(true)
   }))
 }, 30_000)
 
@@ -684,15 +689,23 @@ it('asks about what cameras of other makers write', async () => {
     'a photo from Insta360': new File([jpeg, 'anything', '8db42d694ccc418790edff439fe026bf'], 'a.jpg'),
     Parrot: movieWith(mett('application/octet-stream;type=com.parrot.videometadata3')),
     'a track of an unknown kind': movieWith(mett('')),
+    'a track of a kind with a name': movieWith(mett('application/gpx+xml')),
+    'a track with a name that begins like a harmless one': movieWith(mett('application/metadata')),
     'subtitles as pictures': movieWith(handler('subp')),
     'a dashcam': new File([box('ftyp', 'isom'), box('mdat', 'xx\0\0\x80\0freeGPS xx')], 'a.mp4'),
     'a dashcam’s end': new File([box('ftyp', 'isom'), box('mdat', 'xxGPSDATA--2026')], 'a.mp4'),
     'another dashcam': new File([box('ftyp', 'isom'), box('mdat', 'xxLIGOGPSINFO\0')], 'a.mp4'),
     'a moving photo with subtitles': new File([jpeg, inside(handler('text'))], 'a.jpg'),
+    'the log of a dashcam': new File([box('ftyp', 'isom'), box('free', inside(box('gps ', 'x'.repeat(70_000))))], 'a.mp4'),
+    'the log of another': movieWith(box('gps0', 'x')),
+    'what a receiver says': new File([box('ftyp', 'isom'), box('free', '[1]$GPRMC,101112.00,A,4851.492,N,00217.670,E')], 'a.mp4'),
+    Nikon: movieWith(box('NCTG', '\0\0\0\x01\0\x02\0\x02A\0\x01\x20\0\x02\0\x05\0\x03')),
+    'another name for the place': movieWith(box('@xyz', '\0\x0e\x15\xc748.8582,2.2945')),
     RVMI: movieWith(box('RVMI', '\0\0\0\0\0\0\0\x01')),
   })) expect(await mayStillTell(file), name).toBe(true)
+  expect(await mayStillTell(movieWith(box('NCTG', '\0\0\0\x01\0\x02\0\x02A\0'))), 'Nikon without a place').toBe(false)
   // Android phones write these, about which picture is the photo, or how the phone moved.
-  for (const mime of ['application/microvideo-image-meta', 'application/meta', 'application/arcore-gyro']) expect(await mayStillTell(movieWith(mett(mime))), mime).toBe(false)
+  for (const mime of ['application/microvideo-image-meta', 'application/motionphoto-image-meta', 'application/meta', 'application/arcore-gyro-0']) expect(await mayStillTell(movieWith(mett(mime))), mime).toBe(false)
 })
 
 it.each([
@@ -701,6 +714,12 @@ it.each([
 ])('finds each of these alone between a video’s pictures (%s)', async said => {
   const {file, unclear} = await takeOutLocation(new File([box('ftyp', 'isom'), box('mdat', `\0\0\0\0${said}\0\0\0\0\0\0\0\0`)], 'a.mp4'))
   expect(unclear || !(await text(file)).includes(said)).toBe(true)
+})
+
+it('reads the EXIF that Ricoh puts into a box of its own', async () => {
+  const video = movieWith(box('RMKN', inside(exif)))
+  expect(await hasLocation(video)).toBe(true)
+  await expectClean(await withoutLocation(video))
 })
 
 it('looks through a video that begins with unused room and is called a photo, without reading all of it at once', async () => {
@@ -726,7 +745,7 @@ it('asks about a photo within an MKV only if it says where it was taken', async 
 it('is quick about a video that is nothing but digits, as dark grey is, and about lists of names without values', async () => {
   const names = box('keys', `\0\0\0\0\0\0\0\x01${inside(box('mdta', 'location'))}`)
   const start = performance.now()
-  for (const content of [new Uint8Array(PIECE).fill(0x30), joined(...Array.from({length: 5000}, () => names))]) await takeOutLocation(new File([box('ftyp', 'isom'), content], 'a.mp4'))
+  for (const content of [new Uint8Array(PIECE).fill(0x30), joined(...Array.from({length: 5000}, () => names), box('ilst', ''))]) await takeOutLocation(new File([box('ftyp', 'isom'), content], 'a.mp4'))
   expect(performance.now() - start).toBeLessThan(1000)
 })
 

@@ -153,6 +153,8 @@ interface Telling {
   bytes: Uint8Array
   secrets: string[]
 }
+/** Any four letters of it are too much. */
+const piecesOf = (text: string) => Array.from({length: Math.max(1, text.length - 3)}, (_, i) => text.slice(i, i + 4))
 const telling = (bytes: Uint8Array, ...secrets: string[]): Telling => {
   secrets.forEach(secret => { if (!textOf(bytes).includes(secret)) throw new Error('That secret isn’t in there.') })
   return {bytes, secrets}
@@ -171,21 +173,21 @@ const keyed = (key: string, value: string, at: number) => {
 }
 const placeKey = fc.constantFrom('com.apple.quicktime.location.ISO6709', 'location', 'location-eng')
 const named = fc.tuple(fc.constantFrom(...readable, ...unreadable), placeKey, fc.nat(2), fc.nat(2)).map(([value, key, at, how]) =>
-  telling([xyz(value), box('\xa9xyz')(valueBox(value)), keyed(key, value, at)][how], value))
+  telling([xyz(value), box('\xa9xyz')(valueBox(value)), keyed(key, value, at)][how], ...piecesOf(value)))
 const [north, east] = ['\0\0\0\x30\0\0\0\x01\0\0\0\x33\0\0\0\x01', '\0\0\0\x02\0\0\0\x01\0\0\0\x11\0\0\0\x01']
 const sample = (kind: string) => box(kind)(latin1('\0\0\0\0\0\0\0\x01'))
 const handler = (kind: string) => box('hdlr')(latin1(`\0\0\0\0\0\0\0\0${kind}${'\0'.repeat(12)}`))
 const anywhere: fc.Arbitrary<Telling> = fc.oneof(
   {weight: 4, arbitrary: named},
-  {weight: 2, arbitrary: fc.constantFrom(...readable).map(value => telling(latin1(value), value))},
+  {weight: 2, arbitrary: fc.constantFrom(...readable).map(value => telling(latin1(value), ...piecesOf(value)))},
   fc.constantFrom(
     telling(joined(jpegHead(exif.length), exif), north, east),
     telling(joined(uint32(exif.length), latin1('eXIf'), exif), north, east),
-    telling(latin1(' exif:GPSLatitude="48,51.5N" exif:GPSLongitude="2,17.6E"'), '48,51.5N', '2,17.6E'),
-    telling(latin1('<exif:GPSLatitude>48,51.5N</exif:GPSLatitude>'), '48,51.5N'),
-    telling(latin1('<exif:GPSLatitude><rdf:value>48,51.5N</rdf:value></exif:GPSLatitude>'), '48,51.5N'),
+    telling(latin1(' exif:GPSLatitude="48,51.5N" exif:GPSLongitude="2,17.6E"'), ...piecesOf('48,51.5N'), ...piecesOf('2,17.6E')),
+    telling(latin1('<exif:GPSLatitude>48,51.5N</exif:GPSLatitude>'), ...piecesOf('48,51.5N')),
+    telling(latin1('<exif:GPSLatitude><rdf:value>48,51.5N</rdf:value></exif:GPSLatitude>'), ...piecesOf('48,51.5N')),
     telling(box('loci')(latin1('\0\0\0\0\x15\x47\0\0\0\x02\x4b\x64\0\x30\x5b\x22\0\x23\0\0earth\0\0')), '\0\x02\x4b\x64\0\x30\x5b\x22'),
-    ...['gpmd', 'camm', 'rtmd', 'djmd', 'mett', 'gps ', 'RVMI'].map(kind => telling(joined(sample(kind), latin1('48N2E')), '48N2E')),
+    ...['gpmd', 'camm', 'rtmd', 'djmd', 'mett', 'gps ', 'gps0', 'RVMI'].map(kind => telling(joined(sample(kind), latin1('48N2E')), '48N2E')),
     ...['text', 'sbtl', 'subt', 'clcp', 'subp'].map(kind => telling(joined(handler(kind), latin1('48N2E')), '48N2E')),
     telling(latin1('48N2E8db42d694ccc418790edff439fe026bf'), '48N2E'),
     telling(latin1('\0\0\x80\0freeGPS 48N2E'), '48N2E'),
@@ -209,9 +211,10 @@ fuzz('says that a place is out only once it is, wherever it was in a video', 300
     await checkTelling(new File([box('ftyp')(latin1('isom')), ...boxes.map(bytes => Uint8Array.from(bytes))], name, {type}), all.flatMap(([, [, {secrets}]]) => secrets))
   }))
 // What's read at once ends there, and what begins in the last of it is looked at with the next.
+const START = box('ftyp')(latin1('isom'))
 const filler = new Uint8Array(PIECE).fill(0x81)
-fuzz('says so also where one part of a video that’s read at once ends', 12, fc.asyncProperty(anywhere, fc.constantFrom(PIECE, PIECE - LAST), fc.integer({min: -400, max: 40}), async ({bytes, secrets}, end, by) =>
-  checkTelling(new File([box('ftyp')(latin1('isom')), filler.subarray(0, end + by), Uint8Array.from(bytes), filler.subarray(0, 1000)], 'a.mp4'), secrets)))
+fuzz('says so also where one part of a video that’s read at once ends', 12, fc.asyncProperty(anywhere, fc.constantFrom(PIECE, PIECE - LAST), share, async ({bytes, secrets}, end, cut) =>
+  checkTelling(new File([START, filler.subarray(0, end - START.length + 1 - Math.floor(cut * (bytes.length + 2))), Uint8Array.from(bytes), filler.subarray(0, 1000)], 'a.mp4'), secrets)))
 
 const how = fc.constantFrom('plain', 'compressed', 'compressed, international')
 /** What a converter wrote into a PNG, and exactly what must be left of it. */

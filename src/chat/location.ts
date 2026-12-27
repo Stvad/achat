@@ -20,8 +20,8 @@ export interface Location {
 // without having to be understood.
 /** EXIF is a small TIFF file. It's the whole file in raw photos, some of which have a mark of their own
  *  (Olympus, Panasonic). In others one of these stands before it: a mark, in WebP a mark and four bytes of
- *  size, in some HEIC nothing but an offset of zero. */
-const EXIF = /(?:^|\0{4}|Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)|^(?=IIR[OS]|MMOR|IIU\0)/g
+ *  size, in some HEIC nothing but an offset of zero, in videos from Ricoh the name of a box. */
+const EXIF = /(?:^|\0{4}|Exif\0\0|eXIf|RMKN|EXIF[^]{4})(?=II\*\0|MM\0\*)|^(?=IIR[OS]|MMOR|IIU\0)/g
 const TIFF_MARK = 4
 /** What says how long EXIF is, right before it: where its size stands and from where that counts, both
  *  in bytes before the start. */
@@ -250,7 +250,7 @@ const PLACE_KEY = /location\.iso6709|(?:^|[.:])location(?:-\w+)?$|latitude|longt
 /** Whether a value that is about the place by its name still says something once the coordinates are out. Then they were
  *  written in a way that isn't known here. */
 const isPlaceLeft = (bytes: Uint8Array, all: FindAll): boolean => {
-  const isLeftInXyz = boxesOf(bytes, all, /\xa9xyz/g, 8).some(box => {
+  const isLeftInXyz = boxesOf(bytes, all, /[\xa9@]xyz/g, 8).some(box => {
     const inside = box.subarray(4)
     // Without a box of its own, the value comes after its length and a language.
     return !isBlank(inside.subarray(nameOf(inside) === 'data' ? DATA_HEAD : 4))
@@ -265,12 +265,19 @@ const isPlaceLeft = (bytes: Uint8Array, all: FindAll): boolean => {
   })
 }
 
-/** What can say where the camera was all along, and stays because it's among the sound and pictures, or can't be read:
- *  tracks of GoPro, Sony, DJI, Parrot, dashcams and others, and an iPhone's if it's about the place. What Android
- *  phones write (`application/` and a name) isn't, as far as ExifTool knows. Dashcams also write it between the pictures, and Insta360 after the end. */
+/** What can say where the camera was all along. It stays, because it's among the sound and pictures or can't be read. */
 const TELEMETRY = new RegExp([
-  String.raw`\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|gps |RVMI|mett(?![^]{8}[^\0]{0,40}\0application/(?!octet-stream)))`,
-  String.raw`keydmdta[\w.-]{0,80}location`, 'freeGPS ', 'GPSDATA--', 'LIGOGPSINFO', '8db42d694ccc418790edff439fe026bf',
+  // Tracks of GoPro, Sony, DJI, dashcams, Parrot and others. Android phones write some of the last kind that are about how the
+  // phone moved, or which picture is the photo.
+  String.raw`\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|RVMI|mett(?![^]{8}[^\0]{0,40}\0application/(?:meta|arcore-[\w-]+|(?:microvideo|motionphoto)-[\w-]+)\0))`,
+  // An iPhone's, if it's about the place.
+  String.raw`keydmdta[\w.-]{0,80}location`,
+  // Boxes and other parts from dashcams, and lines as a receiver writes them.
+  String.raw`\0[^]{3}gps[ 0]`, 'freeGPS ', 'GPSDATA--', 'LIGOGPSINFO', String.raw`\$G[NP](?:RMC|GGA),`,
+  // Nikon's list, if the latitude is in it.
+  String.raw`NCTG[^]{0,${MAX_BOX}}\x01\x20\0\x02`,
+  // The end of a file from Insta360.
+  '8db42d694ccc418790edff439fe026bf',
 ].join('|'))
 /** Some drones write it as subtitles. Chapters are the same kind of track. */
 const TEXT_TRACK = /hdlr[^]{8}(?:text|sbtl|subt|clcp|subp)/
@@ -388,7 +395,7 @@ const fromVideo = async (file: Blob, isSound: boolean): Promise<Cleaned> => {
 }
 
 /** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
-const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps[ _-]?(?:lat|lon|pos|coord)|gps ?\\(-?\\d{1,3}[.,]\\d|latitude|longt?itude`, 'i')
+const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps[ _-]?(?:lat|lon|pos|coord)|gps ?\\((?:-?\\d{1,3}[.,]\\d|[ewns]: ?-?\\d)|latitude|longt?itude`, 'i')
 /** What's compressed in MKV, such as subtitles. Leaving out what all pictures of a track begin with (3) counts as that too, and
  *  is no harm. In what's called latin1, \u20ac is 0x80. */
 const COMPRESSED = new RegExp(String.raw`m\u20ac[^]{1,8}b@[^]{1,30}P4(?![^]{1,12}BT\x81\x03)`)
