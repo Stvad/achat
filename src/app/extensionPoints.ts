@@ -3,6 +3,7 @@ import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} f
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {parseKeys, type Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
 export type OpenTo = 'room' | 'person' | 'none'
@@ -63,6 +64,12 @@ export interface MessageExtra {
 }
 export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below'), Component: component})
 
+/** One or several, copied, so that they stay what they were. */
+const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {
+  if (typeof each !== 'string' || !parseKeys(each)) throw new Error('should be keys, such as Mod+Shift+K')
+  return each
+})
+
 /** Something to do with one message, in the menu it opens. */
 export interface MessageAction {
   id: string
@@ -72,12 +79,14 @@ export interface MessageAction {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
+  /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
+  keys?: Keys | readonly Keys[]
   applies?(message: Message, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
 export const messageActionsFacet = listFacet<MessageAction>('message-actions', 'room', {
-  label: text, destructive: maybe(flag), swipeIcon: maybe(text), applies: maybe(asks(yes, false)), run: acts,
+  label: text, destructive: maybe(flag), swipeIcon: maybe(text), keys: maybe(keys), applies: maybe(asks(yes, false)), run: acts,
 })
 
 const isMessage: Check<Message> = value => {
@@ -198,7 +207,8 @@ export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person',
   choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
 })
 
-/** More results under the rooms that match, while someone types in the search box above the list. */
+/** More results under the rooms that match, while someone types in the search box above the list, or in ⌘K. While they're
+ *  still those for other words, they have to be in something with `aria-busy`, so that Enter doesn't take one of them. */
 export interface SearchSection {
   id: string
   Component: ComponentType<{query: string}>
@@ -294,6 +304,93 @@ export interface BackgroundWork {
   start(chat: ChatApi): () => void
 }
 export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: asks(asks<[], void>(ignored, undefined), () => {})})
+
+/** The text box, while someone writes in it. */
+export interface Writing {
+  text: string
+  /** What's selected. The same where only the cursor is. */
+  start: number
+  end: number
+  /** The `ComposerMode` it's in. */
+  mode: string | null
+  /** Undo takes it back, as if it had been typed. */
+  change(next: {text: string; start: number; end: number}): void
+}
+
+/** Where keys were pressed, and what can be done from there. */
+export interface ShortcutPlace {
+  /** Of the conversation that was used last. In a thread, it's the thread's. */
+  chat: ChatApi
+  roomId: string | null
+  threadId: string | null
+  /** The message that has the focus. */
+  message: Message | null
+  writing: Writing | null
+  /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. */
+  open(href: string): void
+  /** Opens a sheet. */
+  show(sheet: {label: string; wide?: boolean; Component: ComponentType<{close: () => void}>}): void
+  compose(mode: ComposerMode): void
+  /** Puts words where the cursor is in the text box. */
+  write(text: string): void
+}
+/** For what goes between conversations, or is about all of them. */
+export interface MainShortcutPlace extends ShortcutPlace {
+  wholeChat: ChatApi
+  /** The conversations as the list shows them. */
+  rooms: readonly string[]
+}
+
+/** The headings in the list of all shortcuts, in this order. */
+export const SHORTCUT_GROUPS = ['Getting around', 'On a message', 'Writing', 'Reading'] as const
+
+/** Something that keys do. */
+export interface Shortcut<Place extends ShortcutPlace = ShortcutPlace> {
+  id: string
+  /** What it does, for the list of all shortcuts. */
+  label: string
+  group?: typeof SHORTCUT_GROUPS[number]
+  keys: Keys | readonly Keys[]
+  /** Anywhere, if it isn't said, or anywhere in its room for one of a room's extension. `conversation`: only with one open that the
+   *  person is in. `writing`: only while its text box has the focus. `message`: only while a message has it. Nowhere else can the
+   *  keys be a letter alone. */
+  where?: 'conversation' | 'writing' | 'message'
+  /** Goes on for as long as the keys are held. */
+  repeats?: boolean
+  /** Otherwise the keys do what they'd do without this. */
+  applies?(place: Place): boolean
+  /** If it rejects, the person sees the reason. */
+  run(place: Place): void | Promise<void>
+}
+/** For what an extension brings: only what it may have, and what it opens is guarded too. */
+const atPlace = <Answer>(check: Check<(place: ShortcutPlace) => Answer>): Check<(place: ShortcutPlace) => Answer> => (value, guard, before) => {
+  const ask = check(value, guard, before)
+  return ({chat, roomId, threadId, message, writing, open, show, compose, write}) => ask({
+    chat, roomId, threadId, message, writing, open, compose, write,
+    show: sheet => show(sheetToShow(sheet, guard)),
+  })
+}
+const sheetToShow = shape<Parameters<ShortcutPlace['show']>[0]>({label: text, wide: maybe(flag), Component: component})
+const shortcutParts = {
+  label: text, group: maybe(word(...SHORTCUT_GROUPS)), keys, where: maybe(word('conversation', 'writing', 'message')), repeats: maybe(flag),
+}
+export const shortcutsFacet = listFacet<Shortcut>('shortcuts', 'room', {...shortcutParts, applies: maybe(atPlace(asks(yes, false))), run: atPlace(acts as Check<(place: ShortcutPlace) => Promise<void>>)})
+
+/** Those for getting around, and for all conversations. They work the same in every one, so no extension can take their place or
+ *  their keys. They go before all others. */
+export interface MainShortcut extends Shortcut<MainShortcutPlace> {
+  /** False keeps it out of the list of shortcuts, where another one speaks for it. */
+  listed?: boolean
+}
+export const mainShortcutsFacet = listFacet<MainShortcut>('main-shortcuts', 'none', {...shortcutParts, listed: maybe(flag), applies: maybe(asks(yes, false)), run: acts})
+
+/** Other keys for a shortcut, or for a message action, by its id. An empty list turns it off. An extension of a room can't change
+ *  those of a `MainShortcut`. */
+export interface ShortcutKeys {
+  id: string
+  keys: Keys | readonly Keys[]
+}
+export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys', 'room', {keys})
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
 const judge = (check: () => boolean): boolean => {

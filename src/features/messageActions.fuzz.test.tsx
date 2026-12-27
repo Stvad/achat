@@ -6,7 +6,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {losesFormatting} from '@/chat/formatting'
 import {fuzz} from '@/fuzz.testing'
 import {plainToHtml, toOutgoing} from '../../shared/markdown'
-import {rewrite} from './messageActions'
+import {EDIT, rewrite} from './messageActions'
 import {Formatted} from './text/Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
@@ -57,7 +57,7 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const compose = vi.fn<(mode: ComposerMode) => void>()
   const ask = vi.fn(() => false)
   vi.stubGlobal('confirm', ask)
-  rewrite('edit', message, 'Editing', {chat: {changes: {losesFormatting}} as unknown as ChatApi, compose} as unknown as Parameters<typeof rewrite>[3])
+  rewrite(EDIT, message, {chat: {changes: {losesFormatting}} as unknown as ChatApi, compose} as unknown as Parameters<typeof rewrite>[2])
   expect(ask.mock.calls.length, 'asks only if something would be lost').toBe(pieces.every(({isKept}) => isKept) ? 0 : 1)
   if (!compose.mock.lastCall) return
   const {text = '', mentions} = compose.mock.lastCall[0]
