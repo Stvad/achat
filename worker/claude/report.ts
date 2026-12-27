@@ -3,13 +3,12 @@ import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
-import {approverOf, sensitiveParts} from './touched'
+import {whyNoButton} from './touched'
 
 const MAX_SECTION = 1200
 
-/** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. `running`: a ✅
- *  can be given already, and `approved`: there is one. */
-export type Outcome = 'passed' | 'look' | 'failed' | 'conflict' | 'running' | 'approved'
+/** `running`: the owner can approve it already, and `approved`: they have. */
+export type Outcome = 'passed' | 'failed' | 'conflict' | 'running' | 'approved'
 
 export const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
 
@@ -76,7 +75,7 @@ export const wordsOf = ({title, body}: Pull): string => `${title}\n${linesOf(bod
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
   run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(body)?.[0] ?? null
 
-/** What to do with one that no ✅ can merge. */
+/** How it's merged. `button`: where the owner can do it with a passkey, if there. */
 export const readAndMerge = (button: string | null | undefined): string =>
   button ? `The owner merges it with their fingerprint: ${button}` : 'Somebody has to read it and merge it from the owner’s computer.'
 
@@ -87,9 +86,8 @@ export const around = (number: number, words: string, headline: string, ...more:
 export const brief = (pull: Pull, headline: string, ...more: string[]): string => around(pull.number, quote(titleOf(pull)), headline, ...more)
 
 /** Only quoted lines are the pull request's words, wherever they stand. `next`: what to do about one that
- *  can't go in, if we know better than to ask its session. `button`: where the owner can merge it with a
- *  passkey, if there. */
-export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button}: {next?: string; button?: string | null} = {}): string => {
+ *  can't go in, if we know better than to ask its session. `button`: as above. `device`: on which the owner has approved it. */
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button, device}: {next?: string; button?: string | null; device?: string | null} = {}): string => {
   const session = sessionOf(pull, run)
   const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
   if (outcome === 'failed' || outcome === 'conflict') {
@@ -98,13 +96,12 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
     return brief(pull, `The pull request can’t go in: ${why}.`, whatNow)
   }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
-  const [who, because] = [changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin', reasons.join(', and because ')]
+  const [because, problem] = [reasons.join(', and because '), changes && whyNoButton(changes)]
   const [headline, whatNow] =
-    outcome === 'approved' ? ['The pull request is ready for review.', 'There’s a ✅. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, take the ✅ back or write something here.']
-      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running, but ${who} can put a ✅ on this message already, and I’ll merge it as soon as they pass. It needs a ✅ because ${because}.`]
-      : outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
-      : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ can’t merge it, because it changes ${changes?.complete ? sensitiveParts(changes).join('; ') : 'too many files to list'}. ${readAndMerge(button)}`]
-      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${who} to put a ✅ on this message, because ${because}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
-      : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
+    outcome === 'approved' ? ['The pull request is ready for review.', `The owner approved it with their passkey on ${device}. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, write something here.`]
+      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. It needs the owner’s approval, because ${because}. The owner can approve it now with their fingerprint, and I’ll merge it once the checks pass: ${button}`]
+      : changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
+      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It needs the owner’s approval, because ${because}. ${problem ?? readAndMerge(button)}`]
+      : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no approval, because the owner asked for it and it changes nothing that needs a second look.']
   return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${partsOf(pull).hasMore ? 'Its description says more than this:\n' : ''}${linkTo(pull.number)}`, whatNow].join('\n\n')
 }

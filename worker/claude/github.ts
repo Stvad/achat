@@ -33,6 +33,8 @@ export interface ChangedFile {
   lines: string[] | null
 }
 export interface Changes {
+  /** The commit of the main branch that it was looked up with. */
+  main: string
   count: number
   /** Stands for all of it, whatever else happens on the main branch. */
   fingerprint: string
@@ -178,6 +180,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         const [compared, page] = (await Promise.all([text(preview), sha].map(head => read(`compare/${main}...${head}`)))).map(fields)
         const files = list(compared.files)
         return {
+          main,
           fingerprint: await sha256(JSON.stringify(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha]))),
           count: files.length,
           files: files.flatMap(file => {
