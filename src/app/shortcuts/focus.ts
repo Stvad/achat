@@ -12,9 +12,15 @@ export const takeFocus = () => {
 }
 
 const FIRST_CHOICE = ':is(input:not([hidden], [type=file]), textarea, button, a[href]):not(.back, :disabled)'
-/** For a panel or screen: the focus goes to the first thing to write in or choose, if keys opened it. */
-export const useKeyboardFocus = () => {
+/** For a panel or screen: the focus goes to the first thing to write in or choose, if keys opened it. For a thread: to its
+ *  text box, if keys closed what covered it. */
+export const useKeyboardFocus = (isCovered = false) => {
   const section = useRef<HTMLElement>(null)
+  const wasCovered = useRef(isCovered)
+  useEffect(() => {
+    if (wasCovered.current && !isCovered && takeFocus()) textBoxIn(section.current)?.focus()
+    wasCovered.current = isCovered
+  }, [isCovered])
   useEffect(() => {
     const element = section.current!
     if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
@@ -26,6 +32,10 @@ export const useKeyboardFocus = () => {
 const CONVERSATION = '.conversation, .thread'
 const ROW = '.message[data-id]'
 const PANEL = '.room > .panel:not(.thread)'
+const BESIDE = '.room > .panel.beside'
+
+/** Whether the page that's open leaves the conversation in sight. */
+export const isPageBeside = () => document.querySelector(BESIDE) !== null
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
@@ -91,7 +101,7 @@ const isUsable = (element: Element) => !element.closest('[inert]') && element.ge
 const sections = (): {part: Element; enter(): void}[] => {
   const list = document.querySelector('nav > .screen') ?? document.querySelector('nav')
   const panel = document.querySelector('.shell > main .screen') ?? document.querySelector(PANEL)
-  const conversations = panel ? [] : [...document.querySelectorAll(CONVERSATION)]
+  const conversations = panel && !panel.matches(BESIDE) ? [] : [...document.querySelectorAll(CONVERSATION)]
   return [
     ...(list ? [{part: list, enter: () => {
       const links = roomLinks().filter(isUsable)
@@ -118,7 +128,7 @@ export const focusAt = (to: Route, from: Route) => {
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
   const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
-  if (!box) return
+  if (!box || box.closest('[inert]')) return // `useKeyboardFocus` has it once that's lifted
   takeFocus()
   box.focus()
 }

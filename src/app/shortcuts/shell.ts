@@ -2,7 +2,7 @@ import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -41,7 +41,9 @@ const stepInMessages = (by: 1 | -1) => () => {
 }
 
 const route = () => readRoute(location.hash)
-const isOver = () => route().panel !== null || route().screen !== null
+const isOpen = () => route().panel !== null || route().screen !== null
+/** What Escape closes. A page beside the conversation is in nobody's way who writes there. */
+const isOver = () => isOpen() && !(isPageBeside() && document.activeElement?.closest('.composer'))
 /** Escape belongs to what someone writes in there first. A search can be thrown away. */
 const isInFilledField = () => {
   const field = document.activeElement
@@ -85,7 +87,7 @@ export const shellShortcuts = [
   moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
   moving({id: 'settings', label: 'Settings', keys: 'Mod+,', run: ({open}) => open(settingsHref)}),
   moving({id: 'close', notIn: ['jump'], label: 'Close what’s over the conversation', keys: 'Escape', applies: () => isOver() && !isInFilledField(), run: leave}),
-  moving({id: 'close-side', notIn: ['jump'], label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || route().threadId !== null, run: leave}),
+  moving({id: 'close-side', notIn: ['jump'], label: 'Close what’s beside the conversation or over it', keys: 'Mod+.', applies: () => isOpen() || route().threadId !== null, run: leave}),
   actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-above', label: 'Message above', keys: 'ArrowUp', repeats: true, run: stepInMessages(-1)}),
   actionsFacet.of({about: 'message', notIn: ['menu', 'jump'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
   actionsFacet.of({
@@ -101,7 +103,7 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
-    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => !isOver() && !!timelineHere()?.hasAttribute('data-away'),
+    about: 'openRoom', id: 'newest', label: 'Go to the newest message', applies: () => (!isOpen() || isPageBeside()) && !!timelineHere()?.hasAttribute('data-away'),
     run: () => void showNewest(),
   }),
   actionsFacet.of({
