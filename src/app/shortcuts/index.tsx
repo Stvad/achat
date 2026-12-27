@@ -1,18 +1,22 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {GONE} from '../actions'
 import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
-import {expectFocus, letGoOfRows, noteUse, takeFocus} from './focus'
+import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
-import {hereAt, runHere} from './place'
+import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
+import {noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
 export {isComposing, showCombination} from './keys'
+export {labelHere} from './place'
+export {askTogether} from '../extensions/guard'
 
 /** Every action that keys can reach right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
@@ -32,7 +36,17 @@ const SAID_MS = 5000
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
 
-/** Listens to the keys, for as long as someone is signed in. */
+/** Where the person was when keys opened the sheet this is in, and what runs an action there, exactly as keys do. */
+interface Reached {
+  here: Here
+  /** `label` is what they picked it by, which can mean something else by now. `event` is what they did for it, because code
+   *  can press a button, too. */
+  run(action: KeyAction, label: string, event: Event): void
+}
+const ReachedContext = createContext<Reached | null>(null)
+export const useReached = (): Reached | null => useContext(ReachedContext)
+
+/** Listens to the keys, and shows what actions open and why one didn't work, however they were reached. It's there for as long as someone is signed in. */
 export const Shortcuts = () => {
   const shortcuts = useShortcuts()
   const route = useRoute()
@@ -46,8 +60,27 @@ export const Shortcuts = () => {
   useEffect(() => { now.current = shortcuts })
   useEffect(() => sheets.close(), [sheets, route]) // something in it led there
 
+  const run = useCallback((action: KeyAction, here: Here) => {
+    const from = location.hash
+    if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
+    runHere(action, here, sheets).catch(error => {
+      console.warn(`“${action.id}” didn’t work`, error)
+      setSaid(reasonOf(error))
+    })
+    if (action.about === 'message' && location.hash === from) takeFocus()
+  }, [sheets])
+  const reached = useMemo((): Reached | null => {
+    const here = shown?.by?.here
+    return here ? {here, run: (action, label, event) => {
+      if (!event.isTrusted) return
+      const isStillThere = now.current.some(bound => bound.action === action) && labelHere(action, here) === label
+      if (isStillThere) run(action, here)
+      else setSaid(GONE)
+    }} : null
+  }, [shown, run])
+
   useEffect(() => {
-    /** What the keys that are held began, and in which conversation. */
+    /** What the keys that are held began, and in which conversation. What's about all of achat can go on in the next one. */
     let began: {action: KeyAction; roomId: string | null; threadId: string | null} | null = null
     const onKeyDown = (event: KeyboardEvent) => {
       const held = event.repeat ? began : null
@@ -68,37 +101,34 @@ export const Shortcuts = () => {
       // The one it was pressed in may have closed over it, and that press was for it.
       const dialog = (event.target instanceof Element && event.target.closest('dialog')) || document.querySelector<HTMLDialogElement>('dialog[open]')
       if (dialog) {
-        if (keyOf(action) !== sheets.shown()?.by) return
+        if (keyOf(action) !== sheets.shown()?.by?.id) return
         event.preventDefault()
         if (!event.repeat) dialog.close()
         return
       }
       event.preventDefault()
-      const isHeldHere = held?.action === action && held.roomId === here.roomId && held.threadId === here.threadId
+      const isHeldHere = held?.action === action && (action.about === 'app' || (held.roomId === here.roomId && held.threadId === here.threadId))
       if (event.repeat && !(action.repeats && isHeldHere)) return
       began = {action, roomId: here.roomId, threadId: here.threadId}
-      const from = location.hash
-      if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
-      runHere(action, here, sheets).catch(error => {
-        console.warn(`“${action.id}” didn’t work`, error)
-        setSaid(reasonOf(error))
-      })
-      if (action.about === 'message' && location.hash === from) takeFocus()
+      run(action, here)
     }
+    const note = (event: KeyboardEvent) => { if (event.isTrusted) noteKey(event, event.timeStamp) }
     const onPointerDown = (event: Event) => {
       noteUse(event)
       takeFocus()
       letGoOfRows()
     }
+    addEventListener('keydown', note, true)
     addEventListener('keydown', onKeyDown)
     addEventListener('pointerdown', onPointerDown, true)
     addEventListener('focusin', noteUse)
     return () => {
+      removeEventListener('keydown', note, true)
       removeEventListener('keydown', onKeyDown)
       removeEventListener('pointerdown', onPointerDown, true)
       removeEventListener('focusin', noteUse)
     }
-  }, [viewIn, wholeChat, shownRooms, sheets])
+  }, [viewIn, wholeChat, shownRooms, sheets, run])
 
   useEffect(() => {
     if (!said) return
@@ -108,7 +138,13 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => sheets.closed(shown.nth)}>{close => <shown.Component close={close} />}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => {
+        sheets.closed(shown.nth)
+        if (shown.by) wakeTextBox()
+      }}>{close => <ReachedContext value={reached}><shown.Component close={() => {
+        close()
+        if (shown.by) wakeTextBox() // before whatever comes next
+      }} /></ReachedContext>}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )
