@@ -7,7 +7,7 @@ export type SyncState = 'stuck' | 'failing' | 'fine'
 
 /** What the server keeps open for longer waits for news. */
 const AT_ONCE_MS = 5000
-/** No server takes that long to say that there's no news. */
+/** No server takes that long to say that there's no news, nor for the next part of a large answer. */
 const NO_ANSWER_MS = 60_000
 /** With the first 20 rooms the engine begins, and begins again after each failure. Then it asks for the first 100, or as
  *  many as there are, which can be fewer. */
@@ -157,12 +157,18 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const ending = new AbortController()
     request.signal.addEventListener('abort', () => ending.abort(request.signal.reason))
     if (request.signal.aborted) ending.abort(request.signal.reason)
-    const unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), NO_ANSWER_MS)
+    let unanswered: ReturnType<typeof setTimeout> | undefined
+    const waitForMore = () => {
+      clearTimeout(unanswered)
+      unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), NO_ANSWER_MS)
+    }
+    waitForMore()
     try {
       const response = await send(new Request(request, {signal: ending.signal}))
       tookMs = performance.now() - began // here, because a large answer takes a while itself
-      clearTimeout(unanswered)
-      if (isForRooms) await response.clone().arrayBuffer() // it can still break off
+      const parts = response.clone().body?.getReader() // it can still break off, or stall
+      do waitForMore()
+      while (parts && !(await parts.read()).done)
       asked.accepted = asked.unheard = response.ok
       if (isForRooms && !response.ok) refused()
       return response

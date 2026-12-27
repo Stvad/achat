@@ -367,20 +367,39 @@ it('ends a request that gets no answer', async () => {
   await ended
 })
 
-it('lets a large answer take its time', async () => {
-  const fetch = brakeSyncs(async input => {
-    const {signal} = input as Request
-    return new Response(new ReadableStream({start: body => {
-      signal.addEventListener('abort', () => body.error(signal.reason))
-      setTimeout(() => {
-        body.enqueue(new TextEncoder().encode('{}'))
-        body.close()
-      }, 90_000)
-    }}))
-  }, () => {})
-  const answer = fetch('https://x/sync?pos=1', {method: 'POST', body: JSON.stringify({conn_id: 'room-list'})})
-  await vi.advanceTimersByTimeAsync(90_000)
-  expect(await (await answer).json()).toEqual({})
+describe('an answer that comes in parts', () => {
+  /** One part after each of these, and then it's complete, or no more comes. */
+  const answerIn = async (parts: number[], connection: string, isComplete = true) => {
+    const fetch = brakeSyncs(async input => new Response(new ReadableStream({
+      start: async body => {
+        const {signal} = input as Request
+        signal.addEventListener('abort', () => body.error(signal.reason))
+        for (const ms of parts) {
+          await new Promise(resolve => setTimeout(resolve, ms))
+          body.enqueue(new TextEncoder().encode('ä'.repeat(3)))
+        }
+        if (isComplete) body.close()
+      },
+    }), {status: 201, headers: {'x-of': 'the server'}}), () => {})
+    const answer = fetch('https://x/sync?pos=1&timeout=0', {method: 'POST', body: JSON.stringify({conn_id: connection})})
+      .then(async response => [response.status, response.headers.get('x-of'), await response.text()], (error: Error) => error.message)
+    let ended: unknown
+    void answer.then(result => { ended = result })
+    const began = performance.now()
+    while (ended === undefined && performance.now() < began + 600_000) await vi.advanceTimersByTimeAsync(1000)
+    return {ended, after: performance.now() - began}
+  }
+
+  it.each(['room-list', 'encryption'])('is ended a minute after the last one if it stalls, for %s', async connection => {
+    const {ended, after} = await answerIn([10_000, 50_000], connection, false)
+    expect(ended).toMatch('didn’t answer')
+    expect(after).toBe(120_000)
+  })
+
+  it.each(['room-list', 'encryption'])('has all the time it takes as long as it goes on, for %s', async connection => {
+    const {ended} = await answerIn([50_000, 50_000, 50_000], connection)
+    expect(ended).toEqual([201, 'the server', 'ä'.repeat(9)])
+  })
 })
 
 it('has a sync for keys that goes on failing wait until rooms are there, because it would end theirs', async () => {
