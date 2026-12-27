@@ -15,7 +15,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
 | Photos and files that were picked, and their caption, which starts with what was in the text box | Yes, a moment later | Opening the room shows them, ready to send |
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
-| A new group's name and people, a room's name, topic and new picture | Yes | Opening the same screen |
+| A new group's name and people, a new space's name, a room's or space's name, topic and new picture | Yes | Opening the same screen |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
 | Your own name, from changing it until it's saved | Yes | The same place in Settings |
