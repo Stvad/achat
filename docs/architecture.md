@@ -84,7 +84,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
-| `newMessagesFacet` | Hears of messages as they come in, except those that the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
+| `newMessagesFacet` | Hears of messages as they come in, those in threads included, except what the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
 | `notificationLooksFacet` | How notifications about a room look: less of the message, no sound, an emoji for its picture, another name. Only for one's own extensions, and only as data, which the app leaves for the service worker ([below](#notifications)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
@@ -145,7 +145,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
-It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. The one exception is an answer to a new message, where the person allowed that (`src/app/extensions/answering.ts`). Like the limit to one room, that's a rule for honest code.
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done, and for a minute at most: one that never ends would be a tap for good. Anywhere else it's refused, and the page about extensions says so. The one exception is an answer to a new message, where the person allowed that (`src/app/extensions/answering.ts`). Like the limit to one room, that's a rule for honest code.
 
 Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
@@ -295,6 +295,10 @@ A reminder is an entry in an encrypted list in the account's data (`src/chat/rem
 | Homeserver | That there is such a list, about how long it is, and when it changes |
 | Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device is signed out, or the subscription dies. A device with notifications off calls it too, if another has them on; nothing of that device is stored |
 | Google, Apple or Mozilla | The same as for a message |
+
+## Installing achat
+
+Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
 
 ## Sharing into achat
 

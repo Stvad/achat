@@ -19,5 +19,10 @@
     {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
     {"src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "screenshots": [
+    {"src": "/screenshot-list.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Your conversations"},
+    {"src": "/screenshot-chat.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "A group chat with a photo and a thread"},
+    {"src": "/screenshot-wide.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "Your conversations beside a group chat"}
   ]
 }

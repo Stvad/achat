@@ -333,6 +333,40 @@ it.each<[string, object | undefined]>([['a timer', undefined], ['a move of the m
   expect(sent).not.toHaveBeenCalled()
 })
 
+it('takes a tap for a minute at most, also if what it began never ends, but lets what was begun by then finish', async () => {
+  const later: ((words: string) => Promise<void>)[] = []
+  const {show, extensions} = await start(({messageExtrasFacet: extras, actionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      return React.createElement('button', {onClick: () => {
+        later.push(words => theirs.sendText(ROOM, {body: words}))
+        return new Promise(() => {})
+      }}, 'Send')
+    }}),
+    actions.of({about: 'message', id: 'x/later', label: '', run: ({chat}) => {
+      later.push(words => chat.sendText(ROOM, {body: words}))
+      return new Promise(() => {})
+    }}),
+  ])
+  await show()
+  let now = performance.now()
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  for (const tap of [() => act(async () => page.querySelector('button')!.click()), async () => void actionsAbout(extensions.layers.read(actionsFacet, ROOM), 'message').at(-1)!.run(at)]) {
+    sent.mockClear()
+    await tap()
+    const send = later.pop()!
+    now += 59_000
+    let arrive = () => {}
+    sent.mockImplementationOnce(() => new Promise<void>(resolve => { arrive = resolve }))
+    const begun = send('begun in time')
+    now += 2000
+    await expect(send('too late')).rejects.toThrow('within a minute')
+    arrive()
+    await begun
+    expect(sent).toHaveBeenCalledOnce()
+  }
+})
+
 it('takes nothing for a tap that code made happen', async () => {
   const tried: string[] = []
   const {show, extensions} = await start(({messageExtrasFacet: extras, actionsFacet: actions, React, useChatData}) => [

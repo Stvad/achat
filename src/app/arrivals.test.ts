@@ -39,6 +39,29 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
+it('ends one that takes too long over many messages at once, and not one that does so now and then', async () => {
+  let [now, heard] = [0, 0]
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const onSlow = vi.fn()
+  const {add, passOn, hear} = start()
+  add('one', 'person', hears('one', () => {
+    heard++
+    now += 199
+  }), {onSlow})
+  const stop = passOn()
+  for (let i = 0; i < 10; i++) {
+    hear({event_id: `$${i}`})
+    await settle()
+    now += 2000
+  }
+  expect([heard, onSlow.mock.calls.length]).toEqual([10, 0])
+  for (let i = 10; i < 60; i++) hear({event_id: `$${i}`})
+  await settle()
+  expect(onSlow).toHaveBeenCalledOnce()
+  expect(heard, 'and hears no more').toBeLessThan(20)
+  stop()
+})
+
 it('tells of each new message in its room, only what’s in it, until it’s over', async () => {
   const [here, own, last] = [vi.fn(), vi.fn(), vi.fn()]
   const changes = (arrival: Arrival) => { arrival.text = 'made up' }

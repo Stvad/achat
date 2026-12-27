@@ -353,7 +353,8 @@ export interface Arrival {
   /** The server's id for it. */
   eventId: string
   senderId: string
-  /** What a notification would say. */
+  /** What a notification would say, in plain text. So it can have words that the sender hid behind a spoiler. Don't show it where
+   *  others may look. */
   text: string
   /** It's meant for this person in particular. */
   mention: boolean
