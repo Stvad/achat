@@ -64,7 +64,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
 .bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
-.back { display: none; margin-left: -.6rem; }
+.back { display: none; position: relative; justify-content: start; margin: 0 .2rem 0 -.6rem; padding: 0 0 0 .6rem; }
+/* Over the header, between ‹ and the name, so that neither moves when it comes, grows or goes. */
+.back > .badge { position: absolute; left: 1.4rem; top: .85rem; min-width: 1.1rem; max-width: 2.1rem; overflow: hidden; white-space: nowrap; padding: 0 .25rem; font-size: .68rem; line-height: 1.1rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
 /* src/app/settled.tsx */
 .settled { display: contents; }
@@ -190,6 +192,12 @@ label input { color: var(--ink); font-size: 1rem; }
 input.search { display: block; flex: none; width: calc(100% - 2rem); margin: .75rem 1rem .5rem; }
 .sheet-heading { padding: .75rem 1.25rem .4rem; overflow: hidden; color: var(--quiet); font-size: .9rem; text-overflow: ellipsis; white-space: nowrap; }
 .bar h2 a { display: block; overflow: hidden; color: inherit; text-decoration: none; text-overflow: ellipsis; }
+/* What's beside a warning about encryption in the header, extensions' controls included, can't squeeze it away, and the name can't draw over it. */
+.bar h2:has(.trust) { min-width: 6.25rem; } /* with what a theme puts around the words */
+.bar h2 .trust { width: fit-content; }
+.conversation > .bar { flex-wrap: wrap; }
+.bar h2 .name { display: block; overflow: hidden; text-overflow: ellipsis; }
+.bar > a.trust { display: grid; flex: none; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 .answers { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .secondary { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-weight: 600; }
 .about { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1.5rem 1rem; text-align: center; overflow-wrap: anywhere; }
