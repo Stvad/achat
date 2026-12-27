@@ -1,7 +1,6 @@
 // What a card shows is read from the words of Claude's message (worker/claude/report.ts), which is what everybody has,
 // also in other apps and in old messages. It's as current as that message, which Claude mostly, but not always, changes.
 import type {Message} from '@/chat/api'
-import {safeLink} from '../text/Formatted'
 
 export type State = 'ready' | 'working' | 'stopped' | 'merged'
 export interface PullCard {
@@ -39,6 +38,8 @@ const STATES: readonly {begins: string; then?: string; state: State; label: stri
   {begins: MERGED, state: 'merged', label: 'Merged'},
 ]
 const PAGE = /^https:\/\/github\.com\/Stvad\/achat\/pull\/(\d+)$/
+/** Where the owner approves, as Claude's Worker links to it (`MERGE_PAGE` in wrangler.jsonc). */
+export const APPROVAL_PAGE = 'https://achat-merge.vlad-ccc.workers.dev/'
 const APPROVE = /(with their fingerprint(?:, and I’ll merge it once the checks pass)?):\s*$/
 
 const htmlOf = (nodes: readonly Node[]) => {
@@ -62,9 +63,8 @@ const isSpelledOut = (link: Element) => link.localName === 'a' && link.textConte
 const approveLinkIn = (paragraph: Element, number: string): {link: Element; url: URL} | null => {
   const [words, link] = [...paragraph.childNodes].slice(-2)
   if (!(link instanceof Element) || !isSpelledOut(link) || !APPROVE.test(words.textContent!)) return null
-  const url = safeLink(link.textContent!)
-  // The page has an address of its own. In old messages it was at achat's, where there's nothing any more.
-  return url && url.protocol !== 'mailto:' && url.origin !== location.origin && url.pathname.endsWith(`/${number}`) ? {link, url} : null
+  // Any other address stays in the text. Old messages have the one from before the page had its own.
+  return link.textContent === `${APPROVAL_PAGE}${number}` ? {link, url: new URL(link.textContent)} : null
 }
 
 /** Null for a message that isn't about the state of a pull request, or says it in a way that this doesn't know. Then
@@ -103,8 +103,8 @@ export const readCard = (html: string): PullCard | null => {
 const read = new WeakMap<Message['content'], PullCard | null>()
 /** Only of Claude, whose account has no other sign than its name. The chat API gives the id with it where two could
  *  be mixed up. */
-export const cardOf = ({kind, senderName, content}: Message): PullCard | null => {
-  if (kind !== 'm.text' || senderName !== 'Claude' || typeof content.html !== 'string') return null
+export const cardOf = ({kind, senderName, trustIssue, content}: Message): PullCard | null => {
+  if (kind !== 'm.text' || senderName !== 'Claude' || trustIssue || typeof content.html !== 'string') return null
   if (!read.has(content)) read.set(content, readCard(content.html))
   return read.get(content)!
 }
