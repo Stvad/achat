@@ -12,8 +12,7 @@ import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} fr
 import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
 
-/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen,
- *  and `warning` what's wrong with that one. */
+/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
 const Over = ({title, of, warning, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus()
   return (
@@ -63,7 +62,6 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
-  const [aboutHref, name] = [aboutFrom(null), <>{plainName(room.name)}<NotEncrypted room={room} /></>]
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
@@ -71,7 +69,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
-          <h2>{aboutHref ? <a href={aboutHref}>{name}</a> : name}</h2>
+          <h2><a href={aboutFrom(null)}>{plainName(room.name)}<NotEncrypted room={room} /></a></h2>
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
         </header>

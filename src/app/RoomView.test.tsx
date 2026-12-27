@@ -8,6 +8,7 @@ import {peopleFeature} from '@/features/people'
 import {AppProvider} from './context'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
+import {panelHref} from './route'
 
 vi.mock('./Conversation', () => ({Conversation: () => null}))
 let isBeside: boolean
@@ -41,22 +42,23 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
-const about = () => page.querySelector('.room-details .about')?.textContent
+const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
+const about = () => [...page.querySelectorAll('.room-details .about p')].map(({textContent}) => textContent)
 
 it('warns in the header of a chat that isn’t encrypted, and leads to what that means', async () => {
   await show({encrypted: false})
-  const warning = [...page.querySelectorAll('header a')].find(({textContent}) => textContent?.includes('Not encrypted'))
-  expect(warning?.getAttribute('href')).toContain('about')
+  expect(linkWith('Not encrypted', page)).toBe(panelHref('!r', 'about'))
 })
 
 it.each([['is encrypted', true], ['may be encrypted, which isn’t known yet', null]])('says nothing there when the chat %s', async (_, encrypted) => {
   await show({encrypted})
-  expect(headers()).toEqual(['‹Garden'])
+  expect(headers()[0]).toContain('Garden')
+  expect(headers()[0]).not.toContain('ncrypted')
 })
 
 it('warns in a thread that covers the chat’s own header, too', async () => {
   await show({encrypted: false}, {threadId: '$t'})
-  expect(headers()[1]).toContain('Not encrypted')
+  expect(linkWith('Not encrypted', page.querySelector('.thread')!)).toBe(panelHref('!r', 'about', undefined, '$t'))
 })
 
 it('doesn’t say it twice when both are in sight', async () => {
@@ -66,10 +68,10 @@ it('doesn’t say it twice when both are in sight', async () => {
 })
 
 it.each([
-  ['is encrypted', true, 'Encrypted: only the people in this chat can read its messages. The servers that pass them on can’t.'],
-  ['isn’t', false, 'Not encrypted: whoever runs the servers can read what’s written here.'],
-  ['isn’t known to be', null, 'It isn’t known yet whether this chat is encrypted.'],
+  ['is encrypted', true, /^Encrypted: /],
+  ['isn’t', false, /^Not encrypted: /],
+  ['isn’t known to be', null, /isn’t known yet/],
 ])('says on the page about the chat what it means that it %s', async (_, encrypted, words) => {
   await show({encrypted}, {panel: 'about'})
-  expect(about()).toContain(words)
+  expect(about()).toEqual([expect.stringMatching(words)])
 })

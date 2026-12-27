@@ -5,6 +5,5 @@ a.verified-sign { width: 36px; height: 44px; margin-inline: -.4rem; }
 .doubt { display: grid; flex: none; gap: .5rem; max-height: 45vh; overflow-y: auto; padding: .75rem 1rem; border-top: 1px solid var(--line); background: var(--panel); font-size: .9rem; }
 .doubt[role=alert] { border-top: 2px solid var(--error); padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
 .doubt b { color: var(--error); }
-/* As on a message that wasn't encrypted (`.trust.warning`). A long name never takes its place. */
-.not-encrypted { display: block; color: var(--error); font-size: .8rem; font-weight: 600; line-height: 1.25; white-space: nowrap; }
-a.not-encrypted { display: grid; flex: none; align-items: center; min-height: 44px; text-decoration: none; }
+/* The whole of it, however long the name beside it is. */
+.bar > a.trust { display: grid; flex: none; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }

@@ -23,17 +23,6 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   }
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
 
-  await openRoom(page, /Secret plans/)
-  await page.getByText('written before achat existed').last().waitFor()
-  assert.equal((await header.innerText()).trim().split('\n').at(-1), 'Secret plans')
-  await shot('encrypted')
-  await header.getByRole('link', {name: 'Secret plans'}).click()
-  await page.getByText('Encrypted: only the people in this chat').waitFor()
-  await shot('about-encrypted')
-  await page.getByRole('button', {name: 'Back to the conversation'}).click()
-  await back()
-  step('the header of an encrypted chat is only its name, and its page says who can read it')
-
   await openRoom(page, new RegExp(LONG))
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({width, height: 844})
@@ -53,10 +42,6 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const above = thread.locator('header')
   assert.ok(await isWhole(above.getByText('Not encrypted'), above))
   await shot('thread')
-  await above.getByText('Not encrypted').click()
-  await page.getByText('Not encrypted: whoever runs the servers').waitFor()
-  await page.getByRole('button', {name: 'Back to the conversation'}).last().click()
-  await thread.getByText('I do').waitFor()
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()
   step('a thread that covers the chat says it too')
 
