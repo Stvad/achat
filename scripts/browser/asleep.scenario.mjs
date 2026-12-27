@@ -1,6 +1,6 @@
 // A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed.
 import assert from 'node:assert/strict'
-import {onScreen, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {assertStill, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
 
 export const run = async ({page, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
@@ -118,6 +118,30 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     assert.ok(!await here.isRead())
     await here.readAll()
     step(`${name}: somebody who had scrolled up stays where they were`)
+
+    await look('hidden')
+    await here.say('half read', 30)
+    await here.text('half read 29.').waitFor({state: 'attached'})
+    await look('visible')
+    await onScreen(here.line)
+    // Gone again before the server has heard how far they got.
+    await here.text('half read 14.').evaluate(element => new Promise(done => {
+      element.scrollIntoView({block: 'center'})
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'})
+        document.dispatchEvent(new Event('visibilitychange'))
+        done()
+      }))
+    }))
+    const before = await rowsInSight(here.timeline)
+    await here.say('and then', 5)
+    await here.text('and then 4.').waitFor({state: 'attached'})
+    await look('visible')
+    await here.timeline.locator('.unread-line + .message', {hasText: 'and then 0.'}).waitFor({state: 'attached'}).catch(() => {})
+    assertStill(before, await rowsInSight(here.timeline), 'after coming back')
+    assert.equal(await here.timeline.locator('.unread-line + .message .text').textContent(), 'and then 0.')
+    await here.readAll()
+    step(`${name}: no line comes between the messages that somebody is reading`)
 
     await look('hidden')
     await here.say('elsewhere', 40)

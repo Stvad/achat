@@ -11,11 +11,15 @@ import {AppProvider, RoomProvider} from './context'
 import {Timeline} from './Timeline'
 
 const [HEIGHT, VIEW] = [50, 200]
+/** Of “New messages”. */
+const LINE = 30
 /** Only so many are drawn at first, and somebody who looks at all of it here doesn't have more drawn. */
 const MOST = 60
 const kind = fc.record({mine: fc.nat(5).map(n => n === 0), highlighted: fc.nat(3).map(n => n === 0)})
 type Kind = typeof kind extends fc.Arbitrary<infer T> ? T : never
 const step = fc.oneof(
+  /** Somebody scrolls up and is away for a moment, maybe before the server has heard how far they've read. */
+  {weight: 2, arbitrary: fc.record({act: fc.constant('leaveUpThere' as const), to: share, waits: fc.boolean(), kinds: fc.array(kind, {minLength: 1, maxLength: 6})})},
   /** The page can hear of it a moment later. */
   {weight: 5, arbitrary: fc.record({act: fc.constant('arrive' as const), kinds: fc.array(kind, {minLength: 1, maxLength: 12}), isDrawn: fc.boolean()})},
   /** Just between an answer and the next, as while achat has found the first unread message and hasn't said so yet. */
@@ -91,12 +95,15 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const rows = () => [...page.querySelectorAll<HTMLElement>('.message')]
     const numberOf = (row: HTMLElement) => Number(row.dataset.event!.slice(1))
     const timeline = () => page.querySelector('.timeline')!
+    const lineAt = () => rows().findIndex(row => row.previousElementSibling?.matches('.unread-line'))
+    const heightOfAll = () => rows().length * HEIGHT + (lineAt() < 0 ? 0 : LINE)
+    const topOf = (row: HTMLElement) => rows().indexOf(row) * HEIGHT + (lineAt() >= 0 && lineAt() <= rows().indexOf(row) ? LINE : 0)
     /** Whatever was on the screen at any time while somebody looked. */
     const seen = new Set<number>()
     const look = () => {
       if (visible !== 'visible') return
       const top = timeline().scrollTop
-      rows().forEach((row, i) => { if ((i + .5) * HEIGHT >= top && (i + .5) * HEIGHT <= top + VIEW) seen.add(numberOf(row)) })
+      rows().forEach(row => { if (topOf(row) + HEIGHT / 2 >= top && topOf(row) + HEIGHT / 2 <= top + VIEW) seen.add(numberOf(row)) })
     }
     /** Those that came while nobody could look, or while nothing arrived, and that nobody has scrolled past since. */
     let owed: number[] = []
@@ -159,7 +166,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
           expecting(() => {
             expect(last, 'nothing is read before it’s drawn').toBeLessThanOrEqual(drawn)
             expect(missed(last).filter(n => isBehind || !hidden.has(n)), 'no mention is read that nobody has seen').toEqual([])
-            const isNearEnd = rows().length * HEIGHT - VIEW - timeline().scrollTop < 80 // which counts as the end
+            const isNearEnd = heightOfAll() - VIEW - timeline().scrollTop < 80 // which counts as the end
             if (!isNearEnd) expect(unseen().filter(n => n <= last && !hidden.has(n)), 'nor what came while nobody could look').toEqual([])
           })
           ;[read, marked] = [Math.max(read, last), null]
@@ -169,12 +176,12 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       happenings: () => [], identities: {others: () => null}, replaced: {before: () => null},
     })
 
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * HEIGHT)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll())
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       if (this.matches('.timeline')) look() // it's measured just before what's on the screen counts as seen
       const row = this.matches('.message') ? this : this.matches('.unread-line') ? this.nextElementSibling! : null
-      return row ? new DOMRect(0, rows().indexOf(row as HTMLElement) * HEIGHT - timeline().scrollTop, 300, row === this ? HEIGHT : 0) : new DOMRect(0, 0, 300, VIEW)
+      return row ? new DOMRect(0, topOf(row as HTMLElement) - (row === this ? 0 : LINE) - timeline().scrollTop, 300, row === this ? HEIGHT : LINE) : new DOMRect(0, 0, 300, VIEW)
     })
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
     Element.prototype.animate = vi.fn()
@@ -182,10 +189,10 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
     const settle = () => wait(0)
     const scrollTo = async (top: number) => {
-      timeline().scrollTop = Math.max(0, Math.min(top, rows().length * HEIGHT - VIEW))
+      timeline().scrollTop = Math.max(0, Math.min(top, heightOfAll() - VIEW))
       await act(async () => { ['wheel', 'scroll'].forEach(type => timeline().dispatchEvent(new Event(type, {bubbles: true}))) })
     }
-    const atEnd = () => rows().length * HEIGHT - VIEW
+    const atEnd = () => heightOfAll() - VIEW
     const answerNext = async () => {
       answer(0, true)
       await settle()
@@ -210,7 +217,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     let still: {shown: string; until: number} | null = null
     for (const now of steps) {
       if (visible !== 'visible' && ['scroll', 'touch', 'letGo'].includes(now.act)) continue // nobody can do that then
-      if (['scroll', 'touch', 'letGo', 'mark', 'readElsewhere', 'startOver'].includes(now.act) || (now.act === 'answer' && !now.ok)) isUntouched = false
+      if (['scroll', 'leaveUpThere', 'touch', 'letGo', 'mark', 'readElsewhere', 'startOver'].includes(now.act) || (now.act === 'answer' && !now.ok)) isUntouched = false
       if (now.act === 'arrive') {
         say(now.kinds)
         change()
@@ -255,6 +262,33 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       else if (now.act === 'scroll') {
         owed = []
         await scrollTo(now.to * atEnd())
+      } else if (now.act === 'leaveUpThere') {
+        if (visible !== 'visible' || !isLive || isBehind || hidden.size) continue
+        await draw()
+        await answerAll(settle)
+        await wait(2000) // also for a finger
+        await answerAll(settle)
+        owed = []
+        await scrollTo(now.to * atEnd())
+        if (now.waits) await wait(2000)
+        const look = async (isVisible: boolean) => {
+          visible = isVisible ? 'visible' : 'hidden'
+          await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+        }
+        const isUpThere = atEnd() - timeline().scrollTop >= 80 && !page.querySelector('.timeline[data-opening]')
+        const onScreen = () => new Map(rows().map(row => [numberOf(row), topOf(row) - timeline().scrollTop] as const).filter(([, top]) => top > -HEIGHT && top < VIEW))
+        const before = onScreen()
+        await look(false)
+        say(now.kinds)
+        change()
+        await draw()
+        await look(true)
+        await answerAll(settle)
+        await wait(2000)
+        await answerAll(settle)
+        rethrow()
+        const after = new Map(rows().map(row => [numberOf(row), topOf(row) - timeline().scrollTop]))
+        if (isUpThere) expect([...before].map(([n]) => [n, after.get(n)]), 'what’s being read stays where it is').toEqual([...before])
       } else if (now.act === 'cutOff') {
         if (isLive) [isLive, link] = [false, Promise.withResolvers()]
         if (now.isDrawn) await draw()
@@ -315,7 +349,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
     await calm()
     look()
-    const above = rows().filter((_, i) => (i + 1) * HEIGHT <= timeline().scrollTop).map(numberOf)
+    const above = rows().filter(row => topOf(row) + HEIGHT <= timeline().scrollTop).map(numberOf)
     expect(unseen().filter(n => above.includes(n)), 'the view hasn’t gone past what was missed').toEqual([])
     const wasUnread = above.filter(n => n < before.length && isNew(n) && !seen.has(n))
     if (isUntouched) expect(wasUnread, 'nor past what was unread when it opened').toEqual([])
@@ -373,6 +407,10 @@ it.each<[string, Story]>([
   ['achat has just started, and more comes before it has found where to open', {
     before: [mention, both, both, both, both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'reconnect', kinds: [], keeps: null, isLiveFirst: false}, {act: 'arrive', kinds: [mention, both], isDrawn: false}],
+  }],
+  ['a finger is down at the line while more comes, and the line then moves', {
+    before: [mention], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'missAgain', answers: 1, missing: [both], kinds: [both, both, mention], finds: 1, isFilled: false}, {act: 'readElsewhere', upTo: .2, isDrawn: false}, {act: 'touch'}, {act: 'arrive', kinds: [mention, both, both, both, both], isDrawn: false}],
   }],
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,

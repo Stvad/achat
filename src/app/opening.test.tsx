@@ -29,7 +29,7 @@ const Room = ({drawn = true, jumping = false, failed = false, isAway = false, is
   opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped}, {jumping, failed, isAway, isHidden, isAllDrawn})
   shown.push(opening.showing)
   if (isAway) sureWhileAway ||= opening.sure
-  return <><div ref={scroller}>{drawn && opening.unreadFrom && <p className="unread-line" />}</div><textarea /></>
+  return <><div ref={scroller}>{drawn && opening.line && <p className="unread-line" />}</div><textarea /></>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -701,6 +701,27 @@ describe('while somebody was away', () => {
     await find('$newer')
     expect(opening.unreadFrom).toBe('$newer')
     expect(goTo).not.toHaveBeenCalled()
+  })
+  it('draws no line between messages that somebody is reading, and leaves one alone that’s in sight', async () => {
+    await open()
+    atBottom.current = false // scrolled up, and the server hasn't heard yet how far they've read
+    await leave()
+    say('$new')
+    await comeBack()
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+    above = -100
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$newer')
+    expect(opening).toMatchObject({unreadFrom: '$newer', line: '$new'})
+    above = 500
+    await leave()
+    say('$newest')
+    await comeBack()
+    await find('$newest')
+    expect(opening).toMatchObject({unreadFrom: '$newest', line: '$newest'})
   })
   it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {
     await open()

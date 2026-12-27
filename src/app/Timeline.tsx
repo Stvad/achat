@@ -288,8 +288,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const [top, bottom] = [useRef<HTMLLIElement>(null), useRef<HTMLLIElement>(null)]
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
   const {isAway, isHidden} = useAway()
-  const steady = useSteadyScroll(scroller, part, !isOld, isAway)
-  const {away, lost, goToBottom} = steady
+  /** Not during a tap. All of it can come at once afterwards, as after being away. */
+  const isAllDrawn = messages === loaded
+  const steady = useSteadyScroll(scroller, part, !isOld, isAway || !isAllDrawn)
+  const {away, lost, goToBottom, settle} = steady
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
   // Until it's at its message, an older place is at its first one, where nobody has asked for more.
@@ -301,7 +303,9 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, isCurrent, search, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn: messages === loaded})
+  const {isForJump, showing, unreadFrom, line, isCurrent, search, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
+  // Moving it from above what's on the screen to below leaves the list as high as it was, so nothing else tells of that.
+  useLayoutEffect(settle, [settle, line])
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
@@ -385,7 +389,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
           </li>
           <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
-          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={unreadFrom} />
+          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={line} />
           {isOld && (
             <li ref={bottom} className="edge">
               {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
