@@ -56,8 +56,9 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
-| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too |
+| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, and with `inBar` it's in the bar at a message under a mouse |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
+| `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |

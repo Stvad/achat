@@ -1,0 +1,79 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {AppProvider} from './context'
+import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
+import {MessageList} from './MessageList'
+
+const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@b:x', senderName: 'B', sentAt: 1, body: id, status: 'sent', content: {}}) as Message
+const chat = {subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
+const run = vi.fn()
+const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.of({about: 'message', id, label: id, inBar: id[0], run: () => run(id), ...more})
+const runtime = resolveFacetRuntimeSync([
+  action('reply'), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
+  action('fails', {run: async () => { throw new Error('Not now.') }}), action('emoji', {before: 'reply', notIn: ['menu']}),
+  messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
+  messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
+])
+
+let page: HTMLElement
+let root: Root
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><ol><MessageList roomId="!r" messages={['one', 'two'].map(message)} /></ol></AppProvider>))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  run.mockClear()
+  vi.unstubAllGlobals()
+})
+let at = 0
+/** `still`: what's under the mouse has moved, and not the mouse. */
+const point = (what: string, {still = false, ...more}: PointerEventInit & {still?: boolean} = {}) =>
+  act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: still ? at : ++at, ...more})))
+const inBar = () => [...page.querySelectorAll('.message-bar > *')].map(({textContent}) => textContent)
+
+it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble')
+  expect(inBar()).toEqual(['two', 'e', 'r', 'f', '⋯'])
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
+  expect(run).toHaveBeenCalledWith('reply')
+})
+
+it('says why something didn’t work', async () => {
+  await point('[data-id=one] .bubble')
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=fails]')!.click())
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('Not now.')
+})
+
+it('comes only when a hand moves the mouse there, or a double click could be for two messages', async () => {
+  await point('[data-id=one] .bubble')
+  await point('[data-id=one] .message-bar button')
+  expect(inBar()[0], 'it stays while the mouse is on it').toBe('one')
+  await act(async () => void page.querySelector('[data-id=one]')!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble', {still: true})
+  expect(inBar()).toEqual([])
+  await point('[data-id=two] .bubble')
+  expect(inBar()[0]).toBe('two')
+})
+
+it('isn’t for a finger, nor while text is being selected, nor over what’s below the message', async () => {
+  await point('[data-id=one] .bubble', {pointerType: 'touch'})
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .bubble', {buttons: 1})
+  expect(inBar()).toEqual([])
+  await point('[data-id=one] .reaction')
+  expect(inBar()).toEqual([])
+  await point('[data-id=one]')
+  expect(inBar()[0], 'beside it is fine').toBe('one')
+  await point('[data-id=one] .reaction')
+  expect(inBar()).toEqual([])
+})
