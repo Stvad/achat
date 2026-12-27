@@ -1,8 +1,8 @@
 // Keeping your place when a lot was missed, so that the room starts over with its newest messages.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, until} from './fixture.mjs'
+import {onScreen, openRoom, plainText, until} from './fixture.mjs'
 
-export const run = async ({page, app, context, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, gate, app, context, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)
   for (let sent = 0; sent < 60; sent++) await plainText(bob, roomId, `news ${sent}.`)
@@ -19,18 +19,30 @@ export const run = async ({page, app, context, alice, bob, signIn, unlock, step,
     return reading.count()
   })
   const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
-  await settled()
-  const before = (await reading.boundingBox()).y
+  const read = async () => {
+    await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
+    await settled()
+    return (await reading.boundingBox()).y
+  }
+  const miss = async (from, to) => {
+    await context.setOffline(true)
+    for (let sent = from; sent < to; sent++) await plainText(bob, roomId, `later ${sent}.`)
+    await context.setOffline(false)
+    await until('the newest message', () => text(`later ${to - 1}.`).count(), 20_000)
+  }
+  const isShown = async () => !(await page.locator('.timeline[data-opening]').count())
+  // On a slow machine the newest messages are shown first.
+  const isBackAt = async y => {
+    const isThere = async () => Math.abs((await reading.boundingBox()).y - y) < 3
+    await until('what was being read to be where it was', async () => await isShown() && await reading.count() && isThere())
+    await settled()
+    assert.ok(await isThere(), 'and it stays there')
+  }
 
-  await context.setOffline(true)
-  for (let sent = 0; sent < 70; sent++) await plainText(bob, roomId, `later ${sent}.`)
-  await context.setOffline(false)
-  await until('the newest message', () => text('later 69.').count(), 20_000)
-  await until('the place to be found again', async () => !(await page.locator('.timeline[data-opening]').count()) && await reading.count())
-  await settled()
+  const before = await read()
+  await miss(0, 70)
+  await isBackAt(before)
   await shot('kept')
-  assert.ok(Math.abs((await reading.boundingBox()).y - before) < 3, 'what was being read must be where it was')
   await new Promise(resolve => setTimeout(resolve, 1000)) // Longer than it takes to say that something was read.
   const lastRead = bob.getRoom(roomId).getReadReceiptForUserId(alice.getUserId(), true, 'm.read')?.eventId
   const readText = bob.getRoom(roomId).findEventById(lastRead)?.getContent().body
@@ -45,4 +57,15 @@ export const run = async ({page, app, context, alice, bob, signIn, unlock, step,
     return bob.getRoom(roomId).findEventById(id)?.getContent().body === 'later 69.'
   })
   step('and the button marks it read')
+
+  const again = await read()
+  const answer = Promise.withResolvers()
+  gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => answer.promise} : undefined)
+  await miss(70, 110)
+  await until('the newest messages to be shown meanwhile', isShown)
+  assert.equal(await reading.count(), 0)
+  await onScreen(text('later 109.'))
+  answer.resolve()
+  await isBackAt(again)
+  step('when finding the place takes long, the newest messages show first, and it still goes back')
 }

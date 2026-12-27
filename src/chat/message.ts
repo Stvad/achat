@@ -60,7 +60,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, transactionId: item.transaction_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,

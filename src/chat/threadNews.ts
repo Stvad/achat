@@ -34,8 +34,9 @@ const readBeginnings = (deviceId: string): Beginnings => {
   return {deviceId, at: Date.now(), rooms: {}}
 }
 
-/** When reading begins in the threads of a room that the server knows nothing about. */
-export type ThreadsSince = (roomId: string, lastRead: string | null) => Promise<number>
+/** When reading begins in the threads of a room that the server knows nothing about. It's a guess, and can be too late,
+ *  while the server can't say when what was read last in the room was sent. */
+export type ThreadsSince = (roomId: string, lastRead: string | null) => Promise<{at: number; isGuess: boolean}>
 /**
  * The server says how far you've read a thread only once you've opened it or written in it. In any other,
  * what came after this is new: after this device began to show threads apart from their rooms, or signed in,
@@ -52,14 +53,25 @@ export const createThreadsSince = ({engine}: ChatCore, deviceId: string): Thread
     }
   }
   save()
+  /** Rooms where it couldn't say: how often in a row, and how many times it isn't asked before it is again. */
+  const unknown = new Map<string, {failures: number; skip: number}>()
   return async (roomId, lastRead) => {
     const {at, rooms} = beginnings
-    if (rooms[roomId] !== undefined || lastRead === null) return rooms[roomId] ?? at
+    if (rooms[roomId] !== undefined || lastRead === null) return {at: rooms[roomId] ?? at, isGuess: false}
+    const {failures, skip} = unknown.get(roomId) ?? {failures: 0, skip: 0}
+    if (skip > 0) {
+      unknown.set(roomId, {failures, skip: skip - 1})
+      return {at, isGuess: true}
+    }
     const readAt = await sentAt(engine, roomId, lastRead).catch(() => null)
-    if (readAt === null) return at // asked again the next time
+    if (readAt === null) {
+      unknown.set(roomId, {failures: failures + 1, skip: Math.min(2 ** failures - 1, LONGEST_WAIT)})
+      return {at, isGuess: true}
+    }
+    unknown.delete(roomId)
     rooms[roomId] = Math.min(at, readAt || at)
     save()
-    return rooms[roomId]
+    return {at: rooms[roomId], isGuess: false}
   }
 }
 
@@ -112,6 +124,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const unsure = new Set<string>()
   /** Rooms where counting failed. */
   const uncounted = new Set<string>()
+  /** Up to where threads were read at some time, here or elsewhere. */
+  const wereRead = new Set<string>()
   let stopped = false
   let hasInbox = false
   let someoneWaits = false
@@ -129,6 +143,16 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     return place !== undefined && before !== undefined ? place > before : (one.at ?? 0) > (other.at ?? 0)
   }
 
+  /** Without what was read and what's known to come before that. If a clock is ahead, one of those can go on looking like the last. */
+  const mayBeLast = (replies: Reply[], here: ReadUpTo | undefined): Reply[] => {
+    const readUpTo = Math.max(-1, ...replies.map(({eventId}) => (wereRead.has(eventId) ? places.get(eventId) ?? -1 : -1)))
+    const left = replies.filter(({eventId}) => !wereRead.has(eventId) && (places.get(eventId) ?? Infinity) > readUpTo)
+    if (left.length) return left
+    // The server may not have heard of what was read here, so that one again.
+    const known = replies.filter(({eventId}) => eventId === here?.eventId || places.has(eventId))
+    return known.length ? known : replies
+  }
+
   /** How many are new after what was read last. The engine also counts what's said in passing, and after a gap in syncing
    *  only the newest ones. So that can't be taken off its number: what's loaded is counted, if nothing is missing there. */
   const unreadIn = (roomId: string, {root_event_id: threadId, receipt_event_id: receipt, unread, notifying}: ThreadReadDiagnostics, items: readonly TimelineItemView[]): number => {
@@ -143,11 +167,13 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const byThread = Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)
     if (!byThread.size) return new Map()
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: [...byThread.keys()]})
-    const beginning = await since(roomId, main.receipt_event_id)
+    const {at: beginning, isGuess} = await since(roomId, main.receipt_event_id)
+    if (isGuess) unsure.add(roomId)
     return new Map([...byThread].flatMap(([threadId, replies]) => {
       const known = threads.find(({root_event_id}) => root_event_id === threadId)
       const receipt = known?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
+      ;[receipt, here?.eventId].forEach(id => id && wereRead.add(id))
       const items = itemsIn(roomId)
       const tally = (after: ReadUpTo): News => {
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
@@ -314,7 +340,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const threads = news.get(roomId)
       if (!threads?.size) return []
       return [...Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
-        .map(([threadId, replies]) => ({...replies.reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
+        .map(([threadId, replies]) => ({...mayBeLast(replies, readHere(roomId, threadId)).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
     },
     /** The same summary with what's new in its threads. The same object as long as nothing changes. */
     addTo: (room: RoomSummary): RoomSummary => {

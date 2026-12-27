@@ -333,6 +333,16 @@ describe('a refused one', () => {
     expect((await setUp()).chat.outbox.failed(ROOM)).toEqual([])
   })
 
+  it('isn’t given up in place of an older one that somebody saw', async () => {
+    const {chat, messages, change, server, failed} = await refuse()
+    const [seen] = messages()
+    await change('C')
+    server('c', 'sending', 'refused')
+    await tick()
+    await expect(chat.outbox.drop(seen)).rejects.toThrow('isn’t waiting')
+    expect(failed()).toEqual(['C'])
+  })
+
   it('isn’t sent again, which could go over something newer', async () => {
     const {chat, messages} = await refuse()
     expect(chat.outbox.canRetry(messages()[0])).toBe(false)
