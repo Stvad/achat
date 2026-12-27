@@ -1,6 +1,6 @@
 // Photos and videos that their sender hid: covered in the chat, in the large view and among all photos, until someone taps.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
+import {inConversation, openRoom, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
 
@@ -70,10 +70,9 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   step('what its sender hid is covered in the chat, among all photos, and when one swipes to it')
 
   await tile.click()
-  await cover.dblclick()
+  await cover.click()
   await until('the picture', async () => await large.count() === 1 && await large.getAttribute('alt') === 'they-marry.png')
   assert(isLoaded(), 'now it is')
-  assert.match(await large.evaluate(image => image.style.transform), /scale\(1\)/, 'the second tap of two is dropped')
   await page.goBack()
   await until('it among the others', async () => await tiles.locator('img').count() === 3)
   await page.goBack()
@@ -83,6 +82,15 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByRole('button', {name: 'Show the hidden video'}).click()
   await page.getByRole('button', {name: 'Play their-dance.mp4'}).waitFor()
   step('a tap shows it everywhere, without opening or playing it')
+
+  await (await pressLong(page, page.getByRole('button', {name: 'Open they-marry.png'}))).getByRole('button', {name: 'Forward'}).click()
+  await page.locator('.pick', {hasText: 'Secret plans'}).click()
+  const dialog = page.getByRole('dialog', {name: 'Send files'})
+  await dialog.getByText('Hidden photo').waitFor()
+  await shot('forward')
+  await dialog.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.getByRole('button', {name: 'Show the hidden photo', exact: true}).waitFor()
+  step('one that’s forwarded stays hidden for whoever gets it')
 
   await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)

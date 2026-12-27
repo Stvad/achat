@@ -1,6 +1,6 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
-import {keepFile, toFile} from '../keptFile'
+import {isHidden, keepFile, toFile} from '../keptFile'
 
 export interface Staged {
   id: number
@@ -224,7 +224,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.length - 1
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
-          await attachments.send(roomId, {file, evenWithPlace, ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
           if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])

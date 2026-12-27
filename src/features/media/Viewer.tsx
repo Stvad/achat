@@ -28,7 +28,8 @@ const follow = (x: number, y: number, {onSwipe, onClose}: Ways): boolean => {
 
 /** One that its sender hid, until someone taps. A phone has no other way past it than swiping. */
 const Covered = ({picture, ...ways}: Ways & {picture: Viewable}) => {
-  const start = useRef({x: 0, y: 0})
+  /** Null without a finger, or with more than one. */
+  const start = useRef<{x: number; y: number} | null>(null)
   /** A mouse that was dragged clicks too. */
   const moved = useRef(false)
   const {onClick, ...label} = uncovering(picture, pictureId(picture))
@@ -36,16 +37,19 @@ const Covered = ({picture, ...ways}: Ways & {picture: Viewable}) => {
     <button
       className="stage" {...label}
       onPointerDown={event => {
+        if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        start.current = {x: event.clientX, y: event.clientY}
-        moved.current = false
+        start.current = event.isPrimary ? {x: event.clientX, y: event.clientY} : null
+        moved.current = !event.isPrimary
       }}
       onPointerUp={event => {
+        if (!start.current) return
         const [x, y] = [event.clientX - start.current.x, event.clientY - start.current.y]
+        start.current = null
         moved.current = Math.hypot(x, y) > TAP_PX
         follow(x, y, ways)
       }}
-      onClick={event => { if (!moved.current) onClick(event) }}
+      onClick={event => { if (!moved.current || event.detail === 0) onClick(event) }} // a key counts always
     ><Cover file={picture} /></button>
   )
 }

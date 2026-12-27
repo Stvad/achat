@@ -91,7 +91,7 @@ it('shows no words of a picture that its sender hid', async () => {
 })
 
 const stage = () => page.querySelector<HTMLElement>('.stage')!
-const pointer = (type: string, clientX: number, clientY = 0) => stage().dispatchEvent(new PointerEvent(type, {bubbles: true, button: 0, pointerId: 1, clientX, clientY}))
+const pointer = (type: string, clientX: number, over: PointerEventInit = {}) => stage().dispatchEvent(new PointerEvent(type, {bubbles: true, button: 0, pointerId: 1, isPrimary: true, clientX, clientY: 0, ...over}))
 
 it('covers a picture that its sender hid when someone swipes to it, and loads it only after a tap', async () => {
   const hidden = picture('8', 'they-marry.jpg', {eventId: '$hidden', attachment: {filename: 'they-marry.jpg', spoiler: 'the end of the film'} as Message['attachment']})
@@ -103,7 +103,7 @@ it('covers a picture that its sender hid when someone swipes to it, and loads it
   const swipe = (by: number) => act(async () => {
     pointer('pointerdown', 200)
     pointer('pointerup', 200 + by)
-    stage().dispatchEvent(new MouseEvent('click', {bubbles: true})) // a mouse that was dragged clicks, too
+    stage().dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1})) // a mouse that was dragged clicks, too
   })
   await open('$1')
   HTMLElement.prototype.setPointerCapture ??= () => {}
@@ -118,6 +118,12 @@ it('covers a picture that its sender hid when someone swipes to it, and loads it
   await act(async () => dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'})))
   expect(at()).toBe('$hidden')
   expect(asked(), 'swiping over it is no tap').not.toContain('they-marry.jpg')
-  await act(async () => stage().click())
+  const second = {pointerId: 2, isPrimary: false}
+  await act(async () => { pointer('pointerdown', 100); pointer('pointerdown', 260, second); pointer('pointerup', 100); pointer('pointerup', 260, second) })
+  await act(async () => { pointer('pointerdown', 200, {button: 2}); pointer('pointerup', 80, {button: 2}) })
+  expect(at(), 'neither two fingers nor the other button swipe').toBe('$hidden')
+  await swipe(30)
+  expect(asked(), 'nor does a short drag count as a tap').not.toContain('they-marry.jpg')
+  await act(async () => stage().click()) // as a key does, without a pointer
   expect(page.querySelector('img')!.alt).toBe('they-marry.jpg')
 })

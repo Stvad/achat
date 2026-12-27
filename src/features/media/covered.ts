@@ -25,8 +25,10 @@ export const uncover = (id: string): void => {
   change(new Set([...uncovered, id]))
 }
 
+/** Whether its sender hid it. */
+export const isMarked = ({attachment}: Pick<FileOf, 'attachment'>): boolean => typeof attachment?.spoiler === 'string'
 /** Whether it may only be shown after a tap. Until then nothing may load it, and its name isn't said either. */
-export const isCovered = ({attachment}: Pick<FileOf, 'attachment'>, id: string): boolean => typeof attachment?.spoiler === 'string' && !uncovered.has(id)
+export const isCovered = (file: Pick<FileOf, 'attachment'>, id: string): boolean => isMarked(file) && !uncovered.has(id)
 export const useCovered = (file: Pick<FileOf, 'attachment'> | undefined, id: string): boolean => useSyncExternalStore(subscribe, () => !!file && isCovered(file, id))
 
 export const nameOf = ({kind}: Pick<FileOf, 'kind'>) => (kind === 'm.video' ? 'video' : 'photo')

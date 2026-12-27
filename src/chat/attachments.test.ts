@@ -59,6 +59,13 @@ it('refuses a file the server won’t take before reading it', async () => {
   expect(engine.sendAttachment).toHaveBeenCalled()
 })
 
+it('hides a file from others until they tap it, if that’s wanted', async () => {
+  const {attachments, engine} = setUp()
+  await attachments.send('!r:x', {file: file(1), spoiler: true})
+  await attachments.send('!r:x', {file: file(1)})
+  expect((engine.sendAttachment.mock.calls as unknown as [{spoiler: boolean}][]).map(([{spoiler}]) => spoiler)).toEqual([true, false])
+})
+
 /** Counts how much is read of a file in all. */
 const watched = (file: File) => {
   const seen = {bytes: 0}

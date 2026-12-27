@@ -101,6 +101,16 @@ it('goes on showing it beside the chat, and covers it again once they leave the 
   expect(page.querySelector('img')).toBeNull()
 })
 
+it('leaves those that were shown before as they are', async () => {
+  const [first, second] = [file('8', 'm.image', ''), file('9', 'm.image', '')]
+  await show(first)
+  await tap()
+  await show(second)
+  await tap()
+  await show(first)
+  expect(page.querySelector('img')).not.toBeNull()
+})
+
 it('can be done without the tap, such as by a shortcut', async () => {
   const uncovering = resolveFacetRuntimeSync(mediaFeature).read(actionsFacet).find(({id}) => id === 'uncover')!
   const at = (message: Message) => ({message, chat}) as never

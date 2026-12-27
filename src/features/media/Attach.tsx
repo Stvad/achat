@@ -5,12 +5,16 @@ import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {useSettled} from '@/app/settled'
 import {formatSize} from '../format'
+import {isHidden} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
 import {stagingOf, type Staged, type Unkept} from './staging'
 
+const nameOf = (file: File) => !isHidden(file) ? file.name : file.type.startsWith('video/') ? 'Hidden video' : 'Hidden photo'
+
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
+  if (isHidden(file)) return <span className="staged-file"><b>{nameOf(file)}</b><small className="quiet">Others see it after a tap.</small></span>
   if (url && !broken && file.type.startsWith('image/')) return <img src={url} alt={file.name} onError={() => setBroken(true)} />
   if (url && !broken) return <video src={url} muted playsInline preload="metadata" aria-label={file.name} onError={() => setBroken(true)} />
   return <span className="staged-file"><b>{file.name}</b><small className="quiet">{formatSize(file.size)}</small></span>
@@ -172,7 +176,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />
-              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={underway} onClick={() => staging.remove(roomId, item.id)}>×</button>
+              <button className="staged-remove" aria-label={`Remove ${nameOf(item.file)}`} disabled={underway} onClick={() => staging.remove(roomId, item.id)}>×</button>
             </li>
           ))}
         </ul>

@@ -7,6 +7,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../../shared/markdown'
 import {losesFormatting} from '@/chat/formatting'
+import {Attach} from './Attach'
 import {canForward, Forward, quoted} from './Forward'
 import {stagingOf} from './staging'
 
@@ -36,9 +37,9 @@ beforeEach(async () => {
   chat = {
     subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
-    attachments: {refusal: async () => null, location: {look: async () => 'none'}, send: vi.fn()},
+    attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
     drafts: createDevice().reopen(),
-    changes: {losesFormatting},
+    changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
   } as unknown as ChatApi
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
@@ -58,6 +59,26 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect([file.name, file.type, file.size, caption]).toEqual(['lake.jpg', 'image/jpeg', 1, ''])
   expect(location.hash).toBe('#/room/b')
   expect(chat.attachments.send).not.toHaveBeenCalled()
+})
+
+it('keeps a photo that its sender hid hidden: it’s neither named nor shown, and goes on with the mark, also after achat closed', async () => {
+  const device = createDevice()
+  chat.drafts = device.reopen()
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading the hidden photo…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  await vi.waitFor(async () => expect((await device.reopen().files.all('files')).length).toBe(1))
+  for (const again of [chat, {...chat, drafts: device.reopen()}]) {
+    await stagingOf(again).loaded
+    await act(async () => root.render(<AppProvider chat={again} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    const staged = page.querySelector('.staging li')!
+    expect(staged.querySelector('img')).toBeNull()
+    expect(staged.textContent).toContain('Hidden photo')
+    expect(staged.innerHTML).not.toContain('they-marry')
+  }
+  await stagingOf(chat).send('b')
+  expect(chat.attachments.send).toHaveBeenCalledWith('b', expect.objectContaining({spoiler: true}))
 })
 
 it('puts a text in the text box of the conversation picked, as a quote, and sends nothing', async () => {
