@@ -309,6 +309,16 @@ export interface ComposerModeSender {
 }
 export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes', 'room', {send: acts})
 
+/** Gives other words for what somebody typed, such as → for ->, when it's sent as a message or an answer. While they differ, the text
+ *  box shows what will be sent, with a way to send it as typed. Not asked for changes to a message, or for words beside a file.
+ *  Several go one after the other. Empty words, and an `@room` that wasn't typed, don't count. */
+export interface BeforeSending {
+  id: string
+  /** Asked again with each letter, always with the whole text. So give the same words for the same text. */
+  words(typed: string, at: {roomId: string; threadId: string | null; isAnswer: boolean}): string
+}
+export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before-sending', 'person', {words: asks(text, '')}), {isReadPerRoom: true} as const)
+
 /** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
  *  action can't be: buttons that depend on the message. Return null when there's nothing. */
 export interface MessageBarStart {
