@@ -8,7 +8,7 @@ import {createTranscriber, IDLE_MS} from './transcriber'
 // asked for a text hears back.
 
 const step = fc.record({
-  act: fc.constantFrom('run', 'run', 'download', 'answer', 'answer', 'answer', 'answer', 'answer', 'wait', 'idle', 'rest', 'stop'),
+  act: fc.constantFrom('run', 'run', 'download', 'ready', 'answer', 'answer', 'answer', 'answer', 'answer', 'wait', 'idle', 'rest', 'stop'),
   id: fc.constantFrom('a', 'b', 'c'), pick: fc.nat(10), ok: mostly, mayDownload: fc.boolean(), automatic: fc.boolean(),
 })
 
@@ -47,6 +47,7 @@ fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncPro
     for (const {act, id, pick, ok, mayDownload, automatic} of steps) {
       if (act === 'run') answers.push(transcriber.run(id, () => later(() => new Blob(['x'])), {mayDownload, automatic}).then(text => { expect([null, 'text']).toContain(text); heard++ }))
       else if (act === 'download') answers.push(transcriber.download().then(() => heard++))
+      else if (act === 'ready') answers.push(transcriber.getReady().then(() => heard++))
       else if (act === 'answer') answer(pick, ok)
       else if (act === 'wait') await vi.advanceTimersByTimeAsync(pick * 1000)
       else if (act === 'idle') await vi.advanceTimersByTimeAsync(IDLE_MS)
@@ -63,7 +64,7 @@ fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncPro
     await answerAll(settle)
     await vi.advanceTimersByTimeAsync(IDLE_MS)
     expect([models, loaded, heard]).toEqual([0, false, answers.length])
-    for (const id of ['a', 'b', 'c', 'model']) expect([undefined, 'failed', 'needs-download']).toContain(transcriber.of(id)?.phase)
+    for (const id of ['a', 'b', 'c', 'model', 'ready']) expect([undefined, 'failed', 'needs-download']).toContain(transcriber.of(id)?.phase)
   } finally {
     vi.restoreAllMocks()
     vi.useRealTimers()

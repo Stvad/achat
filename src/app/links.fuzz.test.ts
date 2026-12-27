@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {expect} from 'vitest'
-import {addressIn} from '@/chat/address'
+import {addressIn, messageLink} from '@/chat/address'
 import {fuzz} from '@/fuzz.testing'
 import {panelHref, readRoute, screenHref, threadHref} from './route'
 
@@ -41,6 +41,10 @@ fuzz('recognises every Matrix id, by itself and in a link', 300, fc.property(
     // As it is after a tap on it (followMatrixLinks).
     expect(addressIn(readRoute(screenHref('join', new URL(link).href)).argument!)).toEqual(expected)
   }))
+
+fuzz('every link to a message leads back to it', 200, fc.property(roomId, eventId, server, (room, message, via) => {
+  expect(addressIn(messageLink(room, message, via))).toEqual({kind: 'room', address: room, via: [via], messageId: message})
+}))
 
 fuzz('gives nothing but a proper id or nothing for any text', 300, fc.property(
   fc.array(fc.oneof(words, fc.constantFrom('https://matrix.to/#/', '@', '!', '#', '$', ':', '/', '?via=', '%', '%40')), {maxLength: 8}), parts => {

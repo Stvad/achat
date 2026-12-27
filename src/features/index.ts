@@ -1,5 +1,6 @@
 import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
+import {changeThisFeature} from './changeThis'
 import {devicesFeature} from './devices'
 import {extensionsFeature} from './extensions'
 import {happeningsFeature} from './happenings'
@@ -7,6 +8,7 @@ import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
+import {messageLinksFeature} from './messageLinks'
 import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
@@ -36,6 +38,7 @@ import {voiceFeature} from './voice'
 export const features: AppExtension[] = [
   textFeature,
   captionsFeature,
+  changeThisFeature,
   devicesFeature,
   extensionsFeature,
   happeningsFeature,
@@ -44,6 +47,7 @@ export const features: AppExtension[] = [
   mentionsFeature,
   repliesFeature,
   messageActionsFeature,
+  messageLinksFeature,
   messageNotificationsFeature,
   ownProfileFeature,
   peopleFeature,
