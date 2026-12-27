@@ -27,6 +27,8 @@ export interface ReadUpTo {
   eventId: string | null
   /** When it was sent, or null until that's known. */
   at: number | null
+  /** It was read here, and the server has taken it. */
+  isTold?: boolean
 }
 
 /**
@@ -101,11 +103,13 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   }
 
   const markRead = async (roomId: string, threadId: string | null, {eventId, at}: {eventId: string; at: number}) => {
-    readHere.set(placeOf(roomId, threadId), {eventId, at})
+    const mine: ReadUpTo = {eventId, at}
+    readHere.set(placeOf(roomId, threadId), mine)
     if (threadId !== null) onThreadRead(roomId)
     await engineKnows()
     if (threadId === null) await timeline.markRead({room_id: roomId, event_id: eventId, fully_read: true})
     else await timeline.markRead({room_id: roomId, event_id: eventId, thread_root: threadId})
+    mine.isTold = true
   }
 
   /** The same in a thread as in its room. */

@@ -93,9 +93,11 @@ export const summarizeThreads = (items: readonly TimelineItemView[], read: (item
   }))
 }
 
-/** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included. */
-export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, markRead}: {
+/** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included, and
+ *  `threadOf` finds out where one of these belongs, also if it can't be decrypted. */
+export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, threadOf, markRead}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
+  threadOf: (roomId: string, item: TimelineItemView) => Promise<string | null>
   markRead: (roomId: string, threadId: string, upTo: {eventId: string; at: number}) => Promise<void>
 }): Omit<ChatApi['threads'], keyof Limited> => {
   const {timeline} = engine.rpc
@@ -110,6 +112,29 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     news.learnListed(roomId, roots, from === null && next === null)
     return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null ? null : () => pageFrom(roomId, next)}
   }
+  /** Until somebody asks which thread a message is in that can't be decrypted, it shows in the room. So whoever marks all of the
+   *  room as read means those at its end too, though none of them has been counted. */
+  const markedUpTo = async (roomId: string) => {
+    const upTo = new Map(news.newest(roomId).map(({threadId, eventId, at}) => [threadId, {eventId, at}]))
+    const told = news.told(roomId)
+    if (!told) return upTo
+    const items = itemsIn(roomId).filter(({event_id}) => event_id !== null)
+    /** The thread of each that turns out to be in one. */
+    const found = new Map<TimelineItemView, string>()
+    for (const item of items.toReversed()) {
+      const threadId = await threadOf(roomId, item).catch(() => null)
+      if (threadId === null) break
+      if (isLocked(item)) found.set(item, threadId)
+    }
+    for (const threadId of new Set(found.values())) {
+      const replies = items.filter(item => !item.is_own && (found.get(item) ?? repliesTo(item)) === threadId)
+      const after = replies.slice(replies.findIndex(({event_id}) => event_id === upTo.get(threadId)?.eventId) + 1)
+      const untold = after.findIndex(item => !found.has(item) && isMessage(item) && !told.has(item.event_id!))
+      const last = after.slice(0, untold < 0 ? undefined : untold).findLast(item => found.has(item))
+      if (last) upTo.set(threadId, {eventId: last.event_id!, at: last.timestamp})
+    }
+    return upTo
+  }
   return {
     of: async (roomId, eventId) => {
       const loaded = itemsIn(roomId).find(({event_id}) => event_id === eventId)
@@ -122,7 +147,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
     list: roomId => pageFrom(roomId, null),
     markAllRead: async roomId => {
-      await Promise.all(news.newest(roomId).map(({threadId, ...upTo}) => markRead(roomId, threadId, upTo)))
+      await Promise.all([...await markedUpTo(roomId)].map(([threadId, upTo]) => markRead(roomId, threadId, upTo)))
     },
   }
 }
