@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
@@ -48,6 +48,13 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }, [mode])
   const [cursor, setCursor] = useState<Cursor>({at: text.length, typed: null})
   const suggestions = useSuggestions(roomId, box, cursor)
+  /** A box that opens with something in it has the cursor before that, but after what's written into it later.
+   *  `setSelectionRange` would do it too, but in older versions of WebKit gives the box the focus. */
+  useLayoutEffect(() => {
+    const {value} = box.current!
+    box.current!.value = ''
+    box.current!.value = value
+  }, [])
   const send = () => {
     setError('')
     composers.send(roomId, async (outgoing, about) => (about

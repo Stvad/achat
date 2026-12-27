@@ -24,7 +24,7 @@ const Words = ({message, message: {roomId, content: {html}}, plain}: {message: M
   const find = useTextLinks(roomId)
   const isLoud = useToldEveryone(message)
   if (typeof html !== 'string') return <span className="as-typed"><Plain text={plain} find={find} /></span>
-  const formatted = <Formatted html={html} find={find} isLoud={isLoud} />
+  const formatted = <Formatted roomId={roomId} html={html} find={find} isLoud={isLoud} />
   return isOnlyWords(html) ? <span className="words">{formatted}</span> : formatted
 }
 const endsInWords = ({content: {html, jumbo}}: Message) => typeof jumbo !== 'number' && (typeof html !== 'string' || isOnlyWords(html))

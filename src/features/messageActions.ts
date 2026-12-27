@@ -3,7 +3,9 @@ import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
 const WRITTEN = ['m.text', 'm.notice', 'm.emote']
-const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
+/** Whether it's words and nothing else, rather than a file with some. */
+export const isText = ({kind, body}: Message) => WRITTEN.includes(kind) && body !== ''
+const textOf = (message: Message) => message.caption ?? (isText(message) ? message.body : '')
 
 interface Editing {
   /** The `composerModesFacet` contribution that sends it. */
@@ -13,11 +15,16 @@ interface Editing {
 export const EDIT: Editing = {id: 'edit', label: 'Editing your message'}
 export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the text'}
 
+/** The people its sender named, to keep them in the text box. */
+export const mentionedIn = ({content: {html}}: Message) => (typeof html === 'string' ? mentionsOf(html) : [])
+/** Asks before a message goes into the text box if that would lose something. `question` is what to do anyway. */
+export const mayGoInBox = (message: Message, chat: ChatApi, question: string) =>
+  !chat.changes.losesFormatting(message, mentionedIn(message)) || confirm(`achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. ${question}`)
+
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
 export const rewrite = ({id, label}: Editing, {message, chat, compose}: Pick<Place<'message'>, 'message' | 'chat' | 'compose'>) => {
-  const mentions = typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []
-  if (chat.changes.losesFormatting(message, mentions) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
-  compose({id, message, label, text: textOf(message), mentions})
+  if (!mayGoInBox(message, chat, 'Edit it anyway?')) return
+  compose({id, message, label, text: textOf(message), mentions: mentionedIn(message)})
 }
 
 const editingOf = (message: Message, chat: ChatApi) => (chat.changes.canEdit(message) ? EDIT : message.caption !== null && chat.changes.canCaption(message) ? EDIT_CAPTION : null)

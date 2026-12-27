@@ -1,7 +1,8 @@
 import {createElement, Fragment, useMemo, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
+import {personHref, useRoute} from '@/app/route'
 import type {Mention} from '@/chat/api'
-import {parseFormatted} from '@/chat/words'
+import {mentionedUser, parseFormatted} from '@/chat/words'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */
@@ -22,6 +23,7 @@ interface Part extends Found {
 }
 
 interface Look {
+  roomId: string
   me: string
   /** In each piece of text. */
   parts: ReadonlyMap<Node, readonly Part[]>
@@ -48,17 +50,9 @@ export const safeLink = (href: string): URL | null => {
   }
 }
 
-/** The person a link stands for, in either of the two ways Matrix writes that. */
-export const mentionedUser = (href: string): string | null => {
-  try {
-    const [, id] = /^https:\/\/matrix\.to\/#\/([^/?]+)/.exec(href) ?? []
-    const [, name] = /^matrix:u\/([^/?]+)/.exec(href) ?? []
-    const user = id ? decodeURIComponent(id) : name ? `@${decodeURIComponent(name)}` : ''
-    return user.startsWith('@') ? user : null
-  } catch {
-    return null
-  }
-}
+/** Leads to the page about that person, over the thread that's open, if any. Holding it opens the message's menu, as holding any other word does. */
+const MentionLink = ({roomId, user, isMe, children}: {roomId: string; user: string; isMe: boolean; children: ReactNode}) =>
+  <a className={isMe ? 'mention me' : 'mention'} href={personHref(roomId, user, useRoute().threadId)} title={user} draggable={false} data-hold>{children}</a>
 
 const Spoiler = ({children}: {children: ReactNode}) => {
   const [shown, setShown] = useState(false)
@@ -230,7 +224,7 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
       const href = node.getAttribute('href') ?? ''
       const user = mentionedUser(href)
       if (user && isInLink(node)) return node.textContent || user
-      if (user) return <span className={user === look.me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
+      if (user) return <MentionLink roomId={look.roomId} user={user} isMe={user === look.me}>{node.textContent || user}</MentionLink>
       const url = safeLink(href)
       if (!url) return children()
       return <Link url={url} words={look.words.get(node)!}>{children()}</Link>
@@ -240,12 +234,12 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html, find = NONE, isLoud = false}: {html: string; find?: FindLinks; isLoud?: boolean}) => {
+export const Formatted = ({roomId, html, find = NONE, isLoud = false}: {roomId: string; html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
     const body = parseFormatted(html)
-    return drawAll(body, {me, isLoud, ...lookAt(body, find)}, 0)
-  }, [html, me, find, isLoud])
+    return drawAll(body, {roomId, me, isLoud, ...lookAt(body, find)}, 0)
+  }, [roomId, html, me, find, isLoud])
 }
 
 /** The same for text without any. */
