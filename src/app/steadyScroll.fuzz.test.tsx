@@ -141,6 +141,18 @@ describe('what’s being read stays where it is in the window when something abo
     const {topOf20} = await after(scrolled, {atOnce: true})
     expect(await after([...scrolled, {act: 'barGoes', by}], {atOnce: false})).toMatchObject({topOf20})
   })
+  it('comes right after somebody went to a message, which stays in sight, and goes again', async () => {
+    const {topOf20} = await after([start[0]], {atOnce: true})
+    const comes: Step[] = [start[0], {act: 'barGoes', by: -86}]
+    expect(await after(comes, {atOnce: true})).toMatchObject({topOf20: 100 + 86 + 60})
+    expect(await after([...comes, {act: 'barGoes', by: 86}], {atOnce: true})).toMatchObject({topOf20})
+  })
+  it('comes while the place is being looked for that was lost, even one that began above the edge', async () => {
+    const above: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: 130}, {act: 'tell'}, {act: 'startOver'}]
+    const {lost} = await after(above, {atOnce: true})
+    expect(lost!.top).toBeLessThan(100)
+    expect(await after([...above, {act: 'found'}, {act: 'barGoes', by: -86}], {atOnce: true})).toMatchObject({topOfFound: lost!.top})
+  })
   it('goes right after somebody went to a message', async () => {
     const {topOf20} = await after([start[0]], {atOnce: true})
     expect(topOf20).toBe(100 + 60)
