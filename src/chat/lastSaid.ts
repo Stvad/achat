@@ -1,6 +1,7 @@
 import type {LatestEventView, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {remembered, type ChatCore} from './core'
+import {loadBackTo} from './history'
 import {isInPassing} from './message'
 import {nameOf} from './names'
 import {inTime} from './people'
@@ -27,9 +28,10 @@ interface Found {
 }
 
 const NEARBY = 50
-const [PAGE, MOST_PAGES] = [100, 5]
+const MOST_PAGES = 5
 /** The engine sets no limit. */
-const [ONE_MS, PAGES_MS] = [10_000, 60_000]
+const [ONE_MS, PAGES_MS] = [10_000, 20_000]
+const TRY_AGAIN_MS = [5_000, 20_000, 60_000]
 
 const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 /** An event as it's stored, so everything in it may be anything. */
@@ -83,8 +85,8 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   /** What's being looked up. Only the newest counts, so that nothing slow keeps back what was said after it. */
   const looking = new Map<string, RoomListItemView>()
   const loading = new Map<string, Promise<Said | null>>()
-  /** Rooms where it couldn't be found out. That's tried again once there's a connection. */
-  const failed = new Set<string>()
+  /** Rooms where it couldn't be found out, and how often in a row. It's tried again by itself a few times, and with each new connection. */
+  const failed = new Map<string, {times: number; isWaiting: boolean; timer?: ReturnType<typeof setTimeout>}>()
 
   /** One after the other, because after a start there's one for each room, and the engine has more important things to do. */
   let line: Promise<unknown> = Promise.resolve()
@@ -109,19 +111,21 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   const loadOlder = async (roomId: string, withNames: boolean): Promise<Said | null> => {
     const all = openTimeline(engine, roomId, async () => {})
     const last = () => all.items.findLast(item => item.event_id !== null && !isInPassing(item) && partsOf(item))
+    const loaded = loadBackTo(all, () => last() !== undefined, MOST_PAGES).catch(error => {
+      console.warn('Older messages of a room with only steps didn’t load', error)
+      return false
+    })
     try {
-      await all.opened
-      for (let page = 0; page < MOST_PAGES && !last() && !all.reachedStart; page++) await all.loadOlder(PAGE)
+      await inTime(loaded, false, PAGES_MS)
       const item = last()
-      if (!item) throw new Error('There are only steps')
-      return toSaid(item, withNames)
+      return item ? toSaid(item, withNames) : null
     } finally {
       all.close()
     }
   }
   /** Once for all the steps that come meanwhile. */
   const older = (roomId: string, withNames: boolean): Promise<Said | null> => {
-    const running = loading.get(roomId) ?? inTime(loadOlder(roomId, withNames), null, PAGES_MS).finally(() => loading.delete(roomId))
+    const running = loading.get(roomId) ?? loadOlder(roomId, withNames).finally(() => loading.delete(roomId))
     loading.set(roomId, running)
     return running
   }
@@ -141,21 +145,38 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
       const isHere = (id: string | null | undefined) => events.some(event => event.id === id)
       // If what was said is here too, it's deleted.
       if (before?.said && isHere(before.view.latest_event?.event_id) && !isHere(before.said.id)) return {view, isStep: true, said: before.said}
-      return {view, isStep: true, said: failed.has(room.id) ? null : await older(room.id, withNames)}
+      return {view, isStep: true, said: failed.get(room.id)?.isWaiting ? null : await older(room.id, withNames)}
     }
     const {id, at} = events.find(({edits, sender}) => edits === message.id && sender === message.sender) ?? message
     if (before?.said?.id === id) return {view, isStep: true, said: {...before.said, eventId: message.id}}
     return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), withNames, id, at) ?? await older(room.id, withNames)} // it can be deleted by now
   }
 
+  const lookAgain = (roomIds: readonly string[]) => {
+    roomIds.forEach(roomId => found.delete(roomId))
+    changed()
+  }
+  const forget = (roomId: string) => {
+    clearTimeout(failed.get(roomId)?.timer)
+    failed.delete(roomId)
+  }
+  const tryLater = (roomId: string) => {
+    const {times, isWaiting} = failed.get(roomId) ?? {times: 0, isWaiting: false}
+    if (isWaiting) return
+    const wait = TRY_AGAIN_MS[times]
+    failed.set(roomId, {times: times + 1, isWaiting: true, timer: wait === undefined ? undefined : setTimeout(() => {
+      failed.set(roomId, {times: times + 1, isWaiting: false})
+      lookAgain([roomId])
+    }, wait)})
+  }
   const startLooking = (view: RoomListItemView, latestId: string, room: RoomSummary) => {
     if (looking.get(room.id) === view) return
     looking.set(room.id, view)
     const end = (result: Found) => {
       if (looking.get(room.id) !== view) return
       looking.delete(room.id)
-      if (result.said) failed.delete(room.id)
-      else failed.add(room.id)
+      if (result.said) forget(room.id)
+      else tryLater(room.id)
       const before = insteadIn(found.get(room.id))
       found.set(room.id, result)
       if (insteadIn(result) !== before) changed()
@@ -167,10 +188,11 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   }
   onDispose(engine.onEvent(event => {
     if (event.type !== 'sync_status' || event.state !== 'live' || !failed.size) return
-    failed.forEach(roomId => found.delete(roomId))
-    failed.clear()
-    changed()
+    const roomIds = [...failed.keys()]
+    roomIds.forEach(forget)
+    lookAgain(roomIds)
   }))
+  onDispose(() => failed.forEach(({timer}) => clearTimeout(timer)))
 
   /** What was said last, if the engine's latest message is a step. */
   const saidBefore = ({room_id: roomId, latest_event: latest}: RoomListItemView): Said | null => {

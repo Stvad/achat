@@ -213,6 +213,91 @@ it('looks for what somebody said while the device missed some', async () => {
   expect(await settled()).toBe('Bea: come now')
 })
 
+it('waits for messages that come after the engine has said that there are no more', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const {list, show, paginate} = world([step('reading')], [said('hello')])
+  const now = paginate.getMockImplementation()!
+  paginate.mockImplementation(async () => {
+    setTimeout(now, 500)
+    return {reached_end: true, added: false}
+  })
+  list()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(show().preview).toBe('Bea: hello')
+})
+
+it('tries again by itself after a failure, less and less often, and then only with the next connection', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {list, show, paginate, emit, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show()) // as the interface does
+  const now = paginate.getMockImplementation()!
+  paginate.mockRejectedValue(new Error('offline'))
+  list()
+  await vi.advanceTimersByTimeAsync(0)
+  const tries = [paginate.mock.calls.length]
+  for (const seconds of [5, 20, 60, 3600]) {
+    await vi.advanceTimersByTimeAsync(seconds * 1000)
+    tries.push(paginate.mock.calls.length)
+  }
+  expect(tries).toEqual([1, 2, 3, 4, 4])
+  expect(show().preview).toBe('Bea: reading')
+  emit({type: 'sync_status', state: 'live'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(paginate).toHaveBeenCalledTimes(5)
+  paginate.mockImplementation(now)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(show().preview, 'and from the beginning').toBe('Bea: hello')
+})
+
+it('gives up on an answer that never comes, tries again once for all steps, and not after it was found', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const {stored, list, show, paginate, unsubscribe, events, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show())
+  paginate.mockReturnValueOnce(new Promise(() => {}))
+  list()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
+  for (const body of ['testing', 'writing']) {
+    stored.push(step(body))
+    list()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect([show().preview, paginate.mock.calls.length]).toEqual(['Bea: writing', 1])
+  await vi.advanceTimersByTimeAsync(3000)
+  expect([show().preview, paginate.mock.calls.length]).toEqual(['Bea: hello', 2])
+  const asked = events.mock.calls.length
+  await vi.advanceTimersByTimeAsync(3600_000)
+  expect(events).toHaveBeenCalledTimes(asked)
+})
+
+it('starts over with a new connection, whatever it still meant to do', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {list, show, paginate, events, emit, changed} = world([step('reading')], [said('hello')])
+  changed.mockImplementation(() => void show())
+  paginate.mockRejectedValueOnce(new Error('offline'))
+  list()
+  await vi.advanceTimersByTimeAsync(1000)
+  emit({type: 'sync_status', state: 'live'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(show().preview).toBe('Bea: hello')
+  const asked = events.mock.calls.length
+  await vi.advanceTimersByTimeAsync(3600_000)
+  expect(events).toHaveBeenCalledTimes(asked)
+})
+
+it('doesn’t go through a whole long room for it', async () => {
+  const {settled, paginate} = world([step('reading')])
+  paginate.mockResolvedValue({reached_end: false, added: false})
+  expect(await settled()).toBe('Bea: reading')
+  expect(paginate).toHaveBeenCalledTimes(5)
+})
+
 it('shows the step when nothing else can be found, and tries again once there’s a connection', async () => {
   const {settled, show, paginate, emit, changed} = world([step('reading')], [said('hello')])
   const {promise, reject} = Promise.withResolvers<never>()
