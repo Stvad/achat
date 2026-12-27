@@ -37,9 +37,9 @@ const chat = standIn({
     return () => listeners.delete(listener)
   },
   version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
-  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
+  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
-    list: () => list,
+    list: () => list, mayChange: async () => false,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue}),
   },
 })
@@ -186,6 +186,20 @@ it('turns off what’s on there by then, also a newer version, and no other one'
   expect(page.textContent).toContain('is turned off for you then')
   await press('Turn on')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
+})
+
+it('turns off what another device turned on there while one’s own was being saved', async () => {
+  await press('Turn on')
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  const put = extensions.own.put
+  vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
+    await put(...given)
+    await extensions.turnOn(ROOM, one('b', '$2'), sources.$2)
+  })
+  await press('Turn on')
+  expect([extensions.own.ofRooms.on(), extensions.state(ROOM, one('b', '$2')).kind]).toEqual([[], 'off'])
 })
 
 it('turns nothing off once there’s other code in its place', async () => {
