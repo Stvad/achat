@@ -123,7 +123,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await row.getByText('Not sent: hike.bin').waitFor()
   await shot('refused-in-list')
   await page.reload()
-  await row.getByText('Not sent yet:').waitFor({timeout: 15_000})
+  await row.getByText('Not sent: You: look at this', {exact: true}).waitFor({timeout: 15_000}) // which waits behind the refused one
   await openRoom(page, /Secret plans/)
   page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()
