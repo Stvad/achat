@@ -57,3 +57,17 @@ it('goes on loading when a slow device reports in one go that the beginning was 
   await act(async () => root.unmount())
   expect(watching.size).toBe(0)
 })
+
+it('waits with the next page until a tap is over, because what the last one brought doesn’t show before', async () => {
+  const {report} = observe()
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Room />))
+  dispatchEvent(new Event('pointerdown'))
+  await report(true)
+  await report(true)
+  expect(load).toHaveBeenCalledOnce()
+  await act(async () => void dispatchEvent(new Event('pointercancel')))
+  await report(true)
+  expect(load).toHaveBeenCalledTimes(2)
+  await act(async () => root.unmount())
+})

@@ -27,7 +27,9 @@ const step = fc.oneof(
   /** What was missed comes into the list, and achat hears later that it's complete. */
   {weight: 2, arbitrary: fc.record({act: fc.constant('fill' as const), isDrawn: fc.boolean()})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('arrived' as const)})},
+  /** Until then, or for a second, the list stays as it is. */
   {weight: 3, arbitrary: fc.record({act: fc.constant('touch' as const)})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('letGo' as const), how: fc.constantFrom('pointercancel', 'pointerup', 'click')})},
   {weight: 7, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(3), ok: mostly})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, 600, 5000)})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('look' as const), isVisible: fc.boolean()})},
@@ -145,6 +147,9 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
 
     count = said.filter((_, n) => isNew(n)).length
     await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([timelineButtonsFeature])}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+    const shown = () => rows().map(row => row.dataset.id).join()
+    /** While a finger is down, and for no longer than a tap can take. */
+    let still: {shown: string; until: number} | null = null
     for (const now of steps) {
       if (now.act === 'arrive') {
         said.push(...now.kinds.slice(0, MOST - said.length))
@@ -166,8 +171,13 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
         if (now.isDrawn) await draw()
       } else if (now.act === 'arrived') {
         if (isFilled) await act(async () => news.resolve(true))
-      } else if (now.act === 'touch') await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
-      else if (now.act === 'draw') await draw()
+      } else if (now.act === 'touch') {
+        still = {shown: shown(), until: Date.now() + 1000}
+        await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+      } else if (now.act === 'letGo') {
+        still = null
+        await act(async () => void timeline().dispatchEvent(new Event(now.how, {bubbles: true})))
+      } else if (now.act === 'draw') await draw()
       else if (now.act === 'scroll') await scrollTo(now.to * atEnd())
       else if (now.act === 'readElsewhere') {
         read = Math.max(read, Math.floor(now.upTo * said.length) - 1)
@@ -186,6 +196,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
       }
       look()
       rethrow()
+      if (still && Date.now() < still.until) expect(shown(), 'nothing moves under a finger').toBe(still.shown)
     }
 
     hidden = new Set()
@@ -217,6 +228,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before
     expect(mentions(), 'nothing is held any more').toBe(0)
     expect(said.filter((_, n) => isNew(n)), 'and all of it is read').toEqual([])
   } finally {
+    dispatchEvent(new Event('pointercancel')) // or the next one would begin with a finger down
     await act(async () => root.unmount())
     page.remove()
     vi.useRealTimers()
