@@ -22,7 +22,7 @@ export const RoomPicker = ({onPick}: {onPick: (roomId: string) => void}) => {
             <button className="pick" onClick={() => onPick(room.id)}>
               <RoomPicture room={room} />
               <span className="room-name">{room.name}</span>
-              <span className="preview">{room.encrypted === false ? 'Not encrypted' : room.preview}</span>
+              {room.encrypted === false ? <span className="preview"><span className="encryption">Not encrypted</span></span> : <span className="preview">{room.preview}</span>}
             </button>
           </li>
         ))}

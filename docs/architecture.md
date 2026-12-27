@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app`, and `shared/extension` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -24,9 +24,11 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
 
+`merge/` is the page on which the owner merges, with its rules. It has an address of its own, so that nothing in achat can ask for its passkeys ([decision 15](decisions/0015-merging-with-a-passkey.md)). `merge/host.ts` is a second Worker, which passes on to achat's what that address is asked.
+
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
-`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+`shared/` is for what the app and the Worker both need, such as reading Markdown, or finding the code of an extension in a message. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
 
 ## Why features can't touch the engine
 
@@ -71,6 +73,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
+| `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
+| `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
 

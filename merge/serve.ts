@@ -1,15 +1,14 @@
-// The page for merging, at an address below achat's own. It's apart from the app: none of the app's code
-// runs beside it, and the service worker leaves it alone (public/sw.js).
+// The page for merging. It has an address of its own (host.ts), where nothing of the app is.
 import {knock, type Door} from './door'
 
 /** What the build puts beside the app (vite.config.ts). The page isn't called .html, so that it can't be
  *  confused with the app's own page. */
 const FILES = {'page.txt': 'text/html', 'page.js': 'text/javascript', 'page.css': 'text/css'} as const
 
-/** The window has no part in any other: the app can't open it and then act in it, nor show it in a frame. */
+/** The window has no part in any other: none can show it in a frame, or steer it after opening it. It opens at the top, whatever a link says. */
 export const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
-  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin', 'Document-Policy': 'force-load-at-top',
   'Permissions-Policy': 'publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), geolocation=(), microphone=()',
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
 }

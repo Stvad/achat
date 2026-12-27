@@ -1,0 +1,32 @@
+# Writing an extension
+
+An extension is one plain JavaScript file that changes achat for one person, or in one conversation. [The architecture](architecture.md#extensions-that-a-room-carries) says how it gets there and what happens when it fails. This is for writing one.
+
+```js
+/**
+ * @name Short name
+ * @description One sentence on what it does, for whoever decides about turning it on.
+ */
+export default ({messageExtrasFacet, actionsFacet, change, React: {createElement: h}}) => [
+  messageExtrasFacet.of({id: 'short-name/what', place: 'below', Component: ({message}) => h('small', null, message.body.length)}),
+  actionsFacet.of({about: 'message', id: 'short-name/wave', label: 'Wave', run: ({message, chat}) => chat.sendText(message.roomId, {body: '👋'})}),
+  change(actionsFacet, 'forward', action => ({...action, label: 'Pass on'})),
+]
+```
+
+`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours.
+
+1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
+2. **To change or hide something that's there, find its id:** search `src/features` for the class or the words, up to the `….of({id: …})` that it comes from. `change(point, id, original => …)` gives you the original. Return what should be there instead, or `null` for nothing. What says `fixed` can't be changed.
+3. **No JSX and no imports.** It gets `React`, `change`, `useChatData`, `panelHref` and the points, and nothing else. Hooks work only inside components.
+4. **Begin your own ids with the extension's name,** or two extensions can take each other's place.
+5. **Use achat's classes and colours** (`var(--accent)`, `var(--quiet)`), so that it fits light and dark. An extension has no stylesheet of its own: use `style`.
+6. **It can send or change something only when the person asked:** in an action, or in `onClick` and key presses, and until the promise that returns is done. Not in `onSubmit`, `onChange` or `onInput`, so put it into the button's `onClick`.
+7. **It can change nothing that it gets from the chat,** and gets files and pictures only for messages, rooms and people that the chat gave it. A copy doesn't count.
+8. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
+9. **Keep it short and plain.** The person sees all of the code before turning it on.
+10. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way, and not if a message has several, because then nobody can tell which one is meant.
+
+An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`).
+
+If there's no point for what you need, open an issue with the label "extension point".
