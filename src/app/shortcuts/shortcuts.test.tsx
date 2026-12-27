@@ -1,13 +1,13 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
+import {panelHref, readRoute, recoveryHref, roomHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
@@ -20,9 +20,10 @@ const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
 const chat = {
   subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
-  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
+  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 } as unknown as ChatApi
+const threadChat = {...chat, threads: {here: '$t'}} as unknown as ChatApi
 let ready: PromiseWithResolvers<void>
 const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
@@ -31,6 +32,17 @@ const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
   actionsFacet.of({about: 'openRoom', id: 'again', label: 'Again', keys: 'Mod+y', repeats: true, run: ({roomId}) => done(`again in ${roomId}`)}),
   actionsFacet.of({about: 'message', id: 'again-on', label: 'Again on a message', keys: 'Mod+y', repeats: true, run: ({message}) => done(`again on ${message.id}`)}),
+  actionsFacet.of({about: 'app', id: 'anywhere', label: 'Anywhere', keys: 'Mod+i', repeats: true, run: ({chat: given, open, roomId}) => {
+    done(`app ${given === chat}`)
+    if (roomId === ROOM) open(roomHref(NEXT))
+  }}),
+  actionsFacet.of({about: 'room', id: 'any', label: 'Any', keys: 'Mod+m', run: ({chat: given}) => done(`room ${given === chat}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'open', label: 'Open', keys: 'Mod+n', run: ({chat: given, threadId}) => done(`open ${given === chat} ${threadId}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'both', label: 'Both', keys: 'Mod+p', run: async ({open, show}) => {
+    open(roomHref(NEXT))
+    await ready.promise
+    show({label: 'There', Component: () => <p>…</p>})
+  }}),
   actionsFacet.of({about: 'openRoom', id: 'away', label: 'Away', keys: 'Mod+u', run: async ({open}) => {
     await ready.promise
     open(roomHref(ROOM))
@@ -57,6 +69,7 @@ const Page = ({sheet}: {sheet: boolean}) => {
         <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
         <footer className="composer"><textarea /></footer>
       </section>
+      <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
       {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
       <Shortcuts />
     </>
@@ -328,4 +341,66 @@ it('leads nobody away, and opens nothing, where they have gone since', async () 
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   expect(document.querySelector('dialog')).toBeNull()
+})
+
+const threadBox = () => document.querySelector<HTMLTextAreaElement>('.thread textarea')!
+it('goes on while keys are held not from a room into its thread, and anywhere with what’s about all of achat', async () => {
+  location.hash = threadHref(ROOM, '$t')
+  box().focus()
+  await press('y', {ctrlKey: true})
+  threadBox().focus()
+  await press('y', {ctrlKey: true, repeat: true})
+  expect(done).toHaveBeenCalledTimes(1)
+  await press('i', {ctrlKey: true})
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  await press('i', {ctrlKey: true, repeat: true})
+  expect(done).toHaveBeenCalledTimes(3)
+})
+
+it('gives what’s about the conversation the chat of its thread, and what’s about any or all of achat the whole one', async () => {
+  location.hash = threadHref(ROOM, '$t')
+  threadBox().focus()
+  for (const key of ['n', 'm', 'i']) await press(key, {ctrlKey: true})
+  expect(done.mock.calls.flat()).toEqual(['open false $t', 'room true', 'app true'])
+})
+
+/** The browser tells of a new address a moment later. */
+const told = () => act(() => new Promise(resolve => setTimeout(resolve)))
+it('opens something late in the same conversation, also after a thread was opened, and where the action led itself', async () => {
+  await press('l', {ctrlKey: true})
+  location.hash = threadHref(ROOM, '$t')
+  await told()
+  await act(async () => ready.resolve())
+  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('Later')
+  location.hash = roomHref(ROOM)
+  await told()
+  expect(document.querySelector('dialog'), 'and it goes with the next address').toBeNull()
+  ready = Promise.withResolvers()
+  await press('p', {ctrlKey: true})
+  await told()
+  await act(async () => ready.resolve())
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('There')
+})
+
+it('leaves the focus to whoever writes somewhere else by the time it writes', () => {
+  const {means} = placeHere()
+  threadBox().focus()
+  means.write('late')
+  expect(document.activeElement).toBe(threadBox())
+  expect([box().value, threadBox().value]).toEqual(['late', ''])
+  document.querySelector<HTMLElement>('nav a')!.focus()
+  means.write('r')
+  expect(document.activeElement, 'but not to a link').toBe(box())
+})
+
+it('puts the text box in a mode in the conversation on the screen, whatever its message says', () => {
+  const start = vi.fn()
+  const {means} = hereAt({
+    target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
+    viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
+  })
+  const mode = {id: 'reply', label: 'Replying', message: {roomId: NEXT} as Message}
+  means.compose(mode)
+  expect(start).toHaveBeenCalledWith(ROOM, mode)
 })

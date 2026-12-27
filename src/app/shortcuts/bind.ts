@@ -56,12 +56,15 @@ const combinationsOf = ({id, about}: KeyAction, keys: Wanted, byRoom: boolean, m
 export const bind = (own: Contributed, room: Contributed, mac = isMac()): readonly Bound[] => {
   const isRoomsToChange = (action: KeyAction) => !action.fixed && openToOf(actionsFacet, action) === 'room'
   const roomsKeys = (action: KeyAction) => (isRoomsToChange(action) ? room.keys.findLast(({id}) => id === action.id) : undefined)
-  const chosenKeys = (action: KeyAction) => (roomsKeys(action) ?? own.keys.findLast(({id}) => id === action.id))?.keys
+  const ownKeys = (action: KeyAction) => own.keys.findLast(({id}) => id === action.id)
+  /** A person chose keys for what they knew, not for something of the room's that has the same id beside it. */
+  const isMeant = (action: KeyAction, ofRoom: boolean) => !ofRoom || !own.actions.some(({id}) => id === action.id)
+  const chosenKeys = (action: KeyAction, ofRoom: boolean) => (roomsKeys(action) ?? (isMeant(action, ofRoom) ? ownKeys(action) : undefined))?.keys
   const inOrder = (actions: readonly (Action & Fixed)[], ofRoom: boolean): Bound[] => actions.filter(hasNoPerson).toReversed()
-    .sort((a, b) => Number(!!chosenKeys(b)) - Number(!!chosenKeys(a)))
+    .sort((a, b) => Number(!!chosenKeys(b, ofRoom)) - Number(!!chosenKeys(a, ofRoom)))
     .map(action => {
       const hasRoomsKeys = ofRoom || !!roomsKeys(action)
-      return {action, ofRoom, hasRoomsKeys, combinations: combinationsOf(action, chosenKeys(action) ?? action.keys ?? [], hasRoomsKeys, mac)}
+      return {action, ofRoom, hasRoomsKeys, combinations: combinationsOf(action, chosenKeys(action, ofRoom) ?? action.keys ?? [], hasRoomsKeys, mac)}
     })
   const first = inOrder(own.actions.filter(({fixed}) => fixed), false)
   // Those can never do anything.

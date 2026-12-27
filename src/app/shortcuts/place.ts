@@ -2,13 +2,21 @@ import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
-import type {Route} from '../route'
+import {readRoute, type Route} from '../route'
 import type {Sheets} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 
-/** Changes the text box as typing would, so that undo takes it back. It may be that something else has the focus by now. */
+const setValue = (box: HTMLTextAreaElement, text: string) => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
+  box.dispatchEvent(new Event('input', {bubbles: true}))
+}
+const isWrittenIn = (element: Element | null) => !!element?.matches('input, textarea')
+
+/** Changes the text box as typing would, so that undo takes it back. Undo doesn't know of it if somebody writes elsewhere by
+ *  now, because then the focus stays there. */
 const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
   const before = box.value
+  if (document.activeElement !== box && isWrittenIn(document.activeElement)) return setValue(box, text)
   const most = Math.min(before.length, text.length)
   let same = 0
   while (same < most && before[same] === text[same]) same++
@@ -20,10 +28,7 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
     box.setSelectionRange(same, before.length - sameAtEnd)
     // Deprecated, and still the only thing that undo knows about.
     const done = document.activeElement === box && (added ? document.execCommand?.('insertText', false, added) : document.execCommand?.('delete'))
-    if (!done || box.value !== text) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
-      box.dispatchEvent(new Event('input', {bubbles: true}))
-    }
+    if (!done || box.value !== text) setValue(box, text)
   }
   box.setSelectionRange(start, end)
 }
@@ -36,13 +41,14 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
-/** Someone can go elsewhere while an action goes on. Then it doesn't lead them away from there, and opens nothing over it. */
+const roomHere = () => readRoute(location.hash).roomId
+/** Someone can go to another conversation while an action goes on. Then it doesn't lead them away from there, and opens nothing over it. */
 export const whileHere = <Some extends Means['app']>(means: Some): Some => {
-  let at = location.hash
+  let at = roomHere()
   const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (location.hash !== at) return
+    if (roomHere() !== at) return
     act(given)
-    at = location.hash // it can have led there itself
+    at = roomHere() // it can have led there itself
   }
   return {...means, open: whileThere(means.open), show: whileThere(means.show)}
 }

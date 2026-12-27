@@ -78,7 +78,7 @@ export const Shortcuts = () => {
   }, [shown, run])
 
   useEffect(() => {
-    /** What the keys that are held began, and in which conversation. */
+    /** What the keys that are held began, and in which conversation. What's about all of achat can go on in the next one. */
     let began: {action: KeyAction; roomId: string | null; threadId: string | null} | null = null
     const onKeyDown = (event: KeyboardEvent) => {
       const held = event.repeat ? began : null
@@ -105,7 +105,7 @@ export const Shortcuts = () => {
         return
       }
       event.preventDefault()
-      const isHeldHere = held?.action === action && held.roomId === here.roomId && held.threadId === here.threadId
+      const isHeldHere = held?.action === action && (action.about === 'app' || (held.roomId === here.roomId && held.threadId === here.threadId))
       if (event.repeat && !(action.repeats && isHeldHere)) return
       began = {action, roomId: here.roomId, threadId: here.threadId}
       run(action, here)

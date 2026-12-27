@@ -85,6 +85,14 @@ it('keys for an id are for everything with it, whatever it’s about, as far as 
   expect(keysOf({keys: [{id: 'leave', keys: 'F2'}]})).toEqual(['message F2', 'room F2'])
 })
 
+it('keys that a person chose for an action aren’t for a room’s with the same id, unless that took its place', () => {
+  const [mute, theirs] = [shortcut('mute', undefined, about('room')), shortcut('mute', 'Mod+u', about('openRoom'))]
+  const keys = [{id: 'mute', keys: 'Mod+j'}]
+  expect(setUp([mute], {keys, room: [theirs]}).pressed('Mod+j')).toBe('mute')
+  expect(setUp([mute], {keys, room: [theirs]}).pressed('Mod+u')).toBe('mute of the room')
+  expect(setUp([], {keys, room: [theirs]}).pressed('Mod+j')).toBe('mute of the room')
+})
+
 it('a room’s come before the app’s for the same keys, and keys that someone chose before those a shortcut came with', () => {
   const all = [shortcut('bold', 'Mod+b'), shortcut('strike', 'Mod+u')]
   expect(setUp(all, {room: [shortcut('mine', 'Mod+u')]}).pressed('Mod+u')).toBe('mine of the room')

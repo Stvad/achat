@@ -91,7 +91,7 @@ What people can do is described once: an id, words, what it's `about`, whether i
 | `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
 | `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone elsewhere since, words wait in the draft there, and `open` and `show` do nothing. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone to another conversation since, words wait in the draft of the first one, and `open` and `show` do nothing. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
 
 Menus, swiping, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
 
