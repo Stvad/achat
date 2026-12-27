@@ -2,11 +2,15 @@
 .jump-results { overflow-y: auto; }
 .jump-to { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .3rem 1rem; color: inherit; text-decoration: none; }
 .jump-to .room-name { align-self: center; }
-.jump-to .badge { margin-left: auto; }
-.jump-results a:focus-visible { outline-offset: -2px; background: var(--mine); }
-/* What Enter takes while the focus is still in the text box. */
-.jump:has(> .search:focus) .jump-results > ul:first-child > li:first-child > a,
-.jump:has(> .search:focus) .jump-results > ul:empty + section:not([aria-busy=true]) ul:first-of-type > li:first-child > a { background: var(--mine); }
+.jump-to .badge, .jump-to kbd { margin-left: auto; }
+button.jump-to { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.jump-results h3 { padding: .9rem 1rem .3rem; color: var(--quiet); font-size: .85rem; }
+.jump-results a:focus-visible, .jump-to:focus-visible { outline-offset: -2px; background: var(--mine); }
+/* What Enter takes while the focus is still in the text box: the first that isn't one of those it leaves out (`asks`). */
+.jump:has(> .search:focus) .jump-results > ul:first-child > li:first-child > .jump-to,
+.jump:has(> .search:focus) .jump-results > ul:first-child:empty + section li:first-child > .jump-to,
+.jump:has(> .search:focus) .jump-results > ul:first-child:empty + ul ~ .jump-later > li:first-child > .jump-to,
+.jump:has(> .search:focus) .jump-results > ul:first-child:empty + ul ~ .jump-later:empty + section:not([aria-busy=true]) ul:first-of-type > li:first-child > a { background: var(--mine); }
 .shortcut-list { max-height: 70vh; overflow-y: auto; padding: .5rem 1.25rem 1rem; }
 /* It takes the focus so that the arrows scroll it. */
 .shortcut-list:focus-visible { outline: none; }

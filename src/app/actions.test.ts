@@ -54,3 +54,7 @@ it('runs one from a menu only while it still applies, too', async () => {
   await expect(entry.run(() => {})).rejects.toThrow('isn’t possible any more')
   expect(run).not.toHaveBeenCalled()
 })
+
+it('leaves out of a menu what says so', () => {
+  expect(menuOf([action('a', {notIn: ['menu']}), action('b', {notIn: ['shortcuts']})], at, () => at).map(({id}) => id)).toEqual(['b'])
+})

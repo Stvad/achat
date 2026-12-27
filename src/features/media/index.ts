@@ -30,7 +30,7 @@ export const mediaFeature = [
   attach('photos', 'Photos and videos', PhotoIcon, 'image/*,video/*'),
   attach('files', 'File', FileIcon, ''),
   actionsFacet.of({
-    about: 'openRoom', id: 'attach', label: 'Send files', group: 'Writing', keys: 'Mod+O',
+    about: 'openRoom', id: 'attach', searchWords: 'attach upload photos', label: 'Send files', group: 'Writing', keys: 'Mod+O',
     run: ({chat, roomId}) => {
       if (!chat.identities.mayWrite(roomId)) throw new Error('Files can’t be sent from here until you answer that warning.')
       const input = document.createElement('input')
