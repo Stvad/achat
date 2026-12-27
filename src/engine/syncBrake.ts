@@ -17,6 +17,9 @@ interface Asked {
   position: string
   /** The last room it wants to know about, the furthest from this position. */
   reach: number
+  /** The last room of the latest request itself. */
+  asked: number
+  /** How often it asked again without getting on. */
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
@@ -88,8 +91,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const before = last.get(connection)
     const isRepeated = before?.position === position && reach <= before.reach && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
+    // Going down the list again after a failure. Neither trouble, nor proof that it's over.
+    const isStep = isRepeated && before.answers > 0 && reach > before.asked
     const now: Asked = {
-      position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0,
+      position, reach: isRepeated ? before.reach : reach, asked: reach, tries: isRepeated ? before.tries + (isStep ? 0 : 1) : 0, ended: null, tookMs: 0,
       answers: isRepeated && reach <= before.answered ? before.answers : 0, answered: isRepeated ? before.answered : 0, unheard: false,
     }
     last.set(connection, now)
@@ -103,7 +108,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       before.unheard = false // asking again after losing the network says nothing
       hear(true)
     }
-    if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
+    if (now.tries > FREE_TRIES && !isStep) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()
     // One that the server keeps open until there's news has been accepted.

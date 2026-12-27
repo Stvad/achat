@@ -92,6 +92,60 @@ it('also when it begins with the first ones again after a sync failed', async ()
   expect(told).not.toContain('stuck')
 })
 
+it('and then doesn’t take the way down a long list for failing, nor holds it up', async () => {
+  const {sent, told, server, sync} = setUp()
+  server.status = 502
+  void sync(1, 'rooms', undefined, 599)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  server.status = 200
+  for (const lastRoom of [19, 99, 199, 299, 399, 499, 599]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes)
+  }
+  expect([sent.length, told]).toEqual([8, []])
+})
+
+it('goes down a long list without waiting after an outage', async () => {
+  const {sent, server, sync, again} = setUp()
+  server.status = 502
+  void sync(1, 'rooms', undefined, 299)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  await again(8)
+  server.status = 200
+  await again(1)
+  const before = sent.length
+  for (const lastRoom of [19, 99, 199, 299]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes)
+  }
+  expect(sent.length - before).toBe(4)
+})
+
+it('takes it for failing when the server refuses each step', async () => {
+  const {told, server, sync} = setUp()
+  server.status = 502
+  void sync(1, 'rooms', undefined, 999)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  for (const lastRoom of [19, 99, 199, 299, 399, 499]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(4000)
+  }
+  expect(told).toEqual(['failing'])
+})
+
+it('still slows down an engine that goes down the list again and again', async () => {
+  const {sent, sync, fetch} = setUp()
+  void fetch('https://x/_matrix/client/v3/rooms/!r/send/m.room.message/1', {method: 'PUT'}) // so that nobody restarts it
+  const end = Date.now() + 60_000
+  const loop = async () => {
+    while (Date.now() < end) for (const lastRoom of [19, 99, 199, 299]) await sync(1, 'rooms', undefined, lastRoom)
+  }
+  const done = loop()
+  await vi.advanceTimersByTimeAsync(120_000)
+  await done
+  expect(sent.length).toBeLessThan(60)
+})
+
 it('doesn’t take asking for more rooms for proof that syncing works', async () => {
   const {told, server, sync, again} = setUp()
   server.status = 500
