@@ -50,10 +50,27 @@ it('warns in the header of a chat that isn’t encrypted, and leads to what that
   expect(linkWith('Not encrypted', page)).toBe(panelHref('!r', 'about'))
 })
 
-it.each([['is encrypted', true], ['may be encrypted, which isn’t known yet', null]])('says nothing there when the chat %s', async (_, encrypted) => {
-  await show({encrypted})
+it('says nothing there when the chat is encrypted', async () => {
+  await show({encrypted: true})
   expect(headers()[0]).toContain('Garden')
   expect(headers()[0]).not.toContain('ncrypted')
+})
+
+it('says only that it isn’t sure while it isn’t known', async () => {
+  await show({encrypted: null})
+  expect(headers()[0]).toContain('May not be encrypted')
+})
+
+it('warns on an invitation, too, but only when it’s known', async () => {
+  await show({encrypted: false, invited: true})
+  expect(headers()[0]).toContain('Not encrypted')
+  await show({encrypted: null, invited: true})
+  expect(headers()[0]).not.toContain('ncrypted')
+})
+
+it('keeps signs that look like those for trust out of the name beside it', async () => {
+  await show({encrypted: false, name: 'Garden 🔒'})
+  expect(headers()[0]).not.toContain('🔒')
 })
 
 it('warns in a thread that covers the chat’s own header, too', async () => {

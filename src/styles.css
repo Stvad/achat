@@ -54,7 +54,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
 .bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
-.back { display: none; margin-left: -.6rem; }
+.back { display: none; position: relative; justify-content: start; margin: 0 .2rem 0 -.6rem; padding: 0 0 0 .6rem; }
+/* Over the header, between ‹ and the name, so that neither moves when it comes, grows or goes. */
+.back > .badge { position: absolute; left: 1.4rem; top: .85rem; min-width: 1.1rem; padding: 0 .25rem; font-size: .68rem; line-height: 1.1rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
 /* src/app/settled.tsx */
 .settled { display: contents; }
