@@ -1,7 +1,7 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {useKeepPlace} from './keepPlace'
+import {LATE_MS, useKeepPlace} from './keepPlace'
 import {PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
 
@@ -14,6 +14,7 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn()]
 let lost: Place | null
 let root: Root
+let stay: () => void
 const atBottom = {current: false}
 const goToBottom = vi.fn(() => {
   lost = null
@@ -21,7 +22,7 @@ const goToBottom = vi.fn(() => {
 })
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  useKeepPlace('!r', scroller, [], {lost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+  stay = useKeepPlace('!r', scroller, [], {lost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
   return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
@@ -80,13 +81,47 @@ it('doesn’t wait when the server refuses', async () => {
   isBack()
 })
 
-it.each(['pointerdown', 'wheel', 'keydown'])('leaves somebody alone who has done anything by then: %s', async type => {
+const touch = (type: string) => act(async () => void document.body.dispatchEvent(new Event(type, {bubbles: true})))
+it.each(['pointerdown', 'wheel', 'keydown', 'input'])('leaves somebody alone who has done anything by then: %s', async type => {
   await draw()
   await pass(PATIENCE_MS)
-  await act(async () => void document.body.dispatchEvent(new Event(type, {bubbles: true})))
+  await touch(type)
   await find()
   expect(goTo).not.toHaveBeenCalled()
   expect(drawBackTo).not.toHaveBeenCalled()
+})
+
+it('goes back in time although somebody did something meanwhile, but not later', async () => {
+  await draw()
+  await touch('input')
+  await find()
+  isBack()
+
+  lost = {eventId: '$7', top: 50}
+  search = Promise.withResolvers()
+  await draw()
+  await touch('input')
+  await pass(PATIENCE_MS)
+  expect(lost).toBeNull()
+  await find()
+  expect(goTo).toHaveBeenCalledOnce()
+})
+
+it('leaves somebody alone who has sent something', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  await act(async () => stay())
+  await find()
+  expect(goTo).not.toHaveBeenCalled()
+})
+
+it.each([[LATE_MS - 1, 1], [LATE_MS, 0]])('leaves somebody alone who has had the newest messages for a while: %i ms', async (ms, times) => {
+  await draw()
+  await pass(PATIENCE_MS)
+  await draw()
+  await pass(ms)
+  await find()
+  expect(goTo).toHaveBeenCalledTimes(times)
 })
 
 it('leaves somebody alone who has moved without a touch', async () => {

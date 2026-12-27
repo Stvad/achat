@@ -21,7 +21,7 @@ interface Opening {
 const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, sure: false, view: 'there'}
 const DONE: Opening = {showing: true, searching: false, unreadFrom: null, sure: true, view: 'theirs'}
 
-const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const
+const TOUCHES = ['pointerdown', 'wheel', 'keydown', 'input'] as const // dictating is only `input`
 /** Tells when the person does something, anywhere on the page: they may be writing, or following a quote from
  *  the thread beside it. */
 export const useTouched = (listens: boolean, tell: () => void) => useEffect(() => {

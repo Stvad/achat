@@ -187,7 +187,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
-  useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
+  const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
 
@@ -205,8 +205,9 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useLayoutEffect(() => {
     if (!justSent) return
     clearLine()
+    stay()
     goToBottom()
-  }, [justSent, goToBottom, clearLine])
+  }, [justSent, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">

@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client'
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {useKeepPlace} from './keepPlace'
+import {LATE_MS, useKeepPlace} from './keepPlace'
 import {PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
 
@@ -24,7 +24,7 @@ const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS)}),
   fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
   fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
-  fc.record({act: fc.constantFrom('letGo', 'letGo', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'jump', 'land')}),
+  fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land')}),
 )
 
 /** The place to go back to. */
@@ -33,8 +33,9 @@ interface Owed {
   top: number
   since: number
   answer: 'none' | 'found' | 'gone'
-  /** Whether the newest messages are held back for it. */
+  /** Whether the newest messages are held back for it. `since` is when that began, or when they were shown. */
   isWaiting: boolean
+  touched: boolean
 }
 
 fuzz('goes back to the last place, and only while nobody went on', 400, fc.asyncProperty(fc.boolean(), fc.array(step, {minLength: 6, maxLength: 20}), async (refusesAtFirst, steps) => {
@@ -49,6 +50,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   let drawnBackTo: string[] = []
   let lost: Place | null = null
   let setLost!: (place: Place | null) => void
+  let stay!: () => void
   const goTo = (row: HTMLElement, top: unknown) => {
     went.push([row.dataset.id, top])
     atBottom.current = false
@@ -65,7 +67,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     const [place, setPlace] = useState<Place | null>(null)
     lost = place
     setLost = setPlace
-    useKeepPlace('!r', scroller, [], {lost: place, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+    stay = useKeepPlace('!r', scroller, [], {lost: place, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
     return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -73,16 +75,18 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   /** What follows by itself from what has happened. */
   const follow = (wasAtBottom: boolean): unknown[] => {
     if (!owed) return []
-    const {id, top, answer, isWaiting, since} = owed
-    if (answer === 'found' && drawn) {
+    const {id, top, answer, isWaiting, touched, since} = owed
+    const now = Date.now()
+    if (!isWaiting && now - since >= LATE_MS) owed = null
+    else if (answer === 'found' && drawn) {
       owed = null
       return isWaiting || wasAtBottom ? [[id, top]] : []
     }
-    if (isWaiting && (answer === 'gone' || isHeldUp || Date.now() - since >= PATIENCE_MS)) {
+    if (isWaiting && (answer === 'gone' || isHeldUp || now - since >= PATIENCE_MS)) {
       shouldGiveUp++
-      owed.isWaiting = false
+      owed = touched ? null : {...owed!, isWaiting: false, since: now}
     }
-    if (!owed.isWaiting && (answer === 'gone' || jumping)) owed = null
+    if (owed && !owed.isWaiting && (answer === 'gone' || jumping)) owed = null
     return []
   }
   try {
@@ -106,17 +110,25 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
         if (lost) continue // the first counts until it's let go
         atBottom.current = false
         places++
-        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', isWaiting: true}
+        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', isWaiting: true, touched: false}
         const place = {eventId: `$${places}`, top: owed.top}
         await act(async () => {
           setLost(place)
           show()
         })
       } else if (now.act === 'touch') {
-        if (!owed?.isWaiting) owed = null
+        if (owed?.isWaiting) owed.touched = true
+        else owed = null
         await act(async () => void dispatchEvent(new Event('pointerdown')))
+      } else if (now.act === 'send') {
+        owed = null
+        atBottom.current = true
+        await act(async () => {
+          stay()
+          setLost(null)
+        })
       } else if (now.act === 'land' || now.act === 'letGo') {
-        // It has gone to the message, or to the end, as after sending something.
+        // It has gone to the message, or let go of the place.
         if (now.act === 'land' ? !jumping : !lost) continue
         if (now.act === 'land') jumping = false
         owed = null
