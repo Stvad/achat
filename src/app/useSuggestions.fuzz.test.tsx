@@ -18,7 +18,7 @@ const write = (box: HTMLTextAreaElement, words: string, data = words) => {
   box.setSelectionRange(from + words.length, from + words.length)
   box.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data}))
 }
-const NAMES: Partial<Record<string, string>> = {':a:': 'A', ':bb:': 'a longer one', ':ccc:': '\u{1F525}'}
+const NAMES: Partial<Record<string, string>> = {':a:': 'A', ':bb:': 'a longer one', ':ccc:': '\u{1F525}', ':ab:': ':ab:!'}
 /** The same place in the text, whether a name before it has been taken or not. */
 const replaced = (text: string) => text.replace(/(?<=^| ):[abc]+:(?= |$)/g, name => NAMES[name] ?? name)
 const token = fc.record({
@@ -27,18 +27,20 @@ const token = fc.record({
   isLate: fc.integer({min: 0, max: 5}).map(n => n === 0),
 })
 /** What happens after a letter: how many of the timers that wait get their turn, and whether somebody goes elsewhere with the cursor before that. */
-const pause = fc.record({turns: fc.oneof({weight: 5, arbitrary: fc.constant(0)}, fc.nat(3)), goesTo: fc.option(fc.nat(100), {freq: 12})})
+const pause = fc.record({saysMoved: fc.boolean(), turns: fc.oneof({weight: 5, arbitrary: fc.constant(0)}, fc.nat(3)), goesTo: fc.option(fc.nat(100), {freq: 12})})
 
 fuzz('takes every name that was written whole, once and in its place, unless somebody went elsewhere, and leaves the cursor and all else alone', 80, fc.asyncProperty(fc.array(token, {minLength: 1, maxLength: 7}), fc.array(pause, {minLength: 1, maxLength: 60}), async (tokens, pauses) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.useFakeTimers({toFake: ['setTimeout']})
-  // React doesn't always say that the cursor moved.
-  const keepQuiet = (event: Event) => event.stopImmediatePropagation()
+  const waiting: (() => void)[] = []
+  vi.stubGlobal('setTimeout', (act: () => void) => waiting.push(act))
+  /** React doesn't always say that the cursor moved. */
+  let isQuiet = true
+  const keepQuiet = (event: Event) => { if (isQuiet) event.stopImmediatePropagation() }
   addEventListener('selectionchange', keepQuiet, true)
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   let isLate = false
-  let late: (() => void)[] = []
+  const late: (() => void)[] = []
   const names = composerSuggestersFacet.of({id: 'names', trigger: /(?<=^| ):[abc]+:$/, suggest: async ([name]) => {
     if (isLate) await new Promise<void>(resolve => { late.push(resolve) })
     const text = NAMES[name]
@@ -53,7 +55,13 @@ fuzz('takes every name that was written whole, once and in its place, unless som
       return true
     }
     box.focus()
-    const turn = () => act(async () => void vi.advanceTimersToNextTimer())
+    /** One at a time, because the page looks again after each. */
+    const turn = async (saysMoved: boolean) => {
+      await act(async () => waiting.shift()?.())
+      isQuiet = !saysMoved
+      await act(async () => void document.dispatchEvent(new Event('selectionchange')))
+      isQuiet = true
+    }
     let hasLeft = false
     let nth = 0
     for (const [i, each] of tokens.entries()) {
@@ -63,7 +71,7 @@ fuzz('takes every name that was written whole, once and in its place, unless som
           late.splice(0).forEach(answer => answer())
           isLate = each.isLate
         })
-        const {turns, goesTo} = pauses[nth++ % pauses.length]
+        const {turns, goesTo, saysMoved} = pauses[nth++ % pauses.length]
         const at = goesTo !== null && goesTo < box.value.length ? goesTo : null
         if (at !== null) {
           hasLeft = true
@@ -71,7 +79,7 @@ fuzz('takes every name that was written whole, once and in its place, unless som
         }
         const left = box.value.slice(0, box.selectionStart)
         for (let n = 0; n < turns; n++) {
-          await turn()
+          await turn(saysMoved)
           if (at !== null) expect(replaced(box.value.slice(0, box.selectionStart)), 'the cursor stays where they went').toBe(replaced(left))
         }
         if (at !== null) box.setSelectionRange(box.value.length, box.value.length)
@@ -79,8 +87,7 @@ fuzz('takes every name that was written whole, once and in its place, unless som
     }
     isLate = false
     await act(async () => late.splice(0).forEach(answer => answer()))
-    // One by one, because the page looks again after each.
-    for (let i = 0; i < 40; i++) await turn()
+    for (let i = 0; i < 40; i++) await turn(pauses[i % pauses.length].saysMoved)
     const all = tokens.map(({word}) => word)
     const ways = tokens.map(({word, isLate}) => (NAMES[word] === undefined ? [word] : isLate || hasLeft ? [word, NAMES[word]] : [NAMES[word]]))
     const isRight = (rest: string, from = 0): boolean => (from === ways.length ? rest === '' : ways[from].some(way => {
@@ -92,7 +99,6 @@ fuzz('takes every name that was written whole, once and in its place, unless som
   } finally {
     await act(async () => root.unmount())
     page.remove()
-    vi.useRealTimers()
     vi.unstubAllGlobals()
     delete (document as Partial<Document>).execCommand
     removeEventListener('selectionchange', keepQuiet, true)

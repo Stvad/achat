@@ -445,7 +445,7 @@ export interface ComposerSuggestion {
   id: string
   label: string
   detail?: string
-  /** Takes the place of what `trigger` matched. */
+  /** Takes the place of what `trigger` matches once it's picked, which can be more letters than it was found for. */
   text: string
   /** Whom it stands for. `mention.text` must be part of `text`. */
   mention?: Mention

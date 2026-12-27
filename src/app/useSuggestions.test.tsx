@@ -120,6 +120,28 @@ it('takes two that wait at the same time, for somebody who’s further on by the
   expect(box().selectionStart).toBe('a PARTY and PARTY b'.length)
 })
 
+it('takes one only once also if what comes in its place begins like it', async () => {
+  answer = async () => [{...PARTY, text: ':party:?', atOnce: true}]
+  const queue: (() => void)[] = []
+  vi.stubGlobal('setTimeout', (act: () => void) => queue.push(act))
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 5; i++) {
+    await act(async () => queue.shift()?.())
+    await act(async () => void document.dispatchEvent(new Event('selectionchange')))
+  }
+  expect(box().value).toBe('a :party:? :party:?')
+})
+
+it('takes one that waits also if a name after it is tapped before', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input(':party:')
+  await input(':party: @')
+  await tap('Bob')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('PARTY @Bob ')
+})
+
 it('leaves one alone, and the cursor, for somebody who went back in the text meanwhile', async () => {
   vi.useFakeTimers({toFake: ['setTimeout']})
   await input('some words :party:')
@@ -190,7 +212,7 @@ it('doesn’t when someone only comes by with the cursor', async () => {
   await change('a :party: z', '', 'insertFromPaste')
   await act(async () => {
     box().setSelectionRange(9, 9)
-    box().dispatchEvent(new Event('select', {bubbles: true}))
+    document.dispatchEvent(new Event('selectionchange')) // which React goes by
   })
   expect(box().value).toBe('a :party: z')
 })

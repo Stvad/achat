@@ -82,9 +82,9 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       const place = {before: found!.before, from: found!.from}
       waiting.current.add(place)
       setTimeout(() => {
-        waiting.current.delete(place)
+        const isWanted = waiting.current.delete(place)
         const isAfterIt = document.activeElement === box.current && box.current!.selectionStart >= place.before.length
-        if (isAfterIt) take(place, whole)
+        if (isWanted && isAfterIt) take(place, whole)
       })
     })
     return () => { stale = true }
