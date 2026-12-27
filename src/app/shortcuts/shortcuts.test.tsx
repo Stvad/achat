@@ -23,11 +23,22 @@ const chat = {
   rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 } as unknown as ChatApi
+let ready: PromiseWithResolvers<void>
+const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
   messageActionsFacet.of({id: 'edit', label: 'Edit', keys: 'e', run: ({id}) => done(`edit ${id}`)}),
   shortcutsFacet.of({id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
   shortcutsFacet.of({id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
+  shortcutsFacet.of({id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
+    await ready.promise
+    show({label: 'Later', Component: () => <p>…</p>})
+  }}),
+  shortcutsFacet.of({id: 'twice', label: 'Twice', keys: 'Mod+t', run: async ({show}) => {
+    show({label: 'Searching', Component: Words})
+    await ready.promise
+    show({label: 'Found', Component: Words})
+  }}),
   shortcutsFacet.of({id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
 ])
 
@@ -67,6 +78,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   done.mockClear()
+  ready = Promise.withResolvers()
   location.hash = roomHref(ROOM)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await render()
@@ -176,25 +188,47 @@ it('a sheet closes with the keys that opened it, once they’re pressed again', 
   expect(sheet()).toBeNull()
 })
 
+/** Opens a sheet and closes it, but the browser doesn't tell that yet. Returns what tells it. */
+const closeUntold = async () => {
+  await press('k', {ctrlKey: true})
+  const dialog = document.querySelector('dialog')!
+  const hold = (event: Event) => event.stopImmediatePropagation()
+  addEventListener('close', hold, true)
+  await press('k', {ctrlKey: true})
+  removeEventListener('close', hold, true)
+  expect(dialog.open).toBe(false)
+  expect(dialog.isConnected).toBe(true)
+  return () => void dialog.dispatchEvent(new Event('close'))
+}
+
 it('a sheet opens again also before the browser has told that it closed', async () => {
-  const told: Event[] = []
-  const later = (event: Event) => {
-    if (told.includes(event) || !(event.target instanceof HTMLDialogElement)) return
-    event.stopImmediatePropagation()
-    told.push(event)
-  }
-  addEventListener('close', later, true)
+  const tell = await closeUntold()
   await press('k', {ctrlKey: true})
-  const first = document.querySelector('dialog')!
-  await press('k', {ctrlKey: true})
-  expect(first.open).toBe(false)
-  await press('k', {ctrlKey: true})
-  removeEventListener('close', later, true)
-  expect(told).toHaveLength(1)
-  await act(async () => void first.dispatchEvent(new Event('close')))
+  await act(async () => tell())
   expect(document.querySelector('dialog')?.open).toBe(true)
   await press('k', {ctrlKey: true})
   expect(document.querySelector('dialog')).toBeNull()
+})
+
+it('and so does one that comes a while after its keys', async () => {
+  const tell = await closeUntold()
+  await press('l', {ctrlKey: true})
+  await act(async () => {
+    ready.resolve()
+    await ready.promise
+    await Promise.resolve()
+    tell()
+  })
+  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Later')
+  expect(document.querySelector('dialog')?.open).toBe(true)
+})
+
+it('a sheet that changes while it’s open keeps what was typed in it', async () => {
+  await press('t', {ctrlKey: true})
+  document.querySelector('input')!.value = 'words'
+  await act(async () => ready.resolve())
+  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Found')
+  expect(document.querySelector('input')!.value).toBe('words')
 })
 
 it('leads nowhere while a new recovery key is on the screen', async () => {
