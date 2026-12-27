@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {hasUnsentHere, mayInterrupt} from './stayOpen'
 import {UnkeptNotice} from './UnkeptNotice'
 
@@ -9,7 +9,7 @@ it('says so while text isn’t on the device, and keeps achat from starting itse
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   let areKept = true
   let tell = () => {}
-  const chat = {drafts: {texts: {areKept: () => areKept, subscribe: (listener: () => void) => { tell = listener; return () => {} }}}} as unknown as ChatApi
+  const chat = standIn({drafts: {texts: {areKept: () => areKept, subscribe: (listener: () => void) => { tell = listener; return () => {} }}}})
   const page = document.createElement('div')
   const root = createRoot(page)
   const say = (kept: boolean) => act(async () => { areKept = kept; tell() })

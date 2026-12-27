@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {MessageMenu} from './MessageMenu'
@@ -20,7 +20,7 @@ afterEach(async () => {
 
 const show = async (of: Partial<Message>) => {
   const message = {id: '1', eventId: '$1', roomId: '!r', senderName: 'Mika', mine: false, kind: 'm.text', body: 'see you at eight', caption: null, attachment: null, trustIssue: null, content: {}, ...of} as Message
-  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = standIn()
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageMenu message={message} tops={[]} onClose={() => {}} /></AppProvider>))
   return document.querySelector('dialog .quote')!
 }
