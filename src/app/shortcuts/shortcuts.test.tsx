@@ -213,13 +213,14 @@ it('leaves a page beside the conversation open while someone is in that, and get
   await press('F6', {shiftKey: true})
   expect(document.activeElement).toBe(box())
   await press('F6')
-  const newest = document.querySelector('.timeline')!.appendChild(Object.assign(document.createElement('button'), {className: 'to-newest'}))
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  timeline.dataset.away = ''
   const canGoToNewest = () => runtime.read(actionsFacet).find(({id}) => id === 'newest')!.applies!({} as never)
   expect(canGoToNewest()).toBe(true)
   panel.classList.remove('beside')
   expect(canGoToNewest(), 'nobody sees where that would lead').toBe(false)
   panel.classList.add('beside')
-  newest.remove()
+  delete timeline.dataset.away
   await press('Escape')
   expect(location.hash).toBe(roomHref(ROOM))
   location.hash = about
