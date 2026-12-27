@@ -187,6 +187,20 @@ it('turns off what’s on there by then, also a newer version, and no other one'
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
 })
 
+it('turns off what another device turned on there while one’s own was being saved', async () => {
+  await press('Turn on')
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  const put = extensions.own.put
+  vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
+    await put(...given)
+    await extensions.turnOn(ROOM, one('b', '$2'), sources.$2)
+  })
+  await press('Turn on')
+  expect([extensions.own.ofRooms.on(), extensions.state(ROOM, one('b', '$2')).kind]).toEqual([[], 'off'])
+})
+
 it('turns nothing off once there’s other code in its place', async () => {
   sources.$1 = code('Links', `\n${'links()\n'.repeat(20)}`)
   await showPanel()
