@@ -12,29 +12,37 @@ const watch = (tell: () => void) => {
   return () => stop.abort()
 }
 
+type Trouble = 'offline' | 'failing'
+
 /**
- * Whether there has been no connection for a while. Neither the browser nor the engine knows alone: the
- * browser says it's online in a train's Wi-Fi without internet, and the engine can take half a minute to
- * notice anything, because its request for news just stays open.
+ * What has kept messages from arriving for a while. For `offline`, neither the browser nor the engine knows
+ * alone: the browser says it's online in a train's Wi-Fi without internet, and the engine can take half a
+ * minute to notice anything, because its request for news just stays open.
  */
-export const useNoConnection = (engine: Engine): boolean => {
+export const useTrouble = (engine: Engine): Trouble | null => {
   const isOnline = useSyncExternalStore(watch, () => navigator.onLine)
   const isLookedAt = useSyncExternalStore(watch, () => document.visibilityState === 'visible')
   const [isUnreachable, setUnreachable] = useState(false)
   useEffect(() => engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state !== 'syncing') setUnreachable(event.state === 'offline')
   }), [engine])
+  const [isFailing, setFailing] = useState(false)
+  useEffect(() => engine.onSyncState(state => {
+    if (state !== 'stuck') setFailing(state === 'failing')
+  }), [engine])
 
+  // The engine also calls it offline when the server refuses.
+  const trouble = !isOnline ? 'offline' : isFailing ? 'failing' : isUnreachable ? 'offline' : null
   // In the background time stands still, and what's known gets old.
-  const isLost = isLookedAt && (!isOnline || isUnreachable)
-  const [isLong, setLong] = useState(false)
+  const now = isLookedAt ? trouble : null
+  const [lasting, setLasting] = useState<Trouble | null>(null)
   useEffect(() => {
-    if (!isLost) return
-    const timer = setTimeout(setLong, WAIT_MS, true)
+    if (!now) return
+    const timer = setTimeout(setLasting, WAIT_MS, now)
     return () => {
       clearTimeout(timer)
-      setLong(false)
+      setLasting(null)
     }
-  }, [isLost])
-  return isLost && isLong
+  }, [now])
+  return lasting
 }

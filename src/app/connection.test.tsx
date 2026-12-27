@@ -2,20 +2,25 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {Engine} from '@/engine/engine'
-import {useNoConnection, WAIT_MS} from './connection'
+import {useTrouble, WAIT_MS} from './connection'
 
 let root: Root
 let say: (event: object) => void
+let report: (state: string) => void
 let hears: Set<unknown>
-const engine = {onEvent: (listener: typeof say) => {
-  say = listener
+const hear = (listener: unknown) => {
   hears.add(listener)
   return () => hears.delete(listener)
-}} as unknown as Engine
-const Sign = () => (useNoConnection(engine) ? 'gone' : 'fine')
+}
+const engine = {
+  onEvent: (listener: typeof say) => hear(say = listener),
+  onSyncState: (listener: typeof report) => hear(report = listener),
+} as unknown as Engine
+const Sign = () => ({offline: 'gone', failing: 'failing', none: 'fine'})[useTrouble(engine) ?? 'none']
 const shows = () => document.body.textContent
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const sync = (state: string) => act(async () => say({type: 'sync_status', state}))
+const brake = (state: string) => act(async () => report(state))
 const browser = (online: boolean) => act(async () => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
   dispatchEvent(new Event(online ? 'online' : 'offline'))
@@ -52,6 +57,37 @@ it.each([
   expect(shows()).toBe('gone')
   await find()
   expect(shows()).toBe('fine')
+})
+
+it('says that syncing fails only after a while too, and stops at once', async () => {
+  await brake('failing')
+  await pass(WAIT_MS - 1)
+  expect(shows()).toBe('fine')
+  await pass(1)
+  expect(shows()).toBe('failing')
+  await brake('stuck')
+  expect(shows()).toBe('failing')
+  await brake('fine')
+  expect(shows()).toBe('fine')
+})
+
+it('says that there’s no connection rather than what comes of it, and not the other for a moment once it’s back', async () => {
+  await brake('failing')
+  await pass(WAIT_MS)
+  await browser(false)
+  await pass(WAIT_MS)
+  expect(shows()).toBe('gone')
+  await browser(true)
+  expect(shows()).toBe('fine')
+  await pass(WAIT_MS)
+  expect(shows(), 'it still fails').toBe('failing')
+})
+
+it('doesn’t call it no connection when syncing fails although the browser has one: the engine says so for a server that refuses, too', async () => {
+  await sync('offline')
+  await brake('failing')
+  await pass(WAIT_MS)
+  expect(shows()).toBe('failing')
 })
 
 it('says nothing about the short gaps that phones have all the time', async () => {

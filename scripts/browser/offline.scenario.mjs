@@ -84,6 +84,15 @@ export const run = async ({page, browserName, app, context, answers, problems, a
   await goTo(roomId)
   step('what’s written meanwhile goes out afterwards, a photo comes that was missing, and the sign goes')
 
+  // The second time the engine doesn't wait to hear that the connection is back, and fails again and again.
+  await context.setOffline(true)
+  await sign.waitFor()
+  await bob.sendTextMessage(roomId, 'said meanwhile')
+  await context.setOffline(false)
+  await inConversation(page, 'said meanwhile').waitFor()
+  await page.locator('.sync-notice').waitFor({state: 'detached'})
+  step('says the same when the connection goes again soon after')
+
   // A deploy, and the connection goes before the new version is there.
   const own = await page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src'))
   answers.set('/', readFileSync('dist/index.html', 'utf8').replace(own, '/assets/index-newer.js'))
