@@ -579,6 +579,101 @@ it.each([[{}], [{threadId: {}}], [{threadId: 'room'}], [{threadId: ['$one']}], [
   expect(history).toHaveLength(1)
 })
 
+describe('several quick messages in one chat', () => {
+  const SECOND = 1000
+  /** Whether each of them made a sound. */
+  const sounds = history => history.map(({silent, renotify}) => {
+    expect(renotify).toBe(!silent)
+    return !silent
+  })
+
+  it('buzz once, and again when more comes a minute later', async () => {
+    const {push, now, history} = device()
+    for (const [body, wait] of [['one', 0], ['two', 20 * SECOND], ['three', 39 * SECOND], ['four', SECOND], ['five', 59 * SECOND]]) {
+      await vi.advanceTimersByTimeAsync(wait)
+      await push(text(body))
+    }
+    expect(sounds(history)).toEqual([true, false, false, true, false])
+    expect(now(GROUP)[1]).toBe(from('Bob', 'one', 'two', 'three', 'four', 'five'))
+  })
+
+  it('count as one chat with its threads, and don’t quiet another chat', async () => {
+    const {push, history} = device()
+    await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
+    await push({roomId: CHAT, ...encrypted()})
+    await push({threadId: '$two', ...text('three')})
+    await push({roomId: CHAT, ...encrypted()})
+    expect(sounds(history)).toEqual([true, false, true, false, false])
+  })
+
+  it('stay quiet for as long, also if the first is no longer there but a later one is', async () => {
+    const {push, shown, history} = device()
+    await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
+    shown.delete([...shown.keys()][0])
+    await push(text('three'))
+    await vi.advanceTimersByTimeAsync(60 * SECOND)
+    await push(text('four'))
+    expect(sounds(history)).toEqual([true, false, false, true])
+  })
+
+  it('buzz again once somebody has dealt with the first', async () => {
+    const {push, shown, history} = device()
+    await push(text('one'))
+    shown.clear()
+    await push(text('two'))
+    expect(sounds(history)).toEqual([true, true])
+  })
+
+  it('buzz once although the first is still on its way to the screen', async () => {
+    let calls = 0
+    const {push, history} = device({before: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5 * SECOND)))})
+    const first = push(text('one'))
+    await push({threadId: '$one', ...text('two')}, 3 * SECOND)
+    await vi.advanceTimersByTimeAsync(5 * SECOND)
+    await first
+    expect(history.map(({body, silent}) => [body, silent])).toEqual([['Bob: two', true], ['Bob: one', false]])
+  })
+
+  it('make no sound where an extension wants none, and one that made none quiets nothing', async () => {
+    const rooms = structuredClone(ROOMS)
+    rooms[GROUP].look = {silent: true}
+    const {push, history} = device({rooms})
+    await push(text('one'))
+    await push(text('two'))
+    delete rooms[GROUP].look
+    await push(text('three'))
+    rooms[GROUP].look = {silent: true}
+    await vi.advanceTimersByTimeAsync(60 * SECOND)
+    await push(text('four'))
+    expect(sounds(history)).toEqual([false, false, true, false])
+  })
+
+  it('buzz although the clock was set back', async () => {
+    const {push, history} = device()
+    await push(text('one'))
+    vi.setSystemTime(Date.now() - 3600 * SECOND)
+    await push(text('two'))
+    expect(sounds(history)).toEqual([true, true])
+  })
+})
+
+it('makes no second sound for a message that the homeserver sends again', async () => {
+  const {push, history} = device()
+  await push({eventId: '$same', ...text('Hi')})
+  await vi.advanceTimersByTimeAsync(3600_000)
+  await push({eventId: '$same', ...text('Hi')})
+  expect(history.map(({silent}) => silent)).toEqual([false, true])
+})
+
+it('makes one sound for a message that has to be shown a second time, because something changed meanwhile', async () => {
+  const rooms = structuredClone(ROOMS)
+  const {push, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name'} }})
+  await push(text('hello'))
+  expect(history.map(({silent}) => silent)).toEqual([false, true])
+})
+
 describe('how a person’s own extension wants a conversation’s notifications', () => {
   const withLook = (look, over = {}) => device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look}, [CHAT]: {...ROOMS[CHAT], encrypted: false, look}}, ...over})
 

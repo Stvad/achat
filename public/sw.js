@@ -456,6 +456,9 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(sho
 /** How many notifications the browser was given, and what the last of each tag says until it shows. */
 let given = 0
 const onItsWay = new Map()
+/** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
+ *  that sound, not from the last message, or a long conversation would never make another. */
+const QUIET_MS = 60_000
 /** How many messages a notification knows to be in it. */
 const REMEMBERED = 50
 
@@ -493,6 +496,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
   const where = roomName || who
   return {
+    isRepeated,
     title: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
     body: words.toBody(lines, others || !titleSaysWho),
     data: {roomId, threadId, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show},
@@ -507,16 +511,23 @@ const handleMessage = async push => {
   await inTurn(async () => {
     const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
+    let sounded = 0
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId)
       const {room, show} = known
       const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
-      const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
+      const there = await self.registration.getNotifications().catch(() => [])
+      const last = onItsWay.get(tag) ?? there.find(one => one.tag === tag)?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-      const {title, body, data} = compose(push, {room, text, show, last})
-      const isSilent = inUse || room.look?.silent === true
+      const {title, body, data, isRepeated} = compose(push, {room, text, show, last})
+      // Gone with the notification that made it: whoever dealt with that wants to hear of what's new.
+      sounded = Math.max(sounded, ...[...there.map(one => one.data), ...onItsWay.values()].map(data => (data?.roomId === roomId && data.sounded) || 0))
+      const isQuiet = Math.abs(Date.now() - sounded) < QUIET_MS
+      const isSilent = inUse || room.look?.silent === true || isRepeated || isQuiet
+      if (!isSilent) sounded = Date.now()
+      data.sounded = sounded
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
