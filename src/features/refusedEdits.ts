@@ -5,11 +5,12 @@ import {backgroundFacet} from '@/app/extensionPoints'
 export const refusedEditsFeature = [
   backgroundFacet.of({
     id: 'refused-edits',
-    start: chat => chat.changes.onRefused(({message, text, isCaption}) => {
+    start: chat => chat.changes.onRefused(({message, text}) => {
       if (!text.body) return // taking a file's text away leaves no words, and it's there again
       const {roomId, threadId} = message
       const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
-      composers.restore(roomId, text, {id: isCaption ? 'edit-caption' : 'edit', message, label: 'The server refused this change', text: text.body, mentions: text.mentions})
+      // Its own text is none, so the words count as typed, and starting something else keeps them.
+      composers.restore(roomId, text, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'The server refused this change', text: ''})
     }),
   }),
 ]

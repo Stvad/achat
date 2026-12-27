@@ -5,7 +5,7 @@ import {createChanges} from './changes'
 import type {ChatCore} from './core'
 
 const message = {id: '1', eventId: '$x', roomId: '!r:x', mine: true, status: 'sent', attachment: {}, kind: 'm.audio'} as Message
-const unseen = {begin: () => () => {}}
+const unseen = {begin: () => ({handedOver: () => {}, tooLong: () => {}, failed: () => {}})}
 const withItem = (content: object | null) => {
   const edit = vi.fn(async () => null)
   const core = {engine: {rpc: {messages: {edit}}}, item: () => content && ({content} as TimelineItemView)} as unknown as ChatCore

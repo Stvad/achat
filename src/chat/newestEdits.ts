@@ -17,7 +17,12 @@ const SHOWN_WITHIN_MS = 1000
 
 interface Edit {
   apply: (item: TimelineItemView) => TimelineItemView
-  /** By the server. */
+  /** False once it takes too long to say that it will be sent. It still can be. */
+  isShown: boolean
+  /** Whether the engine has got it. */
+  isHandedOver: boolean
+  /** The engine's name for it, from when it's first sent. */
+  transactionId: string | null
   isAnswered: boolean
   refused: () => void
 }
@@ -25,37 +30,58 @@ interface Edit {
 /** What was typed last here, until the server has it. Of several edits that wait to be sent, the engine shows only the first,
  *  and then each as it's sent. */
 export const createNewestEdits = ({engine, changed, onDispose}: ChatCore) => {
-  /** By message, in the order they're sent. */
+  /** By message, in the order they were typed. */
   const waiting = new Map<string, Edit[]>()
+  /** Sent, but not typed since achat was started. If one is refused, its words are only in the engine, so they stay there. */
+  const fromBefore = new Set<string>()
+  const newest = (messageId: string) => waiting.get(messageId)?.findLast(({isShown}) => isShown)
   const end = (roomId: string, messageId: string, edit: Edit) => {
     const left = waiting.get(messageId)?.filter(other => other !== edit) ?? []
     if (left.length) waiting.set(messageId, left)
     else waiting.delete(messageId)
     void changed(roomId)
   }
-  onDispose(engine.onEditAnswered(({roomId, messageId, transactionId, accepted}) => {
-    const edit = waiting.get(messageId)?.find(({isAnswered}) => !isAnswered)
-    // One from before achat was started. If it's refused, its words are only in the engine, so they stay there.
+  onDispose(engine.onEditNews(({roomId, messageId, transactionId, fate}) => {
+    if (fromBefore.has(transactionId)) return
+    const all = waiting.get(messageId) ?? []
+    let edit = all.find(edit => edit.transactionId === transactionId)
+    if (fate === 'sending') {
+      edit ??= all.find(edit => edit.isHandedOver && edit.transactionId === null)
+      if (edit) edit.transactionId = transactionId
+      else fromBefore.add(transactionId)
+      return
+    }
     if (!edit) return
     edit.isAnswered = true
-    if (accepted) return void setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
-    // Or the engine shows it for good, in place of what everybody else sees, later edits included.
-    engine.rpc.messages.cancelSend({room_id: roomId, transaction_id: transactionId}).catch(error => console.warn('The engine may go on showing a refused edit', error)).then(() => {
-      const isNewest = waiting.get(messageId)?.at(-1) === edit
-      end(roomId, messageId, edit)
-      if (isNewest) edit.refused()
-    })
+    if (fate === 'accepted') {
+      setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
+      return void changed(roomId)
+    }
+    // First, so that the words are somewhere at any moment.
+    if (all.at(-1) === edit) edit.refused()
+    // Or the engine shows it for good, in place of what everybody else sees, and may send nothing more in this room.
+    engine.rpc.messages.cancelSend({room_id: roomId, transaction_id: transactionId})
+      .catch(error => console.warn('The engine may go on showing a refused edit', error)).then(() => end(roomId, messageId, edit))
   }))
   return {
-    /** `refused` is called if the server doesn't take it, unless there's a newer one. Returns what to call if the engine doesn't. */
-    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}, refused = () => {}): (() => void) => {
+    /** `refused` is called if the server doesn't take it, unless there's a newer one. */
+    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}, refused = () => {}) => {
       const id = eventIdOf(message)
-      const edit = {apply: withText(body, formatted), isAnswered: false, refused}
+      const edit: Edit = {apply: withText(body, formatted), isShown: true, isHandedOver: false, transactionId: null, isAnswered: false, refused}
       waiting.set(id, [...waiting.get(id) ?? [], edit])
       void changed(message.roomId)
-      return () => end(message.roomId, id, edit)
+      return {
+        handedOver: () => { edit.isHandedOver = true },
+        tooLong: () => {
+          edit.isShown = false
+          void changed(message.roomId)
+        },
+        failed: () => end(message.roomId, id, edit),
+      }
     },
-    shown: (item: TimelineItemView): TimelineItemView => waiting.get(item.event_id ?? '')?.at(-1)!.apply(item) ?? item,
+    shown: (item: TimelineItemView): TimelineItemView => newest(item.event_id ?? '')?.apply(item) ?? item,
+    /** Whether others still see something else. */
+    isWaiting: (messageId: string): boolean => newest(messageId)?.isAnswered === false,
   }
 }
 export type NewestEdits = ReturnType<typeof createNewestEdits>

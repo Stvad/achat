@@ -180,7 +180,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const messages = assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? []}} : []
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], isChanging: edits.isWaiting(eventId)}} : []
     }))
     shown.set(place, {encrypted, messages})
     return messages

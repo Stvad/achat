@@ -10,7 +10,7 @@ import {createEngineChat} from './engineChat'
 
 const ROOM = '!r:x'
 const step = fc.record({
-  act: fc.constantFrom('edit' as const, 'edit' as const, 'edit' as const, 'handOver' as const, 'handOver' as const, 'send' as const, 'send' as const, 'elsewhere' as const, 'openThread' as const, 'later' as const),
+  act: fc.constantFrom('edit' as const, 'edit' as const, 'edit' as const, 'handOver' as const, 'handOver' as const, 'send' as const, 'send' as const, 'breakOff' as const, 'elsewhere' as const, 'openThread' as const, 'later' as const),
   /** Whether the engine, or the server, takes it. */
   ok: fc.integer({min: 0, max: 4}).map(n => n > 0),
   /** People go back to what a message said before. */
@@ -20,7 +20,7 @@ const step = fc.record({
 })
 
 fuzz('shows what was typed last here as long as that waits, and else what the server has', 300, fc.asyncProperty(
-  fc.array(step, {maxLength: 25}), fc.boolean(), async (steps, isCaption) => {
+  fc.array(step, {maxLength: 25}), fc.boolean(), fc.boolean(), async (steps, isCaption, hasOneFromBefore) => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const {later, answer, answerAll, isOpen} = createAnswers()
@@ -30,23 +30,25 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     }
     const contentOf = (text: string) => (isCaption ? {kind: 'image', filename: 'a.jpg', caption: text, html: null, edited: true} : {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null})
     let onServer = '0'
-    const queue: string[] = []
+    /** The engine names each. One from before achat was started is on its way again by itself. */
+    const queue: {text: string; id: string}[] = hasOneFromBefore ? [{text: 'before', id: 'before'}] : []
+    let edited = 0
     /** What the server refused, which the engine shows instead of all else until it's told not to. */
-    let refused: string | null = null
-    const engineSays = () => refused ?? queue[0] ?? onServer
+    let refused: {text: string; id: string} | null = null
+    const engineSays = () => refused?.text ?? queue[0]?.text ?? onServer
     const own = (): TimelineItemView => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: contentOf(engineSays())})
     const lists = new Set<number>()
     const say = () => lists.forEach(subscription => emit({type: 'timeline_diff', subscription, diffs: [{op: 'set', index: 0, value: own()}]}))
-    const {engine, emit, answerEdit} = fakeEngine({
+    const {engine, emit, tellOfEdit} = fakeEngine({
       account: {setReadReceipts: async () => null}, members: {list: async () => []},
       messages: {
         edit: ({body}: {body: string}) => later(() => {
-          queue.push(body)
+          queue.push({text: body, id: `edit ${++edited}`})
           say()
           return null
         }),
         cancelSend: async ({transaction_id: id}: {transaction_id: string}) => {
-          expect(id).toBe(refused)
+          expect(id).toBe(refused?.id)
           refused = null
           say()
           return true
@@ -79,23 +81,29 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     /** Refused ones, unless something newer was typed by then. */
     const givenBack: string[] = []
     const back: string[] = []
-    chat.changes.onRefused(({message, text, isCaption: isFile}) => {
-      expect([message.eventId, isFile]).toEqual(['$x', isCaption])
+    chat.changes.onRefused(({message, text}) => {
+      expect(message.eventId).toBe('$x')
       back.push(text.body)
     })
+    const tell = (fate: 'sending' | 'accepted' | 'refused') => tellOfEdit({roomId: ROOM, messageId: '$x', transactionId: queue[0].id, fate})
     const send = async (ok: boolean) => {
-      const text = queue.shift()
-      if (text === undefined) return
-      const edit = mine.shift()
-      if (ok) onServer = text
-      else {
-        refused = text
-        if (!mine.length) givenBack.push(edit!.typed)
+      if (!queue.length) return
+      tell('sending')
+      const [one] = queue
+      const edit = one.id === 'before' ? null : mine.shift()!
+      if (ok) onServer = one.text
+      // Of one from before, nobody has the words but the engine, which goes on showing it. That's issue #361.
+      else if (edit) {
+        refused = one
+        if (!mine.length) givenBack.push(edit.typed)
       }
       say()
-      answerEdit({roomId: ROOM, messageId: '$x', transactionId: text, accepted: ok})
+      tell(ok ? 'accepted' : 'refused')
+      queue.shift()
+      say()
       await vi.advanceTimersByTimeAsync(1000)
     }
+    if (hasOneFromBefore) tell('sending')
     for (const [nr, {act, ok, text, looks}] of steps.entries()) {
       const typed = text ?? `new ${nr}`
       if (act === 'edit') {
@@ -104,6 +112,9 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
         chat.changes[isCaption ? 'setCaption' : 'edit'](message, {body: typed}).catch(() => void mine.splice(mine.indexOf(edit), 1))
       } else if (act === 'handOver') answer(0, ok)
       else if (act === 'send') await send(ok)
+      else if (act === 'breakOff') {
+        if (queue.length) tell('sending') // and it's sent again later
+      }
       else if (act === 'elsewhere') {
         onServer = typed
         say()
@@ -129,9 +140,10 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   onTestFinished(() => void vi.useRealTimers())
   const cancelSend = vi.fn(async () => true)
   const reply = item('9', {in_reply_to: {event_id: '$x'}, thread_root: '$x'})
-  const {engine, emit, answerEdit} = fakeEngine({
+  const {engine, emit, tellOfEdit} = fakeEngine({
     account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit, cancelSend},
     timeline: {
+      eventSource: () => new Promise(() => {}),
       subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
       subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 2, items: [reply]} : {subscription: 1, items: [own('A'), item('2')]}),
     },
@@ -145,7 +157,8 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   const set = (index: number, value: TimelineItemView) => emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index, value}]})
   return {
     chat, thread, set, cancelSend, first: () => chat.messages(ROOM)[0], change: (body: string) => chat.changes.edit(chat.messages(ROOM)[0], {body}),
-    server: (accepted: boolean, messageId = '$x') => answerEdit({roomId: ROOM, messageId, transactionId: 't', accepted}),
+    /** Each request for an edit has its own `id`, unless it's the same edit again. */
+    server: (id: string, ...fates: ('sending' | 'accepted' | 'refused')[]) => fates.forEach(fate => tellOfEdit({roomId: ROOM, messageId: '$x', transactionId: id, fate})),
   }
 }
 
@@ -162,34 +175,47 @@ it('looks as it will once it’s sent, and the same object stays as long as noth
 it('says for a moment longer what was typed, because the engine does so only after the server has it', async () => {
   const {first, change, server, set} = await setUp()
   await change('B')
-  server(true)
-  expect(first().body).toBe('B')
+  expect(first().isChanging, 'as long as others don’t have it').toBe(true)
+  server('b', 'sending', 'accepted')
+  expect(first()).toMatchObject({body: 'B', isChanging: false})
   set(0, own('B', {jumbo: 1}))
   await vi.advanceTimersByTimeAsync(1000)
   expect(first().content.jumbo, 'as the engine says it').toBe(1)
 })
 
-it('ends if the server refuses it, once the engine has let go of it, and doesn’t mind answers about other edits', async () => {
+it('ends if the server refuses it, and gives the words back before the engine lets go of them', async () => {
   const {first, change, server, cancelSend, chat} = await setUp()
   const refused = vi.fn()
   chat.changes.onRefused(refused)
-  server(false) // about one from before achat was started
   await change('B')
-  server(false, '$other')
-  expect(first().body).toBe('B')
-  expect(cancelSend).not.toHaveBeenCalled()
   let letGo = () => {}
-  cancelSend.mockReturnValueOnce(new Promise((_, reject) => { letGo = () => reject(new Error('too late')) }))
+  cancelSend.mockImplementationOnce(() => {
+    expect(refused).toHaveBeenCalledExactlyOnceWith({message: expect.objectContaining({eventId: '$x'}) as unknown, text: {body: 'B'}})
+    return new Promise((_, reject) => { letGo = () => reject(new Error('too late')) })
+  })
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  server(false)
+  server('b', 'sending', 'refused')
   await tick()
-  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 't'})
-  expect([first().body, refused.mock.calls.length], 'or the words before would show in between').toEqual(['B', 0])
+  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'b'})
   letGo()
   await tick()
   expect(first().body).toBe('A')
   expect(warn).toHaveBeenCalled()
-  expect(refused).toHaveBeenCalledExactlyOnceWith({message: expect.objectContaining({eventId: '$x'}) as unknown, text: {body: 'B'}, isCaption: false})
+})
+
+it('doesn’t take news of another edit for its own', async () => {
+  const {first, change, server, cancelSend} = await setUp()
+  server('from before', 'sending')
+  await change('B')
+  server('from before', 'sending', 'refused')
+  expect([first().body, cancelSend.mock.calls.length]).toEqual(['B', 0])
+  await change('C')
+  server('b', 'sending', 'sending', 'accepted', 'accepted')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(first()).toMatchObject({body: 'C', isChanging: true})
+  server('c', 'sending', 'refused')
+  await tick()
+  expect(first().body).toBe('A')
 })
 
 it('ends if the engine never takes it', async () => {
@@ -197,6 +223,21 @@ it('ends if the engine never takes it', async () => {
   void change('B')
   expect(first().body).toBe('B')
   await vi.advanceTimersByTimeAsync(30_000)
+  expect(first()).toMatchObject({body: 'A', isChanging: false})
+})
+
+it('still knows an edit that was given up when it’s sent after all', async () => {
+  let take = () => {}
+  const {first, change, server, cancelSend} = await setUp(vi.fn(async () => null).mockReturnValueOnce(new Promise(resolve => { take = () => resolve(null) })))
+  void change('B')
+  await vi.advanceTimersByTimeAsync(30_000)
+  take()
+  await tick()
+  await change('C')
+  server('b', 'sending', 'accepted')
+  server('c', 'sending', 'refused')
+  await tick()
+  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'c'})
   expect(first().body).toBe('A')
 })
 
@@ -204,10 +245,21 @@ it('counts two answers that come at once as two', async () => {
   const {first, change, server} = await setUp()
   await change('B')
   await change('C')
-  server(true)
-  server(true)
+  server('b', 'sending', 'accepted')
+  server('c', 'sending', 'accepted')
   await vi.advanceTimersByTimeAsync(1000)
   expect(first().body, 'the engine’s word').toBe('A')
+})
+
+it('isn’t what the engine sends while the edit still has something to look up', async () => {
+  const {set, change, server, cancelSend} = await setUp()
+  set(0, own('@room A'))
+  void change('@room B') // whether everyone was told before
+  await tick()
+  server('from before', 'sending')
+  await vi.advanceTimersByTimeAsync(4000)
+  server('b', 'sending', 'refused')
+  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'b'})
 })
 
 it('gives back only the newest of two that are refused at once', async () => {
@@ -216,8 +268,8 @@ it('gives back only the newest of two that are refused at once', async () => {
   chat.changes.onRefused(refused)
   await change('B')
   await change('C')
-  server(false)
-  server(false)
+  server('b', 'sending', 'refused')
+  server('c', 'sending', 'refused')
   await tick()
   expect(first().body).toBe('A')
   expect(refused.mock.calls).toEqual([[expect.objectContaining({text: {body: 'C'}})]])

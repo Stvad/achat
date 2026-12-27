@@ -42,15 +42,17 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   // The first of the two is refused, once both are there.
   const {promise, resolve: goOn} = Promise.withResolvers()
   let refusals = 0
+  let status = 403
   gate.meddle = async ({method, path}) => {
     if (method !== 'PUT' || !/\/send\//.test(path)) return
     await promise
-    if (!refusals++) return {status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Not allowed'}}
+    if (!refusals++) return {status, json: {errcode: 'M_BAD_JSON', error: 'Not allowed'}}
   }
   await edit('dinner at 8', 'dinner at 9')
   await own('dinner at 9').waitFor()
   await edit('dinner at 9', 'dinner at 10')
   await own('dinner at 10').waitFor()
+  await page.locator('.message', {hasText: 'dinner at 10'}).getByText('edited · Sending…').waitFor()
   goOn()
   await bobHas('dinner at 10')
   await page.reload()
@@ -59,4 +61,15 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(await box.inputValue(), '')
   assert.ok(refusals > 1)
   step('one that a newer one has replaced is nobody’s concern')
+
+  // After any refusal but a 403 the engine sends nothing more in this room, until it has let go of what was refused.
+  refusals = 0
+  status = 400
+  await edit('dinner at 10', 'dinner at 11')
+  await refused.waitFor()
+  await page.getByRole('button', {name: 'Cancel'}).click()
+  await box.fill('see you there')
+  await send.click()
+  await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'see you there'))
+  step('doesn’t hold up what’s written after it')
 }

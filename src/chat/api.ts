@@ -117,8 +117,6 @@ export interface OutgoingText {
 export interface RefusedChange {
   message: Message
   text: OutgoingText
-  /** Whether it's about the text of a file. */
-  isCaption: boolean
 }
 
 /** The thread that a message began. */
@@ -157,6 +155,8 @@ export interface Message {
   /** What the sender wrote with a file. */
   caption: string | null
   edited: boolean
+  /** It was changed here, and others don't have that yet. */
+  isChanging: boolean
   reactions: readonly Reaction[]
   /** What it answers. That can be in another place: a thread, or the room. */
   replyTo: Quote | null
