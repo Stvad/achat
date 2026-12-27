@@ -8,17 +8,20 @@ export const Sheet = ({label, above, wide, onClose, children}: {label: string; a
   /** Where the last press in the sheet began. Null at first: lifting the finger that opened the
    *  sheet can end on the backdrop, or on a button that has just appeared under it. */
   const pressed = useRef<EventTarget | null>(null)
-  const opened = useRef(Infinity)
+  /** When it opened, and where the browser put the focus then. */
+  const opened = useRef<{at: number; focus: Element | null}>({at: Infinity, focus: null})
   useEffect(() => {
-    opened.current = performance.now()
+    const at = performance.now()
     dialog.current?.showModal()
+    opened.current = {at, focus: document.activeElement}
   }, [])
   const close = () => dialog.current?.close()
   return (
     <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} data-above={above && ''} data-wide={wide || undefined}
       style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
-      onKeyDownCapture={e => { // the second Enter of two was for what the first one was for
-        if (!isEnterFromBefore(opened.current, e.nativeEvent)) return
+      onKeyDownCapture={e => { // the second Enter of two was for what the first one was for, unless somebody went to something else in here
+        const {at, focus} = opened.current
+        if (e.target !== focus || !isEnterFromBefore(at, e.nativeEvent)) return
         e.preventDefault()
         e.stopPropagation()
       }}
