@@ -27,6 +27,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPins} from './pins'
 import {createPlaces} from './places'
+import {createOwnReactions} from './ownReactions'
 import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
@@ -199,6 +200,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts)
   const moderating = createModerating(core)
   const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const ownReactions = createOwnReactions(core)
+  /** With what this person did to it that the engine doesn't show yet. */
+  const withOwn = (item: TimelineItemView) => ownReactions.shown(edits.shown(item))
   const calls = createCalls(core)
   const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
   /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */
@@ -212,8 +216,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before
-    const inRoom = (open.get(roomId)?.items ?? []).map(edits.shown)
-    const here = timeline.items.map(edits.shown)
+    const inRoom = (open.get(roomId)?.items ?? []).map(withOwn)
+    const here = timeline.items.map(withOwn)
     const apart = withSendersApart([...inRoom, ...here])
     const items = here.map(apart)
     const {own, deleted, assemble, happenings} = readerOf(roomId, threadId)
@@ -276,7 +280,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       lookAgain: replies.lookAgain,
     }),
     outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits}),
-    reactions: createReactions(core),
+    reactions: createReactions(core, ownReactions),
     reminders: createReminders(core),
     changes,
     marks: createMarks(core),

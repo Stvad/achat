@@ -1,0 +1,158 @@
+import fc from 'fast-check'
+import {expect, vi} from 'vitest'
+import type {ReactionGroup, TimelineItemView} from '@/engine/generated/protocol'
+import {fuzz} from '@/fuzz.testing'
+import type {Message} from './api'
+import type {ChatCore} from './core'
+import {fakeEngine, item} from './engine.testing'
+import {createOwnReactions} from './ownReactions'
+
+// One message, on which this person clicks the same few reactions, fast or slowly, while others react to it, too. The engine
+// sends one thing after another, and its list hears of what became of that a moment later. In between, taking a reaction back
+// does nothing (matrix-rust-sdk, `toggle_reaction_local`). The server refuses a second reaction that's the same.
+
+const [ME, ROOM, ID] = ['@me:x', '!r:x', '$m']
+const KEYS = ['👍', '❤️'] as const
+type Key = typeof KEYS[number]
+const step = fc.record({
+  act: fc.constantFrom(...(['click', 'click', 'click', 'click', 'server', 'server', 'hear', 'hear', 'sync', 'other', 'wait', 'wait'] as const)),
+  key: fc.constantFrom(...KEYS),
+  ms: fc.constantFrom(0, 5, 30, 100, 400, 2000),
+})
+/** This person's reaction as the engine's list has it. */
+type Own = {is: 'waiting' | 'sending' | 'arrived'; nr: number} | {is: 'known'; nr: number}
+
+const play = async (steps: readonly {act: string; key: Key; ms: number}[], refuses: boolean) => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    let nr = 0
+    const own = new Map<Key, Own>()
+    const others = new Map<Key, string[]>(KEYS.map(key => [key, []]))
+    /** On the server, by number. */
+    const there = new Map<number, Key>()
+    let queue: {nr: number; key: Key; isTakenBack: boolean}[] = []
+    /** What the list hears next, within a few seconds even on a busy phone, and what's to be removed once the server has it. */
+    const [news, removals]: (() => void)[][] = [[], []]
+    const tellList = (act: () => void) => {
+      news.push(act)
+      setTimeout(() => {
+        while (news.includes(act)) news.shift()!()
+      }, 3000)
+    }
+
+    const reactionsNow = (): ReactionGroup[] => KEYS.flatMap(key => {
+      const senders = [...others.get(key)!, ...(own.has(key) ? [ME] : [])]
+      return senders.length ? [{key, senders}] : []
+    })
+    let now: TimelineItemView = item('m', {event_id: ID})
+    const {engine, emit} = fakeEngine({messages: {react: async ({key}: {key: Key}) => {
+      await new Promise(resolve => setTimeout(resolve, 3))
+      const mine = own.get(key)
+      if (!mine) {
+        own.set(key, {is: 'waiting', nr: ++nr})
+        queue.push({nr, key, isTakenBack: false})
+      } else if (mine.is === 'known') {
+        own.delete(key)
+        const {nr: gone} = mine
+        removals.push(() => there.delete(gone))
+      } else {
+        const waiting = queue.find(one => one.nr === mine.nr)
+        if (waiting && mine.is === 'waiting') queue = queue.filter(one => one !== waiting)
+        else if (waiting) waiting.isTakenBack = true
+        else return null // the server has it already, and the list doesn't know that yet
+        own.delete(key)
+      }
+      show()
+      return null
+    }}})
+    const show = () => {
+      now = {...now, reactions: reactionsNow()}
+      emit({type: 'timeline_diff', subscription: 1, diffs: []})
+    }
+    const server = () => {
+      if (removals.length) return removals.shift()!()
+      const [first] = queue
+      if (!first) return
+      const mine = own.get(first.key)
+      if (mine?.nr === first.nr && mine.is === 'waiting') return void own.set(first.key, {is: 'sending', nr: first.nr})
+      queue.shift()
+      if (refuses || [...there.values()].includes(first.key)) {
+        tellList(() => {
+          if (own.get(first.key)?.nr === first.nr) own.delete(first.key)
+          show()
+        })
+        return
+      }
+      there.set(first.nr, first.key)
+      if (first.isTakenBack) removals.push(() => there.delete(first.nr))
+      tellList(() => {
+        if (own.get(first.key)?.nr === first.nr) own.set(first.key, {is: 'known', nr: first.nr})
+      })
+    }
+    /** Brings what the server has. It can still have what's being removed. */
+    const sync = () => {
+      for (const key of KEYS) {
+        const [found] = [...there].find(([, one]) => one === key) ?? []
+        const mine = own.get(key)
+        if (found !== undefined && !mine) own.set(key, {is: 'known', nr: found})
+        else if (found === undefined && mine?.is === 'known') own.delete(key)
+      }
+      show()
+    }
+
+    const endings: (() => void)[] = []
+    const reactions = createOwnReactions({engine, userId: ME, item: () => now, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
+    const message = {eventId: ID, roomId: ROOM} as Message
+    const shown = (key: Key) => reactions.shown(now).reactions.find(one => one.key === key)?.senders ?? []
+    const wanted = new Map<Key, boolean>(KEYS.map(key => [key, false]))
+    /** Since when it's clicked fast: another click came within ten seconds. */
+    const clickedAt = new Map<Key, number>()
+    const fast = new Set<Key>()
+    const click = (key: Key) => {
+      if (Date.now() - (clickedAt.get(key) ?? -Infinity) < 10_000) fast.add(key)
+      else fast.delete(key)
+      clickedAt.set(key, Date.now())
+      wanted.set(key, !wanted.get(key))
+      reactions.toggle(message, key).catch(() => {})
+    }
+
+    for (const {act, key, ms} of steps) {
+      if (act === 'click') {
+        const isFast = shown(key).includes(ME) === wanted.get(key)
+        if (isFast || refuses) click(key) // otherwise nobody could say what this person wants
+      } else if (act === 'server') server()
+      else if (act === 'hear') news.shift()?.()
+      else if (act === 'sync') sync()
+      else if (act === 'other') {
+        others.get(key)!.push(`@${others.get(key)!.length}:x`)
+        show()
+      } else await vi.advanceTimersByTimeAsync(ms)
+      for (const each of KEYS) {
+        expect(shown(each).filter(id => id !== ME), 'what others did stays').toEqual(others.get(each))
+        if (!refuses && fast.has(each) && Date.now() - clickedAt.get(each)! < 10_000) expect(shown(each).includes(ME), 'after fast clicks it shows the last one at once').toBe(wanted.get(each))
+      }
+    }
+    for (let i = 0; i < 60; i++) {
+      server()
+      news.shift()?.()
+      if (i % 4 === 3) sync()
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    await vi.advanceTimersByTimeAsync(60_000)
+    sync()
+    const isThere = (key: Key) => [...there.values()].includes(key)
+    for (const key of KEYS) {
+      expect(shown(key).includes(ME), `${key} is shown as the server has it`).toBe(isThere(key))
+      if (!refuses) expect(isThere(key), `${key} is as it was clicked last`).toBe(wanted.get(key))
+      else expect(isThere(key)).toBe(false)
+    }
+    expect(vi.getTimerCount(), 'it comes to rest').toBe(0)
+    endings.forEach(act => act())
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(fc.array(step, {maxLength: 30}), steps => play(steps, false)))
+fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(fc.array(step, {maxLength: 20}), steps => play(steps, true)))
