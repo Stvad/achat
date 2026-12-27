@@ -60,6 +60,6 @@ it('does the same by keys', () => {
 
 it('takes no files by keys while a warning stands in place of the text box, where nobody would see them', () => {
   const {chat, staged} = setUp({mayWrite: false})
-  expect(() => pressAttach(chat)).toThrow('answer the question')
+  expect(() => pressAttach(chat)).toThrow('answer that warning')
   expect(staged().items).toEqual([])
 })

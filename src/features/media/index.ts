@@ -32,7 +32,7 @@ export const mediaFeature = [
   shortcutsFacet.of({
     id: 'attach', label: 'Send files', group: 'Writing', where: 'conversation', keys: 'Mod+O',
     run: ({chat, roomId}) => {
-      if (!chat.identities.mayWrite(roomId!)) throw new Error('Nothing can be sent from here until you answer the question below.')
+      if (!chat.identities.mayWrite(roomId!)) throw new Error('Files can’t be sent from here until you answer that warning.')
       const input = document.createElement('input')
       input.type = 'file'
       input.multiple = true
