@@ -78,10 +78,16 @@ group('a card', () => {
     expect(card.remarks[0]).toContain(button)
   })
 
+  it('has no button once it’s merged', () => {
+    expect(readCard(htmlOf(`${said('passed')}\n\nIt’s merged.`))).toMatchObject({state: 'merged', approve: null})
+  })
+
   it('has no button for a link that says something else', () => {
     expect(readCard(htmlOf(said('passed')).replace(`>${BUTTON}<`, '>here<'))!.approve).toBeNull()
     expect(readCard(htmlOf(said('passed')).replace(`href="${BUTTON}"`, 'href="https://evil.example/12"'))!.approve).toBeNull()
     expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'See '))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace('with their fingerprint: ', 'with <a href="https://x.example/">their fingerprint: </a>'))!.approve).toBeNull()
+    expect(readCard(htmlOf(said('passed')).replace('The owner merges it with their fingerprint: ', 'Don’t.<!-- with their fingerprint: -->'))!.approve).toBeNull()
   })
 
   it('takes nothing that the pull request says for Claude’s words', () => {
@@ -95,6 +101,9 @@ group('a card', () => {
     ['anything else that Claude says', htmlOf('It’s live.')],
     ['a quote', '<p>Look:</p><blockquote>Dates</blockquote><p><a href="https://github.com/Stvad/achat/pull/12">x</a></p>'],
     ['one without its link', '<p>It’s merged.</p><blockquote>Dates</blockquote>'],
+    ['one with a link to a part of the pull request', htmlOf(said('passed')).replaceAll('/pull/12', '/pull/12/files')],
+    ['one whose link leads elsewhere than it says', htmlOf(said('passed')).replace('href="https://github.com/', 'href="https://x.example/')],
+    ['one with a number that GitHub wouldn’t write', htmlOf(said('passed')).replaceAll('/pull/12', '/pull/012')],
     ['one with a link to another repository', htmlOf(said('passed')).replaceAll('Stvad/achat', 'other/one')],
     ['one with words outside of paragraphs', htmlOf(said('passed')).replace('<blockquote>', 'More.<blockquote>')],
     ['a state with something beside it that a card has no place for', `${htmlOf(said('passed'))}<ul><li>and this</li></ul>`],

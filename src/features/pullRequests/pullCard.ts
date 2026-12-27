@@ -37,7 +37,7 @@ const STATES: readonly {begins: string; then?: string; state: State; label: stri
   {begins: 'There’s a newer result for this one', state: 'stopped', label: 'Out of date'},
   {begins: MERGED, state: 'merged', label: 'Merged'},
 ]
-const PAGE = /^https:\/\/github\.com\/Stvad\/achat\/pull\/(\d+)$/
+const PAGE = /^https:\/\/github\.com\/Stvad\/achat\/pull\/([1-9]\d*)$/
 /** Where the owner approves, as Claude's Worker links to it (`MERGE_PAGE` in wrangler.jsonc). */
 export const APPROVAL_PAGE = 'https://achat-merge.vlad-ccc.workers.dev/'
 const APPROVE = /(with their fingerprint(?:, and I’ll merge it once the checks pass)?):\s*$/
@@ -62,7 +62,7 @@ const isSpelledOut = (link: Element) => link.localName === 'a' && link.textConte
 /** The link at the end of a paragraph, if that's where this pull request is approved. */
 const approveLinkIn = (paragraph: Element, number: string): {link: Element; url: URL} | null => {
   const [words, link] = [...paragraph.childNodes].slice(-2)
-  if (!(link instanceof Element) || !isSpelledOut(link) || !APPROVE.test(words.textContent!)) return null
+  if (!(link instanceof Element) || !isSpelledOut(link) || !(words instanceof Text) || !APPROVE.test(words.data)) return null
   // Any other address stays in the text. Old messages have the one from before the page had its own.
   return link.textContent === `${APPROVAL_PAGE}${number}` ? {link, url: new URL(link.textContent)} : null
 }
@@ -86,7 +86,7 @@ export const readCard = (html: string): PullCard | null => {
   const number = PAGE.exec(href)![1]
   page.remove()
   const rest = after.filter(part => part !== linked && !(known.state === 'merged' && part.textContent === MERGED))
-  const approve = rest.map(part => approveLinkIn(part, number)).find(found => found !== null)
+  const approve = known.state === 'ready' ? rest.map(part => approveLinkIn(part, number)).find(found => found !== null) : null
   if (approve) {
     const words = approve.link.previousSibling!
     words.textContent = words.textContent!.replace(APPROVE, '$1.')
