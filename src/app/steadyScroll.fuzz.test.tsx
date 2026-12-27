@@ -169,10 +169,16 @@ describe('what’s being read stays where it is in the window when something abo
   })
 })
 it('stays where somebody reads while all that was on the screen is deleted bit by bit', async () => {
-  // 20 to 24 are on the screen, and then what was around them.
+  // 20 to 24 are on the screen. They go in two steps.
   const reading: Step[] = [{act: 'scroll', by: -1600}, {act: 'tell'}, {act: 'remove', ids: [20, 21, 22]}]
   const {below} = await after(reading, {atOnce: true})
   expect(await after([...reading, {act: 'remove', ids: [23, 24]}], {atOnce: true})).toMatchObject({lost: null, away: true, below: below - 200})
+})
+it('goes back to the same place when messages are deleted near the start, and older ones come', async () => {
+  // Of what was on the screen only 6 is left. Without enough above it can't stay where it was, until there is again.
+  const steps: Step[] = [{act: 'scroll', by: -3300}, {act: 'tell'}, {act: 'remove', ids: [0, 1, 2, 3, 4, 5, 7]}, ...Array.from({length: 6}, () => ({act: 'older', height: 100}) as const)]
+  const {below} = await after(steps, {atOnce: true})
+  expect(await after([...steps, {act: 'remove', ids: [6]}], {atOnce: true})).toMatchObject({lost: null, below})
 })
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]

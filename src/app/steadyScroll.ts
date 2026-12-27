@@ -142,9 +142,14 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     // The browser itself moves the view to the end when it gets taller or messages go.
     if (scrolled || goal.current || belowOf(el) < 1) remember()
     else {
+      // Remember what's on the screen instead of deleted messages, or the place counts as lost once the last remembered one goes.
+      // Only messages: a line for what happened can outlive a list that starts over.
       const left = held.current.filter(({element}) => element.isConnected)
-      // What took the place of deleted ones is on the screen too. Otherwise the place would count as lost once the last of `left` goes.
-      if (left.length < held.current.length) held.current = [...left, ...here().filter(({element}) => !left.some(row => row.element === element))]
+      if (anchor && left.length < held.current.length) {
+        const off = anchor.top - topOf(anchor.element) // it may not be back at its place yet
+        const more = here().filter(({element}) => element.matches('.message') && !left.some(row => row.element === element))
+        held.current = [...left, ...more.map(({element, top}) => ({element, top: top + off}))]
+      }
       rest()
     }
   }, [scroller, isLost, here, remember, rest, catchUp])
