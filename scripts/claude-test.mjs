@@ -331,7 +331,7 @@ const run = async () => {
   assert.equal(fires.length, 5)
   step('one in the thread reaches the session without the name, with a push rule that the Worker made by itself')
 
-  // That session opens a pull request, and Codex and a stranger comment on it.
+  // That session opens a pull request, and the reviewer and a stranger comment on it.
   github.number = 11
   Object.assign(github.pull, {number: 11, state: 'open', merged_at: null, created_at: ago(2), title: 'Make it blue', head: {...github.pull.head, ref: `claude/ask-${fires[4].brief.request_id}`, sha: 'fff'}})
   const comment = (user, title) => ({id: github.comments.length + 1, user, path: 'src/dates.ts', original_line: 3, original_commit_id: 'fff',

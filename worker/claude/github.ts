@@ -241,7 +241,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         const [start, title] = IMPORTANT.exec(text(comment.body)) ?? []
         if (id !== CODEX || type !== 'Bot' || comment.in_reply_to_id || !start || !Number.isSafeInteger(comment.id)) return []
         const [line] = [comment.original_line, comment.line].filter(Number.isSafeInteger) as number[]
-        const words = `${title}\n\n${text(comment.body).slice(start.length).replace(/\n+Useful\? React with [^\n]*$/, '').trim()}`
+        const words = `${title}\n\n${text(comment.body).slice(start.length).replace(/<!--[^]*?(-->|$)/g, '').trim().replace(/\n+Useful\? React with [^\n]*$/, '')}`
         return [{id: comment.id as number, sha: text(comment.original_commit_id), path: text(comment.path), line: line ?? null, words}]
       })
     },

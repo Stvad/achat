@@ -65,11 +65,11 @@ describe('what reaches the session', () => {
   })
 
   it('is short, and has nothing in it that can’t be seen', async () => {
-    world.comments = Array.from({length: 7}, (_, i) => finding(i, {title: `Look\u202e\u{e0041} here ${i}`, text: 'x'.repeat(9000)}))
+    world.comments = Array.from({length: 7}, (_, i) => finding(i, {title: `Look\u202e\u{e0041} here ${i}`, text: `<!-- unseen -->${'x'.repeat(9000)}`}))
     await world.finishChecks('success')
     const [{refers_to: found, text}] = await news()
     expect(found).toHaveLength(5)
-    expect(found.every(words => words.length < 1700 && words.includes('Look here'))).toBe(true)
+    expect(found.every(words => words.length < 1700 && words.includes('Look here') && !words.includes('unseen'))).toBe(true)
     expect(text).toContain('5 things')
     expect(found[0], 'the oldest first').toContain('here 0')
   })
