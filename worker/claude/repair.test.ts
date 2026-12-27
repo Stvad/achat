@@ -147,6 +147,37 @@ describe('when the session has ended', () => {
     expect(world.last().body).toContain('I had it looked into once, without success')
   })
 
+  /** The database is away for one kind of query, for one look. */
+  const conflictWithout = async (query: RegExp) => {
+    const {prepare} = world.env.DB
+    const failing = vi.spyOn(world.env.DB, 'prepare').mockImplementation(sql => {
+      if (query.test(sql)) throw new Error('the database is away')
+      return prepare(sql)
+    })
+    await conflict()
+    failing.mockRestore()
+  }
+
+  it('only one goes on, also if the database fails as soon as it has started, and it counts', async () => {
+    await enter({dailyLimit: 1})
+    await world.session({state: 'leaving'})
+    await conflictWithout(/^UPDATE claude_runs SET.*session_url/)
+    expect(world.briefs).toHaveLength(2)
+    expect(world.last().body).toContain(SESSION)
+    await world.nextMinute()
+    expect(world.briefs).toHaveLength(2)
+    expect(world.rows('SELECT was_lost FROM claude_repairs')).toEqual([{was_lost: 0}])
+  })
+
+  it('the next look has one go on if the database failed before it could start', async () => {
+    await world.session({state: 'leaving'})
+    await conflictWithout(/FROM claude_pictures/)
+    expect(world.briefs).toHaveLength(1)
+    await world.nextMinute()
+    expect(world.briefs).toHaveLength(2)
+    expect(world.last().body).toContain(SESSION)
+  })
+
   it('that uses up none of the owner’s requests, but there’s a limit of its own', async () => {
     await enter({dailyLimit: 1})
     await world.session({state: 'leaving'})

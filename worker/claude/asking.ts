@@ -138,13 +138,16 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string, othe
   const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
   if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
   const {key, hash} = await createKey()
+  const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
+  // Before taking over: if this failed after it, the request would count as being worked on, with no session there.
+  const brief = await writeBrief(runs, run, [...texts, ...others], key, {pull_request: pull, now: intro + now})
   const again = await runs.takeOver(run, hash, desk.now)
   if (!again) return {} // whoever was faster deals with it
-  const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
-  const outcome = await builder.start(await writeBrief(runs, again, [...texts, ...others], key, {pull_request: pull, now: intro + now}))
+  const outcome = await builder.start(brief)
   // The one before may only have been silent.
   if (outcome.started === false) await runs.update(again, {key_hash: run.key_hash, restarted_at: run.restarted_at, ended_at: run.ended_at})
-  if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl})
+  // It has started, so a failure from here on mustn't have another one started.
+  if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl}).catch(error => console.error('Where the session is couldn’t be noted', error))
   return outcome.started === false ? {problem: outcome.problem} : outcome.started === true ? {sessionUrl: outcome.sessionUrl} : {}
 }
 
