@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {shortcutsFacet, textLinksFacet, type ShortcutPlace} from '../extensionPoints'
+import {actionsFacet, textLinksFacet, type OpenRoomAction, type Place} from '../extensionPoints'
 import {forgetExtensions} from './code'
 import {createExtensions} from './running'
 
@@ -385,16 +385,16 @@ it('knows when the server has other code for the same message, also after it was
   expect(await swapped('better', one('$2')), 'never turned on').toBe(false)
 })
 
-type Points = {shortcutsFacet: typeof shortcutsFacet}
-const wave = {id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {}}
-const placeWith = (sendText: () => Promise<void>) => ({chat: {sendText, messages: () => [], reactions: {}, people: {}}, open: () => {}, show: () => {}, write: () => {}, compose: () => {}, roomId: ROOM, threadId: null, message: null, writing: null}) as unknown as ShortcutPlace
+type Points = {actionsFacet: typeof actionsFacet}
+const wave = {about: 'openRoom' as const, id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {}}
+const placeWith = (sendText: () => Promise<void>) => ({chat: {sendText, messages: () => [], reactions: {}, people: {}}, open: () => {}, show: () => {}, write: () => {}, compose: () => {}, roomId: ROOM, threadId: null}) as unknown as Place<'openRoom'>
 
 it('sends only words, only while it’s on, and says so when that fails even if the extension doesn’t wait', async () => {
   const said: unknown[] = ['hello', undefined, ' ']
-  programs.good = (points: Points) => points.shortcutsFacet.of({...wave, run: ({chat, roomId}) => { said.forEach(body => void chat.sendText(roomId!, {body: body as string}).catch(() => {})) }})
+  programs.good = (points: Points) => points.actionsFacet.of({...wave, run: ({chat, roomId}: Place<'openRoom'>) => { said.forEach(body => void chat.sendText(roomId, {body: body as string}).catch(() => {})) }})
   const {extensions} = await running()
   const runtime = extensions.layers
-  const [given] = runtime.read(shortcutsFacet, ROOM)
+  const [given] = runtime.read(actionsFacet, ROOM) as readonly OpenRoomAction[]
   const sendText = vi.fn(async () => {})
   await given.run(placeWith(sendText))
   expect(sendText.mock.calls).toEqual([[ROOM, {body: 'hello'}]])
@@ -406,12 +406,12 @@ it('sends only words, only while it’s on, and says so when that fails even if 
 
 it('says whose shortcut it was that failed, and knows at the next start which one never came back', async () => {
   let seen: string[] = []
-  programs.good = (points: Points) => points.shortcutsFacet.of({id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {
+  programs.good = (points: Points) => points.actionsFacet.of({about: 'openRoom', id: 'wave', label: 'Wave', keys: 'Mod+Y', run: () => {
     seen = noted()
     return Promise.reject(new Error('oops'))
   }})
   const {extensions: {layers: runtime}} = await running()
-  await expect(runtime.read(shortcutsFacet, ROOM)[0].run({} as ShortcutPlace)).rejects.toThrow('comes from an extension')
+  await expect((runtime.read(actionsFacet, ROOM)[0] as OpenRoomAction).run({} as Place<'openRoom'>)).rejects.toThrow('comes from an extension')
   expect(seen).toHaveLength(1)
   await settle()
   expect(noted()).toEqual([])

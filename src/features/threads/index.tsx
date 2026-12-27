@@ -1,5 +1,5 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref} from '@/app/route'
 import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
@@ -51,9 +51,9 @@ export const threadsFeature = [
     run: ({message: {roomId, eventId}}) => { location.hash = threadHref(roomId, eventId!) },
   }),
   roomActionsFacet.of({id: 'thread-news', Component: News}),
-  shortcutsFacet.of({
-    id: 'threads', label: 'Threads of the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+T',
-    run: ({roomId, open}) => open(panelHref(roomId!, LIST)),
+  actionsFacet.of({
+    about: 'openRoom', id: 'threads', label: 'Threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
+    run: ({roomId, open}) => open(panelHref(roomId, LIST)),
   }),
   panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
 ]
