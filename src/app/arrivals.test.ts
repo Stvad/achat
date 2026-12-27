@@ -13,6 +13,30 @@ import {bring} from './extensions/offer'
 const [ROOM, OTHER] = ['!a:x', '!b:x']
 const news = {room_id: ROOM, event_id: '$1', sender: '@bob:x', sender_name: 'Bob', body: 'hello', mention: false}
 
+it('ends one that takes too long over many messages at once, and not one that does so now and then', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const {engine, emit} = fakeEngine({})
+  const onSlow = vi.fn()
+  const layers = createLayers(resolveFacetRuntimeSync([]))
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow, onBroken: () => {}})
+  let heard = 0
+  layers.set('one', {kind: 'person', rooms: null}, bring(({newMessagesFacet: arrivals}) => arrivals.of({id: 'one', hear: () => { heard++; now += 199 }}), 'person', guard, () => {}))
+  const stop = passOnArrivals(layers, {arrivals: createArrivals({engine} as unknown as ChatCore)})
+  const hear = (id: number) => emit({type: 'notification', notification: {...news, event_id: `$${id}`}} as never)
+  for (let i = 0; i < 10; i++) {
+    hear(i)
+    now += 2000
+  }
+  expect([heard, onSlow.mock.calls.length]).toEqual([10, 0])
+  for (let i = 10; i < 60; i++) hear(i)
+  expect(onSlow).toHaveBeenCalledOnce()
+  expect(heard, 'and hears no more').toBeLessThan(20)
+  stop()
+  vi.restoreAllMocks()
+})
+
 it('tells of each new message in its room, only what’s in it, until it’s over', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {engine, emit} = fakeEngine({})

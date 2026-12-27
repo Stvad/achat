@@ -354,7 +354,8 @@ export interface Arrival {
   /** The server's id for it. */
   eventId: string
   senderId: string
-  /** What a notification would say. Only that something came, if the key to it wasn't there yet. */
+  /** What a notification would say. Only that something came, if the key to it wasn't there yet. It's plain text, so it can have
+   *  words that the sender hid behind a spoiler. Don't show it where others may look. */
   text: string
   /** It's meant for this person in particular. */
   mention: boolean

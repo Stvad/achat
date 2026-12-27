@@ -454,6 +454,167 @@ it('runs what was turned on in a conversation on every device, once the conversa
   expect([...phone.kept.values(), ...tablet.kept.values()], 'its code is gone').toEqual(['code', 'code'])
 })
 
+it('ends what a conversation no longer has, or has another version of, also while another one is open', async () => {
+  const {page} = await turnedOn()
+  await enter(page)
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  const {carried} = account.server
+  carried.set(ROOM, [one('$2')])
+  await account.tell()
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'changed'])
+  carried.set(ROOM, [one()])
+  await account.tell()
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  carried.set(ROOM, [])
+  await account.tell()
+  expect(page.runs(ROOM)).toEqual(['code'])
+  carried.clear()
+})
+
+it('asks on every device about a new version, until one of them has the answer', async () => {
+  const {phone, page} = await turnedOn()
+  await enter(page, '$2')
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'changed'])
+  await page.extensions.turnOn(ROOM, one('$2'), 'second')
+  await settle()
+  const there = await phone.open()
+  await enter(there, '$2')
+  expect(there.runs(ROOM)).toEqual(['code', 'second'])
+  await enter(there, '$1')
+  expect([there.runs(ROOM), there.extensions.state(ROOM, one()).kind], 'when the server brings the old one back').toEqual([['code'], 'changed'])
+})
+
+it('runs no other code than what was turned on, whatever the server has for it', async () => {
+  const {page} = await turnedOn()
+  account.server.inRoom.set('$1', 'evil')
+  await enter(page)
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one()).kind]).toEqual([['code'], 'missing'])
+  expect(await page.extensions.isSwapped(ROOM, one(), 'evil')).toBe(true)
+  account.server.inRoom.set('$1', 'first')
+  await enter(page)
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+})
+
+it('gets the code when there’s a connection again', async () => {
+  const {page} = await turnedOn()
+  account.server.online = false
+  await enter(page)
+  expect(page.runs(ROOM)).toEqual(['code'])
+  account.server.online = true
+  dispatchEvent(new Event('online'))
+  await settle()
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+})
+
+it('asks in the conversation on a device that follows no list yet, and shows it what’s on elsewhere', async () => {
+  await turnedOn()
+  const fresh = await account.createDevice().open()
+  await enter(fresh)
+  expect([fresh.runs(ROOM), fresh.extensions.state(ROOM, one()).kind]).toEqual([[], 'new'])
+  const asked = fresh.own.asking()!
+  expect(await Promise.all(asked.items.map(extension => fresh.own.codeAsked(extension)))).toEqual(expect.arrayContaining(['code', 'first']))
+  account.server.inRoom.set('$1', 'evil')
+  await expect(fresh.own.codeAsked(asked.items.find(({carried}) => carried)!)).rejects.toThrow('other code')
+  await fresh.own.accept(asked, new Set(['one']))
+  await settle()
+  expect([fresh.runs(ROOM), fresh.extensions.state(ROOM, one()).kind], 'one that couldn’t be shown').toEqual([['code'], 'new'])
+})
+
+it('doesn’t take a no to new code for a yes because the old one was switched on once more elsewhere', async () => {
+  const {phone, tablet, page} = await turnedOn()
+  account.server.online = false
+  await enter(page)
+  for (let i = 0; i < 2; i++) {
+    page.extensions.turnOff(ROOM, one())
+    await page.extensions.turnOn(ROOM, one(), 'first')
+  }
+  account.server.online = true
+  const there = await phone.open()
+  await enter(there, '$2')
+  there.extensions.turnOff(ROOM, one('$2'))
+  await settle()
+  const both = await tablet.open()
+  expect(both.own.whole().find(({carried}) => carried)).toMatchObject({carried: {eventId: '$2'}, hash: ''})
+  await enter(both, '$2')
+  expect([both.runs(ROOM), both.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'off'])
+})
+
+it('counts a no that was said without knowing of the yes elsewhere', async () => {
+  account.server.inRoom.set('$1', 'first').set('$2', 'second')
+  const {phone, tablet} = await sharing()
+  const there = await phone.open()
+  await enter(there)
+  const before = account.server.lists.at(-1)
+  await there.extensions.turnOn(ROOM, one(), 'first')
+  await enter(there, '$2')
+  await there.extensions.turnOn(ROOM, one('$2'), 'second')
+  await settle()
+  account.server.shows = before // the tablet hasn't heard of it
+  const here = await tablet.open()
+  await enter(here, '$2')
+  account.server.online = false
+  here.extensions.turnOff(ROOM, one('$2'))
+  account.server.online = true
+  account.server.shows = undefined
+  const both = await tablet.open()
+  await enter(both, '$2')
+  expect([both.runs(ROOM), both.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'off'])
+})
+
+it('keeps to a no, however often it went on and off elsewhere before this device heard of that', async () => {
+  const {phone, tablet} = await turnedOn()
+  account.server.inRoom.set('$3', 'third')
+  const before = account.server.lists.at(-1)
+  const there = await phone.open()
+  await enter(there, '$2')
+  there.extensions.turnOff(ROOM, one('$2'))
+  await enter(there, '$3')
+  await there.extensions.turnOn(ROOM, one('$3'), 'third')
+  await settle()
+  const newest = account.server.lists.at(-1)
+  account.server.shows = before
+  const here = await tablet.open()
+  account.server.online = false
+  await enter(here, '$3')
+  here.extensions.turnOff(ROOM, one('$3'))
+  account.server.online = true
+  account.server.shows = newest
+  await account.tell()
+  expect([here.runs(ROOM), here.extensions.state(ROOM, one('$3')).kind]).toEqual([['code'], 'off'])
+  await here.extensions.turnOn(ROOM, one('$3'), 'third')
+  await settle()
+  expect((await phone.open()).own.ofRooms.state(ROOM, one('$3')).kind, 'and takes a yes that knows of it').not.toBe('off')
+})
+
+it('tries again to get the code of a room, less and less often, and holds up nothing meanwhile', async () => {
+  const {phone, page} = await turnedOn()
+  account.server.inRoom.delete('$1')
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  page.extensions.follow(ROOM, [one()])
+  await settle()
+  expect(page.extensions.state(ROOM, one()).kind).toBe('missing')
+  account.server.inRoom.set('$1', 'first')
+  await vi.advanceTimersByTimeAsync(5000)
+  await settle()
+  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  vi.useRealTimers()
+  expect(phone).toBeDefined()
+})
+
+it('gets the code of one room, whatever becomes of the same code in another', async () => {
+  account.server.inRoom.set('$1', 'first').set('$2', 'first')
+  const {phone, tablet} = await sharing()
+  const there = await phone.open()
+  for (const [roomId, eventId] of [[ROOM, '$1'], [OTHER, '$2']]) await there.extensions.turnOn(roomId, one(eventId), 'first')
+  await settle()
+  account.server.inRoom.delete('$1')
+  const page = await tablet.open()
+  page.extensions.follow(ROOM, [one()])
+  page.extensions.follow(OTHER, [one('$2')])
+  await settle()
+  expect(page.runs(OTHER)).toEqual(['code', 'first'])
+})
+
 it('asks on every device about a new version, until one of them has the answer', async () => {
   const {phone, page} = await turnedOn()
   await enter(page, '$2')

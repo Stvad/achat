@@ -607,7 +607,8 @@ export interface Overlay {
 export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component: component})
 
 /** Hears of messages as they come in. What it hears and what it doesn't: `ChatApi.arrivals`. It gets no chat, because
- *  nobody asked for anything to be sent. One of a room hears of that room, from when the room was first opened. */
+ *  nobody asked for anything to be sent. One of a room hears of that room and its
+ *  threads, from when the room was first opened. */
 export interface NewMessages {
   id: string
   hear(arrival: Arrival): void
