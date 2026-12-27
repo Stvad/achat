@@ -7,11 +7,7 @@ import {fileURLToPath} from 'node:url'
 const FOLDER = fileURLToPath(new URL('../public/', import.meta.url))
 /** Runs on the stage. Without the lines above the list, which are for somebody who has just signed in. */
 const STEP = `
-const save = (page, name) => page.screenshot({path: ${JSON.stringify(FOLDER)} + name + '.jpg', type: 'jpeg', quality: 80, animations: 'disabled'})
-for (const page of [phone, computer]) {
-  await page.emulateMedia({colorScheme: 'light'})
-  for (const line of await page.locator('.banner').all()) await line.evaluate(element => { element.hidden = true; element.style.display = 'none' })
-}
+const save = (page, name) => page.screenshot({path: ${JSON.stringify(FOLDER)} + name + '.jpg', type: 'jpeg', quality: 80, animations: 'disabled', style: '.banner { display: none !important }'})
 await ada.leave(rooms.invite)
 await phone.getByText('You’re invited').waitFor({state: 'detached'})
 await phone.getByRole('link', {name: /Lake weekend/}).first().waitFor()

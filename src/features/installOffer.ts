@@ -3,9 +3,8 @@ import {isInstalled, pushSupport} from './pushSubscription'
 
 /** Only Chromium has it, so TypeScript doesn't. */
 interface InstallEvent extends Event {
-  /** Works once for each event. */
+  /** Works once for each event, and is done once the person has answered. */
   prompt(): Promise<unknown>
-  userChoice: Promise<unknown>
 }
 
 const ANSWERED_KEY = 'achat.install-answered'
@@ -32,21 +31,21 @@ export const answerInstall = (): void => {
   tell()
 }
 
-const ask = async () => {
+/** Call this directly from a tap: the browser asks only then. Done once the person has answered. */
+export const install = async (): Promise<void> => {
   const asked = ready
   if (!asked) return
+  ready = null
+  tell()
   try {
     await asked.prompt()
   } catch (cause) {
+    ready ??= asked
+    tell()
     throw new Error('The browser didn’t ask. Try again, or look for “Install” in the browser’s menu.', {cause})
   }
-  await asked.userChoice
-  if (ready === asked) ready = null // after a no, the browser may already have sent the next one
   answerInstall()
 }
-let asking: Promise<void> | null = null
-/** Call this directly from a tap: the browser asks only then. Done once the person has answered. */
-export const install = (): Promise<void> => (asking ??= ask().finally(() => { asking = null }))
 
 // Not in a component, because the browser can be ready before React is, and says so only once.
 addEventListener('beforeinstallprompt', event => {

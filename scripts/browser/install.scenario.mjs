@@ -5,13 +5,11 @@ import {openSettings} from './fixture.mjs'
 /** The browser is ready before React has drawn anything. */
 export const prepare = context => context.addInitScript(() => {
   window.asked = 0
-  window.offerInstall = () => {
-    const userChoice = new Promise(resolve => { window.answer = outcome => resolve({outcome}) })
-    dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {userChoice, prompt: () => (window.asked++, userChoice)}))
-  }
   // WebKit here says that it's a Mac, and with a touch screen that's an iPad.
-  Object.defineProperty(navigator, 'platform', {get: () => sessionStorage.platform ?? 'Linux'})
-  document.addEventListener('DOMContentLoaded', () => { if (!sessionStorage.platform) window.offerInstall() })
+  Object.defineProperty(navigator, 'platform', {get: () => 'Linux'})
+  document.addEventListener('DOMContentLoaded', () => dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {
+    prompt: () => (window.asked++, new Promise(resolve => { window.answer = outcome => resolve({outcome}) })),
+  })))
 })
 
 export const run = async ({page, app, signIn, unlock, step, shot}) => {
@@ -49,7 +47,7 @@ export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await setting.waitFor({state: 'detached'})
   step('after a no only Settings has it, and once achat is installed that hasn’t either')
 
-  await page.evaluate(() => { localStorage.removeItem('achat.install-answered'); sessionStorage.platform = 'iPhone' })
+  await page.evaluate(() => localStorage.removeItem('achat.install-answered'))
   await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {get: () => 'iPhone'}))
   await page.goto(app)
   const byHand = page.locator('.banner', {hasText: 'Add to Home Screen'})

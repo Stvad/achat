@@ -38,9 +38,9 @@ const open = async (before = () => {}) => {
 /** Chrome's event, and what the person then answers in its dialog. */
 const offer = () => {
   let answer: (outcome: 'accepted' | 'dismissed') => void
-  const userChoice = new Promise<{outcome: string}>(resolve => { answer = outcome => resolve({outcome}) })
-  const prompt = vi.fn(async () => userChoice)
-  const event = Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt, userChoice})
+  const answered = new Promise<{outcome: string}>(resolve => { answer = outcome => resolve({outcome}) })
+  const prompt = vi.fn(async () => answered)
+  const event = Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt})
   dispatchEvent(event)
   return {event, prompt, answer: (outcome: 'accepted' | 'dismissed') => act(async () => answer(outcome))}
 }
@@ -74,10 +74,10 @@ describe('where the browser can ask', () => {
     expect([line(), setting()]).not.toContain(null)
   })
 
-  it('asks once, however many buttons are pressed', async () => {
+  it('asks once, however often it’s told to', async () => {
     await openWithOffer()
-    await press(line(), 'Install')
-    await press(setting(), 'Install')
+    const {install} = await import('./installOffer')
+    await act(async () => { void install(); void install() })
     expect(chrome.prompt).toHaveBeenCalledTimes(1)
   })
 
