@@ -306,8 +306,8 @@ it('knows a message that’s nothing but what achat writes, from any that was pa
   await extensions.put(ROOM, {name: 'Links', source: named}, extensions.list(ROOM)[0].id)
   const [first, second] = (sendRawEvent.mock.calls as unknown as [{content: Record<string, unknown>}][]).map(([{content}]) => content)
   const isAsWritten = async (content: object) => (await start({event: {content}}).extensions.load(ROOM, code)).isAsWritten
-  expect([await isAsWritten(first), await isAsWritten(second)]).toEqual([true, true])
-  const others = [{body: 'Look at this'}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
+  expect([await isAsWritten(first), await isAsWritten(second), await isAsWritten({...first, 'm.mentions': {}})]).toEqual([true, true, true])
+  const others = [{body: 'Look at this'}, {'m.mentions': {user_ids: ['@ann:x']}}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
   for (const other of others) expect(await isAsWritten({...first, ...other}), JSON.stringify(other)).toBe(false)
 })
 

@@ -34,9 +34,10 @@ const versionOf = (id: string | null, source: string, after: string | null) => h
 
 /** What other apps show of the message. */
 const bodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
-const isAsWritten = (content: Record<string, unknown>, source: string): boolean => {
+const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)
-  return Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [true, false].some(isNew => content.body === bodyOf(name, isNew))
+  const mentionsNobody = JSON.stringify(mentions) === '{}' // the engine puts that into every message
+  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [true, false].some(isNew => content.body === bodyOf(name, isNew))
 }
 
 interface Carried {
