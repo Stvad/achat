@@ -159,6 +159,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   assert.equal(await page.getByText('This conversation has an extension').count(), 0, 'nobody asks her about what she has just read')
   await page.goto(`${app}/#/screen/extensions`)
   await mine.getByText('For everybody in Picnic who turns it on').waitFor()
+  await mine.getByRole('heading', {name: 'Birthday cake'}).first().waitFor()
   assert.equal(await mine.getByRole('heading', {name: 'Birthday cake'}).count(), 1, 'nothing of her own is left')
   await shot('the-list')
   step('it goes to everybody in a conversation right from there, is on for her at once, and nobody asks her again')

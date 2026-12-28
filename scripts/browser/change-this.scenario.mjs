@@ -152,6 +152,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await page.goto(`${app}/#/screen/extensions`)
   await mine.getByText('For everybody in Requests who turns it on').waitFor()
+  await mine.getByRole('heading', {name: 'No reactions'}).first().waitFor()
   assert.equal(await mine.getByRole('heading', {name: 'No reactions'}).count(), 1, 'nothing of her own is left')
   await mine.getByRole('button', {name: 'Add an extension'}).click()
   await mine.getByLabel('Its code').fill(`${CODE}\n// better`)

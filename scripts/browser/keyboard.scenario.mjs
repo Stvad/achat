@@ -104,6 +104,16 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   step('⌘K finds a conversation or a message, and without a word leads back to the one before')
 
   await keyboard.press(`${mod}+k`)
+  await keyboard.type('bob-')
+  const shared = jump.getByRole('region', {name: 'People'}).locator('a.chip')
+  await shared.nth(1).waitFor()
+  const [left, right] = await Promise.all([0, 1].map(nth => shared.nth(nth).boundingBox()))
+  assert.equal(left.y, right.y, 'the groups shared with somebody stand side by side, not each in a row of its own')
+  await shot('jump-people', page)
+  await keyboard.press(`${mod}+k`) // Escape would only empty the field in Chromium
+  await jump.waitFor({state: 'detached'})
+
+  await keyboard.press(`${mod}+k`)
   await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
   await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
   await keyboard.down('Enter')

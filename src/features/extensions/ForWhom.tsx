@@ -70,9 +70,9 @@ export const AskForWhom = ({answer, rooms, here, disabled, onAnswer}: {answer: F
 const Answers = ({isOn, onAnswer}: {isOn: boolean; onAnswer: (answer: ForWhom) => void}) => (
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
-    {ANSWERS.map(({kind, label, more}) => (
-      <button key={kind} disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button>
-    ))}
+    <ul className="actions">{ANSWERS.map(({kind, label, more}) => (
+      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button></li>
+    ))}</ul>
   </div>
 )
 
