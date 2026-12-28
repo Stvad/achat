@@ -27,7 +27,10 @@ fuzz('shows each picture as it is, not twice in a row, and never without saying 
   try {
     const {id: thread} = await world.write(OWNER, '@Claude show the weekday')
     let [isStopped, isReady, hadTrouble, rests] = [false, false, false, 0]
-    const show = () => world.session({state: 'busy', show: true})
+    const show = () => {
+      vi.setSystemTime(Date.now() + 5000) // or we don't look
+      return world.session({state: 'busy', show: true})
+    }
     const turn = async (draft: boolean) => {
       if (world.pull) Object.assign(world.pull, {draft})
       await (world.pull ? world.webhook('pull_request', {pull_request: {number: 12}}) : world.openPull({draft}))

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {execFileSync, spawn} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -246,6 +246,8 @@ describe('showing pictures', () => {
 
   it.each([
     ['none', () => []], ['five', () => [1, 2, 3, 4, 5].map(n => png(`${n}.png`))], ['what isn’t there', () => ['gone.png']], ['what isn’t one', () => { writeFileSync(join(folder, 'a.png'), '<svg>'); return [join(folder, 'a.png')] }],
+    ['any from the hook’s own folder', () => [png('state/other.png')]], ['one that came from the chat', () => [png('state/picture-1.png', 5)]], ['a link to that', () => { png('state/picture-1.png', 5); symlinkSync(join(folder, 'state/picture-1.png'), join(folder, 'a.png')); return [join(folder, 'a.png')] }],
+    ['a copy of that, among others', () => { png('state/picture-1.png', 5); return [png('1-before.png'), png('2-after.png', 5)] }],
     ['two of the same name', () => { mkdirSync(join(folder, 'b')); return [png('a.png'), png('b/a.png')] }], ['one in the repository', () => [png('session/a.png')]],
     ['a large one', () => [png('a.png', 0, 3_000_000)]], ['one with an odd name', () => [png('a b.png')]],
     ['one from another branch', () => { git('checkout', '-q', '-b', 'main'); return [png('a.png')] }],

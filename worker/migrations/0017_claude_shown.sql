@@ -7,3 +7,5 @@ CREATE TABLE claude_shown (
   nth INTEGER NOT NULL, -- how many of that name were posted
   PRIMARY KEY (run_id, name)
 ) STRICT;
+-- When its session last had us look for pictures.
+ALTER TABLE claude_runs ADD COLUMN looked_at INTEGER;

@@ -245,6 +245,9 @@ export const connectRuns = (db: Database) => {
     pictures: (thread: string) => all<{id: number; event_id: string}>('SELECT id, event_id FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
     /** Null unless it was meant for a session in the same thread. */
     pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
+    /** False if that was a moment ago: each look asks GitHub, which answers us only so often. */
+    mayLook: async ({id}: Run, now: number): Promise<boolean> => await first(
+      'UPDATE claude_runs SET looked_at = ?1 WHERE id = ?2 AND coalesce(looked_at, 0) <= ?1 - 4000 RETURNING id', now, id) !== null, // less than the hook's pause
     shown: ({id}: Run) => all<Shown>('SELECT name, blob, nth FROM claude_shown WHERE run_id = ?', id),
     /** Before it's posted: from here on nobody knows which one people see last. */
     beginShowing: ({id}: Run, {name, blob, nth}: Shown) => run(`

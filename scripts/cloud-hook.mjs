@@ -124,17 +124,20 @@ const answerNow = key => {
 }
 
 const git = (args, input = '') => execFileSync('git', args, {input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000}).trim()
-/** Puts these pictures on a branch of their own, and nothing else, because everybody can see that. What Claude has checked out,
+/** Puts these pictures on a branch of their own, and nothing else, because everybody can see that. Only those that Claude made itself. What Claude has checked out,
  *  and what it has staged, stays as it is. */
 const publish = paths => {
   const branch = git(['branch', '--show-current'])
   if (!/^claude\/ask-[0-9a-f]{12}$/.test(branch)) throw new Error('you aren’t on the branch claude/ask-<request_id>')
   if (!paths.length || paths.length > MAX_SHOWN || new Set(paths.map(path => basename(path))).size < paths.length) throw new Error(`name one to ${MAX_SHOWN} pictures, each with a name of its own`)
+  const isIn = (place, path) => !relative(realpathSync(place), realpathSync(path)).startsWith('..')
   const repository = git(['rev-parse', '--show-toplevel'])
+  const fromChat = readdirSync(folder).filter(name => name.startsWith('picture-')).map(name => readFileSync(file(name)))
   const entries = paths.map(path => {
     if (!/^[\w.-]+\.png$/.test(basename(path))) throw new Error(`${path} needs a name of letters, digits and dashes that ends in .png`)
-    if (!relative(repository, realpathSync(path)).startsWith('..')) throw new Error(`${path} has to be outside of the repository, or it gets into the pull request`)
+    if (isIn(repository, path)) throw new Error(`${path} has to be outside of the repository, or it gets into the pull request`)
     const picture = readFileSync(path)
+    if (isIn(folder, path) || fromChat.some(one => one.equals(picture))) throw new Error(`${path} isn’t one that you made yourself`)
     if (!KINDS.png.test(picture.toString('latin1', 0, 12)) || picture.length > MAX_SHOWN_SIZE) throw new Error(`${path} isn’t a PNG of at most 3 MB`)
     return `100644 blob ${git(['hash-object', '-w', '--stdin'], picture)}\t${basename(path)}\n`
   })
