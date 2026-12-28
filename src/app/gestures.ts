@@ -124,9 +124,16 @@ addEventListener('pointerdown', ({clientX: x, clientY: y, timeStamp: time}: glob
 /** Whether someone points at something without pressing, and the props that find out. What only comes to be under the mouse doesn't count:
  *  buttons that show up for it would take the second half of a double click that was for something else. `isPart` leaves out some of what's in it. */
 export const usePointedAt = (isPart: (event: PointerEvent) => boolean) => {
-  const [isPointedAt, setPointedAt] = useState(false)
-  return [isPointedAt, {
-    onPointerMoveCapture: (event: PointerEvent) => { if (isByHand && event.buttons === 0) setPointedAt(isPart(event)) },
-    onPointerLeave: () => setPointedAt(false),
+  const [pointedAt, setPointedAt] = useState<Element | null>(null)
+  useEffect(() => {
+    if (!pointedAt) return
+    // A sheet in there that closes under the mouse takes the event for leaving with it.
+    const look = ({target}: Event) => { if (!pointedAt.contains(target as Node)) setPointedAt(null) }
+    addEventListener('pointermove', look, true)
+    return () => removeEventListener('pointermove', look, true)
+  }, [pointedAt])
+  return [pointedAt !== null, {
+    onPointerMoveCapture: (event: PointerEvent) => { if (isByHand && event.buttons === 0) setPointedAt(isPart(event) ? event.currentTarget : null) },
+    onPointerLeave: () => setPointedAt(null),
   }] as const
 }

@@ -84,6 +84,13 @@ it('comes only when a hand moves the mouse there, or a double click could be for
   expect(inBar()[0]).toBe('two')
 })
 
+it('goes when the mouse is elsewhere, also if nothing said that it left', async () => {
+  await point('[data-id=one] .bubble')
+  expect(inBar()[0]).toBe('one')
+  await point('.timeline')
+  expect(inBar()).toEqual([])
+})
+
 it('doesn’t come up while a hand trembles between two clicks', async () => {
   const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', clientX: at})))
   await point('.timeline')
