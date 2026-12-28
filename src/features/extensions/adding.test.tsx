@@ -423,3 +423,15 @@ it('says beside “Turn off” that the conversation’s one goes on, and whethe
   await until(() => expect(rows()[0]).toContain('Off.'))
   expect(rows()[0]).not.toContain('It’s on as one of')
 })
+
+it('says before it’s added that they have one with this name on another device, which this one doesn’t follow yet', async () => {
+  const items = [{id: 'elsewhere', carried: null, name: 'Quiet', from: null, hash: 'h', at: 'a', rooms: null, removed: false, changes: 1, offs: {}}]
+  const asking = vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'list', revision: 1, items: [{...items[0], name: 'Other'}]})
+  vi.spyOn(extensions.own, 'codeAsked').mockResolvedValue('elsewhere()')
+  const warning = () => page.querySelector('.decision')!.textContent!.includes('You have one with this name on another device.')
+  await openSent()
+  expect(warning()).toBe(false)
+  asking.mockReturnValue({id: 'list', revision: 1, items})
+  await openSent()
+  expect(warning(), 'beside the button, or “To the end” would lead past it').toBe(true)
+})

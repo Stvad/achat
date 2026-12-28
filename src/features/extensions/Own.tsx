@@ -222,6 +222,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
   const before = own.list().find(({id}) => id === replacing)
   const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
+  const isElsewhere = useStill(own.asking()?.items.some(each => !each.carried && each.name === name) ?? false)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const offered = looking && forWhom === 'all' && name !== null ? {name, source, insteadOf: before ? {id: before.id, hash: before.hash} : null} : null
   const offering = useOffer(rooms?.[0] ?? null, offered, nth)
@@ -287,6 +288,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
         {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
         {before && isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {before.from ? <>The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
+        {isElsewhere && <p><b>You have one with this name on another device.</b> This one doesn’t follow your extensions yet. Answer that further down first, or you may have it twice.</p>}
         <Danger />
         {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
         <div className="answers">
