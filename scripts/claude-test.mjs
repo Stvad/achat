@@ -239,8 +239,9 @@ const run = async () => {
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   const early = await hears('Its checks are still running', asked)
-  const shownNow = async () => (await lookUp(early.event_id)).unsigned?.['m.relations']?.['m.replace']?.content['m.new_content'].body ?? early.content.body
-  const isShown = words => until(`the message to say “${words}”`, async () => (await shownNow()).includes(words))
+  const shownNow = async ({event_id: id, content}) => (await lookUp(id)).unsigned?.['m.relations']?.['m.replace']?.content['m.new_content'].body ?? content.body
+  const isShown = (words, message = early) => until(`the message to say “${words}”`, async () => (await shownNow(message)).includes(words))
+  const BY_PASSKEY = 'It’s merged. The owner approved it with their passkey on '
   const tick = (from, id) => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
   await tick(owner, early.event_id)
   await hears('A ✅ doesn’t merge anything', asked)
@@ -272,7 +273,8 @@ const run = async () => {
   assert.deepEqual(github.merges, [])
   await approve(7)
   await tab.getByText('This is merged.').waitFor()
-  await hears('Merged: #7, which the owner approved with their passkey', asked)
+  await isShown(BY_PASSKEY, result)
+  await shows('🔀', asked)
   assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Approved with the owner’s passkey.'}])
   step('nobody’s ✅ merges it, only the owner’s passkey, and only that commit')
 
@@ -307,7 +309,7 @@ const run = async () => {
   assert.equal((await posted()).filter(({content}) => content['m.relates_to']?.rel_type !== 'm.replace').length, 1)
   assert.equal((await lookUp(outdated.event_id)).unsigned['m.relations']['m.replace'].content['m.new_content']['dev.achat.result'].sha, 'ddd')
   await approve(9)
-  await hears('Merged: #9', outdated.event_id)
+  await shows('🔀', outdated.event_id)
   assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved with the owner’s passkey.'}])
   step('a pull request that nobody asked for here is posted in the room, and merges with the passkey as it is now')
 
@@ -379,7 +381,7 @@ const run = async () => {
   const texts = read.messages.map(({text}) => text)
   assert.deepEqual([texts.slice(0, 3), texts.includes('never mind')], [['nobody is addressed here', 'weekdays!', '@Claude show them'], false])
   assert.ok(read.messages.some(({kind, role}) => kind === 'm.image' && role === 'claude'))
-  assert.ok(texts.some(text => text.startsWith('It’s merged.\n│ Send a place')), 'Claude’s own messages must read as they were edited')
+  assert.ok(texts.some(text => text.startsWith(BY_PASSKEY) && text.includes('\n│ Send a place')), 'Claude’s own messages must read as they were edited')
   const about = report(read, {since: 0, pull: 7})
   assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ member @friend:localhost, ✅ owner/)
   assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
@@ -411,7 +413,8 @@ const run = async () => {
   await tab.getByRole('button', {name: 'Merge #10'}).click()
   await tab.getByText('This is merged.').waitFor()
   assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])
-  await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
+  await shows('🔀', asking.event_id)
+  await isShown(BY_PASSKEY, asking)
   // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
   await tab.goto(`http://localhost:${port}/`)
   await context.setOffline(true)

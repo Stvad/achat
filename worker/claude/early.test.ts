@@ -111,7 +111,8 @@ describe('while the checks run', () => {
     expect(world.shown(id)).toMatch(/The owner approved it with their passkey on iPhone\.[^]*as soon as they pass[^]*write something here/)
     const said = await since(() => world.finishChecks('success'))
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(said.map(({body}) => body)).toEqual([expect.stringMatching(/^Merged: #12, which the owner approved with their passkey on iPhone\./)])
+    expect(said).toEqual([])
+    expect(world.shown(id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\.$/)
     expect(kept()).toEqual([])
   })
 
@@ -219,7 +220,7 @@ describe('while the checks run', () => {
   it('says in the message that it’s merged', async () => {
     const id = await approved()
     await world.finishChecks('success')
-    expect(world.shown(id)).toMatch(/│ Dates show the weekday\.[^]*\n\nIt’s merged\.$/)
+    expect(world.shown(id)).toMatch(/│ Dates show the weekday\.[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
     expect(world.shown(id)).not.toContain('still running')
   })
 
@@ -829,7 +830,7 @@ it('says once who approved it when another device signs at the moment it’s mer
     return response
   })
   await world.sign(page, 'Mac')
-  expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('on iPhone.')])
+  expect(world.sent.filter(({id}) => /It’s merged\. The owner approved it with their passkey on iPhone\.$/.test(world.shown(id)))).toHaveLength(1)
 })
 
 describe('that nobody objected', () => {

@@ -181,13 +181,18 @@ describe('what the page shows', () => {
   })
 })
 
+/** What Claude's messages say, as they read now, of who approved it. */
+const approvedOn = () => world.sent.map(({id}) => /The owner approved it with their passkey on (.+)\.$/.exec(world.shown(id))?.[1]).filter(Boolean)
 describe('a signature', () => {
-  it('merges, and the thread says that it was the passkey', async () => {
+  it('merges, and the message about it says that it was the passkey, without another one', async () => {
     world.files = SERVER
     await ready()
+    const sent = world.sent.length
     expect(await press()).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last()).toMatchObject({body: 'Merged: #12, which the owner approved with their passkey on iPhone.', content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.shown(world.last().id)).toMatch(/^The pull request is ready for review[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
+    expect(world.sent).toHaveLength(sent)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('is told of in the room for a pull request that has no message there', async () => {
@@ -195,15 +200,38 @@ describe('a signature', () => {
     const {approve} = await shown(20)
     await world.env.DB.prepare('UPDATE claude_proposals SET message_id = NULL').bind().run()
     expect(await press(approve!)).toBeNull()
-    expect(world.sent.slice(-2)).toMatchObject([{body: 'https://github.com/Stvad/achat/pull/20'}, {body: expect.stringContaining('#20, which the owner approved with their passkey'), content: {'m.relates_to': {event_id: world.sent.at(-2)!.id}}}])
+    expect(world.shown(world.last().id)).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\.\n│ [^]*pull\/20$/)
+    expect(world.marks(world.last().id)).toBe('🔀')
   })
 
-  it('is told to the owner also when somebody else asked for the change', async () => {
+  it('is told of in words, to the owner too, if the first message was deleted', async () => {
     world.invited.set(FRIEND, OWNER)
-    await world.write(FRIEND, '@Claude make it pink')
+    const {id} = await world.write(FRIEND, '@Claude make it pink')
     await ready({number: 30})
+    world.events.get(id)!.content = {}
     expect(await press((await shown(30)).approve!)).toBeNull()
-    expect(world.last()).toMatchObject({body: expect.stringContaining('their passkey'), content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.last()).toMatchObject({body: 'It’s merged. The owner approved it with their passkey on iPhone.', content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
+  })
+
+  it('is told of in the message about it also if that came only after the checks had passed', async () => {
+    await world.openPull({draft: true})
+    world.checks = 'success'
+    Object.assign(world.pull!, {draft: false})
+    await world.finishChecks('success')
+    const {id} = world.last()
+    expect(world.shown(id)).toContain('The checks passed.')
+    expect(await press()).toBeNull()
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
+  })
+
+  it('is told of also if the homeserver takes that only later', async () => {
+    await ready()
+    world.refusesMessages = 1
+    await expect(press()).rejects.toThrow()
+    expect(approvedOn()).toEqual([])
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(approvedOn()).toEqual(['iPhone'])
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('is told of once also if GitHub’s webhook is faster', async () => {
@@ -219,7 +247,7 @@ describe('a signature', () => {
       return response
     })
     expect(await press(approved)).toBeNull()
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+    expect(approvedOn()).toEqual(['iPhone'])
   })
 
   it.each([
@@ -253,9 +281,7 @@ describe('a signature', () => {
     expect(await other).not.toBeNull()
     isOver.resolve()
     expect(await merged).toBeNull()
-    const said = world.bodies().filter(body => body.startsWith('Merged'))
-    expect(said.at(-1)).toContain(`approved with their passkey on ${device}.`)
-    if (device === 'Mac' && refused === 'first') expect(said, 'its note was left alone').toHaveLength(1)
+    expect(approvedOn()).toEqual([device])
   })
 
   const note = (device: string | null) => world.env.DB.prepare('UPDATE claude_proposals SET signed_by = ?').bind(device).run()
@@ -280,7 +306,7 @@ describe('a signature', () => {
     await press(approved).catch(() => {})
     vi.stubGlobal('fetch', world.fakeFetch)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('approved with their passkey on iPhone.')])
+    expect(approvedOn()).toEqual(['iPhone'])
   })
 
   it.each([
@@ -300,7 +326,7 @@ describe('a signature', () => {
     expect(await press(approved)).toContain(why)
     expect(world.merges).toEqual([])
     expect((await shown()).approve).not.toEqual(approved)
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(world.rung).toEqual([])
   })
 
   it('merges nothing that has no button, whatever the page showed', async () => {
@@ -372,7 +398,7 @@ describe('a signature', () => {
       return response
     })
     expect(await press(approved)).toBeNull()
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+    expect(approvedOn()).toEqual(['iPhone'])
   })
 
   it('that led to nothing isn’t named when another commit is merged later', async () => {
@@ -381,7 +407,7 @@ describe('a signature', () => {
     await expect(press()).rejects.toThrow('502')
     Object.assign(world.pull!, MERGED, {head: {...world.pull!.head, sha: 'bbb'}})
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(approvedOn()).toEqual([])
     expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 
@@ -393,7 +419,7 @@ describe('a signature', () => {
     }
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(approvedOn()).toEqual([])
     expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 
@@ -533,7 +559,7 @@ describe('a change whose branch is older than a change to a workflow', () => {
     vi.stubGlobal('fetch', world.fakeFetch)
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(approvedOn()).toEqual([])
     expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 

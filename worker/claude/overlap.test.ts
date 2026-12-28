@@ -38,8 +38,8 @@ it.each([
   world.checks = 'success'
   holdUp(part, () => world.webhook('pull_request', {pull_request: {number: 12}}))
   await world.finishChecks('success')
-  expect(world.bodies().slice(said)).toEqual([expect.stringMatching(/^Merged: #12, which the owner approved/)])
-  expect(world.shown(world.sent[said - 1].id)).toMatch(/It’s merged\.$/)
+  expect(world.sent).toHaveLength(said)
+  expect(world.shown(world.sent[said - 1].id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\.$/)
 })
 
 it('doesn’t ask about what has just been merged, though nobody asked for it here', async () => {
@@ -48,8 +48,19 @@ it('doesn’t ask about what has just been merged, though nobody asked for it he
   await world.finishChecks('success')
   holdUp('/commits/main', () => world.sign())
   await world.webhook('pull_request', {pull_request: {number: 12}})
-  expect(world.bodies()).toEqual([expect.stringMatching(/^The pull request is ready/), expect.stringMatching(/^Merged: /)])
-  expect(world.shown(world.sent[0].id)).toMatch(/^It’s merged\./)
+  expect(world.bodies()).toEqual([expect.stringMatching(/^The pull request is ready/)])
+  expect(world.shown(world.sent[0].id)).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\./)
+})
+
+it('goes on saying who approved it when a slower look has changed the message meanwhile', async () => {
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.openPull({head: {ref: 'claude/other', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
+  await world.finishChecks('success')
+  world.pull!.title = 'Show the month'
+  holdUp('claude-pull-12-again', () => world.sign())
+  await world.webhook('pull_request', {pull_request: {number: 12}})
+  expect(world.merges).toHaveLength(1)
+  expect(world.shown(world.sent[0].id)).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\./)
 })
 
 it('asks only once when the checks pass while it still asks for an early one', async () => {

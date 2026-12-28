@@ -24,6 +24,8 @@ group('a card', () => {
     expect([card.page.href, card.approve?.href]).toEqual(['https://github.com/Stvad/achat/pull/12', BUTTON])
   })
 
+  const BY_PASSKEY = 'It’s merged. The owner approved it with their passkey on iPhone.'
+  const merged = (words: string) => [...said('running').split('\n\n').slice(0, -1), words].join('\n\n')
   // With the Worker's own words, so that changing them there without this fails here.
   it.each<[string, string, {state: string; label: string; approve?: boolean}]>([
     ['whose checks still run', said('running'), {state: 'ready', label: 'Ready for review, checks running', approve: true}],
@@ -32,14 +34,20 @@ group('a card', () => {
     ['that GitHub doesn’t show in full', said('passed', ['x'], pull(), {...changes, isOnPage: false}), {state: 'stopped', label: 'Not ready'}],
     ['whose checks failed', said('failed'), {state: 'stopped', label: 'Can’t go in'}],
     ['with a conflict', said('conflict'), {state: 'stopped', label: 'Can’t go in'}],
-    ['that was merged as it was read', [...said('running').split('\n\n').slice(0, -1), 'It’s merged.'].join('\n\n'), {state: 'merged', label: 'Merged'}],
+    ['that was merged as it was read', merged('It’s merged.'), {state: 'merged', label: 'Merged'}],
     ['that was merged', brief(pull(), 'It’s merged.'), {state: 'merged', label: 'Merged'}],
+    ['that was merged with a passkey', brief(pull(), BY_PASSKEY), {state: 'merged', label: 'Merged'}],
+    ['that was merged with a passkey as it was read', merged(BY_PASSKEY), {state: 'merged', label: 'Merged'}],
     ['that has changed', around(12, '│ Dates', 'This no longer counts, because it has changed since.'), {state: 'stopped', label: 'Out of date'}],
     ['with a newer result', brief(pull(), 'There’s a newer result for this one, linked below.', 'https://matrix.to/#/!r:x/$e'), {state: 'stopped', label: 'Out of date'}],
   ])('knows one %s', (_, body, {approve = false, ...state}) => {
     const card = readCard(htmlOf(body))
     expect(card).toMatchObject(state)
     expect(card!.approve !== null).toBe(approve)
+  })
+
+  it('says on which device it was approved', () => {
+    for (const body of [brief(pull(), BY_PASSKEY), merged(BY_PASSKEY)]) expect(readCard(htmlOf(body))!.remarks).toEqual([BY_PASSKEY])
   })
 
   it('says why, where its state alone doesn’t', () => {

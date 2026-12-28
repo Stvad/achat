@@ -520,8 +520,8 @@ describe('approving', () => {
   it('merges with a passkey, exactly what the page showed', async () => {
     expect(await world.sign(page)).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toBe('Merged: #12, which the owner approved with their passkey on iPhone.')
-    expect(world.sent).toHaveLength(3)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
+    expect(world.sent).toHaveLength(2)
   })
 
   it('doesn’t merge what was pushed after the page was opened, and asks again with a new result', async () => {
@@ -602,7 +602,7 @@ describe('approving', () => {
   it('says that it’s merged when somebody else merged it a moment before', async () => {
     Object.assign(world, {mergeStatus: 405, mergedBefore: true})
     await world.sign(page)
-    expect(world.last().body).toMatch(/^Merged/)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it.each([[409, 'has changed since'], [405, 'GitHub refused']])('says so when GitHub answers %i', async (status, why) => {
@@ -617,7 +617,7 @@ describe('approving', () => {
     await expect(world.sign(page)).rejects.toThrow('502')
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toContain('Merged')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('says when it was closed or merged on GitHub', async () => {
@@ -945,6 +945,7 @@ describe('merging by itself', () => {
     world.mergeStatus = 200
     await world.sign()
     expect(world.merges).toHaveLength(1)
+    expect(world.sent.map(({id}) => world.shown(id)).filter(text => /It’s merged\. The owner approved it with their passkey on iPhone\.$/.test(text))).toHaveLength(1)
   })
 
   it('takes it for merged when somebody else merged it a moment before', async () => {

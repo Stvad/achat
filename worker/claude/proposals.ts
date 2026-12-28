@@ -34,6 +34,8 @@ export interface Proposal {
   found: string | null
   /** The message that has asked the owner since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
+  /** The message that asked only after they had passed. */
+  result_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
   /** Since when GitHub hasn't said what an automatic review found in it. Null if it did the last time. */

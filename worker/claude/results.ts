@@ -117,7 +117,7 @@ const change = async (desk: Desk, proposal: Proposal, id: string, reported: stri
   if (isMine && await proposals.moveReported(mine, reported, Math.max(now, (before ?? 0) + 1))) return
   // Our edit may have come after the other look's, so what it says has to be said again.
   const pull = await desk.github.pull(number)
-  if (pull && pull.state !== 'open') await showAround(desk, id, `${number}-after`, brief(pull, pull.state === 'merged' ? 'It’s merged.' : CLOSED))
+  if (pull && pull.state !== 'open') await showAround(desk, id, `${number}-after`, brief(pull, pull.state === 'merged' ? itsMerged(await proposals.signerOf(number, pull.sha)) : CLOSED))
   else await proposals.unshow(number, `${UNSHOWN}${now}`)
   throw new Error('Another look was faster')
 }
@@ -128,14 +128,17 @@ const withdraw = async (desk: Desk, proposal: Proposal, instead: string, reporte
   if (id) await change(desk, proposal, id, reported, () => showAround(desk, id, String(number), instead))
 }
 
+/** What the message about a pull request says then. `device`: with whose passkey the owner approved that. No other message says it. */
+const itsMerged = (device: string | null, words = 'It’s merged.') => (device === null ? words : `${words} The owner approved it with their passkey on ${device}.`)
+
 /** What the message that asked says at its end was about the time before. The rest stays, to read later what
  *  was merged, if it was that. */
-const sayMerged = async (desk: Desk, run: Run, {number, offer_id: offer, reported}: Proposal, pull: Pull): Promise<void> => {
+const sayMerged = async (desk: Desk, run: Run, {number, reported}: Proposal, id: string, pull: Pull, device: string | null): Promise<void> => {
   const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}`)
-  const message = isWhatItSaid && await desk.matrix.event(offer!)
-  const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), 'It’s merged.'].join('\n\n')
-    : around(number, await quotedBy(desk, offer!), 'This no longer counts, because it has changed since, and that was merged.')
-  await showInstead(desk, offer!, `${run.id}-${number}-merged`, body)
+  const message = isWhatItSaid && await desk.matrix.event(id)
+  const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), itsMerged(device)].join('\n\n')
+    : around(number, await quotedBy(desk, id), itsMerged(device, 'This no longer counts, because it has changed since, and that was merged.'))
+  await showInstead(desk, id, `${run.id}-${number}-merged-${device}`, body)
 }
 
 const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null): Promise<void> => {
@@ -146,24 +149,32 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   if (run && proposal.offer_id && state === 'closed') found.proposal = await end(desk, run, proposal, 'the pull request was closed')
   // Asked now, because it was noted before GitHub merged it, but maybe after `proposal` was read.
   const signed = state === 'merged' ? device ?? await desk.proposals.signerOf(pull.number, pull.sha) : null
-  // The owner has to hear of that, whatever was said before: somebody else may have had their device.
+  // It has to be there to look up, whatever was said before: somebody else may have had the owner's device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  const thread = run?.thread_id ?? proposal.message_id
-  // A message and not only a mark: that can be turned off, and leaves nothing unread (decision 15).
-  if (signed) await say(desk, thread!, `${run?.id ?? 'pull'}-${pull.number}-merged-${signed}`, `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.`, [desk.settings.owner])
   if (state === 'closed' && run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
   else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
-  if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
-  if (!run && proposal.message_id && state === 'merged') await showAround(desk, proposal.message_id, `${pull.number}-merged`, brief(pull, 'It’s merged.')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
+  if (state === 'merged') {
+    const id = run ? proposal.offer_id ?? proposal.result_id : proposal.message_id
+    const say = async () => id && (run ? sayMerged(desk, run, proposal, id, pull, signed) : showAround(desk, id, `${pull.number}-merged`, brief(pull, itsMerged(signed))))
+    await say().catch(error => {
+      if (signed) throw error // so that it's done again, because nothing else here says which device it was
+      console.error('Couldn’t say in the message that it’s merged', error)
+    })
+  }
   const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && thread && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
+  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
   if (run) await desk.proposals.forgetSignature(pull.number)
   // Only once it's noted when it was merged, or an earlier change that goes live just now takes this back.
   const shown = state === 'merged' && await shownOn(desk, found)
-  if (shown) await mark(desk, shown, pull.number, MERGED).catch(error => console.error('Couldn’t show that it’s merged', error))
+  if (!shown) return
+  try {
+    if (!await mark(desk, shown, pull.number, MERGED)) await tell(desk, found, `${pull.number}-merged`, itsMerged(signed), signed ? [desk.settings.owner] : [])
+  } catch (error) {
+    console.error('Couldn’t show that it’s merged', error)
+  }
 }
 
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
@@ -316,7 +327,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const {owner} = desk.settings
   // With when we last said something, because the same can be true again after something else was.
   const occasion = `${number}-${found.proposal.announced_at}-${reported}`
-  await tell(desk, found, occasion, body, result.outcome === 'passed' && reasons.length ? [owner] : [], {[RESULT]: result})
+  const id = await tellAsker(desk, found.run, occasion, body, result.outcome === 'passed' && reasons.length ? [owner] : [], {[RESULT]: result})
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
     await tell(desk, found, `${occasion}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
@@ -326,7 +337,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
     await tell(desk, found, `${occasion}-refused`, `GitHub didn’t let me merge it. To have me try again: ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
   }
   // Last, so that being cut off before the merge doesn't leave it lying there.
-  await desk.proposals.update(found.proposal, {reported, announced_at: desk.now})
+  await desk.proposals.update(found.proposal, {reported, announced_at: desk.now, result_id: id})
 }
 
 /** Has a request's session put right what keeps its pull request from going in, or says once that it couldn't. */

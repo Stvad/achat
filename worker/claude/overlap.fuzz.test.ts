@@ -42,10 +42,8 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       const {mergedAfter} = world
       expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (mergedAfter === null) return
-      const told = said.findIndex(text => text.startsWith('Merged'))
-      expect(told >= 0, 'the owner hears of their passkey').toBe(kind !== 'merges by itself')
-      expect(said.slice(told < 0 ? mergedAfter : told + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
-      if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toContain('It’s merged.')
+      expect(said.slice(mergedAfter).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
+      if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\./)
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()

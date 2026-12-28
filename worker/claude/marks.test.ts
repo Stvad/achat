@@ -43,7 +43,7 @@ it('is merged and then live, and only the second notifies', async () => {
   await goLive()
   expect(world.marks(thread)).toBe('🔀🚀')
   expect(world.rung).toEqual([{key: '🔀', whose: undefined}, {key: '🚀', whose: OWNER}])
-  expect(world.bodies().filter(body => /^(Merged|It’s)/.test(body))).toEqual(['Merged: #12, which the owner approved with their passkey on iPhone.'])
+  expect(world.sent).toHaveLength(2)
 })
 
 it('begins anew with a later change, whose life begins with its merge', async () => {
@@ -175,10 +175,10 @@ it('is said in words if the first message was deleted', async () => {
   expect(world.last()).toMatchObject({body: 'It’s live.', content: {'m.mentions': {user_ids: [OWNER]}}})
 })
 
-it('keeps nothing from being merged, nor the owner from hearing of their passkey', async () => {
+it('keeps nothing from being merged, nor the message about it from saying who approved it', async () => {
   world.refusesReactions = true
   await merge()
-  expect(world.last()).toMatchObject({body: expect.stringContaining('their passkey on iPhone'), content: {'m.mentions': {user_ids: [OWNER]}}})
+  expect(world.shown(world.last().id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\.$/)
   expect(world.rows('SELECT state FROM claude_proposals')).toEqual([{state: 'merged'}])
 })
 
