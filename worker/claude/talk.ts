@@ -163,10 +163,11 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state, sh
 
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
-  for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat} of await desk.runs.lost(desk.now - SILENCE)) {
+  for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat, is_aside: isAside} of await desk.runs.lost(desk.now - SILENCE)) {
     // Another session gets that, the next time we look.
     if (fromAchat) await desk.proposals.repairLost(Number(event.slice('repair-'.length)))
-    else await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
+    // Who only talked along expects nothing. The next session there gets it.
+    else if (!isAside) await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

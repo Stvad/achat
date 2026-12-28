@@ -152,10 +152,10 @@ describe('in the thread of a session at work, a voice message', () => {
     expect(await world.session()).toEqual({follow_ups: [], stop: true})
   })
 
-  it('is left alone from somebody who may not write to it', async () => {
+  it('is marked as somebody else’s if they didn’t ask', async () => {
     world.invited.set(FRIEND, OWNER)
     await transcribe(FRIEND, await speak(FRIEND, inThread(thread)), 'In pink, please.')
-    expect(await world.session()).toMatchObject({follow_ups: []})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '(by somebody else who may steer) (transcript) In pink, please.'}]})
   })
 })
 
