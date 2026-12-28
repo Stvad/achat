@@ -1,7 +1,7 @@
 // The ways to "Change this" beside Settings: the menus and a key. And what it says to people whom Claude doesn't listen to.
 import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
-import {menuOf, openRoom, pressLong, shotInBothColours, until} from './fixture.mjs'
+import {menuOf, openRoom, pressLong, shotInBothColours, until, untilPointing} from './fixture.mjs'
 
 const SIZES = [['phone', {width: 390, height: 844}], ['computer', {width: 1280, height: 800}]]
 
@@ -91,7 +91,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await openRoom(page, /Lake house/)
   await menuOf(page, 'a secret plan')
   await page.keyboard.press('F2')
-  await menu.getByText(/Now tap it|Click what/).waitFor()
+  await untilPointing(page)
+  assert.equal(await menu.locator('.change-this').count(), 1)
   const reply = menu.getByRole('button', {name: 'Reply', exact: true})
   await reply.hover()
   await inBothSizes('key-in-a-menu')
@@ -99,6 +100,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await page.locator('.change-this').waitFor({state: 'detached'})
   assert.ok(await menu.isVisible(), 'only the pointing ends')
   await page.keyboard.press('F2')
+  await untilPointing(page)
   await reply.click()
   assert.match(await request(), /button\[data-action=reply\]`/)
   await close()
@@ -107,6 +109,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await page.setViewportSize(SIZES[1][1])
   const box = page.getByRole('main').getByRole('textbox', {name: 'Message'})
   await page.keyboard.press('F2')
+  await untilPointing(page)
   const [bar, newest] = await Promise.all([page.locator('.change-this').boundingBox(), page.locator('.message').last().boundingBox()])
   assert.ok(bar.y + bar.height <= newest.y, 'it isn’t over the newest message')
   await box.hover()

@@ -4,8 +4,9 @@ export interface Picked {
   page: string
 }
 /** `ready`: the person goes to what they want to change, and achat works as always. `pointing`: the next tap says what it is. Once
- *  something is picked, they're asked about it. */
-export type Pointing = 'off' | 'ready' | 'pointing' | Picked
+ *  something is picked, they're asked about it. `refused`: they're told why they can't ask. */
+export type Pointing = 'off' | 'ready' | 'pointing' | 'refused' | Picked
+export const isLooking = (now: Pointing) => now === 'ready' || now === 'pointing'
 
 let now: Pointing = 'off'
 let take: ((element: Element) => void) | null = null

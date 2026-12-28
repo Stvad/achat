@@ -130,3 +130,12 @@ it('keeps nothing of an answer that comes after signing out, and asks anew for w
   await new Promise(resolve => { setTimeout(resolve) })
   expect([workshop.where(), localStorage.length]).toEqual(['off', 0])
 })
+
+it('asks again once there’s a connection', async () => {
+  answer = async () => { throw new Error('No connection') }
+  signIn([room(REAL)])
+  await vi.waitFor(() => expect(workshop.where()).toBe('unreachable'))
+  answer = async () => ({room: await markOfRoom(REAL)})
+  dispatchEvent(new Event('online'))
+  expect(await settled()).toBe('in')
+})

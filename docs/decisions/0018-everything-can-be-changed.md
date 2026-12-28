@@ -144,7 +144,7 @@ The smallest version uses what's there: the request goes into the group chat, a 
 
 - **It can't be imitated by a room that looks the same,** because only the id counts. A room's id is long and random, or a hash itself, so the hash gives away nothing to anybody else, and neither the id nor anyone's address is in the repository.
 - **Nobody learns who asks.** A device sends nothing about the person or their conversations.
-- **It works on a new device,** and follows by itself when Claude moves. A device keeps the last answer for when there's no connection.
+- **It works on a new device.** A device keeps the last answer for when there’s no connection, and asks again once there is one.
 - **Being invited isn't enough,** only having joined. Whoever isn't in there sees no “Change this…” in menus, and F2 and Settings say what it takes, without naming a conversation.
 - **It's less than what Claude checks:** that somebody was invited by the owner ([decision 14](0014-workshop-invitations.md)). Others in there see “Change this…” too, and Claude says no.
 

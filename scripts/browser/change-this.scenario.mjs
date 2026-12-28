@@ -1,7 +1,7 @@
 // "Change this": point at something, ask Claude, get an extension back, turn it on, and offer it to a conversation.
 import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
-import {chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
+import {chooseFiles, menuOf, openRoom, until, untilPointing} from './fixture.mjs'
 
 const CODE = `/**
  * @name No reactions
@@ -27,6 +27,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   const reactions = page.locator('.message', {hasText: 'a secret plan'}).getByRole('button', {name: /👍/})
   await reactions.waitFor()
   await page.getByRole('button', {name: 'I’m there'}).click()
+  await untilPointing(page)
   await shot('pointing')
   await reactions.click()
   const sheet = page.getByRole('dialog', {name: 'Change this'})
@@ -56,6 +57,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await openRoom(page, /Workshop/)
   await reactions.waitFor()
   await page.getByRole('button', {name: 'I’m there'}).click()
+  await untilPointing(page)
   await reactions.click()
   assert.equal(await sheet.locator('pre').innerText(), request, 'what was written is still there after closing achat')
   await sheet.getByRole('button', {name: 'Send'}).click()
@@ -79,7 +81,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await chooseFiles(page, {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes')})
   const files = page.getByRole('dialog', {name: 'Send files'})
   await files.getByRole('button', {name: 'I’m there'}).click()
-  await files.getByText(/Now tap it|Click what/).waitFor()
+  await untilPointing(page)
   await page.keyboard.press('Escape')
   await page.locator('.change-this').waitFor({state: 'detached'})
   await files.getByText('notes.txt').waitFor()
@@ -93,6 +95,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await menuOf(page, '@Claude Please')
   const menu = page.getByRole('dialog', {name: 'Message options'})
   await menu.getByRole('button', {name: 'I’m there'}).click()
+  await untilPointing(page)
   const remind = menu.getByRole('button', {name: 'Remind me'})
   await remind.hover()
   await shot('pointing-into-a-menu')

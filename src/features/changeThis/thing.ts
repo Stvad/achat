@@ -3,17 +3,18 @@ import {roomHref} from '@/app/route'
 
 /** What was pressed last, except in a menu: that's what the menu is about. */
 let pressed: Element | null = null
-const PRESSES = ['pointerdown', 'contextmenu'] as const
+const NOTED = ['pointerdown', 'contextmenu', 'keydown'] as const
 export const notePresses = () => {
-  const note = ({target}: Event) => { if (target instanceof Element && !target.closest('dialog')) pressed = target }
-  PRESSES.forEach(name => addEventListener(name, note, true))
+  // With a key, a menu is opened for something else than what was pressed before.
+  const note = ({type, target}: Event) => { if (target instanceof Element && !target.closest('dialog')) pressed = type === 'keydown' ? null : target }
+  NOTED.forEach(name => addEventListener(name, note, true))
   return () => {
-    PRESSES.forEach(name => removeEventListener(name, note, true))
+    NOTED.forEach(name => removeEventListener(name, note, true))
     pressed = null
   }
 }
 
-/** The very part of it that was held or right-clicked, such as the sender's name. A button in there opens the menu for the whole. */
+/** The very part of it that was held or right-clicked, such as a quote. A button in there opens the menu for the whole. */
 const partOf = (whole: Element): Element => {
   if (!pressed || !whole.contains(pressed)) return whole
   const button = pressed.closest('a, button')
@@ -35,7 +36,7 @@ export const thing = {
   },
   /** Their rows all have the same names, so it doesn't matter whose it is. */
   person: (): Element => {
-    const row = document.querySelector('.person-page') ?? pressed?.closest('.person-row') ?? document.querySelector('.person-row')
+    const row = document.querySelector('.person-page') ?? pressed?.closest('.person-row') ?? document.querySelector('button.person-row')
     return row ? partOf(row) : document.body
   },
 }

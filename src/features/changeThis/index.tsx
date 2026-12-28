@@ -4,14 +4,14 @@ import {actionsFacet, backgroundFacet, keyOf, overlaysFacet, panelsFacet, plusMe
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import {dropSecondTap, useSettled} from '@/app/settled'
+import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {showCombination, useKeysOf} from '@/app/shortcuts'
 import {keyboards} from '../keyboards'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {pointing, type Picked} from './pointing'
+import {isLooking, pointing, type Picked} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
@@ -23,13 +23,18 @@ const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: ()
   const [over, setOver] = useState<DOMRect | null>(null)
   useEffect(() => {
     if (!isOn) return
+    /** The other half of a double click, or a held key, that began the pointing. It does nothing, but isn't meant for what's there. */
+    const isLeftOver = (event: MouseEvent | KeyboardEvent) => {
+      const bar = document.querySelector('.change-this')
+      return !bar || isTooSoon(bar, event)
+    }
     const targetOf = ({target}: Event) => (target instanceof Element && !target.closest('.change-this') ? target : null)
     const take = (event: Event) => {
       const target = targetOf(event)
       if (!target) return
       event.stopPropagation()
       if (event.type !== 'touchstart' && event.type !== 'touchend') event.preventDefault() // or there would be no click
-      if (event.type === 'click') onPick(target)
+      if (event.type === 'click' && !isLeftOver(event as MouseEvent)) onPick(target)
     }
     const look = (event: Event) => setOver(targetOf(event)?.getBoundingClientRect() ?? null)
     /** Escape would close the sheet that somebody points into, and "Send files" throws the files away then. Enter would send them. */
@@ -39,7 +44,7 @@ const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: ()
       event.preventDefault()
       event.stopPropagation()
       if (event.key === 'Escape') onCancel()
-      else if (target !== document.body) onPick(target!)
+      else if (target !== document.body && !event.repeat && !isLeftOver(event)) onPick(target!)
     }
     // On the window, so before React and whatever else listens.
     EVENTS.forEach(name => addEventListener(name, take, true))
@@ -69,14 +74,15 @@ const CHOICES: readonly {whom: For; label: string; detail: string}[] = [
 
 const useWhere = (): Whereabouts => useSyncExternalStore(workshop.subscribe, workshop.where)
 
-const WHY_NOT: Record<Exclude<Whereabouts, 'in'>, ReactNode> = {
+const WHY_NOT: Record<Whereabouts, ReactNode> = {
+  in: 'Now Claude takes requests from you. Close this, and point at what you’d like to change.',
   out: 'Claude changes achat only for its owner and the people they invited to that, and this account isn’t one of them. If you’d like to be, ask whoever gave you achat.',
   off: 'Claude takes no requests for changes at the moment.',
   looking: 'Looking for where Claude takes requests…',
   unreachable: 'achat couldn’t find out where Claude takes requests. Are you online?',
 }
 /** Why somebody can't ask, or not yet. It doesn't say more of a conversation that they may not be in. */
-const WhyNot = ({where}: {where: Exclude<Whereabouts, 'in'>}) => {
+const WhyNot = ({where}: {where: Whereabouts}) => {
   useEffect(() => workshop.askAgain(), [])
   return (
     <>
@@ -158,20 +164,22 @@ const ChangeThis = () => {
   }, [panels, screens, actions, plus, isOfPerson])
   useEffect(() => pointing.pickWith(name), [name])
   useEffect(() => stop, []) // whoever signs in next didn't ask for it
-  const settled = useSettled<HTMLDivElement>()
+  const [settled, settledBar] = [useSettled<HTMLDivElement>(), useSettled<HTMLElement>()]
   /** Then there's no use in pointing. While achat only couldn't ask, there is. */
-  const refusal = where === 'out' || where === 'off' ? where : null
-  const over = usePick(now === 'pointing' && !refusal, pointing.pick, stop)
-  if (now === 'off') return null
-  if (typeof now === 'object' || refusal) return (
+  const isRefused = isLooking(now) && (where === 'out' || where === 'off')
+  // It stays that until somebody closes it, or a tap could pick something once Claude listens to them.
+  useEffect(() => { if (isRefused) pointing.set('refused') }, [isRefused])
+  const over = usePick(now === 'pointing' && !isRefused, pointing.pick, stop)
+  if (now === 'off' || isRefused) return null
+  if (!isLooking(now)) return (
     <Sheet label="Change this" wide onClose={stop}>{close => (
-      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where={refusal!} />}</div>
+      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where={where} />}</div>
     )}</Sheet>
   )
   return (
     <OverSheets>
       {over && <div className="change-this-frame" style={{left: over.left, top: over.top, width: over.width, height: over.height}} />}
-      <aside className="change-this" role="status">
+      <aside className="change-this" role="status" {...settledBar}>
         <span>{now === 'ready' ? 'Go to what you’d like to change.' : keyboards.matches ? 'Click what you’d like to change.' : 'Now tap it.'}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
         <button className="chip" onClick={event => {
@@ -215,7 +223,7 @@ export const changeThisFeature = [
   backgroundFacet.of({id: 'change-this-presses', start: notePresses}),
   actionsFacet.of({
     about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: 'F2', overSheets: true,
-    applies: () => typeof pointing.read() === 'string', // not while they say what should be different
+    applies: () => pointing.read() === 'off' || isLooking(pointing.read()), // not while they say what should be different
     run: () => pointing.set(pointing.read() === 'pointing' ? 'off' : 'pointing'),
   }),
   // Last of what's harmless in each menu, because it's for now and then.

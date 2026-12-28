@@ -19,8 +19,20 @@ let asking: ChatApi | null = null
 let chat: ChatApi | null = null
 let marks = new Map<string, string>()
 let seen = new Set<string>()
+/** That was all of them once. After that, a new one is no reason to say that achat is looking. */
+let hasLooked = false
+let now: Whereabouts = 'unreachable'
 const listeners = new Set<() => void>()
-const tell = () => listeners.forEach(listener => listener())
+const tell = () => {
+  now = findOut()
+  listeners.forEach(listener => listener())
+}
+const findOut = (): Whereabouts => {
+  if (workshop.room()) return 'in'
+  if (mark === undefined) return asking ? 'looking' : 'unreachable'
+  if (mark === null) return 'off'
+  return hasLooked ? 'out' : 'looking'
+}
 
 const ask = async () => {
   const asker = chat
@@ -50,7 +62,7 @@ export const workshop = {
   /** For as long as somebody is signed in. */
   start: (whole: ChatApi) => {
     const kept = localStorage.getItem(KEY)
-    ;[chat, marks, seen, mark] = [whole, new Map(), new Set(), isMark(kept) ? kept : undefined]
+    ;[chat, marks, seen, hasLooked, mark] = [whole, new Map(), new Set(), false, isMark(kept) ? kept : undefined]
     const [mine, known] = [marks, seen] // hashes can come after whoever is next has signed in
     const follow = () => {
       if (whole.ready()) for (const {id} of whole.rooms()) {
@@ -58,16 +70,21 @@ export const workshop = {
         known.add(id)
         void markOfRoom(id).then(of => {
           mine.set(of, id)
-          if (mine.size === known.size) tell()
+          if (mine.size < known.size) return
+          if (mine === marks) hasLooked = true
+          tell()
         })
       }
+      if (whole.ready() && !known.size) hasLooked = true
       tell()
     }
     follow()
     void ask()
     const stop = whole.subscribe(follow)
+    addEventListener('online', workshop.askAgain)
     return () => {
       stop()
+      removeEventListener('online', workshop.askAgain)
       ;[chat, marks, seen] = [null, new Map(), new Set()]
       tell()
     }
@@ -77,12 +94,8 @@ export const workshop = {
     const room = id && chat ? chat.room(id) : null
     return isUsable(room) ? room : null
   },
-  where: (): Whereabouts => {
-    if (workshop.room()) return 'in'
-    if (mark === undefined) return asking ? 'looking' : 'unreachable'
-    if (mark === null) return 'off'
-    return !chat?.ready() || marks.size < seen.size ? 'looking' : 'out'
-  },
+  /** Asked for each message that's drawn. */
+  where: (): Whereabouts => now,
   /** It can have changed since achat was opened. What was known counts meanwhile. */
   askAgain: () => void ask(),
   subscribe: (listener: () => void) => {
