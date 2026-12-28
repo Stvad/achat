@@ -67,7 +67,7 @@ const isAtOlder = (chat: ChatApi) => chat.threads.here === null && routeNow().ar
 const leave = () => {
   const from = routeNow()
   const {roomId, around, threadId, panel, screen} = from
-  if (screen !== null) focusAt(leaveScreen(), from)
+  if (screen !== null) leaveScreen(true)
   else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(pageUnder()), from)
 }
 

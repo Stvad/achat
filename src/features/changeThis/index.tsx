@@ -64,7 +64,7 @@ const isWritten = ({words, whom}: Partial<Unsent>) => typeof words === 'string' 
 
 const CHOICES: readonly {whom: For; label: string; detail: string}[] = [
   {whom: 'me', label: 'Only for me', detail: 'You get an extension to look at and turn on.'},
-  {whom: 'room', label: 'For one conversation', detail: 'You get an extension, and can then offer it there.'},
+  {whom: 'room', label: 'For everybody in a conversation', detail: 'You get an extension, and can then put it there.'},
   {whom: 'everyone', label: 'For everyone', detail: 'Claude changes achat itself. It goes live once it’s approved.'},
 ]
 

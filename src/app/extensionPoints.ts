@@ -513,13 +513,15 @@ export interface SearchSection {
 }
 export const searchSectionsFacet = listFacet<SearchSection>('search-sections', 'person', {Component: component})
 
-/** A screen over the room list, with its own address (`screenHref`), so the back button closes it. */
+/** A screen with its own address (`screenHref`), so the back button closes it. It lies over the room list. */
 export interface Screen {
   id: string
   title: string
+  /** Has the place of a conversation instead, beside the room list, for what needs room to read or to work on. */
+  wide?: boolean
   Component: ComponentType<{argument: string | null}>
 }
-export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, Component: component})
+export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, wide: maybe(flag), Component: component})
 
 /** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
 export interface RoomWords {

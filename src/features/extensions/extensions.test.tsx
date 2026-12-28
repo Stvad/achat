@@ -1,10 +1,12 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
-import type {ExtensionCode, RoomExtension} from '@/chat/api'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
+import type {ExtensionCode, Identity, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -28,6 +30,16 @@ let version: number
 /** The conversation. */
 let encrypted: boolean
 let trustIssue: ExtensionCode['trustIssue']
+/** What's otherwise about the code in one message. */
+let over: Record<string, Partial<ExtensionCode>>
+let trust: Identity['trust'] | null
+let mayChange: boolean
+const put = vi.fn(async (_: string, {source}: {source: string}, id = 'new'): Promise<RoomExtension> => {
+  sources.$put = source
+  const added = {id, eventId: '$put', addedBy: '@me:x'}
+  list = [...list.filter(each => each.id !== id), added]
+  return added
+})
 /** The person's own, as the account has them. Undefined until that's known. */
 let account: undefined | null
 const listeners = new Set<() => void>()
@@ -36,11 +48,11 @@ const chat = standIn({
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
-  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
+  version: () => version, room: (id: string) => ({id, name: 'Lunch', encrypted}), get drafts() { return drafts },
+  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async () => ({})},
   roomExtensions: {
-    list: () => list, mayChange: async () => false,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue}),
+    list: () => list, mayChange: async () => mayChange, put,
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, ...over[eventId]}),
   },
 })
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -57,6 +69,7 @@ const roomHas = async (...next: RoomExtension[]) => {
 }
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const press = async (name: string) => {
+  passTime(SECOND_TAP_MS)
   await act(async () => button(name)!.click())
   await settle()
 }
@@ -76,11 +89,14 @@ beforeEach(async () => {
     try { return await digest(...what) } finally { hashing-- }
   })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
+  stopClock()
   localStorage.clear()
   drafts = createDevice().reopen()
   version = 0
   encrypted = false
   trustIssue = null
+  ;[over, trust, mayChange] = [{}, null, false]
+  put.mockClear()
   account = undefined
   list = [one('b', '$1')]
   sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
@@ -146,7 +162,6 @@ it('makes one of a conversation the person’s own, and turns that one off for t
   await press('Make it yours')
   expect(location.hash).toContain('#/screen/extensions')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('From a message ofAnn@ann:x')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
   expect(page.textContent).toContain('is turned off for you then')
@@ -160,7 +175,6 @@ it('goes by how the conversation was when its code came, not by what it is since
   await roomHas(...list)
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
 })
 
@@ -182,7 +196,6 @@ it('turns off what’s on there by then, also a newer version, and no other one'
   await press('Make it yours')
   await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('is turned off for you then')
   await press('Turn on')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
@@ -192,7 +205,6 @@ it('turns off what another device turned on there while one’s own was being sa
   await press('Turn on')
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   const put = extensions.own.put
   vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
     await put(...given)
@@ -210,6 +222,7 @@ it('turns nothing off once there’s other code in its place', async () => {
   await press('Turn on')
   await press('Make it yours')
   await goToOwn()
+  await press('Change the code')
   await type(code('Weather', '\nforecast()'))
   await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
@@ -225,7 +238,6 @@ it('takes the warning about its message along', async () => {
   await showPanel()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('Sent from a device its owner hasn’t verified. Someone else could have made this')
   expect(page.textContent).not.toContain('can’t tell who wrote this')
 })
@@ -233,7 +245,6 @@ it('takes the warning about its message along', async () => {
 it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
   await press('Turn on')
   expect(extensions.state(ROOM, one('b', '$1')).kind, 'they never said no to it').toBe('new')
@@ -243,16 +254,14 @@ it('leaves the conversation’s one on if one’s own isn’t for there, and say
   await settle()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
-  await press('Turn on')
+  await press('Update')
   expect(extensions.own.ofRooms.on()).toHaveLength(1)
   await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x', ROOM]))
   await act(async () => root.render(null))
   await showPanel()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent, 'it counts there by now').toContain('is turned off for you then')
 })
 
@@ -342,7 +351,7 @@ it('leaves each extension in its place, whichever is changed', async () => {
 it('stays as it is during a tap, also when one starts to run', async () => {
   await showOwn()
   await press('Turn off')
-  const hasRun = vi.spyOn(extensions.own, 'hasRun').mockReturnValue(false)
+  const hasRun = vi.spyOn(extensions.own, 'hasRunOther').mockReturnValue(false)
   await roomHas(...list) // draws it again
   const before = page.textContent
   expect(before).not.toContain('can go on until achat is opened again')
@@ -362,4 +371,108 @@ it('changes nothing in a conversation’s list during a tap', async () => {
   await happen('click')
   await settle()
   expect(page.querySelectorAll('h3')).toHaveLength(2)
+})
+
+describe('a new version in a conversation', () => {
+  const lines = (last: string) => code('Links', `\nexport default () => [\n  'one',\n  'two',\n  '${last}',\n]`)
+  /** On in a version by Ann, whom the person has verified, in an encrypted conversation, which then gets the next one. */
+  const changed = async (given: () => void = () => {}) => {
+    ;[encrypted, trust, sources.$1, sources.$2, over.$2] = [true, 'verified', lines('old'), lines('new'), {after: '$1'}]
+    await act(async () => root.render(null))
+    await showPanel()
+    await press('Turn on')
+    given()
+    await act(async () => root.render(null))
+    await roomHas(one('b', '$2'))
+    await act(async () => extensions.follow(ROOM, list))
+    await showPanel()
+  }
+  const isBrief = () => page.querySelector('.danger') === null
+
+  it('is one step for those who have it on: what changed, and a button', async () => {
+    await changed()
+    expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New:   \'new\',', 'Gone:   \'old\','])
+    expect([isBrief(), page.textContent!.includes('All of its code')]).toEqual([true, false])
+    await press('Update')
+    expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
+    expect(page.querySelector('ins')).toBeNull()
+  })
+
+  it.each<[string, () => void]>([
+    ['by somebody else', () => { over.$2 = {after: '$1', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}} }],
+    ['after one that wasn’t surely theirs', () => { over.$1 = {trustIssue: {text: 'Not sure', level: 'warning'}} }],
+    ['that isn’t surely theirs', () => { over.$2 = {after: '$1', trustIssue: {text: 'Not sure', level: 'warning'}} }],
+    ['that somebody else put there', () => { over.$2 = {after: '$1', addedBy: 'Bob'} }],
+    ['by somebody who may not do that any more', () => { over.$2 = {after: '$1', mayStillChange: false} }],
+    ['by somebody who isn’t verified', () => { trust = 'unverified' }],
+    ['when the conversation isn’t encrypted', () => { encrypted = false }],
+    ['that the server may have brought back, because it doesn’t say that it comes after that one', () => { over.$2 = {} }],
+    ['that has others in between', () => { over.$2 = {after: '$3'} }],
+    ['when the server has other code for the one before', () => { sources.$1 = sources.$3 }],
+  ])('has all of the code and every warning if it’s one %s', async (_, given) => {
+    await changed(given)
+    expect([isBrief(), page.textContent!.includes('All of its code'), page.querySelector('ins') !== null]).toEqual([false, true, true])
+    expect(button('Update') ?? button('Use this one')).toBeDefined()
+  })
+
+  it('says that it can be an older one if nothing shows that it comes next', async () => {
+    await changed(() => { over.$2 = {} })
+    expect(page.textContent).toContain('achat can’t tell whether this is newer than the one you had on.')
+    expect(page.textContent).not.toContain('This is a new version.')
+    expect(button('Update')).toBeUndefined()
+    await press('Use this one')
+    expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
+  })
+
+  it('waits until it’s known whether the writer is verified, rather than change how much there is to read', async () => {
+    let known = () => {}
+    await changed(() => {
+      trust = null
+      vi.spyOn(chat.identities, 'look').mockReturnValue(new Promise(resolve => { known = () => resolve({} as never) }))
+    })
+    expect([page.textContent!.includes('Loading…'), page.querySelector('pre')]).toEqual([true, null])
+    trust = 'verified'
+    version++
+    await act(async () => listeners.forEach(listener => listener()))
+    await act(async () => known())
+    await settle()
+    expect(isBrief()).toBe(true)
+  })
+
+  it('compares with nothing for those who had it off', async () => {
+    await changed(() => extensions.turnOff(ROOM, one('b', '$1')))
+    expect([isBrief(), page.querySelector('ins'), button('Update')]).toEqual([false, null, undefined])
+  })
+
+  const write = async (source: string) => {
+    await press('New version')
+    await act(async () => {
+      const field = page.querySelector('textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, source)
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await press('Next')
+  }
+  it('is on at once for whoever made it, who has read it before', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    expect(put).not.toHaveBeenCalled()
+    expect(page.textContent).toContain('For you it’s on at once.')
+    expect(page.querySelector('ins')!.textContent).toContain('mine')
+    expect(page.querySelector('.danger')).not.toBeNull()
+    await press('Update')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b')
+    expect(await extensions.approved(ROOM, list[0])).toBe(lines('mine'))
+  })
+  it('stays off for whoever made it, if it was', async () => {
+    mayChange = true
+    await changed()
+    await press('Leave off')
+    await write(lines('mine'))
+    expect(page.textContent).toContain('For you it stays off.')
+    await press('Update')
+    expect(extensions.state(ROOM, list[0]).kind).toBe('off')
+  })
 })

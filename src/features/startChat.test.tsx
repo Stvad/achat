@@ -97,3 +97,23 @@ it('doesn’t say that a link leads to nobody before it’s known with whom you 
   expect(button()!.textContent).toBe('Send a message')
   await act(async () => root.unmount())
 })
+
+it.each([
+  ['the box, on a computer, if nothing else has it', false, false, true],
+  ['nothing on a phone, whose keyboard would open', true, false, false],
+  ['what somebody writes in meanwhile', false, true, false],
+])('gives the focus of the button that’s gone to %s', async (_, isTouch, writesElsewhere, takesIt) => {
+  vi.stubGlobal('matchMedia', () => ({matches: isTouch}))
+  const elsewhere = document.body.appendChild(document.createElement('textarea'))
+  let answer!: (person: null) => void
+  const {page, root, box} = await open('join', {joining: {addressIn}, people: {lookUp: () => new Promise<null>(resolve => { answer = resolve })}}, NOBODY)
+  document.body.append(page)
+  page.querySelector<HTMLElement>('button.primary')!.focus()
+  if (writesElsewhere) elsewhere.focus()
+  await act(async () => answer(null))
+  expect(document.activeElement === box()).toBe(takesIt)
+  if (writesElsewhere) expect(document.activeElement).toBe(elsewhere)
+  await act(async () => root.unmount())
+  page.remove()
+  elsewhere.remove()
+})

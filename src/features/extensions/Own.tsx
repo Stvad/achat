@@ -1,23 +1,29 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useRef, useState, type MouseEvent} from 'react'
 import {useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
-import {RoomPicker} from '@/app/RoomPicker'
-import {panelHref, screenHref} from '@/app/route'
+import {leaveScreen} from '@/app/leave'
+import {panelHref, routeBefore, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import {Sheet} from '@/app/Sheet'
+import {dropSecondTap, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
-import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
+import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
-import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
-import {Offer} from './Offer'
+import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
+import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, Whose, WORDS} from './Shown'
+import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
+import {Back} from './Back'
+import {Changes} from './Changes'
+import {EndsThen, Update, WasThere} from './Update'
+import {useAgreed} from './useCodes'
+import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
+import {fromOf, isFromSame} from './versions'
 
 export const SCREEN = 'extensions'
-const MOST_OF_NAME = 60
 /** Where code waits that isn't added yet. */
 const [PART, PLACE] = ['extension', 'own']
 
@@ -40,56 +46,19 @@ export const Untold = () => {
     : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>
 }
 
-const EVERYWHERE = 'In all of achat'
-const Where = ({rooms}: {rooms: readonly string[] | null}) => {
-  const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : EVERYWHERE}</p>
-}
-
 const OfRoom = ({roomId}: {roomId: string}) => {
   const {nameOf} = useRoomNames()
   return <p className="quiet">Only in <Theirs text={nameOf(roomId)} />, where everyone can choose to turn it on</p>
 }
 
-/** Not inside a form, which would take a choice for sending it off. */
-const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | null; onChange: (rooms: readonly string[] | null) => void; disabled?: boolean}) => {
-  const [open, setOpen] = useState(false)
-  const choose = (chosen: readonly string[] | null, close: () => void) => {
-    close()
-    onChange(chosen)
-  }
-  return (
-    <div className="where">
-      <Where rooms={rooms} />
-      <button className="chip" disabled={disabled} onClick={() => setOpen(true)}>Change where</button>
-      {open && <Sheet label="Where should it count?" wide onClose={() => setOpen(false)}>{close => (
-        <>
-          <ul className="actions"><li><button onClick={() => choose(null, close)}><b>{EVERYWHERE}</b></button></li></ul>
-          <RoomPicker onPick={id => choose([id], close)} />
-        </>
-      )}</Sheet>}
-    </div>
-  )
-}
-
-const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</h3>
-
-/** Its id is on a line of its own, where no name can pass for it. */
-const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
-  <>
-    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
-    {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
-  </>
-)
-
-const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
+const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onReplace}: {extension: OwnExtension; isNext: boolean; onReplace: () => void}) => {
   const {own} = useExtensions()
   const [offering, setOffering] = useState(false)
   const [sending, setSending] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
-  const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRun(id)})
+  const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRunOther(id)})
   const isNew = state.kind === 'new'
   const isOn = !OFF.includes(state.kind)
   const code = shown?.hash === hash ? shown.source : null
@@ -103,12 +72,12 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
   return (
     <section>
-      <Named name={name} />
+      <Named name={name} isNext={isNext} />
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
-      {!isOn && hasRun && <StillRuns />}
+      {hasRun && <StillRuns isNewer={isOn} />}
       <Whose from={from} isAdded />
-      <ChooseWhere rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} />
+      <ChangeForWhom rooms={rooms} isAnswering={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -117,12 +86,13 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
-        <button className="chip" disabled={busy} onClick={() => setOffering(true)}>Offer it to a conversation</button>
+        <Back id={id} />
         <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
+      {own.previousHash(id) !== null && <EndsThen id={id} />}
       {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
-      {offering && <Offer name={name} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
+      {offering && <Offer name={name} writer={from?.name ?? null} insteadOf={{id, hash}} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
     </section>
   )
 }
@@ -163,22 +133,13 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 }
 
 /** Opens the page with this code filled in, and who it's from. Nothing is on until the person has seen it there. */
-export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf}: Pick<Unsent, 'source' | 'from' | 'insteadOf'>) => {
+export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here, updating}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here' | 'updating'>) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
-  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf} satisfies Unsent)
+  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
-}
-/** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
-export const InMessage = ({message}: {message: Message}) => {
-  const chat = useWholeChat()
-  const {own} = useExtensions()
-  const [source, another] = useMemo(() => extensionsIn(message.body), [message.body])
-  const {senderName, senderId, roomId, trustIssue, body, mine} = message
-  const look = () => fillIn(chat, own.list(), {source, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source}})
-  return source !== undefined && another === undefined && <p><button className="chip" onClick={look}>Look at this extension</button></p>
 }
 
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
@@ -186,144 +147,244 @@ interface Unsent {
   source: string
   replacing: string | null
   rooms: readonly string[] | null
-  /** Who sent the message that this code is from, and the code as it was there. */
-  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string}
+  /** Kept too, or “in one conversation” would turn into everywhere if achat is closed before one is chosen. Older ones don't have it. */
+  forWhom?: ForWhom
+  /** Who sent the message that this code is from, and the code as it was there. `isEdited` is by this person, `isMessageChanged` by the sender. */
+  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string; sentAt?: number; isMessageChanged?: boolean}
   /** The one of a conversation that this is made from. With both on, the person would have everything twice there. */
   insteadOf?: {roomId: string; id: string}
+  /** The conversation that the person came from. */
+  here?: string | null
+  /** The one of a conversation that this is a new version of, by the id of what the person decided about it. */
+  updating?: {roomId: string; id: string}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-/** Unlike below a message, it counts here for everybody who isn't verified, also while that isn't known: what's at stake is more
- *  than one message. */
-const useIsUnverified = (from: Unsent['from']): boolean => {
-  const chat = useWholeChat()
-  const id = from && !from.mine ? from.id : null
-  const trust = useStill(useChatData(c => (id === null ? 'verified' : c.identities.of(id)?.trust), [id]))
-  useEffect(() => { if (id !== null) chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)) }, [chat, id])
-  return trust !== 'verified'
-}
-
-const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
+const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: (added: string | null) => void}) => {
   const {own} = useExtensions()
-  const {nameOf} = useRoomNames()
+  const {nameOf, rooms: known} = useRoomNames()
   const {source, replacing, rooms} = unsent
   /** Not once there's other code in its place. */
   const isTheirs = unsent.from?.original === undefined || isMuchLeft(unsent.from.original, source)
   const [from, insteadOf] = isTheirs ? [unsent.from, unsent.insteadOf] : []
   const {busy, error, attempt} = useAttempt()
-  const [looking, setLooking] = useState(false)
+  const {name, description} = readClaims(source)
+  /** What somebody sent begins with what it is. Its code is for reading, and only who wants to change it gets a text box. */
+  const [isSent] = useState(() => name !== null && unsent.from?.original === source)
+  const [looking, setLooking] = useState(isSent)
+  /** As it was before somebody began to change the code on this page. */
+  const [unchanged, setUnchanged] = useState<Unsent | null>(null)
+  const change = () => {
+    setUnchanged(unsent)
+    setLooking(false)
+  }
+  const keepAsItWas = () => {
+    onChange(unchanged!)
+    setLooking(true)
+  }
+  const forWhom = unsent.forWhom === 'all' ? 'all' : rooms !== null || unsent.forWhom === 'one' ? 'one' : 'me'
+  const [nth, setNth] = useState(0)
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
-  const {name, description} = readClaims(source)
-  const isUnverified = useIsUnverified(from)
-  const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
+  const {isUnverified, isLooking} = useIsUnverified(from)
+  const whose = from ? fromOf({...from, isChanged: from.isEdited}, {...from, isUnverified}) : null
   const before = own.list().find(({id}) => id === replacing)
-  const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
+  /** Only as long as it goes there. */
+  const updating = !before && forWhom === 'all' && rooms?.[0] === unsent.updating?.roomId ? unsent.updating : undefined
+  /** The one that they have, which this takes the place of: their own, or that of a conversation. */
+  const had = before ?? own.whole().find(({id}) => id === updating?.id)
+  const isFromAnother = !!had && !!whose && !from?.mine && had.from?.id !== whose.id
+  const have = useAgreed(had?.id)
+  /** One step, with only what changed, is for a new version as it was sent, surely from whom the one before is. Not for one's own message,
+   *  which can have pasted code, nor for one of a conversation: nothing says which one of those is newer. */
+  const mayBeOneStep = !!before && isSent && unsent.from?.original === source && !from?.isMessageChanged && !from?.mine && !insteadOf && sameName.length === 1
+  const isOneStep = mayBeOneStep && isFromSame(before.from, whose)
+  const isWaiting = mayBeOneStep && (have === undefined || (isLooking && isFromSame(before.from, whose && {...whose, isSure: true})))
+  const offered = looking && forWhom === 'all' && name !== null ? {name, source, insteadOf: before ? {id: before.id, hash: before.hash} : null, from: whose} : null
+  const offering = useOffer(rooms?.[0] ?? null, offered, nth)
+  /** What's being done goes by what was chosen before. */
+  const isBusy = busy || offering.isSending
+  const here = known.find(({id}) => id === unsent.here)?.id ?? null
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
     setLooking(true)
   })
-  /** As it is by now, which can be a newer version. */
-  const findTwice = () => own.ofRooms.on().find(({roomId, id}) => roomId === insteadOf?.roomId && id === insteadOf.id && (rooms === null || rooms.includes(roomId)))
+  /** One of a conversation that they'd have besides, as it is by now, which can be a newer version. */
+  const findTwice = () => own.ofRooms.on().find(carried => (rooms === null || rooms.includes(carried.roomId))
+    && (own.ofRooms.idOf(carried.roomId, carried) === unsent.updating?.id || (carried.roomId === insteadOf?.roomId && carried.id === insteadOf.id)))
   const isTwice = findTwice()
-  const turnOn = () => attempt(async () => {
-    await own.put({name: name!, source, rooms, from: whose}, replacing ?? newId)
-    const now = findTwice() // another device can have decided about it meanwhile
-    if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
-    onDone()
-  })
-  if (looking) return (
-    <section>
-      <Named name={name!} />
-      {description && <Claim title="What its author says">{description}</Claim>}
-      <Where rooms={rooms} />
-      {isTwice && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
-      {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
-      {before && isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {before.from ? <>The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
-      <Whose from={whose} />
-      {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
-      {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
-      <Code source={source} />
-      {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
-      <Danger />
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button className="secondary" onClick={() => setLooking(false)}>Back</button>
-        <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>
+  /** Whether they came from the message that this is from. */
+  const isFromThere = () => isSent && routeBefore().roomId !== null
+  const turnOn = (event: MouseEvent) => {
+    const goesBack = !!before && isFromThere() // it's in use there, and the message says that they have it
+    if (goesBack) dropSecondTap(event)
+    const isByKey = event.detail === 0
+    return attempt(async () => {
+      if (!name) throw new Error(NO_NAME)
+      const id = replacing ?? newId
+      await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id, before)
+      const now = findTwice() // another device can have decided about it meanwhile
+      if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
+      onDone(id)
+      if (goesBack) leaveScreen(isByKey)
+    })
+  }
+  const decision = useRef<HTMLDivElement>(null)
+  const cancel = (event: MouseEvent) => {
+    onDone(null)
+    if (!isFromThere()) return
+    dropSecondTap(event) // it would hit something in the conversation
+    leaveScreen(event.detail === 0)
+  }
+  const review = () => (
+    <section key="review">
+      <div className="to-read">
+        <Named name={name!} isNext />
+        <p className="quiet">Nothing of it runs until you turn it on.</p>
+        {description ? <Claim title="What its author says">{description}</Claim> : <p className="quiet">Its author doesn’t say what it does.</p>}
+        <Whose from={whose} />
+        {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
+        {sameName.length > 0 && <fieldset disabled={isBusy}>
+          <legend>You have one with this name.</legend>
+          {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
+            <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: (forWhom === 'all' ? unsent : sameName.find(each => each.id === id) ?? unsent).rooms})} />{label}</label>
+          ))}
+        </fieldset>}
+        {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices.</p>}
+        <AskForWhom answer={forWhom} rooms={rooms} here={here} disabled={isBusy} onAnswer={(next, chosen) => {
+          setNth(nth + 1)
+          onChange({...unsent, forWhom: next, rooms: chosen})
+        }} />
+        {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={from && !from.mine ? whose!.name : null} />}
+        {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
+        {before && forWhom !== 'all' && <EndsThen id={before.id} rooms={rooms} />}
+        {had && <WasThere id={had.id} source={source} />}
+        {typeof have === 'string' && <Changes before={have} now={source} />}
+        <Code source={source} />
+        <div className="then-decide">
+          <span>Read it all, then decide.</span>
+          <button className="chip" onClick={event => {
+            dropSecondTap(event) // “Turn on” can come right under it
+            decision.current!.focus()
+            decision.current!.scrollIntoView()
+          }}>To the end</button>
+        </div>
+      </div>
+      <div className="decision" tabIndex={-1} ref={decision}>{/* With every warning about whose it is, because “To the end” leads here past all the rest. */}
+        {isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={change}>Change the code</button></div>}
+        {from?.isMessageChanged && <p>This message was changed after it was sent.</p>}
+        {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
+        {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
+        {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
+        {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
+        <Danger />
+        {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
+        <div className="answers">
+          {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
+          {forWhom === 'all' ? <OfferButton offering={offering} label={updating && offering.there?.before ? 'Update' : undefined} onSent={() => onDone(null)} />
+            : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={event => void turnOn(event)}>{before ? `Update${OFF.includes(own.state(before.id).kind) ? ' and turn on' : ''}` : 'Turn on'}</button>}
+        </div>
       </div>
     </section>
   )
-  return (
-    <section>
-      <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
+  const write = () => (
+    <section key="write">
+      <Heading isNext>{replacing ? 'A new version' : isSent ? 'Change the code' : 'Add an extension'}</Heading>
       <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, ...(changed.trim() ? {from: unsent.from && {...unsent.from, isEdited: true}} : {from: undefined, insteadOf: undefined})})} />
-      {sameName.length > 0 && <fieldset>
-        <legend>You have one with this name.</legend>
-        {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
-          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: (sameName.find(each => each.id === id) ?? unsent).rooms})} />{label}</label>
-        ))}
-      </fieldset>}
-      <ChooseWhere rooms={rooms} onChange={chosen => onChange({...unsent, rooms: chosen})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button className="secondary" onClick={onDone}>Cancel</button>
+        <button className="secondary" onClick={unchanged ? keepAsItWas : cancel}>{unchanged ? 'Leave it as it was' : 'Cancel'}</button>
         <button className="primary" disabled={!source.trim()} onClick={() => void look()}>Next</button>
       </div>
     </section>
   )
+  if (looking && isWaiting) return <p key="waiting" className="quiet" role="status">One moment…</p>
+  if (looking && isOneStep && typeof have === 'string' && whose) return (
+    <Update key="update" extension={before} source={source} have={have} from={whose} besides={from?.besides} busy={busy} error={error} onUpdate={event => void turnOn(event)} onCancel={cancel} onChange={change} onBeside={() => onChange({...unsent, replacing: null})} />
+  )
+  return looking ? review() : write()
 }
 
-/** Those of conversations that are on. The conversation may not have one any more, or the person may have left it, so they can be
- *  turned off here too. */
-const OnInRooms = () => {
-  const {own, inRooms: on} = useOwn()
+/** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
+ *  here too. */
+const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
+  const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const {error, attempt} = useAttempt()
-  return on.length > 0 && (
+  const [name, setName] = useState('')
+  const {roomId} = carried
+  const extension = {...carried, addedBy: ''}
+  const id = own.ofRooms.idOf(roomId, carried)
+  const hash = own.whole().find(each => each.id === id)?.hash
+  useEffect(() => {
+    let left = false
+    if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
+    return () => { left = true }
+  }, [own, hash])
+  const state = useStill(own.ofRooms.state(roomId, extension))
+  return (
     <section>
-      <h3>From conversations</h3>
-      <p>You’ve turned these on. Each works only in its conversation, for as long as that has it.</p>
+      {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
+      <p role="status">{WORDS[state.kind === 'starting' ? 'on' : state.kind]}</p>
+      <Notes state={state} />
+      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{own.answers.rooms(id).length > 0 && ' It answers by itself there.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <ul className="in-rooms">{on.map(one => (
-        <li key={`${one.roomId} ${one.id}`} className="where">
-          <span><a href={panelHref(one.roomId, PANEL)}><Theirs text={nameOf(one.roomId)} /></a>{own.answers.rooms(own.ofRooms.idOf(one.roomId, one)).length > 0 && <small className="quiet"> Answers by itself</small>}</span>
-          <button className="chip" aria-label={`Turn off the extension of ${nameOf(one.roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(one.roomId, {...one, addedBy: ''}))}>Turn off</button>
-        </li>
-      ))}</ul>
+      <div className="choices">
+        <button className="chip" aria-label={`Turn off the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>Turn off</button>
+        <a className="chip" href={panelHref(roomId, PANEL)}>See it in the conversation</a>
+      </div>
     </section>
   )
 }
 
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
-  const {own, readable, asking, list} = useOwn()
+  const {drafts} = useWholeChat()
+  const {own, readable, asking, list, inRooms} = useOwn()
   const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
   const inOrder = useOrder(list)
+  const roomsInOrder = useOrder(inRooms.map(carried => ({id: own.ofRooms.idOf(carried.roomId, carried), carried})))
+  /** What takes the focus once somebody is done: the one they've added, or the button for adding if they didn't. */
+  const [next, setNext] = useState<{added: string | null} | null>(null)
+  /** Counts, because each starts anew, with nothing of the one before. */
+  const [nth, setNth] = useState(0)
+  const begin = (started: Unsent) => {
+    if (unsent && isWritten(unsent) && !confirm('Forget the code that you haven’t added yet?')) return
+    setNext(null)
+    setNth(nth + 1)
+    setUnsent(started)
+  }
+  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onDone={added => {
+    setNext({added})
+    const kept = drafts.saved(PART).get(PLACE)
+    if (kept === undefined || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
+  }} />
   return (
-    <div className="extensions">
-      <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && !asking && readable && ' You have none.'}</p>
+    <div className="extensions" {...useSettled<HTMLDivElement>()}>
+      {add || <p>An extension is a small program that changes achat. What you turn on here is on for you, on all of your devices.{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
-      {unsent ? <Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
-        : <button className="secondary" onClick={() => setUnsent({source: '', replacing: null, rooms: null})}>Add an extension</button>}
-      {inOrder.map(extension => <One key={extension.id} extension={extension} onReplace={() => setUnsent({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
-      <OnInRooms />
-      <p className="quiet"><SafeStart safe={safe} /></p>
-      {safe && list.some(own.isOn) && <p className="quiet">Notifications still look as your extensions wanted.</p>}
-      <Untold />
+      {!unsent && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
+      {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
+      {roomsInOrder.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
+      <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
+        <p className="quiet"><SafeStart safe={safe} /></p>
+        {safe && list.some(own.isOn) && <p className="quiet">Notifications still look as your extensions wanted.</p>}
+        <Untold />
+      </div>
     </div>
   )
 }
 
 export const OwnSetting = () => {
-  const {own, list} = useOwn()
-  const on = list.filter(({id}) => own.state(id).kind === 'on').length
+  const {safe} = useExtensions()
+  const {own, list, inRooms} = useOwn()
+  const on = list.filter(({id}) => own.state(id).kind === 'on').length + (safe ? 0 : inRooms.length)
   return (
     <SettingsSection title="Extensions">
       <p>Small programs that change achat for you, on all of your devices.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>
-      <a className="chip" href={screenHref(SCREEN)}>{list.length ? 'Show' : 'Add one'}</a>
+      <a className="chip" href={screenHref(SCREEN)}>{list.length + inRooms.length ? 'Show' : 'Add one'}</a>
     </SettingsSection>
   )
 }

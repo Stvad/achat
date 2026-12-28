@@ -1,7 +1,7 @@
 // Everything by keys, on a computer: going between conversations, writing, and what can be done with a message.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {inConversation, PASSWORD, until} from './fixture.mjs'
+import {inConversation, PASSWORD, post, until} from './fixture.mjs'
 
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
@@ -113,9 +113,11 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+k`) // Escape would only empty the field in Chromium
   await jump.waitFor({state: 'detached'})
 
+  const stranger = `stranger-${bob.getUserIdLocalpart()}`
+  assert.ok((await post(`${bob.baseUrl}/_matrix/client/v3/register`, null, {username: stranger, password: PASSWORD, auth: {type: 'm.login.dummy'}})).ok)
   await keyboard.press(`${mod}+k`)
-  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
-  await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
+  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, `@${stranger}`))
+  await jump.getByRole('link', {name: /^Open @stranger/}).waitFor()
   await keyboard.down('Enter')
   const write = page.getByRole('region', {name: 'Join'}).getByRole('button', {name: 'Send a message'})
   await until('the focus on what would start a chat', () => write.evaluate(element => element === document.activeElement).catch(() => false))
@@ -126,6 +128,16 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Escape')
   await isIn('Boat')
   step('holding Enter goes to a person, and doesn’t start a chat with them')
+
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
+  await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
+  await keyboard.press('Enter')
+  const address = page.getByRole('region', {name: 'Join'}).getByLabel('Address or link')
+  await until('the focus on the address, to correct it', () => address.evaluate(element => element === document.activeElement).catch(() => false))
+  await keyboard.press('Escape')
+  await isIn('Boat')
+  step('an address that nobody has can be corrected at once')
 
   await bob.sendTextMessage(canoe, 'are you there?')
   await page.locator('.rooms li.unread:first-child', {hasText: 'Canoe'}).waitFor() // it can be unread before it moves up
@@ -393,8 +405,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const extensions = page.getByRole('region', {name: 'Extensions'})
   await extensions.getByRole('button', {name: 'Add an extension'}).click()
   await extensions.getByLabel('Its code').fill(readFileSync('extensions/shortcuts.js', 'utf8'))
+  await extensions.getByRole('button', {name: 'Next'}).click()
   await extensions.getByRole('button', {name: 'Add', exact: true}).click()
-  await extensions.getByRole('button', {name: 'Turn on'}).click()
   await extensions.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await keyboard.press('Escape')
   await isIn('Anchor')
@@ -423,8 +435,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.evaluate(id => { location.hash = `#/room/${encodeURIComponent(id)}/extensions` }, anchor)
   await extensions.getByRole('button', {name: 'Add an extension'}).click()
   await extensions.getByLabel('Its code').fill(LATE)
+  await extensions.getByRole('button', {name: 'Next'}).click()
   await extensions.getByRole('button', {name: 'Add', exact: true}).click()
-  await extensions.getByRole('button', {name: 'Turn on'}).click()
   await until('both to be on', async () => await extensions.getByRole('status').getByText('On.', {exact: true}).count() === 2)
   await keyboard.press('Escape')
   await isIn('Anchor')
@@ -464,7 +476,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await mine.getByLabel('Its code').fill(WEATHER)
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.locator('section', {has: page.getByRole('heading', {name: 'Weather'})}).getByRole('status').getByText('On.', {exact: true}).waitFor() // those of conversations are in the list too
   await keyboard.press(`${mod}+1`)
   const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)

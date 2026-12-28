@@ -17,8 +17,8 @@ export const seen = (text: string): (string | {unseen: string})[] => {
 }
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
 
-/** How many characters two texts have in common at one end, by their nth character from there. */
-const inCommon = (most: number, isSame: (nth: number) => boolean): number => {
+/** How much two texts have in common at one end, by their nth character or line from there. */
+export const inCommon = (most: number, isSame: (nth: number) => boolean): number => {
   let nth = 0
   while (nth < most && isSame(nth)) nth++
   return nth

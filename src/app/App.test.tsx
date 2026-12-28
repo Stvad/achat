@@ -621,6 +621,19 @@ describe('Settings', () => {
     expect(reachable('.settings-link')).toBe(true)
   })
 
+  it('shares the place of a conversation with a screen that asks for it, and nothing says to pick a room beside any', async () => {
+    const at = async (hash: string) => {
+      await open(hash)
+      return {
+        isBeside: !!page.querySelector('.shell > main > .screen'), isOverList: !!page.querySelector('nav > .screen'), view: page.querySelector<HTMLElement>('.shell')!.dataset.view,
+        isListUsable: !page.querySelector('.settings-link')!.closest('[inert]'), asks: page.textContent!.includes('Pick a room.'),
+      }
+    }
+    expect(await at('#/screen/extensions')).toEqual({isBeside: true, isOverList: false, view: 'main', isListUsable: true, asks: false})
+    expect(await at('#/screen/new')).toEqual({isBeside: false, isOverList: true, view: 'list', isListUsable: false, asks: false})
+    expect(await at('#/')).toMatchObject({isBeside: false, isOverList: false, asks: true})
+  })
+
   it('stays as it is during a tap when notifications turn out to have stopped', async () => {
     wantNotifications()
     needsTap = true

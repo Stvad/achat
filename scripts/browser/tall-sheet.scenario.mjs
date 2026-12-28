@@ -36,6 +36,10 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
     const {top, bottom} = await boxOf(what)
     assert.ok(top >= 0 && bottom <= height, `${when}: from ${top} to ${bottom} in a window of ${height}`)
   }
+  const offerIt = async () => {
+    await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Change for whom'}).click()
+    await page.getByRole('dialog', {name: 'For whom?'}).getByRole('button', {name: 'For everybody in a conversation'}).click()
+  }
   /** Picks a conversation from the end of the list, as with a mouse. */
   const pickLast = async () => {
     await sheet.getByRole('button', {name: /Room/}).last().waitFor()
@@ -49,7 +53,7 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
     const size = `${width} × ${height}`
     await page.setViewportSize({width, height})
     await page.goto(`${app}/#/screen/extensions`)
-    await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Offer it to a conversation'}).click()
+    await offerIt()
     await sheet.getByRole('button', {name: /Room/}).last().waitFor()
     await assertInside(sheet, height, `the list, ${size}`)
     await pickLast()
@@ -69,7 +73,7 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
 
   const [width, height] = SIZES[0]
   await page.setViewportSize({width, height})
-  await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Offer it to a conversation'}).click()
+  await offerIt()
   await pickLast()
   await sheet.locator('[data-settling]').waitFor({state: 'detached'})
   gate.sendsToForbid = 1

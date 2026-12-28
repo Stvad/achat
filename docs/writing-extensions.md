@@ -27,6 +27,8 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 9. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
 10. **Keep it short and plain.** The person sees all of the code before turning it on.
 11. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way, and not if a message has several, because then nobody can tell which one is meant.
+12. **A new version of one keeps its `@name`,** and all of the code is in the message again. Under it, achat then offers to update the one that the person has, and shows what changed. So leave alone what doesn't have to change, also its order.
+13. **What goes on, such as a timer, belongs into an effect of a component or into `backgroundFacet`,** which end with the extension. What's started anywhere else goes on beside the next version until achat is opened again.
 
 An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`). If the person has it on for only some conversations, it gets only those, and what's about all of them, such as `chat.people.known` and `chat.spaces`, refuses.
 

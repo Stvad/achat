@@ -41,20 +41,22 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   const links = () => message.locator('.bubble').getByRole('link').evaluateAll(all => all.map(({textContent, href}) => `${textContent} ${href}`))
   await message.waitFor()
   const ask = text => page.getByRole('link', {name: text})
-  const turnOn = async () => {
-    await panelOf(page).getByRole('button', {name: 'Turn on'}).click()
+  const turnOn = async (label = 'Turn on') => {
+    await panelOf(page).getByRole('button', {name: label, exact: true}).click()
     await panelOf(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
   }
 
   const adding = await openPanel(bobs)
-  const put = async (button, code) => {
+  const put = async (button, code, last) => {
     await adding.getByRole('button', {name: button}).click()
     await adding.getByLabel('Its code').fill(code)
-    await adding.getByRole('button', {name: 'Add', exact: true}).click()
+    await adding.getByRole('button', {name: 'Next'}).click()
+    if (last) await adding.getByRole('button', {name: last, exact: true}).click()
   }
   await put('Add an extension', 'export default 1')
   await adding.getByRole('alert').getByText('has no name').waitFor()
   await adding.getByLabel('Its code').fill(CODE)
+  await adding.getByRole('button', {name: 'Next'}).click()
   await adding.getByRole('button', {name: 'Add', exact: true}).click()
   await adding.getByRole('heading', {name: 'GitHub issue links'}).waitFor()
   step('someone who may change the room adds it')
@@ -95,12 +97,13 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await until('the link after starting again', async () => (await links()).length === 1)
   step('?safe starts without it, and the next start has it again')
 
-  await put('New version', NEXT)
+  await put('New version', NEXT, 'Update')
   await ask('An extension of this conversation has changed').waitFor()
   await until('the old version to stop', async () => (await links()).length === 0)
   await ask('An extension of this conversation has changed').click()
-  await panelOf(page).getByText('This is a new version').waitFor()
-  await turnOn()
+  await panelOf(page).getByText('This is another version').waitFor()
+  await panelOf(page).getByText('What changed since the version you have').waitFor()
+  await turnOn('Use this one')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await until('the new version', async () => (await links())[0] === '#12 https://github.com/octocat/Hello-World/issues/12')
   step('a changed version asks again, and the old one stops meanwhile')
@@ -126,12 +129,11 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await shot('may-be-yours')
   await panelOf(page).getByRole('button', {name: 'Make it yours'}).click()
   const own = page.getByRole('region', {name: 'Your extensions'})
-  await own.getByRole('button', {name: 'Next'}).click()
   await own.getByText('is turned off for you then').scrollIntoViewIfNeeded()
   await shot('becoming-yours')
   await own.getByRole('button', {name: 'Turn on'}).click()
+  await until('only hers to be on, or she’d have it twice there', async () => await own.getByText('who turns it on').count() === 0)
   await own.getByRole('status').getByText('On.', {exact: true}).waitFor()
-  assert.equal(await own.getByText('From conversations').count(), 0, 'or she’d have it twice there')
   await page.goto(`${app}/#/room/${encodeURIComponent(other)}`)
   await page.locator('.message', {hasText: 'the bus is #12'}).getByRole('link', {name: '#12'}).waitFor()
   await page.goto(`${app}/#/room/${encodeURIComponent(workshop)}`)

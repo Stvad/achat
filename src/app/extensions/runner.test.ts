@@ -140,3 +140,86 @@ describe('one that’s only for some conversations', () => {
     runner.dispose()
   })
 })
+
+describe('a new version', () => {
+  const HERE_ONLY: Reach = {kind: 'person', rooms: [HERE]}
+  /** Each version loads once the test says so. */
+  const versions = () => {
+    const loading = new Map<string, {resolve: (loaded: {default: Extension}) => void; reject: (why: Error) => void}>()
+    const runner = createRunner(resolveFacetRuntimeSync([]), address => new Promise((resolve, reject) => loading.set(address, {resolve, reject})))
+    const kept = new Map<string, ChatApi>()
+    const version = (address: string): Extension => ({actionsFacet: actions}) =>
+      actions.of({about: 'message', id: 'look', label: address, applies: ({chat: its}) => { kept.set(address, its); return its.rooms().length > 0 }, run: () => {}})
+    const settle = () => new Promise(resolve => setTimeout(resolve))
+    return {
+      runner, kept, settle,
+      run: (address: string, reach: Reach = HERE_ONLY) => runner.run('own', new Map([['one', {address, reach}]])),
+      comes: (address: string, extension = version(address)) => { loading.get(address)!.resolve({default: extension}); return settle() },
+      fails: (address: string) => { loading.get(address)!.reject(new Error('no')); return settle() },
+      /** What the person sees, with the function of the action used once, as when a menu opens. */
+      shows: () => runner.layers.read(actionsFacet, HERE).map(action => [(action as ActionOn<'message'>).label, (action as ActionOn<'message'>).applies!({message: {roomId: HERE}, chat} as never)]),
+    }
+  }
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}))
+
+  it('takes the place of the one before without a moment in between, and ends it', async () => {
+    const {runner, run, comes, shows, kept} = versions()
+    run('old')
+    await comes('old')
+    const [before] = [shows()]
+    const seen: unknown[] = []
+    runner.layers.subscribe(() => seen.push(shows()))
+    run('new')
+    expect(shows(), 'the old one works until then').toEqual(before)
+    await comes('new')
+    expect(seen).toHaveLength(1)
+    expect(shows()).toMatchObject([[{}, true]])
+    expect(String((runner.layers.read(actionsFacet, HERE)[0] as ActionOn<'message'>).label)).toBe('new')
+    expect(kept.get('new')!.rooms()).toHaveLength(1)
+    expect(() => kept.get('old')!.rooms()).toThrow('off')
+    runner.dispose()
+  })
+  it.each([
+    ['can’t be loaded', ({fails}: ReturnType<typeof versions>) => fails('new')],
+    ['brings nothing that achat can use', ({comes}: ReturnType<typeof versions>) => comes('new', () => [])],
+  ])('leaves nothing of the one before if it %s', async (_, happens) => {
+    const all = versions()
+    all.run('old')
+    await all.comes('old')
+    all.shows()
+    all.run('new')
+    await happens(all)
+    expect([all.shows(), all.runner.state('one').kind]).toEqual([[], 'failed'])
+    expect(() => all.kept.get('old')!.rooms()).toThrow('off')
+    all.runner.dispose()
+  })
+  it.each([
+    ['is for another conversation', ({run}: ReturnType<typeof versions>) => run('new', {kind: 'person', rooms: [OTHER]})],
+    ['isn’t wanted any more before it has come', ({run, runner}: ReturnType<typeof versions>) => { run('new'); runner.run('own', new Map()) }],
+  ])('ends the one before at once if it %s', async (_, happens) => {
+    const all = versions()
+    all.run('old')
+    await all.comes('old')
+    all.shows()
+    happens(all)
+    expect(all.shows()).toEqual([])
+    expect(() => all.kept.get('old')!.rooms()).toThrow('off')
+    all.runner.dispose()
+  })
+  it('stays if the one before it breaks only then', async () => {
+    const {runner, run, comes, shows, settle} = versions()
+    run('old')
+    await comes('old', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'look', label: 'old', applies: () => {
+      const end = performance.now() + 210 // over what an answer may take
+      while (performance.now() < end);
+      return true
+    }, run: () => {}}))
+    const [before] = runner.layers.read(actionsFacet, HERE) as readonly ActionOn<'message'>[]
+    run('new')
+    await comes('new')
+    for (let i = 0; i < 2; i++) before.applies!({message: {roomId: HERE}, chat} as never)
+    await settle()
+    expect([shows().length, runner.state('one').kind]).toEqual([1, 'on'])
+    runner.dispose()
+  })
+})
