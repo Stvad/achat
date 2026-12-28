@@ -43,6 +43,8 @@ it('keeps the device’s name until the test is on', async () => {
   expect(field().value).toBe('Kitchen iPhone')
   vi.mocked(turnOn).mockRejectedValueOnce(new Error('No connection.'))
   await press()
+  expect(page.querySelector('[role=alert]')!.textContent).not.toContain('No connection.')
+  expect(page.querySelector('.push-failure .quiet')!.textContent).toContain('No connection.')
   await open()
   expect(field().value).toBe('Kitchen iPhone')
   vi.mocked(turnOn).mockResolvedValueOnce({kind: 'on', label: 'Kitchen iPhone', working: true})
