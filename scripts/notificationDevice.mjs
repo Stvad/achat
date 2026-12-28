@@ -9,9 +9,9 @@ export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
 /** Runs the real files. */
-export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
+export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
-  const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
+  const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })})}
   const shown = new Map()
   const history = []
   const setAppBadge = vi.fn()
@@ -64,6 +64,7 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
     delete kept['/show']
     delete kept['/rooms']
     delete kept['/me']
+    delete kept['/texts']
     shown.clear()
   }
   /** Something that the app does. */
@@ -82,5 +83,5 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {push, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {push, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
 }

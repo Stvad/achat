@@ -1,0 +1,27 @@
+// Notes about what happened with notifications, for whoever wants to say why something went wrong: `tap.js` and `texts.js` write them,
+// and Settings shows them (src/features/notificationNotes.tsx). They stay on this device, and go with the rest on signing out. Never
+// anything that tells which conversation or person it was about.
+{
+  const KEEP_MS = 1000
+  const MOST = 20
+
+  const pause = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value))
+  const within = (ms, promise, otherwise) => Promise.race([promise.catch(() => otherwise), pause(ms, otherwise)])
+
+  /** Only achat itself: other pages have this address too, and pages inside of achat's. */
+  const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
+    .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
+  const isVisible = ({visibilityState}) => visibilityState === 'visible'
+  const seenAs = one => ({visible: isVisible(one), focused: one.focused, frozen: one.lifecycleState === 'frozen'})
+
+  const read = async (cache, path) => (await (await cache).match(path))?.json()
+  let turn = Promise.resolve()
+  /** `cache` is where to keep things, opened before anything else: if signing out deletes it meanwhile, nothing comes back. */
+  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => {
+    if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await read(cache, path)))) // or somebody has signed out
+  })))
+  /** The last ones with this one, which can take the place of what was noted of the same thing before. */
+  const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].slice(-MOST)
+
+  self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote}
+}

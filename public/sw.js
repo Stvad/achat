@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/tap.js')
+importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -467,25 +467,35 @@ const toldOf = async (type, content) => {
   const mentioned = content?.['m.mentions']?.user_ids
   return {text: self.words.describe(type, content), isForMe: type !== 'm.room.member' && Array.isArray(mentioned) && mentioned.includes(me)}
 }
-/** What can be told of a message. Undefined, after a second at most, if that's nothing or must not be shown. */
+/** How long to go on looking for the key after the notification is there, only to note whether a longer wait would have helped. */
+const FOLLOW_MS = 10_000
+/** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
+ *  text, `why` (public/sw/texts.js). `later` is there if it was still being read: when it could be after all, in milliseconds, or null. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
-  if (type !== 'm.room.encrypted') return encrypted === false || type === 'm.room.member' ? toldOf(type, content) : undefined
-  let tooLate = false
+  if (type !== 'm.room.encrypted') return encrypted === false || type === 'm.room.member' ? {told: await toldOf(type, content), why: 'no words'} : {why: type ? 'not encrypted' : 'left out'}
+  const from = Date.now()
+  let [found, looked] = [{}, undefined]
+  const say = (why, error) => { found = {why, ...(error && {error})} }
   const read = async () => {
     const running = (await openWindows()).length > 0
     for (;;) {
-      const message = await self.decryptMessage({roomId, sender: sender?.id, content})
-      if (message?.type === 'm.room.member') return undefined // membership is never encrypted
-      if (message) return toldOf(message.type, {...message.content, 'm.relates_to': content['m.relates_to']})
-      if (message === null || !running || tooLate) return undefined
-      await pause(100) // an open achat may be getting the key just now
+      const message = await self.decryptMessage({roomId, sender: sender?.id, content}, say)
+      const passed = Date.now() - from
+      looked ??= passed
+      if (message) {
+        say('no words')
+        return message.type === 'm.room.member' ? undefined : toldOf(message.type, {...message.content, 'm.relates_to': content['m.relates_to']}) // membership is never encrypted
+      }
+      if (message === null || !running || passed >= FOLLOW_MS) return undefined
+      await pause(passed < READ_MS ? 100 : 500) // an open achat may be getting the key just now
     }
   }
-  const told = await Promise.race([read(), pause(READ_MS)])
-  tooLate = true
-  return told
+  const reading = read()
+  const done = await Promise.race([reading.then(told => ({told})), pause(READ_MS)])
+  if (done) return {...done, ...found, looked}
+  return {why: 'slow', ...found, looked, later: reading.then(told => told ? Date.now() - from : null, () => null)}
 }
 
 /** One notification for each thread, and one for what's said in the room itself. The room's id alone is for
@@ -651,10 +661,16 @@ const handleMessage = async push => {
   const {roomId, unread} = push
   const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
-  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? undefined : (isAboutReaction ? readReactedTo : readMessage)(push, room.encrypted)))
-    .catch(error => console.warn('A message couldn’t be read', error))
+  const noteText = isAboutReaction ? undefined : self.beginText(caches.open(KEPT), push)
+  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted)))
+    .catch(error => {
+      console.warn('A message couldn’t be read', error)
+      return {why: 'error', error: error?.name}
+    })
+  /** Whether it's the first notification for this message, and the person wants to see texts. */
+  let isNotable = false
   await inTurn(async () => {
-    const [told, look] = await Promise.all([reading, looked])
+    const [{told}, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     const actions = isAboutReaction || push.event?.type === 'm.room.member' ? [] : [REPLY]
     for (;;) {
@@ -675,6 +691,7 @@ const handleMessage = async push => {
       const sounded = Math.max(lastSound('sounded'), isAboutReaction ? lastSound('buzzed') : 0)
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
+      isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
@@ -684,6 +701,7 @@ const handleMessage = async push => {
       if (!isOutdated) return
     }
   })
+  if (isNotable) await noteText?.(await reading)
 }
 
 const handlePush = async (data, receivedAt) => {

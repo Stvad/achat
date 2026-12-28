@@ -1,0 +1,5 @@
+.notification-notes { width: 100%; }
+.notification-notes summary { cursor: pointer; }
+.notification-notes > :not(summary) { margin-top: .6rem; }
+.notification-notes ul { display: grid; gap: .6rem; margin-bottom: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.notification-notes li .quiet { display: block; }
