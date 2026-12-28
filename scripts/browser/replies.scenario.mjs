@@ -89,22 +89,21 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
 
   // Two fingers on a touchpad. A phone's WebKit has no real ones to send.
   const asked = row('are you coming tonight?').locator('.bubble')
-  const {x, y, width, height} = await asked.boundingBox()
   const roll = dx => browserName === 'chromium' ? page.mouse.wheel(-dx, 0) : asked.dispatchEvent('wheel', {deltaX: -dx, bubbles: true, cancelable: true})
-  await page.mouse.move(x + width / 2, y + height / 2)
   // The way it looks on the way there lasts only while fingers move, so the page itself remembers it.
   await asked.evaluate(bubble => new MutationObserver(() => { document.body.dataset.pulled ??= bubble.parentElement.dataset.swipe }).observe(bubble.parentElement, {attributeFilter: ['data-swipe']}))
-  const {hash} = new URL(page.url())
-  await until('the message to follow', async () => {
-    await roll(30)
-    return page.evaluate(() => document.body.dataset.pulled === 'pulling')
-  })
+  await page.evaluate(() => addEventListener('wheel', ({defaultPrevented}) => { if (!defaultPrevented) document.body.dataset.unprevented = '' }, {passive: true}))
+  await page.getByText(/^Replying to/).waitFor({state: 'detached'})
   await until('the reply', async () => {
-    await roll(30)
+    await asked.hover()
+    // Together, because after a pause it's another swipe.
+    await Promise.all([30, 30, 30, 30].map(roll))
     return page.getByText(/^Replying to bob/).isVisible()
   })
+  assert.equal(await page.evaluate(() => document.body.dataset.pulled), 'pulling', 'the message must follow the fingers')
   await shot('swiped-on-touchpad')
-  assert.equal(new URL(page.url()).hash, hash, 'and the browser must not go back')
+  assert.equal(await page.evaluate(() => document.body.dataset.unprevented), undefined, 'or Safari may go back a page')
+  await page.locator('.message[data-swipe]').waitFor({state: 'detached'})
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('so do two fingers on a touchpad')
 

@@ -74,16 +74,27 @@ export const pull = (dragged: number): number => {
 
 const isSideways = (right: number, down: number) => right >= Math.abs(down) * 1.5
 
-/** What two fingers on a touchpad are doing. One for the whole page, because it belongs to what it began on:
+/** What two fingers on a touchpad are doing. One for the whole page, because it belongs to what it began `on`:
  *  while a conversation scrolls, other messages come to be under the mouse. */
-let wheeling = {target: null as EventTarget | null, last: -Infinity, right: 0, down: 0, is: 'new' as 'new' | 'swiping' | 'over'}
-addEventListener('wheel', ({target, timeStamp, deltaX, deltaY, deltaMode, ctrlKey, shiftKey}: WheelEvent) => {
-  if (timeStamp - wheeling.last > QUIET_MS) wheeling = {target, last: timeStamp, right: 0, down: 0, is: 'new'}
+let wheeling = {on: [] as readonly EventTarget[], last: -Infinity, right: 0, down: 0, is: 'new' as 'new' | 'swiping' | 'far' | 'over'}
+// `deltaMode` is read first, or Firefox says that the wheel of a mouse counts pixels too.
+addEventListener('wheel', event => {
+  const {deltaMode, deltaX, deltaY, ctrlKey, shiftKey, target, timeStamp} = event as WheelEvent
+  if (timeStamp - wheeling.last > QUIET_MS) {
+    const isFree = target instanceof Element && !target.closest(OWN_GESTURES)
+    wheeling = {on: isFree ? event.composedPath() : [], last: timeStamp, right: 0, down: 0, is: 'new'}
+  }
   wheeling.last = timeStamp
   wheeling.right -= deltaX
   wheeling.down += deltaY
+  const {right, down, is} = wheeling
   // Pinching comes with Ctrl, and Shift turns the wheel of a mouse sideways.
   if (ctrlKey || shiftKey || deltaMode !== WheelEvent.DOM_DELTA_PIXEL) wheeling.is = 'over'
+  else if (is === 'new' && Math.hypot(right, down) > MOVED_PX) wheeling.is = isSideways(right, down) ? 'swiping' : 'over'
+  // It was the beginning of scrolling after all.
+  else if (is === 'swiping' && Math.abs(down) > Math.max(MOVED_PX, Math.abs(right))) wheeling.is = 'over'
+  // Not with the first event: a mouse whose wheel tilts sends this much at once.
+  else if (is === 'swiping' && right >= TOUCHPAD_PX) wheeling.is = 'far'
 }, {capture: true, passive: true})
 
 /** The same swipe with two fingers on a touchpad. */
@@ -97,22 +108,20 @@ const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
     let quiet: ReturnType<typeof setTimeout> | undefined
     const end = () => {
       clearTimeout(quiet)
-      quiet = undefined
       showSwipe(element, null)
     }
     const onWheel = (event: WheelEvent) => {
-      const now = wheeling
-      if (!element.contains(now.target as Node) || (now.target as Element).closest(OWN_GESTURES)) return
-      // Or Safari goes back a page. It has to be the first one already, and what still rolls on afterwards.
-      if (now.is === 'swiping' || isSideways(-event.deltaX, event.deltaY)) event.preventDefault()
-      if (now.is === 'new' && Math.hypot(now.right, now.down) > MOVED_PX) now.is = isSideways(now.right, now.down) ? 'swiping' : 'over'
-      if (now.is !== 'swiping') return
-      if (now.right >= TOUCHPAD_PX) {
-        now.is = 'over'
-        end()
-        return swiped()
+      const {on, is, right} = wheeling
+      if (!on.includes(element)) return
+      // Or Safari may go back a page. It has to be the first one already, which can be a little slanted, and what still rolls on afterwards.
+      const mayBeginSwipe = is === 'new' && -event.deltaX > 0 && -event.deltaX >= Math.abs(event.deltaY)
+      if (is === 'swiping' || mayBeginSwipe || isSideways(-event.deltaX, event.deltaY)) event.preventDefault()
+      if (is === 'far') {
+        wheeling.is = 'over'
+        swiped()
       }
-      showSwipe(element, 'pulling', now.right * SWIPE_PX / TOUCHPAD_PX)
+      if (is !== 'swiping') return end()
+      showSwipe(element, 'pulling', right * SWIPE_PX / TOUCHPAD_PX)
       clearTimeout(quiet)
       quiet = setTimeout(end, QUIET_MS)
     }
@@ -120,7 +129,7 @@ const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
     element.addEventListener('wheel', onWheel, {passive: false})
     return () => {
       element.removeEventListener('wheel', onWheel)
-      if (quiet) end()
+      end()
     }
   }, [canSwipe])
   return ref

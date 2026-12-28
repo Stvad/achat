@@ -85,6 +85,50 @@ describe('on a touchpad', () => {
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
+  it('may begin slowly and a little slanted', () => {
+    expect(wheel(2, {down: 2}).defaultPrevented).toBe(true)
+    for (let i = 0; i < 4; i++) wheel(30, {after: 100})
+    expect(onSwipe).toHaveBeenCalledOnce()
+  })
+
+  it('belongs to the message it began on', () => {
+    wheel(60)
+    for (let i = 0; i < 3; i++) wheel(60, {on: document.querySelectorAll('p')[1]!})
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('stays pulled while fingers move slowly', () => {
+    wheel(40)
+    for (let i = 0; i < 4; i++) {
+      wheel(5, {after: 70})
+      vi.advanceTimersByTime(60)
+      expect(row().dataset.swipe).toBe('pulling')
+      time += 60
+    }
+  })
+
+  it('is over when it turns out to be scrolling', () => {
+    wheel(20)
+    expect(wheel(5, {down: 100}).defaultPrevented).toBe(false)
+    expect(row().dataset.swipe).toBeUndefined()
+    wheel(200)
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('takes more than one notch of a wheel that tilts', () => {
+    wheel(120)
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('still keeps the browser from going back when what it began on is gone', () => {
+    const inner = element.appendChild(document.createElement('b'))
+    wheel(40, {on: inner})
+    inner.remove()
+    expect(wheel(5, {down: 4}).defaultPrevented).toBe(true)
+    wheel(70)
+    expect(onSwipe).toHaveBeenCalledOnce()
+  })
+
   it('can be taken back', () => {
     wheel(80)
     wheel(-70)
@@ -95,17 +139,18 @@ describe('on a touchpad', () => {
   it('leaves scrolling alone, also when it turns sideways or comes to another message', () => {
     expect(wheel(5, {down: 40}).defaultPrevented).toBe(false)
     wheel(300)
-    wheel(300, {on: document.querySelectorAll('p')[1]!})
+    wheel(300)
+    for (let i = 0; i < 2; i++) wheel(300, {on: document.querySelectorAll('p')[1]!})
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it.each([['to the left', -300, {}], ['pinching', 300, {ctrlKey: true}], ['a wheel with Shift', 300, {shiftKey: true}], ['a wheel that counts lines', 300, {deltaMode: 1}]])('is not %s', (_, right, how) => {
-    wheel(right, how)
+    for (let i = 0; i < 3; i++) wheel(right, how)
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it.each(['pre', 'dialog'])('leaves a %s in it alone', tag => {
-    expect(wheel(300, {on: row().querySelector(tag)!}).defaultPrevented).toBe(false)
+    for (let i = 0; i < 3; i++) expect(wheel(300, {on: row().querySelector(tag)!}).defaultPrevented).toBe(false)
     expect(onSwipe).not.toHaveBeenCalled()
   })
 })
