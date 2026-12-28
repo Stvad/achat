@@ -220,6 +220,16 @@ The engine keeps an edit of a message until it's sent, but doesn't say what beca
 
 It says nothing either when the server wouldn't delete a message: that just shows again. The worker watches for that, too (`src/engine/refusedDeletions.ts`), and achat says so wherever the person is by then. It doesn't for a deletion from before achat was closed.
 
+## Chats that couldn't be started
+
+A server makes a room first and invites last. If somebody's server doesn't answer then, the room stays, with nobody else in it. `src/chat/unstarted.ts` deals with it, for chats and groups:
+
+- **Trying again goes on in that room**, also after achat was closed, unless something was written there, or somebody who was tried isn't wanted any more: the server may still be inviting them. Each try is noted on the device before the request is sent, and signing out deletes the notes.
+- **It isn't in the list, and achat leaves it 10 minutes after the last try**, or when it's next opened after that. Not sooner: Synapse goes on inviting for some minutes when nobody waits for its answer any more.
+- **Only if the server confirms that it's a leftover**: this account made it at the time of a noted try, for the same person or with the same name, nobody else was ever in it or invited, and there's no message in it. Anything else, or no answer, keeps the room.
+- **Never one that was opened on this device**, for good: there may be a draft in it, or a message that wasn't sent. After some restarts the engine doesn't say that one waits.
+- Other apps, and achat on another device, show the room until it's left.
+
 ## Rooms that were replaced
 
 Element offers admins to "upgrade" a room: that makes a new one and closes the old one with an `m.room.tombstone`, which names the new one. `src/chat/replaced.ts` reads it.

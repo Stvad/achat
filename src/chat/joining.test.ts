@@ -1,12 +1,14 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
-import type {ChatCore} from './core'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {refusal} from './engine.testing'
-import {createJoining} from './joining'
+import {joiningIn} from './joining.testing'
 
 const BEA = '@b:x'
+beforeEach(() => localStorage.clear())
 /** As from a server that knows of no direct chats. */
 const data = async () => null
 const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, content: {membership: is}})
+/** Nothing has happened there since it was made. */
+const timeline = {timestampToEvent: async () => '$made'}
 
 const write = async ({server, memory}: {server: () => Promise<unknown[]>; memory: string}) => {
   const invite = vi.fn(async () => null)
@@ -16,7 +18,7 @@ const write = async ({server, memory}: {server: () => Promise<unknown[]>; memory
     members: {member: async () => ({membership: memory})},
     room_state: {fullState: server},
   }
-  expect(await createJoining({engine: {rpc}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).direct(BEA)).toBe('!r:x')
+  expect(await joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => []}).direct(BEA)).toBe('!r:x')
   return invite
 }
 
@@ -45,7 +47,7 @@ it('says so when someone who left can’t be asked back, because nobody would re
     account: {data},
     room_state: {fullState: async () => [membership(BEA, 'leave')]},
   }
-  await expect(createJoining({engine: {rpc}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).direct(BEA)).rejects.toThrow('doesn’t answer')
+  await expect(joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => []}).direct(BEA)).rejects.toThrow('doesn’t answer')
 })
 
 describe('with an invitation that waits', () => {
@@ -56,7 +58,7 @@ describe('with an invitation that waits', () => {
     const createDm = vi.fn(async () => (rooms.includes(joined) ? joined.room_id : '!made:x'))
     const inviteTriage = async () => Object.entries(from).map(([room_id, inviter]) => ({room_id, inviter}))
     const rpc = {rooms: {createDm, invite: async () => null}, account: {data, inviteTriage}, room_state: {fullState: async ({room_id}: {room_id: string}) => [membership(BEA, room_id === joined.room_id ? inJoined : 'join')]}}
-    return createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore).direct(BEA)
+    return joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).direct(BEA)
   }
 
   it('goes to the one from this person, and makes no second chat', async () => {
@@ -101,7 +103,7 @@ describe('with more than one chat with this person', () => {
       account: {data: () => online(direct), inviteTriage: async () => Object.entries(invitedBy).map(([room_id, inviter]) => ({room_id, inviter}))},
       room_state: {fullState},
     }
-    return {...createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore), invite, createDm, fullState}
+    return {...joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}), invite, createDm, fullState}
   }
   const go = async (...given: Parameters<typeof setUp>) => {
     const {direct, invite, createDm} = setUp(...given)
@@ -225,7 +227,7 @@ describe('with more than one chat with this person', () => {
 describe('after writing to somebody for the first time failed', () => {
   const [ANN, CLEO] = ['@a:x', '@c:x']
   type State = Record<string, unknown>[]
-  const begun = (content: object, sender = '@me:x') => ({type: 'm.room.create', state_key: '', sender, origin_server_ts: Date.now(), content})
+  const begun = (content: object, sender = '@me:x') => ({type: 'm.room.create', event_id: '$made', state_key: '', sender, origin_server_ts: Date.now(), content})
   const byCreator = (...ids: string[]) => [begun({additional_creators: ids})]
   /** As rooms were before version 12. */
   const byPower = (id: string) => [begun({}), {type: 'm.room.power_levels', state_key: '', content: {users: {'@me:x': 100, [id]: 100}}}]
@@ -251,8 +253,8 @@ describe('after writing to somebody for the first time failed', () => {
       Object.assign(known.find(room => room.room_id === room_id)!, {is_direct: true, direct_targets: [user_id]})
     })
     const fullState = vi.fn(async ({room_id}: {room_id: string}) => states.get(room_id))
-    const rpc = {rooms: {createDm}, account: {data, setDirect}, room_state: {fullState, sendEvent}}
-    const {direct} = createJoining({engine: {rpc}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+    const rpc = {rooms: {createDm}, account: {data, setDirect}, room_state: {fullState, sendEvent}, timeline}
+    const {direct} = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => known})
     return {direct, createDm, sendEvent, setDirect, fullState, known, add, states}
   }
 
@@ -321,8 +323,8 @@ it('makes no second group after one of them couldn’t be invited, and invites w
     throw new Error('their server doesn’t answer')
   })
   const invite = vi.fn(async () => null)
-  const stateOf = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
-  const {group} = createJoining({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+  const stateOf = (id: string) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}, timeline}}, userId: '@me:x', rooms: () => known})
   const holiday = {name: 'Holiday', people: [BEA, '@c:x'], encrypted: true}
   await expect(group(holiday)).rejects.toThrow('doesn’t answer')
   expect(await group(holiday)).toBe('!new:x')
@@ -343,8 +345,8 @@ describe('after making a group failed', () => {
     }
     const create = vi.fn(async () => { throw new Error('no connection') })
     const invite = vi.fn(async () => null)
-    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
-    const {group} = createJoining({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
+    const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}, timeline}}, userId: '@me:x', rooms: () => known})
     return {add, invite, press: () => group({name: 'Holiday', people: [BEA], encrypted: false})}
   }
   afterEach(() => void vi.useRealTimers())
@@ -395,14 +397,14 @@ it('makes another group when somebody was left out after the first try, because 
     if (create.mock.calls.length === 1) throw new Error('their server doesn’t answer')
     return '!2:x'
   })
-  const state = [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
-  const {group} = createJoining({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
+  const state = [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const {group} = joiningIn({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known})
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')
 })
 
 it('says in plain words that a room doesn’t let someone in, and passes on what else went wrong', async () => {
-  const joinWith = (error: Error) => createJoining({engine: {rpc: {rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).join({address: '!r:x', via: []})
+  const joinWith = (error: Error) => joiningIn({engine: {rpc: {rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []}).join({address: '!r:x', via: []})
   await expect(joinWith(refusal(403))).rejects.toThrow('You may need an invitation')
   await expect(joinWith(new Error('offline'))).rejects.toThrow('offline')
 })
