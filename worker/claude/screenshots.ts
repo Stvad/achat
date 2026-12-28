@@ -5,8 +5,6 @@ import type {Run, Shown} from './runs'
 const SO_FAR = 'This is how it looks so far, in the pictures below. It’s still being worked on and reviewed, so there’s nothing to approve yet. If you want it different, write that here.'
 /** So many of one request are posted before its result. After that, only with it. */
 const MANY = 24
-/** Until we know that one has arrived. */
-const uncertain = (blob: string) => `?${blob}`
 
 /** Width and height from the start of a PNG, or null if it isn't one. */
 const pngSize = (file: Uint8Array<ArrayBuffer>) => {
@@ -27,16 +25,15 @@ export const showScreenshots = async ({github, matrix, runs}: Desk, run: Run, be
     const size = pngSize(file)
     if (!size) continue
     // The same one again is the same transaction, and any other a new one.
-    const nth = !last ? 1 : last.blob === uncertain(blob) ? last.nth : last.nth + 1
+    const nth = !last ? 1 : last.blob === `?${blob}` ? last.nth : last.nth + 1
     fresh.push({name, blob, nth, content: {url: await matrix.upload(file, 'image/png'), info: {mimetype: 'image/png', size: file.length, ...size}}})
   }
   const idOf = ({name, blob, nth}: Shown) => `${nth}-${blob}-${name}`
   if (!fresh.length || !await begin(idOf(fresh[0]))) return 0
   for (const {content, ...one} of fresh) {
-    // One that we don't know to have arrived may be the last that people see, or the one before.
-    await runs.keepShown(run, {...one, blob: uncertain(one.blob)})
+    await runs.beginShowing(run, one)
     await matrix.send(`claude-${run.id}-picture-${idOf(one)}`, {msgtype: 'm.image', body: one.name, ...content, 'm.mentions': {}, ...inThread(run.thread_id)})
-    await runs.keepShown(run, one)
+    await runs.wasShown(run, one)
   }
   return fresh.length
 }

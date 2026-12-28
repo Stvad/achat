@@ -61,6 +61,7 @@ describe('pictures of a change that isn’t done', () => {
 
   it('come once when two calls are at it, and the rest after a failure, under the same words again', async () => {
     expect(await since(() => Promise.all([show(), show()]))).toHaveLength(3)
+    expect(await since(show)).toEqual([])
     await enter()
     for (const refused of ['so far', '1-before.png', '2-after.png']) {
       vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes(refused) ? Promise.resolve(new Response('{}', {status: 429})) : world.fakeFetch(url, init)))
@@ -72,6 +73,52 @@ describe('pictures of a change that isn’t done', () => {
     const words = expect.stringContaining('so far')
     expect(world.sent.slice(1).map(({body}) => body)).toEqual([words, words, '1-before.png', words, '2-after.png'])
     expect(await since(show)).toEqual([])
+  })
+
+  describe('end with the one that’s true, when an older call', () => {
+    const drawAfter = (what: number) => { world.screenshots = {'after.png': drawn(...Array<number>(what).fill(7))} }
+    const sizes = () => world.sent.flatMap(({content}) => (content.msgtype === 'm.image' ? [(content.info as {size: number}).size - PNG.length] : []))
+    /** Shows the second one, but lets it go on only after `meanwhile`: first with what `isHeld`, before that's heard, and then the newer
+     *  ones, each after it was heard if they are held too. */
+    const slowly = async (isHeld: (url: string, body: string) => boolean, newer: number[], {holdsNewer = false} = {}) => {
+      drawAfter(1)
+      await show()
+      const held: (() => void)[] = []
+      const wait = () => new Promise<void>(resolve => { held.push(resolve) })
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        const isMine = isHeld(url, String(init?.body))
+        if (isMine && !held.length) await wait()
+        else if (isMine && holdsNewer) {
+          const response = await world.fakeFetch(url, init)
+          await wait()
+          return response
+        }
+        return world.fakeFetch(url, init)
+      })
+      drawAfter(2)
+      const calls = [show()]
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+      for (const what of newer) {
+        drawAfter(what)
+        const call = show()
+        if (holdsNewer) await vi.waitFor(() => expect(held).toHaveLength(2))
+        else await call
+        calls.push(call)
+      }
+      for (const [i, goOn] of held.entries()) {
+        goOn()
+        await calls[i]
+      }
+      vi.stubGlobal('fetch', world.fakeFetch)
+      await show()
+      expect(sizes().at(-1)).toBe(newer.at(-1))
+      expect(await since(show)).toEqual([])
+    }
+    const isPosting = (_: string, body: string) => body.includes('m.image')
+
+    it('posts its own last', () => slowly(isPosting, [3]))
+    it('posts its own last, and the newer one is noted last', () => slowly(isPosting, [3], {holdsNewer: true}))
+    it('begins to post only after two newer ones', () => slowly(url => url.endsWith('/upload'), [3, 1]))
   })
 
   it.each([1, 2, 3])('end with the one that’s true, also if the answers to %s before it got lost', async lost => {
