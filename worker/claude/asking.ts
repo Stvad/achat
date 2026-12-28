@@ -2,7 +2,7 @@
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, WORDLESS, type Request} from './request'
+import {hasLink, isVoice, markSpoken, parseRequest, picturesIn, seenText, textOf, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
@@ -84,7 +84,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const own = messages.filter(({sender}) => sender === settings.claude)
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
-  const {pictures, note} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
+  const {pictures, note, missing} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
@@ -92,10 +92,12 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length, pictures, note,
+    texts, isClear: texts.length === messages.length, pictures, note, missing,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
   }
 }
+
+const inLines = (...parts: string[]) => parts.filter(Boolean).join('\n')
 
 const UNCLEAR = 'Please ask again as plain text, without formatting, and not as an answer to another message. Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see.'
 
@@ -104,16 +106,17 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run)
+  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run)
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
   if (note) await reply('note', note)
-  if (!text && !pictures.length) return true
+  const words = inLines(markSpoken(event, text), picturesIn(pictures.length), missing)
+  if (!words) return true
   if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
   await runs.addPictures(thread, event.id, pictures)
-  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: markSpoken(event, text) || WORDLESS, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: words, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
   return isAdded
 }
@@ -225,11 +228,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const together = question ? await withOthers(desk, event, {...request, addressed: true}) : {request, others}
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, together.request.refersTo, together.others)
+  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
   if (text === null || !isClear) return refuse(UNCLEAR)
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: inLines(markSpoken(event, text), missing), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, question, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago

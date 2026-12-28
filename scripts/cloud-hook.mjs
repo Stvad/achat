@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Runs in the cloud session that works on a request, and connects it with its thread in the chat
-// (worker/claude/talk.ts). scripts/cloud-setup.sh puts it there, from the main branch.
+// (worker/claude/talk.ts). scripts/cloud-setup.sh puts it there, from the main branch, and each session
+// replaces it with the newest at its start (worker/claude/task-prompt.md), while hooks may be running.
 //
 //   as a hook of Claude Code   hands Claude what was written in the thread, between two things it
 //                              does. When Claude is done, posts its words there and waits for more.

@@ -36,12 +36,13 @@ export const withOthers = async (desk: Desk, event: MatrixEvent, request: Reques
 }
 
 /** Where the pictures among these files are, and what whoever sent them has to know. `others`: how many of
- *  the files came without the words, so that nobody can see that they belong to them. */
-export const readFiles = (files: MatrixEvent[], others: number): {pictures: string[]; note: string} => {
+ *  the files came without the words, so that nobody can see that they belong to them. `missing` is for the session: that
+ *  there were some which it doesn't get, or it would take the words for all there was. */
+export const readFiles = (files: MatrixEvent[], others: number): {pictures: string[]; note: string; missing: string} => {
   const found = files.map(({content}) => pictureOf(content))
   const pictures = [...new Set(found.filter(url => url !== null))]
   const left = found.filter(url => url === null).length
-  return {pictures, note: [
+  return {pictures, missing: !left ? '' : `(${left > 1 ? `${left} files` : `a ${files.length === 1 ? kindOf(files[0]) : 'file'}`} that achat couldn’t pass on)`, note: [
     others && pictures.length ? `${pictures.length === 1 ? 'One picture goes' : `${pictures.length} pictures go`} along, counting those that you sent right before this. If one is missing, send it in this thread.` : '',
     !left ? '' : files.length === 1 ? `I can’t open the ${kindOf(files[0])}, so whoever builds this only sees your words.`
       : `I can’t open ${left} of the ${files.length} files, so whoever builds this doesn’t see ${left === 1 ? 'that one' : 'those'}.`,

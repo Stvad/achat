@@ -482,6 +482,33 @@ it('is put in place by the setup script', async () => {
   expect(stopping.timeout).toBeGreaterThan(minutes * 60 + 2 * 60)
 })
 
+describe('the newest one, which a session gets at its start', () => {
+  const [command] = /^git show .*hook\.mjs$/m.exec(readFileSync('worker/claude/task-prompt.md', 'utf8'))
+  const [NEW, OLD] = ['// new\n', '// old\n']
+  const renew = async commands => {
+    for (const path of ['opt', 'repository/scripts']) mkdirSync(join(folder, path), {recursive: true})
+    writeFileSync(join(folder, 'opt/hook.mjs'), OLD)
+    writeFileSync(join(folder, 'repository/scripts/cloud-hook.mjs'), NEW)
+    const git = 'git -c user.name=a -c user.email=a@x -c commit.gpgsign=false'
+    const child = spawn('bash', ['-c', `git init -q && ${git} add . && ${git} commit -qm a && ${commands}; ${command.replaceAll('/opt/achat', join(folder, 'opt'))}`], {cwd: join(folder, 'repository'), stdio: 'ignore'})
+    const code = await new Promise(done => child.on('close', done))
+    return [code === 0, readFileSync(join(folder, 'opt/hook.mjs'), 'utf8')]
+  }
+
+  it('replaces the old one', async () => {
+    expect(await renew('git update-ref refs/remotes/origin/main HEAD')).toEqual([true, NEW])
+  })
+
+  it.each([['there’s none', 'true'], ['it isn’t in there', 'git rm -q --cached scripts/cloud-hook.mjs && git -c user.name=a -c user.email=a@x -c commit.gpgsign=false commit -qm b && git update-ref refs/remotes/origin/main HEAD']])('leaves the old one when %s', async (_, commands) => {
+    expect(await renew(commands)).toEqual([false, OLD])
+  })
+
+  it('is the one that the instructions run', () => {
+    const run = readFileSync('worker/claude/task-prompt.md', 'utf8').match(/node \S*hook\S*/g)
+    expect([...new Set(run)]).toEqual(['node /opt/achat/hook.mjs'])
+  })
+})
+
 it('keeps the key where only this session’s user can read it', async () => {
   await begin()
   expect([statSync(join(folder, 'state')).mode & 0o777, statSync(join(folder, 'state', 'key')).mode & 0o777]).toEqual([0o700, 0o600])

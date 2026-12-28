@@ -31,7 +31,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     /** The step in which its last words asked something, unless somebody has stopped it since. */
     let question: number | null = null
     let isStopped = false // the latest session
-    const isLost = (text: string) => world.bodies().some(body => body.includes(`“${text}” didn’t reach`))
+    const isLost = (text: string) => world.bodies().some(body => body.includes(`“${text}${isPicture(text) ? ' (a picture)' : ''}” didn’t reach`))
     /** Until something that a person wrote after it has reached a session. */
     const isOpen = () => question !== null && got.every(text => Number(/\d+/.exec(text)?.[0]) < question! || isLost(text))
     const call = async (report: object, arrives = true) => {
@@ -39,7 +39,9 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       const reply = await world.session({seen, ...report}) as Reply | number
       expect(world.briefs).toHaveLength(session)
       if (!arrives || typeof reply === 'number') return
-      for (const {id, text, pictures = []} of reply.follow_ups) {
+      for (const {id, text: whole, pictures = []} of reply.follow_ups) {
+        const [text, ...mentioned] = whole.split('\n')
+        expect(mentioned).toEqual(isPicture(text) ? ['(a picture)'] : []) // an old hook leaves out the numbers
         expect(pictures).toHaveLength(isPicture(text) ? 1 : 0)
         for (const picture of pictures) expect((await world.picture(picture)).status).toBe(200)
         expect(id).toBeGreaterThan(seen)

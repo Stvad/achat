@@ -321,7 +321,7 @@ describe('a message in the thread', () => {
   it('says what of it can’t be passed on', async () => {
     await world.write(OWNER, 'like this', {...inThread(), msgtype: 'm.image', filename: 'a.png'})
     expect(world.last().body).toContain('can’t open the picture')
-    expect(texts(await world.session())).toEqual(['like this'])
+    expect(texts(await world.session())).toEqual(['like this\n(a picture that achat couldn’t pass on)'])
   })
 
   it('can be a picture, with or without words, and a later session in the thread gets it too', async () => {

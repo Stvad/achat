@@ -140,7 +140,7 @@ describe('several pictures with one caption', () => {
     await send('two')
     expect(world.requested.filter(request => request.includes('/context/'))).toEqual([])
     await send('three', {body: '@Claude like these'})
-    expect(await world.session()).toMatchObject({follow_ups: [{pictures: [1]}, {pictures: [2]}, {text: '@Claude like these', pictures: [3]}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{pictures: [1]}, {pictures: [2]}, {text: '@Claude like these\n(a picture)', pictures: [3]}]})
   })
 
   it('all go along in the thread after its session has ended, too', async () => {
@@ -182,7 +182,7 @@ describe('files', () => {
     ['m.file', {mimetype: 'application/pdf'}, 'file'], ['m.file', {mimetype: 'image/svg+xml'}, 'file'], ['m.file', undefined, 'file'], ['m.video', {mimetype: 'video/mp4'}, 'video'],
   ])('are named if they can’t be (%s, %o)', async (msgtype, info, kind) => {
     await world.write(OWNER, '@Claude move this', file({msgtype, info}))
-    expect(world.briefs[0]).toMatchObject({request: '@Claude move this'})
+    expect(world.briefs[0]).toMatchObject({request: `@Claude move this\n(a ${kind} that achat couldn’t pass on)`})
     expect(world.briefs[0]).not.toHaveProperty('pictures')
     expect(world.last().body).toContain(`I can’t open the ${kind}`)
   })
@@ -191,7 +191,7 @@ describe('files', () => {
     const {id} = await world.write(OWNER, '@Claude show the weekday')
     await world.write(OWNER, 'one.pdf', {...file({filename: 'one.pdf'}), ...inThread(id)})
     expect(world.last().body).toContain('can’t open the file')
-    expect(await world.session()).toMatchObject({follow_ups: []})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '(a file that achat couldn’t pass on)'}]})
     const video = world.put(OWNER, file({msgtype: 'm.video', body: 'one.mp4', filename: 'one.mp4'}))
     await world.write(OWNER, '@Claude like this', {'m.relates_to': {'m.in_reply_to': {event_id: video}}})
     expect(world.last().body).toContain('can’t open the video')
@@ -204,6 +204,7 @@ describe('files', () => {
     await ask('four')
     expect(passedOn()).toEqual(['one', 'four'])
     expect(world.last().body).toMatch(/2 pictures.*can’t open 2 of the 4/s)
+    expect(world.briefs[0]).toMatchObject({request: '@Claude move these\n(2 files that achat couldn’t pass on)'})
   })
 
   it('are all said to be missing if none can be opened', async () => {
