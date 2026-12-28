@@ -463,7 +463,7 @@ describe('when Claude is done', () => {
       await hook('PostToolUse')
       reports = []
     }
-    const said = [expect.objectContaining({state: 'listening', said: {id: expect.any(String), text: 'Which one?'}})]
+    const said = [expect.objectContaining({state: 'listening', said: {id: expect.any(String), text: 'Which one?', goes_on: true}})]
 
     it('says its answer to what somebody wrote, once', async () => {
       await begin()

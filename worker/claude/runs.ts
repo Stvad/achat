@@ -82,11 +82,6 @@ const MAX_QUOTED = 500
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
 
-/** SQL: whether anything, from a person or from us, has reached the session of the request `id` since `saidAt`. What's up to `seen` did, even if
- *  we had given it up as lost. */
-const reachedSince = (id: string, saidAt: string, seen: string) => `EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ${id}
-  AND (id <= ${seen} AND settled_at IS NULL OR settled_at > ${saidAt} AND (id <= ${seen} OR NOT was_lost)))`
-
 /** SQL: the latest request in a thread that didn't fail to start. */
 const latestIn = (thread: string) => `(SELECT id FROM claude_runs WHERE thread_id = ${thread} AND state != 'failed' ORDER BY created_at DESC, rowid DESC LIMIT 1)`
 
@@ -106,11 +101,12 @@ export const connectRuns = (db: Database) => {
       'SELECT thread_id FROM claude_runs WHERE event_id = ?1 OR id = (SELECT run_id FROM claude_follow_ups WHERE event_id = ?1 AND NOT is_aside)', eventId))?.thread_id ?? null,
     /** Those that there are among these. */
     among: (ids: string[]) => all('SELECT * FROM claude_requests WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)),
-    /** Those that may still need something: an answer, or a pull request. If its session ended a turn with words, and nothing has reached it
-     *  since, those words are what came of it. Whether it said that it left doesn't matter: most are gone before they can. */
+    /** Those that may still need something: an answer, or a pull request. If its session said its last words, and nothing has reached it since,
+     *  they're what came of it. Decided here, because one query for each of those would use up the 50 that Cloudflare allows a call. */
     open: (now: number) => all(`
-      SELECT * FROM claude_requests c WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?
-        AND (said_at IS NULL OR ${reachedSince('c.id', 'c.said_at', '0')}))
+      SELECT * FROM claude_requests c WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ? AND (said_at IS NULL
+        OR EXISTS (SELECT 1 FROM claude_said s WHERE s.run_id = c.id AND s.said_at = c.said_at AND s.goes_on)
+        OR EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = c.id AND f.settled_at > c.said_at AND NOT f.was_lost)))
     `, now - 7 * DAY),
 
     /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
@@ -155,9 +151,11 @@ export const connectRuns = (db: Database) => {
       return last ? last.from_achat === 1 || (restartedAt ?? 0) > last.written_at : restartedAt !== null
     },
 
-    /** Whether anything, from a person or from us, has reached the session since it last ended a turn with words. */
-    hasHeard: async ({id, said_at: saidAt, restarted_at: restartedAt}: Run, seen: number): Promise<boolean> => saidAt === null || (restartedAt ?? 0) > saidAt || await first(
-      `SELECT 1 AS found WHERE ${reachedSince('?1', '?3', '?2')}`, id, seen, saidAt) !== null,
+    /** Whether anything, from a person or from us, has reached the session since it last ended a turn with words. What's up to
+     *  `seen` did, even if we had given it up as lost. */
+    hasHeard: async ({id, said_at: saidAt, restarted_at: restartedAt}: Run, seen: number): Promise<boolean> => saidAt === null || (restartedAt ?? 0) > saidAt || await first(`
+      SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND (id <= ?2 AND settled_at IS NULL OR settled_at > ?3 AND (id <= ?2 OR NOT was_lost))
+    `, id, seen, saidAt) !== null,
 
     /** Who wrote what the session has got since it last ended a turn with words for them. It has all up to `seen`. */
     writers: async ({id}: Run, seen: number): Promise<string[]> => (await all<{sender: string}>(`
@@ -198,9 +196,9 @@ export const connectRuns = (db: Database) => {
       INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, is_aside, settled_at, was_lost)
       VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1) ON CONFLICT (event_id) DO NOTHING`, id, event, sender, text, others, at, now),
     /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. Returns
-     *  when they were first said: again, because our answer got lost, they're no word on what came in between. */
-    keepWords: async ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number): Promise<number> => (await first<{said_at: number}>(
-      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, now))!.said_at,
+     *  when they were first said: again, because our answer got lost, they're no word on what came in between. `goesOn`: they end a turn, but not its work. */
+    keepWords: async ({id}: Run, saidId: string, text: string, {inPassing, goesOn}: {inPassing: boolean; goesOn: boolean}, now: number): Promise<number> => (await first<{said_at: number}>(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, goes_on, said_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, goesOn ? 1 : 0, now))!.said_at,
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id, asker: askedThen}: Run, asker: string, owner: string) => {
       // Unmarked, it was by whoever asked then. A quoted one is Claude's.

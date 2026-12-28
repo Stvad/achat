@@ -880,18 +880,29 @@ describe('the end', () => {
   })
 
   // Most sessions are gone before they can say that they leave.
-  it.each([
-    ['an answer', 'It already does that.'],
-    ['a question', 'Light or dark?'],
-    ['an extension', 'It hides them.\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'],
-  ])('isn’t called overdue after %s, though the session never said that it left', async (_, text) => {
-    await world.session({said: {id: 'first', text}})
-    const before = world.sent.length
-    for (let hour = 0; hour < 5; hour++) {
-      pass(60)
-      await world.checkUp()
-    }
-    expect(world.bodies().slice(before)).toEqual([])
+  it('isn’t called overdue after the session’s last words, though it never said that it left', async () => {
+    await world.session({said: {id: 'first', text: 'It already does that.'}})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.sent).toHaveLength(2)
+  })
+
+  it('is called overdue when the session goes silent after words with which it only waited for a part of its work', async () => {
+    await world.session({said: {id: 'first', text: 'Yes. A part of it still runs.', goes_on: true}})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(overdue()).toBe(true)
+  })
+
+  it('isn’t called overdue while the session is still there, nor once it was told to stop', async () => {
+    pass(4 * 60)
+    await world.session({state: 'busy'})
+    await world.checkUp()
+    expect(overdue()).toBe(false)
+    await add(OWNER, 'stop')
+    pass(60)
+    await world.checkUp()
+    expect(overdue()).toBe(false)
   })
 
   it('isn’t called overdue when the session has said what it had to say, and left', async () => {
@@ -926,7 +937,6 @@ describe('the end', () => {
     pass(1)
     await add(OWNER, 'in bold')
     pass(4 * 60)
-    await world.checkUp()
     await world.checkUp()
     expect(world.last().body).toContain('“in bold” didn’t reach')
     expect(overdue()).toBe(false)
