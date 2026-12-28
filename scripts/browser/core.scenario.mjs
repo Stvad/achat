@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, signOut, until, uploadEncrypted} from './fixture.mjs'
+import {assertStill, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -236,11 +236,10 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
 
   const reading = timeline.getByText('missed 20.', {exact: true})
   await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
-  await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))
-  const before = (await reading.boundingBox()).y
+  const before = await rowsInSight(timeline)
   await bob.sendTextMessage(roomId, 'arrives while reading')
   await timeline.getByText('arrives while reading').waitFor({state: 'attached'})
-  assert.ok(Math.abs((await reading.boundingBox()).y - before) < 2, 'text being read must not move')
+  assertStill(before, await rowsInSight(timeline), 'when a message came')
   step('a new message doesn’t move what you’re reading')
 
   const second = await context.newPage()

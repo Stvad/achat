@@ -723,6 +723,57 @@ describe('while somebody was away', () => {
     await find('$newest')
     expect(opening).toMatchObject({unreadFrom: '$newest', line: '$newest'})
   })
+  describe('and is back before all has come', () => {
+    /** They're reading, and the line is far below. */
+    const comeBackEarly = async () => {
+      await open()
+      atBottom.current = false
+      await leave('cut off')
+      say('$new')
+      await act(async () => {
+        missed!.resolve(true)
+        missed = Promise.withResolvers() // for what comes from then on
+      })
+      await draw({isAway: true, drawn: false}) // the list has started over
+      await find('$old')
+      ;[above, search] = [-900, Promise.withResolvers()]
+      await draw()
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+    }
+    const hearTheRest = () => act(async () => {
+      say('$newer')
+      missed!.resolve(true)
+      missed = null
+    })
+
+    it('puts the line above the first message they missed, not above what they’re reading', async () => {
+      await comeBackEarly()
+      await hearTheRest()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$newer'})
+      expect(goTo).not.toHaveBeenCalled()
+    })
+    it('leaves the line that they’re at where it is', async () => {
+      await comeBackEarly()
+      above = -TOP_GAP_PX
+      await hearTheRest()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      expect(goTo).not.toHaveBeenCalled()
+    })
+    it('does so also when the place where they were reading was given up', async () => {
+      await open()
+      atBottom.current = false
+      await leave('cut off')
+      say('$new')
+      await act(async () => opening.doubt())
+      await draw()
+      await hearTheRest()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      expect(goTo).not.toHaveBeenCalled()
+    })
+  })
   it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {
     await open()
     await leave()

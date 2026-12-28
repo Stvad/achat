@@ -105,12 +105,15 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   const all = useChatData(c => allIn(c.messages(roomId)), [roomId])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  const latest = useRef({isAway, isHidden, isAllDrawn, all, jumping})
-  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, all, jumping} })
+  const latest = useRef({isAway, isHidden, isAllDrawn, all, jumping, behind})
+  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, all, jumping, behind} })
+  /** Somebody can be back before what they missed is here. Until it is, it has to be known that they were away, or the line for it
+   *  comes above what they're reading. */
+  const isStillMissing = useCallback(() => latest.current.isAway || latest.current.behind, [])
   /** What was on the page when somebody last did something in the conversation. */
   const vouchedFor = useRef<string | null>(null)
   /** The view has gone where it should, or can't. */
-  const arrive = useCallback((part: Partial<Opening> = {}) => setOpening(now => ({...now, ...part, view: 'there', wasAway: now.wasAway && latest.current.isAway, missed: null})), [])
+  const arrive = useCallback((part: Partial<Opening> = {}) => setOpening(now => ({...now, ...part, view: 'there', wasAway: now.wasAway && isStillMissing(), missed: null})), [isStillMissing])
   // Noticed while drawing: in an effect, what came with the mark would count as read first. It has a state of its own, because
   // React drops what's set while drawing if that state has another change waiting, such as from scrolling.
   const [{wasMarked, marks}, setMarks] = useState({wasMarked: isMarked, marks: 0})
@@ -247,8 +250,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     /** Who was at the end before they were away can still go to the first message they missed. */
     doubt: useCallback(() => {
       const wasAtEnd = isStopped()
-      setOpening(now => ({...now, ...(now.wasAway && wasAtEnd ? {showing: true} : DONE), sure: false}))
-    }, [isStopped]),
+      setOpening(now => ({...now, ...(now.wasAway && wasAtEnd ? {showing: true} : {...DONE, wasAway: now.wasAway && isStillMissing()}), sure: false}))
+    }, [isStopped, isStillMissing]),
     vouch: useCallback(() => {
       vouchedFor.current = latest.current.isAllDrawn ? latest.current.all : null
       setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false}))
