@@ -16,9 +16,10 @@ const ANSWERS: readonly {kind: ForWhom; label: string; more: string}[] = [
 ]
 
 type Rooms = readonly string[] | null
-export const Where = ({rooms}: {rooms: Rooms}) => {
+/** What `isAnswering` writes there by itself, others do notice. */
+export const Where = ({rooms, isAnswering = false}: {rooms: Rooms; isAnswering?: boolean}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'} {UNNOTICED}</p>
+  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'}{!isAnswering && ` ${UNNOTICED}`}</p>
 }
 
 /** Once it's closed, the page under it takes no second half of a double tap: “Turn on” can lie right there. */
@@ -77,12 +78,12 @@ const Answers = ({isOn, onAnswer}: {isOn: boolean; onAnswer: (answer: ForWhom) =
 )
 
 /** For one that's there already. */
-export const ChangeForWhom = ({rooms, disabled, isOn, onChange, onOffer}: {rooms: Rooms; disabled: boolean; isOn: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
+export const ChangeForWhom = ({rooms, isAnswering, disabled, isOn, onChange, onOffer}: {rooms: Rooms; isAnswering: boolean; disabled: boolean; isOn: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
   const [open, setOpen] = useState<'question' | 'rooms' | null>(null)
   const act = {me: () => onChange(null), one: () => setOpen('rooms'), all: onOffer}
   return (
     <div className="where">
-      <Where rooms={rooms} />
+      <Where rooms={rooms} isAnswering={isAnswering} />
       <button className="chip" disabled={disabled} onClick={() => setOpen('question')}>Change for whom</button>
       {open === 'question' && <Sheet label={QUESTION} wide onClose={() => setOpen(now => (now === 'question' ? null : now))}>{close => (
         <Answers isOn={isOn} onAnswer={answer => {
