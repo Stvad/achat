@@ -170,6 +170,13 @@ label input { color: var(--ink); font-size: 1rem; }
 /* What to press, and what went wrong with it: in sight while the rest of a long sheet scrolls. */
 .sheet-end { position: sticky; bottom: 0; display: grid; gap: .75rem; margin: 0 -1rem -1rem; padding: .75rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
 .sheet:has(.sheet-end) { padding-bottom: 0; scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); } /* or what has the focus could be under it */
+/* Rows that fill a sheet's width. Their distance from its edge and their corners add up to the sheet's own corners, so that what marks one follows them. */
+.sheet :is(.actions button, .plus-item, .time-choices ul button, .time-choices .turn-on, .pick, .jump-to, .found > a) {
+  width: calc(100% - 1rem); margin-inline: .5rem; border-radius: 8px;
+  &:focus-visible { outline-offset: -2px; }
+}
+.sheet :is(.actions button, .plus-item, .time-choices ul button, .time-choices .turn-on) { padding-inline: .75rem; }
+.sheet :is(.pick, .jump-to, .found > a) { padding-inline: .5rem; }
 @media (min-width: 701px) {
   .sheet { margin: auto; border-radius: 16px; padding-bottom: .5rem; }
   .sheet-end { padding-bottom: 1rem; }
