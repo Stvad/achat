@@ -308,7 +308,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await withCopy(code.source, (hash, address) => {
       const now = lastDecision(roomId, extension)
       const isSo = !!now && !isLate() && mayTake(now) && now.version === before.version && now.takes!.people.includes(code.writer.id) && hasVersion(roomId, extension)
-      if (!isSo) return // decided meanwhile, or there's another one by now
+      // Decided meanwhile, or there's another one by now. Or it came before and they went back from it: its mark says that they know it.
+      if (!isSo || now.came?.some(each => each.version === code.version)) return
       const {id, eventId} = extension
       const [by, name] = [code.writer.id, beginningOf(code.writtenBy, MOST_OF_NAME)]
       const next = {carried: {roomId, id, eventId}, hash, version: code.version, came: [...now.came ?? [], {version: code.version, eventId, nth: now.changes + 1, hash, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}

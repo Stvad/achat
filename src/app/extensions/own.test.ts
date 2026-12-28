@@ -1377,6 +1377,17 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(news(page)).toMatchObject([{came: await came(3), isOn: false}])
   })
 
+  it('ask if one comes again that they had been told of and went back from', async () => {
+    const {page} = await taking()
+    await enter(page, 2)
+    told(page)
+    await enter(page, 1)
+    await agreeTo(page, 1)
+    await allow(page)
+    await enter(page, 2)
+    expect([page.runs(ROOM), state(page, 2)]).toEqual([[], 'changed'])
+  })
+
   it('leads back to their own of that version, if that works there anyway', async () => {
     const {page} = await taking()
     await page.own.put(put(code(1)), 'mine')
