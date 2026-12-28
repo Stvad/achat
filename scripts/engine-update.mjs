@@ -95,24 +95,67 @@ export const readPackages = (lock, roots = ['sable-wasm', 'sable-search-worker']
   return [...found]
 }
 
-/** Packages that aren't as before, and how. Without Sable's own crates and those of the library, whose code is compared itself. */
+/** Packages that aren't as before, and how. Without Sable's own crates and those of the library, whose code is compared itself.
+ *  One that the engine didn't have before is new all the same: only what changed since then is compared, not what was in it. */
 export const comparePackages = (before, after, library) => after.flatMap(each => {
   const old = before.filter(({name}) => name === each.name)
   const place = placeOf(each.source)
   const known = old.filter(({source}) => placeOf(source) === place)
   if (known.some(({version, source, checksum}) => version === each.version && source === each.source && checksum === each.checksum)) return []
-  if ((!place || place === `git+${library}`) && (known.length || (!old.length && !place))) return []
+  if ((!place || place === `git+${library}`) && known.length) return []
   const how = !old.length ? 'new' : !known.length ? 'moved' : place?.startsWith('git+') ? 'commit' : known.some(({version}) => version === each.version) ? 'content' : 'version'
   const commitOf = source => source?.split('#')[1]
   return [{name: each.name, version: each.version, place: place ?? 'Sable itself', how, ...(how === 'commit' && {from: commitOf(known[0].source), to: commitOf(each.source)})}]
 })
 
-const pathIn = line => /^diff --git a\/.* b\/(.*)$/.exec(line)?.[1] ?? line
-/** What runs on the machine that builds, apart from the code of the packages. A Cargo.toml can name another file for it. */
+const pathIn = line => /^diff --git a\/(.*) b\/\1$/.exec(line)?.[1] ?? line
+const byFile = diff => diff.split(/^(?=diff --git )/m).map(text => ({path: pathIn(text.split('\n', 1)[0]), text}))
+const IS_MANIFEST = /(?:^|\/)Cargo\.toml"?$/i // Git puts odd names in quotes
+/** Another way to write something that would be looked for. */
+const ESCAPE = /^\+.*\\(?!")/m
+const IS_CODE = /\.rs"?$/i
+/** What applies to files anywhere, as they're put in place and built. */
+const IS_EVERYWHERE = /^\.cargo\/|(?:^|\/)\.gitattributes$/i
+/** What runs on the machine that builds, or decides about it, apart from the code of the packages. A Cargo.toml can name
+ *  another file for it. */
 export const findRunning = (paths, diff) => {
-  const naming = diff.split(/^(?=diff --git )/m).filter(part => /^[-+].*\bbuild\b["']?\s*=/m.test(part)).map(part => pathIn(part.split('\n', 1)[0])).filter(path => /Cargo\.toml"?$/.test(path))
-  return [...new Set([...paths.filter(path => /(?:^|\/)build\.rs$|^\.cargo\//.test(path)), ...naming])]
+  const naming = byFile(diff).filter(({path, text}) => IS_MANIFEST.test(path) && (/^[-+].*\bbuild\b["']?\s*=/m.test(text) || ESCAPE.test(text))).map(({path}) => path)
+  return [...new Set([...paths.filter(path => /(?:^|\/)build\.rs$/i.test(path) || IS_EVERYWHERE.test(path)), ...naming])]
 }
+
+/** The name of the package in a Cargo.toml, or null for one that only names others. Cargo also reads it written in other ways.
+ *  Such a one would be missed here, while a folder with the same name in it, which nobody builds, is compared instead.
+ *  So what isn't written plainly is refused, not understood. */
+export const packageIn = text => {
+  const isPackage = /^(?!package = ")[ \t]*\[*[ \t]*["']?(?:package|project)["']?[ \t]*(?:[\].=]|$)/m.test(text) // not another name for a dependency
+  const [head, name] = /^[^]*?^\[package\]\n(?:(?:#.*|[\w.-]+ = [^{\n]*|[ \t]+"[^"\\\n]*",?|\])?\n)*?name = "([\w-]+)"$/m.exec(text) ?? [text] // what comes after can't change it
+  const canHide = /"""|'''|[\r\u2028\u2029\uFEFF]/.test(head) || /^[ \t]*\[*[ \t]*"[^"\n]*\\[^"\n]*"[ \t]*[\].=]/m.test(head)
+  if (canHide || (isPackage ? !name : !/^\[workspace\]$/m.test(text))) throw new Error('it isn’t written in the usual way')
+  return isPackage ? name : null
+}
+
+/** Of files that changed outside of what's compared, those in Rust that the engine could be made of: all but those of
+ *  crates that it does without. `crates` has their names by folder. */
+export const findLoose = (paths, crates, used) => paths.filter(path => {
+  const folder = [...crates.keys()].filter(each => path.startsWith(`${each}/`)).sort((a, b) => b.length - a.length)[0]
+  return (IS_CODE.test(path) || IS_MANIFEST.test(path)) && (!folder || used.has(crates.get(folder)))
+})
+
+/** What takes in a file further down, which is compared too. */
+const PLAIN = /(?:\binclude(?:_str|_bytes)?!\(|\bpath = )"\w[\w-]*(?:\/\w[\w-]*)*\.\w+"/g
+const REACHES = {
+  code: new RegExp([
+    String.raw`\binclude\w*\s*!|\binclude_(?:str|bytes)\b|\binclude\b(?!\s+(?!as\b)[\w(])`, // but not the word in a comment
+    String.raw`^\+\s*(?:r#)?path\s*(?:/[/*].*)?$|\bpath\s*=\s*(?:\w{0,2}#*["']|\w+\s*!|/|$)|\[\s*(?:r#)?path\b|\bcfg_attr\b.*\bpath\b`,
+    String.raw`"[^"]*\.\.[/\\]`,
+  ].join('|')),
+  manifest: /\bpath\b|\.\.\/|\\(?!")/,
+}
+/** Files that may take in others from elsewhere since this change, or are links. It finds the usual ways, not every one. */
+export const findReaching = diff => byFile(diff).filter(({path, text}) => {
+  const reaches = IS_CODE.test(path) ? REACHES.code : IS_MANIFEST.test(path) ? REACHES.manifest : null
+  return /^(?:new file mode|new mode|index \S+) 120000$/m.test(text) || (reaches && text.slice(text.search(/^@@ /m)).split('\n').some(line => line.startsWith('+') && reaches.test(line.replace(PLAIN, ''))))
+}).map(({path}) => path)
 
 /** The files that decide what's stored on a device and how, in Sable's core and in the library. Without the search
  *  index, which is made anew from the messages. */
@@ -227,11 +270,32 @@ const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JS
 const ALSO = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain.toml', TYPES]
 const LIBRARY = ['crates', 'testing', 'Cargo.toml', '.cargo']
 
-/** The folders of these crates, wherever they are. */
-const foldersOf = (repository, commit, names) => {
-  const found = git(repository, ['ls-tree', '-r', '-z', '--name-only', commit]).split('\0').filter(path => path.endsWith('/Cargo.toml'))
-    .filter(path => names.includes(/^\[package\]\n[^[]*?^\s*name\s*=\s*["'](.*?)["']/m.exec(git(repository, ['show', `${commit}:${path}`]))?.[1])).map(path => dirname(path))
-  if (found.length !== names.length) throw new Error(`Of ${names.length} crates of Sable’s own, ${found.length} were found at ${commit}.`)
+/** All files and folders. On the Mac that builds, names can be one file that aren't the same here: with another case, and
+ *  with letters that count as the same there. */
+const pathsIn = (repository, commit) => {
+  const paths = git(repository, ['ls-tree', '-r', '-t', '-z', '--name-only', commit]).split('\0').filter(Boolean)
+  const seen = new Map()
+  for (const path of paths) {
+    if (!/^[ -~]*$/.test(path)) throw new Error(`${quote(path)} isn’t written in plain letters. Look at that before following it.`)
+    const same = path.toLowerCase()
+    if (seen.has(same)) throw new Error(`${quote(path)} and ${quote(seen.get(same))} are one file on a Mac. Look at that before following it.`)
+    seen.set(same, path)
+  }
+  return paths
+}
+/** The names of all crates by folder, wherever they are. */
+const cratesIn = (repository, commit) => new Map(pathsIn(repository, commit).filter(path => IS_MANIFEST.test(path)).flatMap(path => {
+  try {
+    const name = packageIn(git(repository, ['show', `${commit}:${path}`]))
+    return name ? [[dirname(path), name]] : []
+  } catch (error) {
+    throw new Error(`Can’t tell which package is in ${quote(path)} at ${commit}: ${error.message}. Look at that before following it.`, {cause: error})
+  }
+}))
+/** The folders of those that the engine is made of. */
+const foldersOf = (crates, commit, names) => {
+  const found = [...crates].filter(([, name]) => names.includes(name)).map(([folder]) => folder)
+  if (found.length !== names.length || names.some(name => ![...crates.values()].includes(name))) throw new Error(`Of ${names.length} crates of Sable’s own, ${found.length} were found at ${commit}.`)
   // They get into a command that somebody is told to run.
   const odd = found.find(path => !/^\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(path))
   if (odd) throw new Error(`A folder of Sable’s has an odd name: ${quote(odd)}. Look at that before following it.`)
@@ -242,7 +306,8 @@ const foldersOf = (repository, commit, names) => {
 const makePlan = (before, patches, after) => {
   const [core, library] = [clone('core', before.repository), clone('library', before.library.repository)]
   const read = (commit, path) => git(core, ['show', `${commit}:${path}`])
-  const commit = after?.commit ?? git(core, ['rev-parse', 'refs/heads/main']).trim()
+  const newest = git(core, ['rev-parse', 'refs/heads/main']).trim()
+  const commit = after?.commit ?? newest
   after ??= readPins(before, commit, {manifest: read(commit, 'Cargo.toml'), lock: read(commit, 'Cargo.lock'), toolchain: read(commit, 'rust-toolchain.toml'), tools: read(commit, '.mise/mise.lock')})
   let isBackwards = false
   try {
@@ -251,20 +316,24 @@ const makePlan = (before, patches, after) => {
     isBackwards = true
   }
   const packages = [before.commit, commit].map(at => readPackages(read(at, 'Cargo.lock')))
-  const folders = [before.commit, commit].flatMap((at, i) => foldersOf(core, at, packages[i].filter(({source}) => !source).map(({name}) => name)))
+  const crates = [before.commit, commit].map(at => cratesIn(core, at))
+  const folders = [before.commit, commit].flatMap((at, i) => foldersOf(crates[i], at, packages[i].filter(({source}) => !source).map(({name}) => name)))
+  const used = new Set(packages.flat().map(({name}) => name))
   const look = (repository, from, to, dir, paths) => {
-    const diff = from === to ? '' : git(repository, ['diff', '--no-renames', '--unified=0', from, to, '--', ...paths])
+    const diff = from === to ? '' : git(repository, ['diff', '--text', '--no-renames', '--unified=0', from, to, '--', ...paths])
     const changed = (...which) => (from === to ? [] : git(repository, ['diff', '--no-renames', '--name-only', '-z', from, to, '--', ...which]).split('\0').filter(Boolean))
     const files = changed(...paths)
+    const outside = changed().filter(path => !files.includes(path))
+    const known = new Map(outside.length ? (repository === core ? crates : [from, to].map(at => cratesIn(repository, at))).flatMap(each => [...each]) : [])
     // The library is put on top of a newer one now and then, so there it says nothing.
     return {
-      from, to, paths, files: files.length, outside: changed().filter(path => !files.includes(path)), running: findRunning(files, diff), stores: findStores(files), versions: findVersions(diff),
+      from, to, paths, files: files.length, outside, loose: findLoose(outside, known, used), reaching: findReaching(diff), running: findRunning([...files, ...outside.filter(path => IS_EVERYWHERE.test(path))], diff), stores: findStores(files), versions: findVersions(diff),
       commits: from === to ? [] : git(repository, ['log', '--no-merges', '--format=%h %s', `${from}..${to}`, '--', ...paths]).split('\n').filter(Boolean),
       patches: movePatches(repository, from, to, patches.filter(({path}) => dirname(path) === dir)).patches,
     }
   }
   return {
-    pins: {before, after}, isBackwards, packages: comparePackages(...packages, before.library.repository),
+    pins: {before, after}, newest, isBackwards, packages: comparePackages(...packages, before.library.repository),
     core: look(core, before.commit, commit, PATCHES, [...new Set(folders)].sort().concat(ALSO)),
     library: look(library, before.library.commit, after.library.commit, LIBRARY_PATCHES, LIBRARY),
   }
@@ -331,7 +400,7 @@ const update = () => {
   const old = inputsHash()
   writeInputs(inputs)
   const hash = inputsHash()
-  if (hash === old) return {...plan, state: 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
+  if (hash === old) return {...plan, state: offer ? 'gone' : 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
   if (offer?.isOpen && hash === offer.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
   const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict')
   return {...plan, state: isStuck ? 'conflict' : 'build', why: isStuck ? 'A patch no longer fits.' : 'There is a new engine to build.'}

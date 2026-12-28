@@ -9,8 +9,8 @@ import {BRANCH} from './engine-update.mjs'
 // The workflow writes the pull request, and the Worker says in the chat what's in it.
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
-const part = {from: 'a', to: 'a', paths: [], files: 0, outside: [], running: [], stores: [], versions: [], commits: [], patches: []}
-const body = more => describe({pins: {before, after: before}, core: part, library: part, packages: [], byHand: null, isBackwards: false, ...more}, {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', testsStoredLogin: true})
+const part = {from: 'a', to: 'a', paths: [], files: 0, outside: [], loose: [], reaching: [], running: [], stores: [], versions: [], commits: [], patches: []}
+const body = more => describe({pins: {before, after: before}, core: part, library: part, packages: [], byHand: null, isBackwards: false, ...more}, {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', storedLogin: 'passed'})
 
 it('the chat follows the branch that the workflow pushes to', () => expect(ENGINE_BRANCH).toBe(BRANCH))
 
