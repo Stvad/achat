@@ -478,9 +478,21 @@ it('doesn’t even start the conversation’s one while the person’s own of th
   await page.extensions.turnOn(there, twin, 'code')
   await settle()
   expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['own', false])
+  expect([page.own.ofRooms.worksAs(there, twin), page.own.ofRooms.alsoIn('mine')]).toEqual(['mine', [there]])
   page.own.turnOff('mine')
   await settle()
   expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['on', true])
+  expect([page.own.ofRooms.worksAs(there, twin), page.own.ofRooms.alsoIn('mine')]).toEqual([`${there} twin`, []])
+})
+
+it('says of the conversation’s one that it couldn’t be started if that’s so of the person’s own, which it waits for', async () => {
+  const page = await account.createDevice().open()
+  const [there, twin] = ['!failing:x', {id: 'twin', eventId: '$1', addedBy: '@bob:x'}]
+  await page.own.put(put('can’t start'), 'mine')
+  page.extensions.follow(there, [twin])
+  await page.extensions.turnOn(there, twin, 'can’t start')
+  await settle()
+  expect(page.extensions.state(there, twin)).toEqual({kind: 'failed', why: 'Error: no'})
 })
 
 it('keeps nothing without code or a name', async () => {

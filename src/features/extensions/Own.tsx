@@ -71,6 +71,8 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
   const shown = useStill(seen) // what's new is shown by itself
   const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRun(id)})
   const isNew = state.kind === 'new'
+  const {nameOf} = useRoomNames()
+  const alsoIn = useStill(own.ofRooms.alsoIn(id))
   const isOn = !OFF.includes(state.kind)
   const code = shown?.hash === hash ? shown.source : null
   const show = () => attempt(async () => {
@@ -100,6 +102,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
         <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
+      {alsoIn.length > 0 && <p className="quiet">It’s on as one of <Theirs text={alsoIn.map(nameOf).join(', ')} /> too. If you turn off yours, that one goes on there, with the same code.</p>}
       {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
       {offering && <Offer name={name} writer={from?.name ?? null} insteadOf={{id, hash}} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
     </section>
@@ -330,7 +333,7 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
       {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
       <p role="status">{WORDS[state.kind === 'starting' ? 'on' : state.kind]}</p>
       <Notes state={state} />
-      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{own.answers.rooms(id).length > 0 && ' It answers by itself there.'}</p>
+      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
         <button className="chip" aria-label={`Turn off the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>Turn off</button>

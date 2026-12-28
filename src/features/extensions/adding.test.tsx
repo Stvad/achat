@@ -396,3 +396,22 @@ it('doesn’t say that nobody notices one that answers by itself', async () => {
   await open()
   expect(where()).toEqual(['Only for you, in all of achat.'])
 })
+
+const THERE = {id: 'there', eventId: '$there', addedBy: '@me:x'}
+const rows = () => [...page.querySelectorAll('section')].map(({textContent}) => textContent!)
+it('says beside “Turn off” that the conversation’s one goes on, and whether what runs there answers by itself', async () => {
+  await act(async () => extensions.turnOn('!a:x', THERE, CODE))
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'mine'))
+  const answering = vi.spyOn(extensions.own.answers, 'rooms').mockImplementation(id => (id === '!a:x there' ? ['!a:x'] : []))
+  await open()
+  await until(() => expect(rows()).toHaveLength(2))
+  expect(rows()[0]).toContain('It’s on as one of Lunch too. If you turn off yours, that one goes on there')
+  expect(rows()[1], 'that one waits').not.toContain('It answers by itself there.')
+  answering.mockImplementation(id => (id === 'mine' ? ['!a:x'] : []))
+  await open()
+  expect(rows()[1]).toContain('It answers by itself there.')
+  answering.mockImplementation(() => [])
+  await press('Turn off')
+  await until(() => expect(rows()[0]).toContain('Off.'))
+  expect(rows()[0]).not.toContain('It’s on as one of')
+})

@@ -96,12 +96,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   const decidedIn = (roomId: string) => carriedBy.get(roomId)?.flatMap(extension => decisionOnVersion(roomId, extension) ?? []) ?? []
-  /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
-  const isOwnThere = (roomId: string, {hash}: OwnExtension) =>
-    copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
+  /** The person's own of exactly this code that's on there. Then the room's one waits, or they'd have everything twice. */
+  const ownThere = (roomId: string, {hash}: OwnExtension) =>
+    copy.extensions.find(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
   const run = () => {
     runner.run('own', wanted(copy.extensions.filter(isOwn), 'person'))
-    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !isOwnThere(roomId, decision)), 'room'))
+    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !ownThere(roomId, decision)), 'room'))
   }
   /** Counts at once. Throws if it couldn't be kept for the next start, and then `keepFirst` changes nothing. */
   const set = (change: Partial<Copy>, keepFirst = false) => {
@@ -463,8 +463,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         if (decision.stuck) return {kind: 'stuck'}
         if (!copy.code[decision.hash]) return {kind: 'missing'}
         if (safe) return {kind: 'safe'}
-        return isOwnThere(roomId, decision) ? {kind: 'own'} : runner.state(keyOf(decision.id))
+        const mine = ownThere(roomId, decision)
+        const state = runner.state(keyOf((mine ?? decision).id))
+        return mine && ['on', 'starting'].includes(state.kind) ? {kind: 'own'} : state // or it would be said to be on while neither runs
       },
+      /** The id of what runs for it there: the person's own of the same code, or itself. */
+      worksAs: (roomId: string, extension: RoomExtension): string => {
+        const decision = decisionOnVersion(roomId, extension)
+        return (decision && ownThere(roomId, decision)?.id) ?? idOf(roomId, extension)
+      },
+      /** The rooms where one of the person's own is on as the room's one too, which goes on once theirs is off. */
+      alsoIn: (id: string): readonly string[] =>
+        copy.extensions.filter(each => each.carried && mayRunHere(each) && ownThere(each.carried.roomId, each)?.id === id).map(({carried}) => carried!.roomId),
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
