@@ -242,7 +242,7 @@ export const changeThisFeature = [
   backgroundFacet.of({id: 'workshop', start: workshop.start}),
   backgroundFacet.of({id: 'change-this-presses', start: notePresses}),
   actionsFacet.of({
-    about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: 'F2', overSheets: true,
+    about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: ['Mod+\'', 'F2'], overSheets: true,
     applies: () => pointing.read() === 'off' || isLooking(pointing.read()), // not while they say what should be different
     run: () => pointing.set(isPointing(pointing.read()) ? 'off' : 'pointing'),
   }),

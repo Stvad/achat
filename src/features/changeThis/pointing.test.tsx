@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {menuOf, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
+import {parseKeys, showCombination} from '@/app/shortcuts/keys'
 import {Contributions} from '@/app/Boundary'
 import {AppProvider, useFacet} from '@/app/context'
 import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
@@ -372,7 +373,7 @@ const Header = () => <Contributions items={useFacet(listHeaderFacet)} props={{}}
 const pen = () => page.querySelector<HTMLButtonElement>('button[aria-label="Point at something to change it"]')
 it('has a pen that points at once, for those whom Claude listens to, and says which key does the same', async () => {
   await draw(<><Header /><button id="here" /></>)
-  expect(pen()!.title).toBe('Point at something to change it (F2)')
+  expect(pen()!.title).toBe(`Point at something to change it (${showCombination(parseKeys('Mod+\'')!)})`)
   await tapOn(pen()!)
   expect(pointing.read()).toBe('pointing')
   await tapOn(page.querySelector('#here')!)
