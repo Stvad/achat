@@ -1559,6 +1559,27 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(people(page, 2), 'and nothing says that they needn’t').toBeNull()
   })
 
+  it('change nothing else on another device when they have to ask on one that knew of no choice', async () => {
+    account.server.inRoom.set('$1', code(1))
+    const [phone, tablet] = [account.createDevice(), account.createDevice()]
+    const page = await phone.open()
+    await enter(page, 1)
+    page.own.ofRooms.turnOff(ROOM, version(1))
+    await settle()
+    await enter(await tablet.open(), 1)
+    const again = await phone.open()
+    await enter(again, 1)
+    await agreeTo(again, 1)
+    await settle()
+    const there = await tablet.open()
+    await enter(there, 1)
+    there.own.ofRooms.taking.stop(ROOM, version(1))
+    await agree(there)
+    const last = await phone.open()
+    await enter(last, 1)
+    expect([last.runs(ROOM), state(last, 1)], 'the yes was the last word').toEqual([[code(1)], 'on'])
+  })
+
   it('ask after ten that nobody has looked at', async () => {
     const {page} = await taking()
     for (let n = 2; n <= 13; n++) {

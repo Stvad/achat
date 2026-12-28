@@ -621,7 +621,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           decide(now.id, () => ({takes, changes: now.changes + 1}), {}, {keepFirst: true})
         },
         /** Counted, and also gone from the content: an achat that doesn't know of the count keeps that. */
-        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({takes: null, asks: askedAgain(now, copy.device), changes: now.changes + 1})) },
+        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({asks: askedAgain(now, copy.device), ...(now.takes && {takes: null, changes: now.changes + 1})})) },
         /** What came like that and nobody has been told yet, also if the room has none any more. `known` is the hash of the last code that
          *  they know, and `wasOff` if that was off or stuck here, and `isWaiting` if it doesn't run here because they had said on another device that it has to ask. */
         news: (): readonly {roomId: string; id: string; eventId: string; came: readonly CameVersion[]; known: string | null; wasOff: boolean; hash: string; isUntold: boolean; isOn: boolean; isWaiting: boolean; isOwn: boolean}[] =>
