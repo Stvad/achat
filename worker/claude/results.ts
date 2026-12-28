@@ -155,9 +155,11 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   if (state === 'closed' && run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
   else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
+  const sayIt = () => tell(desk, found, `${pull.number}-merged`, itsMerged(signed), signed ? [desk.settings.owner] : [])
   if (state === 'merged') {
     const id = run ? proposal.offer_id ?? proposal.result_id : proposal.message_id
-    const say = async () => id && (run ? sayMerged(desk, run, proposal, id, pull, signed) : showAround(desk, id, `${pull.number}-merged`, brief(pull, itsMerged(signed))))
+    const say = async () => signed && !(id && (await desk.matrix.event(id))?.original.body) ? sayIt()
+      : id && (run ? sayMerged(desk, run, proposal, id, pull, signed) : showAround(desk, id, `${pull.number}-merged`, brief(pull, itsMerged(signed))))
     await say().catch(error => {
       if (signed) throw error // so that it's done again, because nothing else here says which device it was
       console.error('Couldn’t say in the message that it’s merged', error)
@@ -171,7 +173,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   const shown = state === 'merged' && await shownOn(desk, found)
   if (!shown) return
   try {
-    if (!await mark(desk, shown, pull.number, MERGED)) await tell(desk, found, `${pull.number}-merged`, itsMerged(signed), signed ? [desk.settings.owner] : [])
+    if (!await mark(desk, shown, pull.number, MERGED)) await sayIt()
   } catch (error) {
     console.error('Couldn’t show that it’s merged', error)
   }

@@ -204,6 +204,20 @@ describe('a signature', () => {
     expect(world.marks(world.last().id)).toBe('🔀')
   })
 
+  it.each([
+    ['was deleted', () => { world.events.get(world.last().id)!.content = {} }],
+    ['isn’t known, from before that was noted', () => void world.rows('UPDATE claude_proposals SET offer_id = NULL, result_id = NULL RETURNING number')],
+  ])('is told of in words, to the owner, if the message about it %s', async (_, happens) => {
+    await ready()
+    const approved = await read()
+    happens()
+    world.refusesMessages = 1
+    await expect(press(approved)).rejects.toThrow()
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last()).toMatchObject({body: 'It’s merged. The owner approved it with their passkey on iPhone.', content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
+  })
+
   it('is told of in words, to the owner too, if the first message was deleted', async () => {
     world.invited.set(FRIEND, OWNER)
     const {id} = await world.write(FRIEND, '@Claude make it pink')
