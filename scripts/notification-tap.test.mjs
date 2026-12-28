@@ -50,6 +50,46 @@ it.each([[50, 100], [50, 400], [250, 400], [100, 1500]])('doesn’t open one whe
   expect(opened).toEqual([])
 })
 
+it.each([[{takes: 3000}, 100], [{takes: 3000}, 1500], [{takes: 3000, opens: 'silently'}, 100], [{takes: 400, windows: [{focus: 'lies'}], isStrict: false}, 100]])('opens one window when somebody taps again while it’s on its way: %j, %i ms apart', async (browser, wait) => {
+  const {tap, opened, told} = tapDevice(browser)
+  await tap({wait})
+  expect(await tap({data: {roomId: '!b:x'}})).toBe(true)
+  expect(opened).toHaveLength(1)
+  expect(told.at(-1), 'the second can be about another conversation').toEqual({window: opened.length + (browser.windows?.length ?? 0) - 1, message: expect.objectContaining({openRoom: '!b:x'})})
+})
+
+it('opens one right away when it’s clear that the tap before did nothing', async () => {
+  const {tap, isUp} = tapDevice({windows: [{focus: 'lies'}]})
+  await tap({wait: 2500})
+  await tap({wait: 300})
+  expect(isUp()).toBe(true)
+})
+
+it('goes on with the window that the tap before opened, however long that took', async () => {
+  const {tap, opened, focused} = tapDevice({takes: 3000, looks: 50})
+  await tap({wait: 100})
+  expect(await tap()).toBe(true)
+  expect([opened.length, focused.length]).toEqual([1, 1])
+})
+
+it('doesn’t wait forever for a window that another tap opened', async () => {
+  const {tap, opened} = tapDevice({opens: 'hangs'})
+  await tap({wait: 100})
+  await tap({wait: 5000})
+  expect(opened).toHaveLength(2)
+})
+
+it.each([[1000, 250, 300], [1200, 400, 100]])('opens none while achat is on the screen, however slowly the browser says so: up after %i ms, looking takes %i ms, %i ms apart', async (takes, looks, wait) => {
+  const {tap, isUp, opened} = tapDevice({windows: [{}], isStrict: false, takes, looks})
+  await tap({wait})
+  await tap()
+  expect(isUp()).toBe(true)
+  const before = opened.length
+  expect(await tap()).toBe(true)
+  expect(opened.length - before).toBe(0)
+  expect(before).toBeLessThan(takes === 1000 ? 1 : 2)
+})
+
 it('remembers that it doesn’t work here, also once the service worker was ended, until the browser is another one', async () => {
   const windows = [{focus: 'lies'}]
   const {tap, kept} = tapDevice({windows})

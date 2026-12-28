@@ -9,6 +9,8 @@
   const OPEN_BY_MS = 1700
   const LOOK_MS = 600
   const UP_MS = 10_000
+  /** Chrome's permission ends 10 seconds after the tap. */
+  const WAIT_MS = 4000
   const AGAIN_MS = 100
   const KEEP_MS = 1000
   const NOTES = 20
@@ -44,27 +46,32 @@
     void change(cache, '/stuck', () => browser)
   }
 
-  /** While a tap waits for a window that's there. */
-  let bringing
+  /** Until the tap before this one has brought achat up, or can't any more. Somebody who taps again doesn't want two windows. */
+  let coming
 
   /** Goes to `address`, or has the window that's there go to where `message` says. Calls `onUp` once achat is on the screen.
    *  `cache` is where to keep things, already being opened: if signing out deletes it meanwhile, nothing comes back. */
   self.bringUp = async ({address, message}, cache, onUp) => {
     const [at, browser] = [Date.now(), self.navigator.userAgent]
-    await bringing
+    const before = coming
+    let settle
+    coming = new Promise(resolve => { settle = resolve })
+    if (before) await within(WAIT_MS, before)
+    const from = Date.now()
     const [windows, stuck] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
       stuckIn ?? within(LOOK_MS, readKept(cache, '/stuck')),
     ])
     const note = {
-      at, agent: browser, looked: Date.now() - at, tried: [], up: null,
+      at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(one => ({visible: isVisible(one), focused: one.focused, frozen: one.lifecycleState === 'frozen'})),
     }
     const attempt = (did, act) => {
       const [started, step] = [Date.now(), {did}]
       note.tried.push(step)
-      act().then(() => 'done', error => error?.name ?? 'failed').then(ended => Object.assign(step, {ended, ms: Date.now() - started}))
+      const answered = act().then(() => 'done', error => error?.name ?? 'failed').then(ended => Object.assign(step, {ended, ms: Date.now() - started}).ended)
       void write(cache, note) // now, because the browser can end the service worker before the tap is over
+      return answered
     }
 
     const inSight = windows.find(isVisible)
@@ -72,16 +79,17 @@
     let up
     if (toFocus) {
       if (message) toFocus.postMessage(message)
-      attempt('focus', () => toFocus.focus())
-      up = await (bringing = upBy(at + OPEN_BY_MS))
+      void attempt('focus', () => toFocus.focus())
+      up = await upBy(from + OPEN_BY_MS)
       if (!up) setStuck(cache, browser)
     }
     if (!up) {
-      attempt('open', () => self.clients.openWindow(address))
+      void attempt('open', () => self.clients.openWindow(address)).then(ended => ended !== 'done' && settle())
       up = await upBy(Date.now() + UP_MS)
       // It was only slow, or neither works and the next tap tries the other one again.
       if (toFocus ? up?.id === toFocus.id : !up) setStuck(cache, '')
     }
+    settle()
     if (up) onUp()
     await write(cache, Object.assign(note, {up: !!up, ms: Date.now() - at}))
   }
