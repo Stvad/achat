@@ -127,6 +127,17 @@ describe('when the session has ended', () => {
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}, {look_because: expect.stringContaining('a link')}])
   })
 
+  it('that also counts if its change waited only because of a file before', async () => {
+    const id = world.put(OWNER, {msgtype: 'm.file', body: 'years, as in here', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await world.session({state: 'leaving'})
+    const because = () => world.rows('SELECT look_because FROM claude_runs ORDER BY rowid DESC LIMIT 1')
+    expect(because()).toEqual([{look_because: expect.stringContaining('couldn’t get')}])
+    Object.assign(world.events.get(id)!.content, {format: 'org.matrix.custom.html', formatted_body: '<a href="https://a.x">years</a>, as in here'})
+    await world.openPull({number: 13, mergeable: false})
+    expect(because()).toEqual([{look_because: expect.stringContaining('a link')}])
+  })
+
   it('it lasts as long as a first one, however old the request is', async () => {
     pass(5 * 24 * 60)
     await conflict()

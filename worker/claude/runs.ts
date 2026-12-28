@@ -58,6 +58,8 @@ export const A_LINK = 'the request has a link or a mention in it, which can say 
 export const A_PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
 /** This one doesn't spread. */
 export const NOT_ALL = 'something came with it that its session couldn’t get'
+/** The later ones tell more about what can have come into a session, and what follows from the others follows from them as well. */
+const BY_WEIGHT = [NOT_ALL, A_PICTURE, A_LINK, OTHERS_WORDS]
 
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
@@ -110,6 +112,12 @@ export const connectRuns = (db: Database) => {
       await run(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map(name => change[name]!), old.id)
       return {...old, ...change}
     },
+
+    /** Has its change wait for the owner. One statement that only ever puts a weightier reason in place of another, because
+     *  several messages come at once. */
+    waitBecause: ({id}: Run, reason: string) => run(`
+      UPDATE claude_runs SET active_at = ?1, look_because = CASE WHEN look_because IS NULL OR look_because IN (SELECT value FROM json_each(?2)) THEN ?3 ELSE look_because END WHERE id = ?4
+    `, Date.now(), JSON.stringify(BY_WEIGHT.slice(0, BY_WEIGHT.indexOf(reason))), reason, id),
 
     /** Lets the session with this key go on with a request. Null if somebody stopped it, or another has taken it over. */
     takeOver: async (old: Run, hash: string, now: number): Promise<Run | null> => await first<{id: string}>(

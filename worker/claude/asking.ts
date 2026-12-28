@@ -116,7 +116,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   if (note) await reply('note', note)
   const words = inLines(markSpoken(event, text), picturesIn(pictures.length), missing)
   if (!words) return true
-  if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
+  if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
   await runs.addPictures(thread, event.id, pictures)
   const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: words, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
@@ -143,7 +143,7 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string, othe
   const event = await matrix.event(run.event_id)
   const request = event && parseRequest(event, settings.claude)
   const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
-  if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
+  if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
   const {key, hash} = await createKey()
   const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
   // Before taking over: if this failed after it, the request would count as being worked on, with no session there.

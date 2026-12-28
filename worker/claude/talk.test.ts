@@ -738,6 +738,35 @@ describe('a change that could merge by itself', () => {
     expect(world.merges).toHaveLength(1)
   })
 
+  it('keeps the weightiest reason to wait, in whichever order messages are dealt with', async () => {
+    const because = () => world.rows('SELECT look_because FROM claude_runs')
+    const aLink = () => world.write(OWNER, 'like this', {...inThread(), format: 'org.matrix.custom.html', formatted_body: 'like <a href="https://a.x">this</a>'})
+    // The link comes while the file is being dealt with, which has looked at what was there before.
+    const {prepare} = world.env.DB
+    let hasCome = false
+    world.env.DB.prepare = sql => {
+      const statement = prepare(sql)
+      if (hasCome || !sql.includes('look_because = CASE')) return statement
+      hasCome = true
+      return {...statement, bind: (...values: Parameters<typeof statement.bind>) => {
+        const bound = statement.bind(...values)
+        return {...bound, run: async () => {
+          await aLink()
+          return bound.run()
+        }}
+      }}
+    }
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    expect(hasCome).toBe(true)
+    expect(because()).toEqual([{look_because: expect.stringContaining('a link')}])
+  })
+
+  it('gets a weightier reason to wait with a later message', async () => {
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/two'})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('a picture')}])
+  })
+
   it('waits when the session opened it without having got what was written before', async () => {
     await add(OWNER, 'in bold')
     pass(1)
