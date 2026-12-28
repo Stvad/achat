@@ -12,6 +12,8 @@ export interface ChatCore {
   item(message: Message): TimelineItemView | null
   /** Every room the engine lists, spaces and replaced rooms included. */
   rooms(): readonly RoomListItemView[]
+  /** Once the engine has said which rooms it had kept, or that it can't. Until then `rooms` is empty. */
+  listed: Promise<void>
   /** Call after changing anything the interface reads, with the room if its messages are part of that. Resolves once the interface knows. */
   changed(messagesIn?: string): Promise<void>
   /** Tells of a room where more happened than one sync brings: its open conversation starts over, and state

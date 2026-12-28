@@ -408,3 +408,15 @@ it('says in plain words that a room doesn’t let someone in, and passes on what
   await expect(joinWith(refusal(403))).rejects.toThrow('You may need an invitation')
   await expect(joinWith(new Error('offline'))).rejects.toThrow('offline')
 })
+
+it('asks to verify somebody where they’ve invited this person, also before the engine has said which rooms there are', async () => {
+  const rooms: object[] = []
+  let list = () => {}
+  const createDm = vi.fn(async () => '!new:x')
+  const rpc = {rooms: {createDm}, account: {data, inviteTriage: async () => [{room_id: '!theirs:x', inviter: BEA}]}, room_state: {fullState: async () => [membership(BEA, 'join')]}}
+  const asked = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms, listed: new Promise<void>(resolve => { list = resolve })}).asEngine(BEA)
+  rooms.push({room_id: '!theirs:x', state: 'invited', room_kind: 'text', is_direct: true, direct_targets: []})
+  list()
+  expect(await asked).toBe('!theirs:x')
+  expect(createDm).not.toHaveBeenCalled()
+})

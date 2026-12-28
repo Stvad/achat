@@ -98,6 +98,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   let shownRooms: readonly RoomSummary[] | null = null
   /** Whether the engine has said which rooms it had kept, and whether it has been in touch with the server or can't be. */
   let [isListed, hasSynced] = [false, false]
+  let listedResolved = () => {}
+  const listed = new Promise<void>(resolve => { listedResolved = resolve })
+  const noteListed = () => {
+    isListed = true
+    listedResolved()
+  }
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
   const roomsChanged = (messagesIn?: string) => {
@@ -119,12 +125,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
-    isListed = true
+    noteListed()
     roomsChanged()
   })
   roomList.started.catch(error => {
     console.error('The room list didn’t load', error)
-    isListed = true
+    noteListed()
     void changed()
   })
 
@@ -194,7 +200,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   /** Can send whatever happens, which only what's needed to verify someone may. */
   const unguarded: ChatCore = {
-    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
+    engine, changed, ...session, rooms: () => rooms, listed, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, eventId}) => {
       if (eventId === null) return null
       const places = [placeOf(roomId, null), placeOf(roomId, threadId), ...[...open.keys()].filter(place => place.startsWith(placeAround(roomId, '')))]

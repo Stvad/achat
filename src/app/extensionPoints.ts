@@ -240,7 +240,10 @@ export interface WritingAction extends Named<'writing'>, WithKeys {}
 export interface OpenRoomAction extends Named<'openRoom'>, WithKeys {}
 export interface RoomAction extends ActionOn<'room'>, WithKeys {}
 export type PersonAction = ActionOn<'person'>
-export interface AppAction extends Named<'app'>, WithKeys {}
+export interface AppAction extends Named<'app'>, WithKeys {
+  /** Its keys work while a menu or a sheet is open, too, and leave that open. */
+  overSheets?: boolean
+}
 export type Action = MessageAction | WritingAction | OpenRoomAction | RoomAction | PersonAction | AppAction
 
 /** Calls what an extension brings with only these parts, whatever else is there. */
@@ -279,7 +282,7 @@ const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Ac
   room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},
   person: {openTo: 'person', check: exactly<PersonAction & Fixed>(actionOn('person', ['person', 'room', 'allowed', 'chat']))},
   // Not `rooms`: what the list shows right now, filters and all, is only for going up and down in it.
-  app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, label: sameWords})},
+  app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, overSheets: onlyOurs, label: sameWords})},
 }
 const isAbout = word(...Object.keys(ACTIONS) as About[])
 

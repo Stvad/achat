@@ -1,6 +1,7 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
 // the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import {workOnLeft, type Door} from '../../merge/door'
+import {markOfRoom} from '../../shared/workshop'
 import type {Database} from '../database'
 import {appTokens, parseApp} from './app'
 import {answer, ask} from './asking'
@@ -179,6 +180,12 @@ const readAlong = async <T>(env: ClaudeEnv, request: Request, read: (desk: Desk)
 }
 export const roomRead = (env: ClaudeEnv, request: Request, from: string | null) => readAlong(env, request, desk => readRoom(desk, from))
 export const roomPicture = (env: ClaudeEnv, request: Request, message: string) => readAlong(env, request, desk => readPicture(desk, message))
+
+/** For everybody who has achat, so it doesn't say which room it is. Null while Claude takes no requests. */
+export const workshopIs = async (env: ClaudeEnv): Promise<{status: number; body: {room: string | null}}> => {
+  const desk = openDesk(env)
+  return {status: 200, body: {room: desk && await markOfRoom(desk.settings.room)}}
+}
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)

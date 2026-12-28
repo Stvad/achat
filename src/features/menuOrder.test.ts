@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {actionsAbout, isInMenu, menuOf} from '@/app/actions'
 import {actionsFacet, type MessageAction, type Place} from '@/app/extensionPoints'
 import {inOrder} from '@/app/inOrder'
@@ -6,6 +6,7 @@ import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '.'
+import {workshop} from './changeThis/workshop'
 
 // The owner picked this order (#234): answer, change, take along, later, and last what can't be undone.
 
@@ -36,6 +37,12 @@ it.each<[string, Message, string[]]>([
   ['what wasn’t sent', {...words, mine: true, status: 'failed', eventId: null}, ['Try again', 'Copy text', 'Don’t send']],
 ])('offers for %s: %s', (_, message, expected) => {
   expect(menu(message)).toEqual(expected)
+})
+
+it('has “Change this…” last of what can be undone, for those whom Claude listens to', () => {
+  const where = vi.spyOn(workshop, 'where').mockReturnValue('in')
+  expect(menu({...words, mine: true}).slice(-3)).toEqual(['Mark as unread from here', 'Change this…', 'Delete for everyone'])
+  where.mockRestore()
 })
 
 const ids = (actions: readonly MessageAction[]) => inOrder(actions).filter(({destructive}) => !destructive).map(({id}) => id)

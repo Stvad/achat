@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
+import {SECOND_TAP_MS} from './settled'
 import {isEnterFromBefore} from './shortcuts/typing'
 
 /** Comes up from the bottom on a phone, and sits in the middle of a big screen, or `above` something
@@ -35,7 +36,10 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
         e.stopPropagation()
         e.preventDefault() // or a form would be sent all the same
       }}
-      onClick={e => pressed.current === e.currentTarget && e.target === e.currentTarget && close()}>
+      onClick={e => { // nor does the second half of the double tap that opened it close it
+        const isOutside = pressed.current === e.currentTarget && e.target === e.currentTarget
+        if (isOutside && e.timeStamp - opened.current.at >= SECOND_TAP_MS) close()
+      }}>
       {children(close)}
     </dialog>
   )

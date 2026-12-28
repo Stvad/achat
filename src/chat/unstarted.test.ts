@@ -87,6 +87,36 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     expect(await chat.rooms()).toEqual([server.last().id])
   })
 
+  it('is gone on in right after a start, before the engine has said which rooms there are', async () => {
+    const world = await fail()
+    close()
+    let isListed = false
+    let list = () => {}
+    const listed = new Promise<void>(resolve => { list = resolve })
+    const again = open(world, () => isListed, undefined, listed)
+    const trying = expect(start(again)).rejects.toThrow('doesn’t answer')
+    await wait(0.01)
+    isListed = true
+    list()
+    await trying
+    expect(world.server.rooms).toHaveLength(1)
+  })
+
+  it('has its second room left too, if the engine took too long to say which rooms there are', async () => {
+    const world = await fail()
+    close()
+    let isListed = false
+    const again = open(world, () => isListed, undefined, new Promise(() => {}))
+    const trying = expect(start(again)).rejects.toThrow('doesn’t answer')
+    await wait(0.1)
+    await trying
+    expect(world.server.rooms).toHaveLength(2)
+    isListed = true
+    expect(await again.rooms()).toEqual([])
+    await wait(11)
+    expect(world.server.left).toHaveLength(2)
+  })
+
   it('isn’t left for a while after a try that took long', async () => {
     const world = createServer()
     let answer = () => {}
