@@ -12,6 +12,7 @@ import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {PushFailure} from './PushFailure'
+import {BLOCKED} from './pushTrouble'
 import {LastTaps} from './notificationTaps'
 import {MissingTexts} from './missingTexts'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
@@ -102,7 +103,7 @@ const useMessagePush = () => {
 const TEXT = {
   on: 'Notifications are on. They also come while achat is closed.',
   off: 'Notifications are off.',
-  blocked: 'Notifications are blocked for achat. Allow them in the settings of your phone or browser, then turn them on again here.',
+  blocked: BLOCKED,
   broken: 'Notifications stopped working on this device.',
   'needs-home-screen': 'To get notifications, add achat to your home screen (Share, then Add to Home Screen) and open it from there.',
 }

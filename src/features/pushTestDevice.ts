@@ -40,7 +40,7 @@ const post = (path: string, body: object) =>
 const checked = async (response: Response): Promise<Response> => {
   if (response.ok) return response
   const {error} = await response.json().catch(() => ({})) as {error?: string}
-  throw error ? new PushTrouble(error) : noServer(new Error(`The server answered ${response.status}`))
+  throw error ? new PushTrouble({words: error}) : noServer(new Error(`The server answered ${response.status}`))
 }
 
 /** Tells the server about this device's subscription, getting a new one if there is none or

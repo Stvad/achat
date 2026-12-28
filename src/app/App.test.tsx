@@ -562,13 +562,13 @@ describe('without Settings open', () => {
     ['above the list of chats', '', () => page.querySelector('.banner')],
     ['in Settings', '#/screen/settings', () => page.querySelector('[aria-label="Notifications"]')],
   ])('says in plain words why they can’t be turned on, with the browser’s own below: %s', async (_, hash, place) => {
-    needsTap = true
     await open(hash)
+    vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch') })
     await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
     await act(async () => [...place()!.querySelectorAll('button')].find(({textContent}) => textContent === 'Turn on')!.click())
     await settle()
-    expect(place()!.querySelector('[role=alert]')!.textContent).toMatch(/^Notifications are blocked for achat\. Allow them/)
-    expect(place()!.querySelector('.push-failure .quiet')!.textContent).toContain('NotAllowedError: Not allowed')
+    expect(place()!.querySelector('[role=alert]')!.textContent).toMatch(/achat’s server didn’t answer/)
+    expect(place()!.querySelector('.push-failure .quiet')!.textContent).toContain('Failed to fetch')
   })
 
   it('keeps no names while notifications are off, and has them as soon as they’re on', async () => {
