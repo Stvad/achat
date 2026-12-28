@@ -3,7 +3,7 @@ import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import {plainName} from '@/app/TrustSign'
 import type {Person} from '@/chat/api'
-import {nobodyAt, unsureAbout} from '@/chat/words'
+import {nobodyAt} from '@/chat/words'
 import './PersonSearch.css'
 
 const TYPING_MS = 300
@@ -34,8 +34,7 @@ interface PersonSearchProps {
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
-  /** `nobody` and `unsure` are about an address, `failed` is about a name. */
-  const [answer, setAnswer] = useState<{for: string; is?: 'nobody' | 'unsure' | 'failed'}>({for: ''})
+  const [answer, setAnswer] = useState<{for: string; failed?: string}>({for: ''})
   /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
    *  can start a chat at once. `for` is there if the server found them for that text, so you may not know them. */
   const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
@@ -56,12 +55,12 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     if (!asks) return
     let outdated = false
     const timer = setTimeout(() => {
-      const people = personId ? chat.people.lookUp(personId).then(person => person && [person]) : chat.people.find(wanted)
+      const people = personId ? chat.people.lookUp(personId).then(person => (person ? [person] : [])) : chat.people.find(wanted)
       people.then(found => {
         if (outdated) return
-        if (found) setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
-        setAnswer({for: wanted, is: found ? undefined : 'nobody'})
-      }, () => !outdated && setAnswer({for: wanted, is: personId ? 'unsure' : 'failed'}))
+        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setAnswer({for: wanted})
+      }, (e: Error) => !outdated && setAnswer({for: wanted, failed: e.message}))
     }, TYPING_MS)
     return () => {
       outdated = true
@@ -79,7 +78,8 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
   /** An address that was typed, with nobody offered for it. */
   const missing = isAnswered && personId && !offered.some(({id}) => id === personId) ? personId : null
   const isIn = missing !== null && exclude.includes(missing)
-  const unsure = missing !== null && !isIn && answer.is === 'unsure' ? {id: missing, name: missing, me: false, picture: null} : null
+  /** It can't be known whether they exist, so they can be tried. */
+  const unsure = missing !== null && !isIn && answer.failed ? {id: missing, name: missing, me: false, picture: null} : null
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
@@ -90,10 +90,10 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
         {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => void pick(person)} />)}
       </ul>
       {asks && answer.for !== wanted && <p className="quiet pad">Searching…</p>}
-      {missing && <p className="pad about-address">{isIn ? `${missing} is in it already.` : unsure ? unsureAbout(missing) : nobodyAt(missing)}</p>}
+      {missing && <p className="pad about-address">{isIn ? `${missing} is in it already.` : answer.failed ?? nobodyAt(missing)}</p>}
       {unsure && <ul className="people"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
       {isAnswered && !personId && !offered.length && (
-        <p className="quiet pad">{answer.is === 'failed' ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
+        <p className="quiet pad">{answer.failed ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
       )}
     </>
   )

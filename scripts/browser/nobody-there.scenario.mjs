@@ -58,7 +58,13 @@ export const run = async ({page, app, bob, signIn, unlock, step, shot}) => {
   await box.fill(wrong)
   await page.getByText(nobody).waitFor()
   assert.equal(await people.count(), 0)
+  const below = async text => (await page.getByText(text).boundingBox()).y - (await box.boundingBox()).y
+  assert.ok(await below(nobody) < 100, 'it stands where the person would')
+  await inBothColours('group-nobody')
   await box.fill(nowhere)
+  await page.getByText(unsure).waitFor()
+  assert.ok(await below(unsure) < 100)
+  await inBothColours('group-unsure')
   await people.click()
   await page.getByRole('button', {name: `${nowhere} is in it. Leave out`}).waitFor()
   await page.getByRole('button', {name: /^Create group/}).click()

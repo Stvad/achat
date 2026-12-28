@@ -1,4 +1,4 @@
-// A throwaway Synapse on localhost for tests: no federation, no rate limits, data in a temp
+// A throwaway Synapse on localhost for tests: no other servers, no rate limits, data in a temp
 // folder that is deleted on stop. Installed once into .local/ with uv.
 import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'

@@ -75,8 +75,8 @@ it.each([NOBODY, `https://matrix.to/#/${NOBODY}`])('says that a link leads to no
 })
 
 it('still lets you write to somebody if it can’t be known whether they exist', async () => {
-  const {page, root, button} = await open('join', {joining: {addressIn}, people: {lookUp: async () => { throw new Error('no answer') }}}, NOBODY)
-  expect(page.textContent).toContain('The server example.org doesn’t say whether @nmae:example.org exists.')
+  const {page, root, button} = await open('join', {joining: {addressIn}, people: {lookUp: async () => { throw new Error('Their server is quiet.') }}}, NOBODY)
+  expect(page.textContent).toContain('Their server is quiet.')
   expect(button()!.textContent).toBe('Send a message')
   await act(async () => root.unmount())
 })
@@ -86,7 +86,14 @@ it.each([
   ['says nothing about', async () => { throw new Error('no answer') }],
 ])('leads to the chat you have with somebody whom the server %s, without a doubt', async (_, lookUp) => {
   const {page, root, button} = await open('join', {joining: {addressIn}, people: {lookUp}, rooms: () => [{personId: NOBODY}]}, NOBODY)
-  expect(page.textContent).not.toContain('Check the spelling')
+  expect(page.textContent).not.toMatch(/Nobody|no answer/)
+  expect(button()!.textContent).toBe('Send a message')
+  await act(async () => root.unmount())
+})
+
+it('doesn’t say that a link leads to nobody before it’s known with whom you have a chat', async () => {
+  const {page, root, button} = await open('join', {ready: () => false, joining: {addressIn}, people: {lookUp: async () => null}}, NOBODY)
+  expect(page.textContent).not.toContain('Nobody')
   expect(button()!.textContent).toBe('Send a message')
   await act(async () => root.unmount())
 })

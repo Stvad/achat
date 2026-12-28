@@ -5,7 +5,7 @@ import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
-import {nobodyAt, unsureAbout} from '@/chat/words'
+import {nobodyAt} from '@/chat/words'
 import {onPlainClick} from './onPlainClick'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
@@ -133,10 +133,10 @@ const Room = ({address}: {address: RoomAddress}) => {
 const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const {person, is} = useLookUp(id)
-  // The server may not know somebody any more with whom you have a chat.
-  const hasChat = useChatData(c => c.rooms().some(({personId}) => personId === id), [id])
-  const isNobody = is === 'nobody' && !hasChat
+  const {person, unsure, ...found} = useLookUp(id)
+  // The server may not know somebody any more with whom you have a chat. It isn't known at once which chats there are.
+  const isStranger = useChatData(c => c.ready() && !c.rooms().some(({personId}) => personId === id), [id])
+  const isNobody = found.isNobody && isStranger
   useEffect(() => { if (isNobody) onNobody() }, [isNobody, onNobody])
   if (isNobody) return <p className="pad about-address">{nobodyAt(id)}</p>
   return (
@@ -144,7 +144,7 @@ const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
       <Picture id={id} name={person.name} picture={person.picture} shape="person" size="large" />
       <h3>{person.name}</h3>
       <p className="quiet">{id}</p>
-      {is === 'unsure' && !hasChat && <p>{unsureAbout(id)}</p>}
+      {unsure && isStranger && <p>{unsure}</p>}
       <Problem text={error} />
       {!person.me && <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.direct(id))}>{busy ? 'Opening…' : 'Send a message'}</button>}
     </div>
@@ -156,12 +156,9 @@ const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
 const Join = ({argument}: {argument: string | null}) => {
   const chat = useChat()
   const [asks, setAsks] = useState(argument === null)
-  const [text, setText] = useState(() => {
-    const address = argument === null ? null : chat.joining.addressIn(argument)
-    return address?.kind === 'person' ? address.id : argument ?? ''
-  })
   const [wanted, setWanted] = useState(argument)
   const address = useMemo(() => (wanted === null ? null : chat.joining.addressIn(wanted)), [chat, wanted])
+  const [text, setText] = useState(address?.kind === 'person' ? address.id : '')
   return (
     <div>
       {asks && (

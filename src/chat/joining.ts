@@ -1,6 +1,6 @@
 import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
-import {addressIn, messageLink} from './address'
+import {addressIn, messageLink, serverOf} from './address'
 import type {ChatApi} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {inviting} from './inviting'
@@ -78,7 +78,7 @@ const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
     worked()
     return roomId
   }
-  return group => inviting(group.people, create(group))
+  return group => inviting(group.people, userId, create(group))
 }
 
 /** Asked again while it's still finding out, the engine would make a second chat with someone. */
@@ -157,7 +157,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): Recor
     const shared = await sharedWith(personId, stateOf)
     return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
   })
-  return {direct: personId => inviting([personId], direct(personId)), asEngine: personId => asEngine(personId, askOnce(rpc))}
+  return {direct: personId => inviting([personId], userId, direct(personId)), asEngine: personId => inviting([personId], userId, asEngine(personId, askOnce(rpc)))}
 }
 
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] & {
@@ -166,7 +166,7 @@ export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi
 } => ({
   addressIn,
   // This account is in the room, so its server knows it.
-  linkTo: message => messageLink(message.roomId, eventIdOf(message), userId.slice(userId.indexOf(':') + 1)),
+  linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
   ...createDirect(rpc, userId, rooms),
   group: createGroups(rpc, userId, rooms),
   invitation: async roomId => {

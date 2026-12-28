@@ -108,10 +108,7 @@ export const wordsFor = ({kind, body, caption, voice, marked, html}: Said): stri
   if (shownIn(html).trim()) return onOneLine(shownIn(html, '…'))
   return INSTEAD[kind] ?? (body && 'Hidden words')
 }
-export const serverOf = (personId: string): string => personId.slice(personId.indexOf(':') + 1)
-export const nobodyAt = (personId: string): string => `Nobody has the address ${personId}. Check the spelling.`
-/** For when it can't be known whether somebody has it. */
-export const unsureAbout = (personId: string): string => `The server ${serverOf(personId)} doesn’t say whether ${personId} exists. Check the spelling before you try it.`
 /** A message in a few words, where it isn't shown itself: what was written, or else what it is. */
 export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>
   wordsFor({kind, body, caption, voice: attachment?.voice ?? false, marked: isMarked({attachment}), html}))
+export const nobodyAt = (personId: string): string => `Nobody has the address ${personId}. Check the spelling.`

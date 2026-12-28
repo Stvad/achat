@@ -2,7 +2,7 @@ import type {MembershipView, MemberView} from '@/engine/generated/protocol'
 import type {Acquaintance, ChatApi, Person, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
-import {inviting, isNobody} from './inviting'
+import {inviting, isNobody, whyUnsure} from './inviting'
 import {tellApart} from './lookalike'
 import {personIn} from './rooms'
 
@@ -104,11 +104,11 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     },
     profile,
     lookUp: id => profile(id).catch((error: unknown) => {
-      if (isNobody(error)) return null
-      throw error
+      if (isNobody(error, id, userId)) return null
+      throw new Error(whyUnsure(error, id), {cause: error})
     }),
     invite: async (roomId, personId) => {
-      await inviting([personId], rpc.rooms.invite({room_id: roomId, user_id: personId}))
+      await inviting([personId], userId, rpc.rooms.invite({room_id: roomId, user_id: personId}))
     },
     remove: async (roomId, personId) => {
       await rpc.members.kick({room_id: roomId, user_id: personId})

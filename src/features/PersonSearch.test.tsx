@@ -84,8 +84,8 @@ it('says that nobody has an address, and offers nobody', async () => {
 
 it('says when it can’t be known whether an address is somebody’s, and still offers it', async () => {
   await type(WRONG)
-  await act(async () => lookUps.get(WRONG)!.reject(new Error('no answer')))
-  expect(said()).toBe('The server example.org doesn’t say whether @nmae:example.org exists. Check the spelling before you try it.')
+  await act(async () => lookUps.get(WRONG)!.reject(new Error('Their server is quiet.')))
+  expect(said()).toBe('Their server is quiet.')
   expect(offered()).toEqual([WRONG])
   await tap()
   expect(pick).toHaveBeenCalledExactlyOnceWith({id: WRONG, name: WRONG, me: false, picture: null})
@@ -135,4 +135,24 @@ it('leaves alone what was typed since the choice', async () => {
   await type('bob')
   await act(async () => end(true))
   expect(box().value).toBe('bob')
+})
+
+it('goes by the answer about the address that’s there now, however late the others are', async () => {
+  await type(WRONG)
+  await type('@kim:x')
+  await act(async () => lookUps.get('@kim:x')!.resolve(null))
+  const right = said()
+  await act(async () => lookUps.get(WRONG)!.reject(new Error('no answer')))
+  expect([said(), offered()]).toEqual([right, []])
+  await type(WRONG)
+  await type('@kim:x')
+  await act(async () => lookUps.get('@kim:x')!.reject(new Error('no answer')))
+  await act(async () => lookUps.get(WRONG)!.resolve(null))
+  expect([said(), offered()]).toEqual(['no answer', ['@kim:x']])
+})
+
+it('empties the box after a choice that can’t fail', async () => {
+  await type('ann')
+  await tap()
+  expect(box().value).toBe('')
 })

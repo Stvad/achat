@@ -242,23 +242,22 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   const [said, setSaid] = useState('')
   const {busy, error, attempt} = useAttempt()
   useEffect(() => {
-    chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
+    const load = () => void chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
+    load()
+    return chat.people.watch(roomId, load)
   }, [chat, roomId])
-  /** Whether they're invited now. */
-  const invite = async (person: Person): Promise<boolean> => {
-    let isInvited = false
+  const invite = (person: Person) => {
     setSaid('')
-    await attempt(async () => {
+    return attempt(async () => {
       // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
       const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
-      if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
+      if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return false
       setSaid(`Inviting ${person.name}…`)
       await chat.people.invite(roomId, person.id)
-      isInvited = true
       setThere(now => [...now, person.id])
       setSaid(`${person.name} is invited.`)
+      return true
     })
-    return isInvited
   }
   return (
     <div>

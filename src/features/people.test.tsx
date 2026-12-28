@@ -78,13 +78,30 @@ it('lets “Leave this room” stay where it is during a tap, however late the p
   await act(async () => root.unmount())
 })
 
+it('doesn’t offer somebody who has joined since', async () => {
+  let there: RoomPerson[] = []
+  let changed = () => {}
+  const chat = standIn({
+    joining: {addressIn},
+    people: {inRoom: async () => there, watch: (_, hear) => { changed = hear; return () => {} }, known: async () => [person('@bea:x')], met: async () => []},
+  })
+  const Invite = runtime.read(panelsFacet).find(({id}) => id === 'invite')!.Component
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Invite roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))
+  expect(page.querySelectorAll('.person-row')).toHaveLength(1)
+  there = [person('@bea:x')]
+  await act(async () => changed())
+  expect(page.querySelectorAll('.person-row')).toHaveLength(0)
+  await act(async () => root.unmount())
+})
+
 it('keeps the address of somebody who couldn’t be invited, or whom you didn’t want to invite after all', async () => {
   const confirm = vi.fn(() => true)
   vi.stubGlobal('confirm', confirm)
   let answer: () => Promise<void> = async () => { throw new Error('Their server doesn’t answer.') }
   const chat = standIn({
     joining: {addressIn}, roomSettings: {newcomersReadHistory: async () => false},
-    people: {inRoom: async () => [], known: async () => [person('@bea:x')], met: async () => [], find: async () => [], invite: () => answer()},
+    people: {inRoom: async () => [], watch: () => () => {}, known: async () => [person('@bea:x')], met: async () => [], find: async () => [], invite: () => answer()},
   })
   const Invite = runtime.read(panelsFacet).find(({id}) => id === 'invite')!.Component
   const root = createRoot(page)
