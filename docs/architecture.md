@@ -57,7 +57,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
 | `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
-| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, and with `inBar`, a character or the outline of an icon, it's in the bar at a message under a mouse |
+| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, with a finger or with two on a touchpad, and with `inBar`, a character or the outline of an icon, it's in the bar at a message under a mouse |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
 | `composerActionsFacet` | A control beside the text box |
