@@ -243,25 +243,31 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   const [invited, setInvited] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)
   useEffect(() => {
-    chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
+    const load = () => void chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
+    load()
+    return chat.people.watch(roomId, load)
   }, [chat, roomId])
-  const [asked, setAsked] = useState<Person | null>(null)
-  const invite = async (person: Person) => {
+  const [asked, setAsked] = useState<{person: Person; done: (worked: boolean) => void} | null>(null)
+  /** Whether it worked. */
+  const invite = async (person: Person): Promise<boolean> => {
     setSaid({text: `Inviting ${plainName(person.name)}…`})
     setInvited(now => [...now, person.id]) // at once, so that nobody is invited twice
     try {
       await chat.people.invite(roomId, person.id)
       setSaid({text: `${plainName(person.name)} is invited.`})
+      return true
     } catch (e) {
       setInvited(now => now.filter(id => id !== person.id))
       setSaid({text: (e as Error).message, error: true})
+      return false
     }
   }
   return (
     <div>
       {said && <p className={said.error ? 'error pad' : 'pad'} role={said.error ? 'alert' : 'status'}>{said.text}</p>}
-      <PersonSearch exclude={[...there, ...invited]} onPick={setAsked} />
-      {asked && <InviteQuestion key={asked.id} roomId={roomId} isSpace={isSpace} person={asked} onInvite={() => void invite(asked)} onClose={() => setAsked(null)} />}
+      <PersonSearch exclude={[...there, ...invited]} onPick={person => new Promise(done => setAsked({person, done}))} />
+      {/* After “Cancel” it's never done, so what was typed stays. */}
+      {asked && <InviteQuestion key={asked.person.id} roomId={roomId} isSpace={isSpace} person={asked.person} onInvite={() => void invite(asked.person).then(asked.done)} onClose={() => setAsked(null)} />}
     </div>
   )
 }

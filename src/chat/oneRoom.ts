@@ -64,7 +64,7 @@ export const ACCESS = {
   changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap', onDeleteRefused: 'closed'},
   marks: {unread: 'tap', favourite: 'tap', lowPriority: 'tap', notify: 'tap'},
   pictures: {url: 'picture'},
-  people: {me: 'open', inRoom: 'open', former: 'open', watch: 'open', known: 'open', met: 'open', banned: 'open', profile: 'tap', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
+  people: {me: 'open', inRoom: 'open', former: 'open', watch: 'open', known: 'open', met: 'open', banned: 'open', profile: 'tap', lookUp: 'tap', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
   identities: {of: 'open', others: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
   joining: {addressIn: 'open', linkTo: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
@@ -151,7 +151,7 @@ export const SCOPE = {
   pictures: {url: 'any'},
   people: {
     me: 'any', inRoom: 'later', former: 'later', watch: {not: () => () => {}}, banned: 'later', invite: 'later', remove: 'later', ban: 'later', unban: 'later',
-    known: 'neverLater', met: 'neverLater', profile: 'any', find: 'any',
+    known: 'neverLater', met: 'neverLater', profile: 'any', lookUp: 'any', find: 'any',
   },
   devices: 'never', verification: 'never', verifyPerson: 'never',
   identities: {of: 'any', others: {not: null}, isAloneWith: NO, doubts: NOTHING, mayWrite: NO, look: 'any', watch: {not: () => () => {}}, acceptChange: 'neverLater'},

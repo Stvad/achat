@@ -11,8 +11,8 @@ export const item = (id: string, over: object = {}) => ({
 }) as unknown as TimelineItemView
 
 /** How the engine passes on a refusal. Without an `errcode` it isn't from the Matrix server, but from a firewall, say. */
-export const refusal = (status: 403 | 404, errcode: string | null = status === 403 ? 'M_FORBIDDEN' : 'M_NOT_FOUND') =>
-  new EngineError('request', JSON.stringify({code: status === 403 ? 'denied' : 'not_found', report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
+export const refusal = (status: 403 | 404 | 502, errcode: string | null = {403: 'M_FORBIDDEN', 404: 'M_NOT_FOUND', 502: 'M_UNKNOWN'}[status]) =>
+  new EngineError('request', JSON.stringify({code: {403: 'denied', 404: 'not_found', 502: 'unavailable'}[status], report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
 
 /** An engine that answers the calls given here, such as `{timeline: {subscribe: async () => …}}`, and can be made to emit events. */
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {

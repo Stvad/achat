@@ -1,4 +1,4 @@
-// A throwaway Synapse on localhost for tests: no federation, no rate limits, data in a temp
+// A throwaway Synapse on localhost for tests: no other servers, no rate limits, data in a temp
 // folder that is deleted on stop. Installed once into .local/ with uv.
 import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
@@ -81,7 +81,8 @@ const settings = port => ({
   form_secret: 'test',
   report_stats: false,
   trusted_key_servers: [],
-  federation_domain_whitelist: [],
+  // The one server that it looks for, and nobody can ever have a server of that name.
+  federation_domain_whitelist: ['nowhere.invalid'],
   enable_registration: true,
   enable_registration_without_verification: true,
   bcrypt_rounds: 4, // the usual 12 were most of the work of a sign-in
