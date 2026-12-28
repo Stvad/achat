@@ -39,13 +39,16 @@ button.stage { position: relative; padding: 0; border: 0; background: none; curs
 @media (hover: none) { .viewer-step:not(:focus-visible) { opacity: 0; pointer-events: none; } }
 
 .sheet.staging { padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
-.staging ul { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .6rem; }
-.staging li { position: relative; flex: none; display: grid; place-items: center; min-width: 7rem; height: 11rem; border-radius: 10px; overflow: hidden; background: var(--line); }
-.staging li:only-child { flex: 1; height: min(20rem, 45vh); }
-.staging li > img, .staging li > video { max-width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.staged-files { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .6rem; }
+.staged-files li { position: relative; flex: none; display: grid; place-items: center; min-width: 7rem; height: 11rem; border-radius: 10px; overflow: hidden; background: var(--line); }
+.staged-files li:only-child { flex: 1; height: min(20rem, 45vh); }
+.staged-files li > img, .staged-files li > video { max-width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .staged-file { display: grid; gap: .3rem; max-width: 12rem; padding: 1rem; text-align: center; overflow-wrap: anywhere; }
 .staging .staged-remove { position: absolute; top: .3rem; right: .3rem; width: 36px; min-height: 36px; padding: 0; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; font-size: 1.2rem; text-align: center; }
 .sheet.staging textarea { width: 100%; resize: none; field-sizing: content; min-height: 44px; max-height: 30vh; background: var(--bg); }
+.staged-caption { position: relative; }
+/* Over the files, and never higher than they are: the dialog would cut it off. */
+.staged-caption .suggestions { right: 0; left: 0; max-height: min(11rem, 45vh); }
 .sheet .keep-place { display: flex; align-items: center; gap: .75rem; min-height: 48px; margin-top: .5rem; color: var(--ink); }
 .sheet .keep-place input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
 .keep-place small { display: block; }

@@ -60,6 +60,13 @@ describe('while the checks run', () => {
     expect(said[1].content['m.mentions']).toEqual({user_ids: [OWNER]})
   })
 
+  it('no longer says that they run once it was merged elsewhere', async () => {
+    await offered()
+    Object.assign(world.pull!, MERGED)
+    await look()
+    expect(await onPage()).toMatchObject({commit: 'aaa', isRunning: false, isApproved: false})
+  })
+
   it('shows on the page that they run, and then that it’s approved', async () => {
     await offered()
     expect(await onPage()).toMatchObject({isRunning: true, isApproved: false, problem: null})

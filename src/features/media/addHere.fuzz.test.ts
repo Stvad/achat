@@ -48,8 +48,10 @@ fuzz('never loses a word on its way to a caption and back', 200, fc.asyncPropert
       composers.setText('a', `${composers.read('a').text} ${word}`)
       if (pick > 2) composers.mention('a', {userId: `${word}:x`, text: word})
     } else if (act === 'caption' && items.length && !sending) {
-      typed.push(`word${i}`)
-      staging.setCaption('a', `${caption} word${i}`)
+      const word = pick > 2 ? `@bob${i}` : `word${i}`
+      typed.push(word)
+      staging.setCaption('a', `${caption} ${word}`)
+      if (pick > 2) staging.mention('a', {userId: `${word}:x`, text: word})
     } else if (act === 'add') addHere(chat, 'a', Array.from({length: 1 + pick % 3}, (_, n) => new File(['x'], `${i}-${n}`)))
     else if (act === 'take out' && items.length && !sending) staging.remove('a', items[pick % items.length].id)
     else if (act === 'give up' && !sending) staging.clear('a')

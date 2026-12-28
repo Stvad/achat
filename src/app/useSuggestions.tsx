@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
-import {useChat, useComposers, useDraft, useFacet} from './context'
+import {useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject, type SyntheticEvent} from 'react'
+import type {Mention} from '@/chat/api'
+import {useChat, useFacet} from './context'
 import {composerSuggestersFacet, type ComposerSuggestion} from './extensionPoints'
 import {replace} from './shortcuts/place'
 
@@ -15,18 +16,27 @@ interface Offer extends Place {
   suggestions: readonly ComposerSuggestion[]
 }
 
-export interface Cursor {
+interface Cursor {
   at: number
   /** The whole text, if the cursor is there because someone typed a letter. Null after anything else: undoing, moving the cursor, pasting. */
   typed: string | null
 }
 
-/** What to offer for the text before the cursor. */
-export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElement | null>, {at, typed}: Cursor) => {
+/** Where the words of a text box are kept. */
+interface Written {
+  text: string
+  setText(text: string): void
+  /** Remembers whom these words in the text stand for. */
+  mention(roomId: string, mention: Mention): void
+  /** While they go out. */
+  readOnly?: boolean
+}
+
+/** For every text box in which someone writes to a conversation: what to offer for the text before the cursor. `field` is for the box itself. */
+export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElement | null>, {text, setText, mention: remember, readOnly = false}: Written) => {
   const chat = useChat()
-  const composers = useComposers()
+  const [{at, typed}, setCursor] = useState<Cursor>({at: text.length, typed: null})
   const suggesters = useFacet(composerSuggestersFacet)
-  const {text} = useDraft(roomId)
   const before = text.slice(0, at)
   const [offer, setOffer] = useState<Offer | null>(null)
   const [marked, setMarked] = useState(0)
@@ -42,8 +52,8 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
   const take = useCallback(({before, from}: Place, {text: words, mention}: ComposerSuggestion) => {
-    if (!box.current?.value.startsWith(before)) return
-    if (mention) composers.mention(roomId, mention)
+    if (!box.current?.value.startsWith(before) || box.current.readOnly) return
+    if (mention) remember(roomId, mention)
     taken.current = before
     const now = before.slice(0, from) + words
     for (const place of waiting.current) {
@@ -58,7 +68,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
     replace(box.current, from, before.length, words)
     box.current.setSelectionRange(cursor, cursor)
-  }, [box, composers, roomId])
+  }, [box, remember, roomId])
 
   useEffect(() => {
     let stale = false
@@ -96,8 +106,33 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   const pick = (suggestion: ComposerSuggestion) => {
     if (offer && offer.trigger.exec(before)?.index === offer.from) take({...offer, before}, suggestion)
   }
+  /** Browsers give back what was replaced as a selection, and the next letter would write over it. */
+  const onUndo = ({value, selectionStart, selectionEnd}: HTMLTextAreaElement) => {
+    if (selectionStart < selectionEnd && value.slice(0, selectionEnd) === taken.current) box.current!.setSelectionRange(selectionEnd, selectionEnd)
+  }
   return {
-    list: offer && (
+    cursorAt: at,
+    field: {
+      value: text,
+      readOnly,
+      onChange: ({target, nativeEvent}: ChangeEvent<HTMLTextAreaElement>) => {
+        const {inputType, data} = nativeEvent as InputEvent
+        setText(target.value)
+        if (inputType === 'historyUndo') onUndo(target)
+        const isLetter = inputType === 'insertText' && data?.length === 1 // shortcuts put in whole words that way
+        setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
+      },
+      onSelect: ({currentTarget: {selectionStart: at}}: SyntheticEvent<HTMLTextAreaElement>) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null})),
+    },
+    /** Whether there was something to put away. */
+    putAway: (): boolean => {
+      if (!offer || readOnly) return false
+      setOffer(null)
+      return true
+    },
+    /** Offers nothing until the cursor is in the box again. */
+    leave: useCallback(() => setCursor({at: 0, typed: null}), []),
+    list: offer && !readOnly && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">
         {offer.suggestions.map((suggestion, i) => (
           // Pressing must not take the focus from the text box, or a phone's keyboard closes.
@@ -107,14 +142,10 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
         ))}
       </ul>
     ),
-    /** Browsers give back what was replaced as a selection, and the next letter would write over it. */
-    onUndo: ({value, selectionStart, selectionEnd}: HTMLTextAreaElement) => {
-      if (selectionStart < selectionEnd && value.slice(0, selectionEnd) === taken.current) box.current!.setSelectionRange(selectionEnd, selectionEnd)
-    },
     /** True when the key was for the suggestions. */
     onKey: (event: KeyboardEvent): boolean => {
       const {shiftKey, altKey, ctrlKey, metaKey} = event
-      if (!offer || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
+      if (!offer || readOnly || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
       if (!current) { // The ones on screen are about to be replaced. Sending now would send half a name.
         if (!['Enter', 'Tab', 'Escape'].includes(event.key)) return false
         event.preventDefault()

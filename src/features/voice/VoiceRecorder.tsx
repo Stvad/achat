@@ -3,6 +3,7 @@ import {useAnswering, useChat, useStayOpen} from '@/app/context'
 import type {TextBox} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
+import {LiveLevels} from './LiveLevels'
 import {PlayButton} from './PlayButton'
 import {microphone} from './microphone'
 import {createRecorder, LEVEL_MS, type Recorded, type Recorder} from './recorder'
@@ -13,7 +14,6 @@ import {Waveform} from './Waveform'
 /** Held for less than this, it's a tap: recording goes on without the finger. */
 const TAP_MS = 400
 const CANCEL_PX = 90
-const LIVE_BARS = 40
 /** Letting go before then must not leave the microphone on, nor look as if something was sent. */
 const TOO_SOON = 'Nothing was recorded yet. Keep holding until the red dot shows, or just tap.'
 
@@ -161,9 +161,3 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
     </>
   )
 }
-
-const LiveLevels = ({levels}: {levels: readonly number[]}) => (
-  <span className="live-levels" aria-hidden>
-    {levels.slice(-LIVE_BARS).map((level, i) => <i key={levels.length - Math.min(levels.length, LIVE_BARS) + i} style={{height: `${Math.max(8, level * 100)}%`}} />)}
-  </span>
-)
