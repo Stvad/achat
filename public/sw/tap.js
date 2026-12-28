@@ -9,7 +9,7 @@
   const OPEN_BY_MS = 1700
   const LOOK_MS = 600
   const UP_MS = 10_000
-  /** A window can come up a little after its time. Later than that, somebody opened achat by hand. */
+  /** A window can come up a little after its time. Later than that, it was more likely somebody who opened achat by hand. */
   const LATE_MS = 1500
   /** Chrome's permission ends 10 seconds after the tap. */
   const WAIT_MS = 4000
@@ -98,14 +98,16 @@
       let [isRefused, end] = [false, Date.now() + UP_MS]
       void attempt('open', () => self.clients.openWindow(address)).then(ended => {
         isRefused = ended !== 'done'
-        if (isRefused) end = Date.now() + LATE_MS
-        settle()
+        if (isRefused) {
+          end = Date.now() + LATE_MS
+          settle()
+        }
       })
       up = await upBy(() => end)
-      if (isRefused && coming !== mine) up = undefined // a later tap did that
-      // It was only slow. After opening one nobody can tell, because in Chrome that can be the window that was there.
-      if (isRefused && up) setFailure(cache, null)
-      if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
+      if (isRefused) {
+        if (coming !== mine) up = undefined // a later tap did that
+        if (up && toFocus) setFailure(cache, null) // it was only slow
+      } else if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
     }
     settle()
     if (up) onUp()

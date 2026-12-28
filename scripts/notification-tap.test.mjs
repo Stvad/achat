@@ -146,6 +146,26 @@ it('doesn’t take it for its own doing when somebody opens achat by hand after 
   expect(opened).toEqual([ADDRESS])
 })
 
+it.each([
+  [[0, 500], 3000], [[0, 500], 6000], [[0, 500, 4600], 3000], [[0, 500, 4600], 6000],
+])('still knows that the window doesn’t come up after taps at %j ms, when opening takes %i ms', async (times, takes) => {
+  for (const opens of ['works', 'silently', 'reuses']) {
+    const phone = tapDevice({windows: [{focus: 'lies'}], opens, takes})
+    for (const [i, at] of times.entries()) await phone.tap({wait: (times[i + 1] ?? at + 20_000) - at})
+    phone.there.forEach(one => { one.visibilityState = 'hidden' })
+    const before = phone.focused.length
+    expect(await phone.tap(), opens).toBe(true)
+    expect(phone.focused.length, opens).toBe(before)
+  }
+})
+
+it('opens one window when the browser says that it’s there before it’s on the screen', async () => {
+  const {tap, opened} = tapDevice({opens: 'early', takes: 800})
+  await tap({wait: 300})
+  await tap()
+  expect(opened).toHaveLength(1)
+})
+
 it('doesn’t think that the window works when it came up by opening one', async () => {
   const {tap, there, focused, opened} = tapDevice({windows: [{focus: 'lies'}], opens: 'reuses', isStrict: false})
   expect(await tap()).toBe(true)
@@ -329,7 +349,7 @@ it('still knows that a window doesn’t come up after something else brought ach
   await opensNext(wasThere)
 })
 
-it.each([[2500, true], [1500, false]])('takes a window that comes up slowly for one that works: after %i ms, strict %s', async (takes, isStrict) => {
+it.each([[3000, true], [1500, false]])('takes a window that comes up slowly for one that works: after %i ms, strict %s', async (takes, isStrict) => {
   const {tap, there, opened, focused} = tapDevice({windows: [{}], takes, isStrict})
   expect(await tap()).toBe(true)
   there[0].visibilityState = 'hidden'
