@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import type {ChatCore} from './core'
 import {EngineError} from '@/engine/engine'
 import {refusal} from './engine.testing'
-import {createJoining} from './joining'
+import {joiningIn} from './joining.testing'
 import {createPeople} from './people'
 
 const [WRONG, HERE] = ['@nmae:example.org', '@nmae:x']
@@ -48,14 +48,14 @@ it.each([
   ['it’s anything else', new EngineError('rooms.create_dm', '{"code":"failed"}'), '@nmae:example.org couldn’t be invited. Try again in a moment.'],
 ])('says for people why somebody can’t be invited: %s', async (_, error, words) => {
   const account = {data: async () => null, inviteTriage: async () => []}
-  const {direct, asEngine} = createJoining(core({account, rooms: {createDm: fails(error)}}))
+  const {direct, asEngine} = joiningIn(core({account, rooms: {createDm: fails(error)}}))
   await expect(direct(WRONG)).rejects.toThrow(words)
   await expect(asEngine(WRONG)).rejects.toThrow(words)
   await expect(createPeople(core({rooms: {invite: fails(error)}})).invite('!r', WRONG)).rejects.toThrow(words)
 })
 
 it('doesn’t say whom of several it is, because the server doesn’t', async () => {
-  const group = (error: Error, ...people: string[]) => createJoining(core({rooms: {create: fails(error)}})).group({name: 'Film night', people, encrypted: true})
+  const group = (error: Error, ...people: string[]) => joiningIn(core({rooms: {create: fails(error)}})).group({name: 'Film night', people, encrypted: true})
   await expect(group(refusal(502), WRONG)).rejects.toThrow('The server example.org doesn’t answer')
   await expect(group(refusal(502), WRONG, '@kim:example.net')).rejects.toThrow('The server of somebody you chose doesn’t answer, so they couldn’t be invited. Check the spelling, leave them out, or try again later.')
   await expect(group(refusal(403)), 'nobody was to be invited').rejects.toThrow('The group couldn’t be made. Try again in a moment.')
