@@ -28,7 +28,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     const {id: thread} = await world.write(asker, '@Claude show the weekday')
     const got: string[] = []
     const asides: string[] = []
-    const isAside = (text: string) => text.startsWith('(by somebody else) ')
+    const isAside = (text: string) => /^\(by somebody else[^)]*\) /.test(text)
     let seen = 0
     let isGone = false // the session, as far as itself knows
     /** The step in which its last words asked something, unless somebody has stopped it since. */
@@ -49,7 +49,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         expect(isLost(text), 'handed over after its sender was told to ask again').toBe(false)
         seen = id
         if (!isAside(text)) got.push(text)
-        else expect(asides).toContain(text.slice('(by somebody else) '.length))
+        else expect(asides).toContain(text)
       }
       if (reply.stop) isGone = true
       if ('state' in report && report.state === 'leaving' && !reply.follow_ups.length) isGone = true
@@ -77,11 +77,11 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const wasThere = (world.rows('SELECT max(created_at, coalesce(heard_at, 0)) AS at FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL ORDER BY created_at') as {at: number}[]).some(({at}) => Date.now() - at < (act === 'ask' ? 20 : 180) * MINUTE)
         written.push({text, wasThere, before: await write(text)})
       } else if (act === 'aside') {
-        const [briefs, words] = [world.briefs.length, `aside ${i}`]
-        const {id, status} = await world.write(STRANGER, words, {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
+        const [briefs, isInvited] = [world.briefs.length, pick % 2 === 0 && asker === OWNER]
+        const {id, status} = await world.write(isInvited ? FRIEND : STRANGER, `aside ${i}`, {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
         for (let last = status; last !== 200;) last = await world.push(id)
         ids.push(id)
-        asides.push(words)
+        asides.push(`(by somebody else${isInvited ? ' who may steer' : ''}) aside ${i}`)
         expect(world.briefs).toHaveLength(briefs)
       } else if (act === 'stop') {
         await write('stop')
@@ -121,7 +121,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     expect(world.bodies().filter(body => body.includes('aside'))).toEqual([])
     await world.write(OWNER, '@Claude and the last', {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
     const {earlier_requests_in_this_thread: earlier} = world.briefs.at(-1) as {earlier_requests_in_this_thread: {said_since: {who: string; text: string}[]}[]}
-    expect(earlier.flatMap(({said_since: said}) => said).filter(({text}) => text.startsWith('aside')).map(({text}) => text).sort()).toEqual([...asides].sort())
+    expect(earlier.flatMap(({said_since: said}) => said).filter(({text}) => isAside(text)).map(({text}) => text).sort()).toEqual([...asides].sort())
   } finally {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

@@ -63,10 +63,6 @@ export interface Reply {
   stop: boolean
 }
 
-/** Before words that aren't by whoever asked or the owner. The session's instructions explain that. */
-export const BY_ANOTHER = '(by somebody else) '
-const BY_A_FRIEND = '(by somebody else who may steer) '
-
 const line = (value: unknown, max: number) => {
   const text = typeof value === 'string' ? withoutInvisible(value).replace(/\s+/g, ' ').trim() : ''
   return text.length > max ? `${text.slice(0, max)}…` : text
@@ -122,7 +118,7 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
-  const {runs, matrix, settings, now} = desk
+  const {runs, matrix, now} = desk
   const run = await runOf(desk, key)
   if (!run) return null
   const seen = Number.isSafeInteger(given) ? given as number : 0
@@ -153,7 +149,7 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
   }
   const waiting = await runs.waiting(run)
   const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
-  return {follow_ups: waiting.map(({id, event_id: event, sender, text, refers_to: others, from_achat: fromAchat, may_steer: maySteer}) => ({id, text: `${fromAchat || [run.asker, settings.owner].includes(sender) ? '' : maySteer ? BY_A_FRIEND : BY_ANOTHER}${text}`, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
+  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
 }
 
 /** Says so when a session went away without what was written for it. */
