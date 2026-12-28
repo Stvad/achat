@@ -38,8 +38,8 @@ const parseFrom = (value: unknown): OwnExtension['from'] => {
 const parseCounts = (value: unknown): Readonly<Record<string, number>> | undefined =>
   (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isCount) ? value as Record<string, number> : undefined)
 const isCame = (value: unknown): value is CameVersion => {
-  const {hash, eventId, by, name} = (value ?? {}) as Record<string, unknown>
-  return isText(hash) && isText(eventId) && isText(by) && typeof name === 'string'
+  const {hash, eventId, nth, told, by, name} = (value ?? {}) as Record<string, unknown>
+  return isText(eventId) && isCount(nth) && typeof hash === 'string' && typeof by === 'string' && typeof name === 'string' && (told === true || (told === undefined && hash !== '' && by !== ''))
 }
 /** What's only about one of a room. What makes no sense in `takes` is left out, and then new versions ask. Undefined if it isn't known how
  *  often they had to, or what came: it could run without anybody hearing of it. */

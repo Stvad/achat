@@ -25,13 +25,27 @@ export const isTaking = ({takes, offs, asks = {}}: Pick<OwnExtension, 'takes' | 
   !!takes && inOrder(takes.offs) === inOrder(timesOf(offs)) && inOrder(takes.asks) === inOrder(asks)
 export const askedAgain = ({asks = {}}: Pick<OwnExtension, 'asks'>, device: string): Counts => ({...asks, [device]: (asks[device] ?? 0) + 1})
 
+type Came = NonNullable<OwnExtension['came']>
+/** One that they've been told of. */
+export const asTold = ({eventId, nth}: Came[number]): Came[number] => ({eventId, nth, told: true, hash: '', by: '', name: ''})
+/** All that either knows of. Told on one is told on both, and nothing else takes one away. */
+const mergeCame = (a: Came = [], b: Came = []): Came => {
+  const inTheirOrder = (x: Came[number], y: Came[number]) => x.nth - y.nth || (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1)
+  const all = new Map<string, Came[number]>()
+  for (const one of [...a, ...b].sort(inTheirOrder)) {
+    const first = all.get(one.eventId) ?? one
+    all.set(one.eventId, first.told || one.told ? asTold(first) : first)
+  }
+  return [...all.values()].sort(inTheirOrder)
+}
+
 /** Whether it was off in between, though it may be on again. */
 export const wasSwitchedOffSince = (before: OwnExtension, after: OwnExtension) => Object.entries(after.offs).some(([device, [times]]) => times > (before.offs[device]?.[0] ?? 0))
 
 /** `from` is last, and with one this comes first in `merge`: an achat that doesn't know of it yet gives the rest back without it.
  *  The same goes for `sentAt` in there, and for what's only about one of a room, after it. */
-export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes, came}: OwnExtension) =>
-  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes || came ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null, came ?? null]] : [])])
+export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes}: OwnExtension) =>
+  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null]] : [])])
 
 /**
  * One extension as two devices have it, each perhaps with changes that the other doesn't know. Whatever the order in
@@ -45,10 +59,11 @@ export const contentOf = ({carried, name, from, hash, at, rooms, removed, versio
  * the person didn't agree to, or that came without asking because they chose that (`takes`).
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes, came} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
+  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
   const asks = mergeCounts(a.asks, b.asks)
-  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came && {came})}
+  const came = mergeCame(a.came, b.came)
+  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}
 }
 
-const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), Object.entries(extension.offs).sort(([a], [b]) => (a < b ? -1 : 1)), inOrder(extension.asks ?? {})])
+const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), Object.entries(extension.offs).sort(([a], [b]) => (a < b ? -1 : 1)), inOrder(extension.asks ?? {}), extension.came ?? []])
 export const isSame = (a: OwnExtension | undefined, b: OwnExtension | undefined) => a === b || (!!a && !!b && allOf(a) === allOf(b))

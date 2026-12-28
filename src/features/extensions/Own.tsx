@@ -19,6 +19,7 @@ import {Back} from './Back'
 import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed} from './useCodes'
+import {AllThatCame} from './Taking'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {fromOf, isFromSame} from './versions'
@@ -365,6 +366,7 @@ export const OwnExtensions = () => {
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {add || <p>An extension is a small program that changes achat. What you turn on here is on for you, on all of your devices.{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
+      <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {!unsent && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
       {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}

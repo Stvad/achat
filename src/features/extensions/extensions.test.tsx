@@ -149,7 +149,7 @@ it('approves exactly what it shows, and says so when the server swaps it', async
   expect(page.textContent).toContain('The server has other code for this by now')
   await press('Turn off')
   expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
-  expect(page.textContent).toContain('This isn’t the code that you turned on before')
+  expect(page.textContent).toContain('This isn’t the code or the version that you turned on before')
 })
 
 it('keeps what an extension says apart from what achat says', async () => {
@@ -614,7 +614,7 @@ describe('new versions that needn’t ask', () => {
     expect(page.textContent).toContain('See what changed')
   })
 
-  it('name each that came, with the code of those in between, and don’t say that an unsure one makes the next ask', async () => {
+  it('name each that came, with the code of those in between, and that an unsure one ends the choice', async () => {
     await on()
     await take()
     await comes()
@@ -639,14 +639,17 @@ describe('new versions that needn’t ask', () => {
     })
     await showPanel()
     expect(page.textContent).toContain('New versions needn’t ask you here, but achat couldn’t be sure enough about this one.')
-    expect(page.textContent).toContain('It runs only as you see it here.')
-    expect(page.textContent).not.toContain('A new version asks again.')
+    expect(page.textContent, 'taking it by hand ends the choice').toContain('A new version asks again.')
   })
 
   it('need a version that achat surely knows', async () => {
     await on()
-    vi.spyOn(extensions.own.ofRooms.taking, 'isVersion').mockReturnValue(false)
+    const known = vi.spyOn(extensions.own.ofRooms.taking, 'version').mockReturnValue(undefined)
     await press('Take new versions without asking…')
     expect([page.textContent!.includes('Turn this extension off and on again first.'), button('Take them')]).toEqual([true, undefined])
+    known.mockReturnValue('another')
+    await press('Close')
+    await press('Take new versions without asking…')
+    expect([page.textContent!.includes('The server gives another version for this now'), page.textContent!.includes('off and on again'), button('Take them')]).toEqual([true, false, undefined])
   })
 })

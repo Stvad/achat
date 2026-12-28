@@ -48,7 +48,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     const noteCome = () => {
       const there = page.own.whole().find(each => each.id === `${ROOM} poll`)
       const source = SOURCES.get(there?.carried?.eventId ?? '')
-      if (!source || !there?.came?.some(({hash}) => hash === there.hash) || agreed.has(source)) return
+      if (!source || !there?.came?.some(({hash, told}) => !told && hash === there.hash) || agreed.has(source)) return
       expect(wasTaking, 'came without anybody wanting that').toBe(true)
       agreed.add(source)
       now.own.add(source)
@@ -96,7 +96,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         }, () => {})
       } else if (act === 'told') {
         const {taking} = page.own.ofRooms
-        const told = taking.news(ROOM).filter(({isWaiting}) => !isWaiting)
+        const told = taking.news().filter(({isWaiting}) => !isWaiting)
         told.forEach(each => taking.told(ROOM, each, each.came))
         if (told.length) seeAll()
       } else if (act === 'ask again') {
@@ -111,7 +111,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
           now.own.add(source)
           agreed.add(source)
           seen.add(source)
-          await page.extensions.turnOn(ROOM, carried(), source, {version: `version ${VERSIONS[newest][0]}`})
+          await page.extensions.turnOn(ROOM, carried(), source, {version: `version ${VERSIONS[newest][0]}`, isNext: true})
         } else page.extensions.turnOff(ROOM, carried())
         const hash = hashHere(about)
         record.say(now, about, act === 'yes' || !hash || hash !== before ? {isOn: act === 'yes', hash} : {isOn: false})

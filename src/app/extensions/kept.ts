@@ -52,7 +52,12 @@ export const isThere = ({removed}: OwnExtension) => !removed
 export const isOwn = ({carried}: OwnExtension) => carried === null
 /** Whether they agreed to any code of it, though it may be off now. */
 export const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
-export const isWaiting = (extension: Kept) => extension.waits === extension.hash && !!extension.came?.some(({hash}) => hash === extension.hash)
+/** Versions that came without asking, and nobody has been told yet. */
+export const untold = ({came = []}: Pick<OwnExtension, 'came'>) => came.filter(({told}) => !told)
+export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extension).length > 0
+/** Whether nobody has looked yet at the code that it has. */
+export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
+export const isWaiting = (extension: Kept) => extension.waits === extension.hash && isUntold(extension)
 export const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen && !isWaiting(extension)
 /** One of a room that's off leaves no copy here. The room has the code. */
 export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
@@ -66,8 +71,6 @@ export const stillAnswering = (extension: Kept): Kept['answers'] => {
 /** One that goes because another takes its place, and the hash of its code as the person saw it. */
 export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
 export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false, answers: null, previous: null, waits: null}
-/** Versions that came without asking, and nobody has been told yet. */
-export const hasNews = ({came}: Pick<OwnExtension, 'came'>) => !!came?.length
 /** What becomes the version before once there's other code. Never code that they hadn't agreed to, and for one of a room the last one
  *  that they know. */
 export const previousFor = (now: Kept, next: Pick<OwnExtension, 'hash' | 'carried' | 'came'>): Kept['previous'] => {

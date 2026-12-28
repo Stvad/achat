@@ -337,13 +337,17 @@ export interface OwnExtension {
   takes?: {people: readonly string[]; offs: Counts; asks: Counts} | null
   /** By device: how often they said that new versions have to ask again. */
   asks?: Counts
-  /** What came without asking, until they've been told on some device. The newest is last. */
+  /** What came without asking, the newest last. Those that they've been told of stay with their message's id, so that no device tells
+   *  them again. */
   came?: readonly CameVersion[]
 }
 type Counts = Readonly<Record<string, number>>
 export interface CameVersion {
-  hash: string
   eventId: string
+  /** For their order, also when two devices bring theirs together. */
+  nth: number
+  told?: true
+  hash: string
   /** Who wrote it, and what they were called. */
   by: string
   name: string
