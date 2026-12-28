@@ -48,5 +48,5 @@ export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Ro
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
   const {same} = there
   const added = same ? {...same.extension, version: same.version} : await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
-  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {insteadOf: insteadOf ?? undefined, from, version: added.version, isNext: true})
+  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {insteadOf: insteadOf ?? undefined, from, version: added.version, isNext: !same})
 }

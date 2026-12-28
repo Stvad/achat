@@ -1053,7 +1053,7 @@ it('goes back to nothing once another device removed it, and never in a conversa
 describe('new versions in a conversation that needn’t ask', () => {
   const version = (n: number) => ({id: 'x', eventId: `$${n}`, addedBy: '@bob:x'})
   const code = (n: number) => `/** @name v${n} */`
-  const came = async (...ns: number[]) => Promise.all(ns.map(async n => ({eventId: `$${n}`, nth: expect.any(Number) as number, hash: await hashOf(account.server.inRoom.get(`$${n}`)!), by: '@bob:x', name: 'Bob'})))
+  const came = async (...ns: number[]) => Promise.all(ns.map(async n => ({version: `version $${n}`, eventId: `$${n}`, nth: expect.any(Number) as number, hash: await hashOf(account.server.inRoom.get(`$${n}`)!), by: '@bob:x', name: 'Bob'})))
   type Page = Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>
   /** The conversation has this version now, as far as the open device knows. */
   const enter = async ({own}: Page, n: number) => {
@@ -1361,11 +1361,20 @@ describe('new versions in a conversation that needn’t ask', () => {
     const {page} = await taking()
     await enter(page, 2)
     await enter(page, 3)
-    await page.own.ofRooms.taking.goBack(ROOM, version(3))
+    await page.own.ofRooms.taking.goBack(ROOM, version(3), news(page)[0].came)
     await settle()
     expect([page.runs(ROOM), page.runs(OTHER), state(page, 3), news(page), page.own.list()[0].name]).toEqual([[code(1)], [], 'off', [], 'v1'])
     await enter(page, 4)
     expect(page.runs(ROOM)).toEqual([code(1)])
+  })
+
+  it('leads back, and still tells what came while that was going on', async () => {
+    const {page} = await taking()
+    await enter(page, 2)
+    const [{came: shown}] = news(page)
+    await enter(page, 3)
+    await page.own.ofRooms.taking.goBack(ROOM, version(3), shown)
+    expect(news(page)).toMatchObject([{came: await came(3), isOn: false}])
   })
 
   it('leads back to their own of that version, if that works there anyway', async () => {
@@ -1373,7 +1382,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     await page.own.put(put(code(1)), 'mine')
     await enter(page, 2)
     expect([page.runs(ROOM), news(page)[0].isOwn]).toEqual([[code(1), code(2)], true])
-    await page.own.ofRooms.taking.goBack(ROOM, version(2))
+    await page.own.ofRooms.taking.goBack(ROOM, version(2), news(page)[0].came)
     await settle()
     expect([page.runs(ROOM), page.own.list().length]).toEqual([[code(1)], 1])
   })

@@ -27,14 +27,14 @@ export const askedAgain = ({asks = {}}: Pick<OwnExtension, 'asks'>, device: stri
 
 type Came = NonNullable<OwnExtension['came']>
 /** One that they've been told of. */
-export const asTold = ({eventId, nth}: Came[number]): Came[number] => ({eventId, nth, told: true, hash: '', by: '', name: ''})
+export const asTold = ({version, nth}: Came[number]): Came[number] => ({version, eventId: '', nth, told: true, hash: '', by: '', name: ''})
 /** All that either knows of. Told on one is told on both, and nothing else takes one away. */
 const mergeCame = (a: Came = [], b: Came = []): Came => {
   const inTheirOrder = (x: Came[number], y: Came[number]) => x.nth - y.nth || (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1)
   const all = new Map<string, Came[number]>()
   for (const one of [...a, ...b].sort(inTheirOrder)) {
-    const first = all.get(one.eventId) ?? one
-    all.set(one.eventId, first.told || one.told ? asTold(first) : first)
+    const first = all.get(one.version) ?? one
+    all.set(one.version, first.told || one.told ? asTold(first) : first)
   }
   return [...all.values()].sort(inTheirOrder)
 }

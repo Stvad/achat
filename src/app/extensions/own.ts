@@ -275,6 +275,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const off = (now: Kept) => ({offs: switchedOff(now, copy.device)})
   const gone = (now: Kept) => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, previous: null, changes: now.changes + 1, ...off(now)})
 
+  const isAmong = (shown: readonly CameVersion[]) => ({version}: CameVersion) => shown.some(each => each.version === version)
   /** Once they've been told of these. */
   const toldOf = (now: Kept, shown: (version: CameVersion) => boolean = () => true): Partial<Kept> => {
     const came = now.came?.map(each => (!each.told && shown(each) ? asTold(each) : each))
@@ -310,7 +311,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (!isSo) return // decided meanwhile, or there's another one by now
       const {id, eventId} = extension
       const [by, name] = [code.writer.id, beginningOf(code.writtenBy, MOST_OF_NAME)]
-      const next = {carried: {roomId, id, eventId}, hash, version: code.version, came: [...now.came ?? [], {eventId, nth: now.changes + 1, hash, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}
+      const next = {carried: {roomId, id, eventId}, hash, version: code.version, came: [...now.came ?? [], {version: code.version, eventId, nth: now.changes + 1, hash, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}
       decide(now.id, () => ({...next, previous: previousFor(now, next)}), {[hash]: address}, {keepFirst: true})
     })
   }
@@ -571,7 +572,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           if (isSame && version && now.version && version !== now.version) throw new Error('For the same message, the server gives another version now than before. So achat can’t tell which one this is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
           const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null)
-          return {...about, stuck: false, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.eventId === eventId), ...(!isSame && {from}), ...(isChanged && {...next, changes: now.changes + 1})}
+          return {...about, stuck: false, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, changes: now.changes + 1})}
         }, {[hash]: address}, {keepFirst: true, insteadOf})
       }),
       turnOff: turnOffIn,
@@ -606,18 +607,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           }),
         /** `shown` is what they were told. */
         told: (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]) => {
-          if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => toldOf(now, ({eventId}) => shown.some(each => each.eventId === eventId)))
+          if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => toldOf(now, isAmong(shown)))
         },
         /** The code of one that came, if the room still has it. */
         codeOf: (roomId: string, {id}: Pick<RoomExtension, 'id'>, {eventId, hash}: CameVersion) => loadCarried(chat!, {carried: {roomId, id, eventId}, hash}),
         /** To the last version that they know. The room has another one, so theirs becomes one of their own, only for there, and the room's
          *  one is off for them. */
-        goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>): Promise<void> => {
+        goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]): Promise<void> => {
           const now = lastDecision(roomId, extension)
           const {source, hash, from} = await sourceBefore(now?.id ?? '')
           if (!isOwnThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from})
           turnOffIn(roomId, {id: extension.id, eventId: now!.carried!.eventId})
-          decide(now!.id, each => toldOf(each))
+          decide(now!.id, each => toldOf(each, isAmong(shown)))
         },
       },
       /** The code that they agreed to, for as long as it's on. */

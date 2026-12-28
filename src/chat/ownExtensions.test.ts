@@ -70,7 +70,7 @@ it('leaves out entries it can’t make sense of, above all about where they may 
 })
 
 it('reads what’s said of a conversation’s one, lets new versions ask if that makes no sense, and takes none that hides what came', async () => {
-  const [version, takes, came] = ['v', {people: ['@ann:x'], offs: {}, asks: {phone: 1}}, [{eventId: '$1', nth: 1, hash: 'h', by: '@ann:x', name: 'Ann'}, {eventId: '$2', nth: 2, told: true as const, hash: '', by: '', name: ''}]]
+  const [version, takes, came] = ['v', {people: ['@ann:x'], offs: {}, asks: {phone: 1}}, [{version: 'u', eventId: '$1', nth: 1, hash: 'h', by: '@ann:x', name: 'Ann'}, {version: 'v', eventId: '', nth: 2, told: true as const, hash: '', by: '', name: ''}]]
   const ofRoom = extension({carried: {roomId: '!a:x', id: 'poll', eventId: '$1'}, rooms: ['!a:x'], version, asks: {phone: 1}, came})
   const read1 = async (over: object) => {
     const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [{...ofRoom, ...over}]}}]]))

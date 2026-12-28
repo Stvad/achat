@@ -47,7 +47,7 @@ it('takes the one that’s there if it’s exactly this one, also for somebody w
   const {extensions, turnOn} = makeMine()
   await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), insteadOf: MINE}, there)
   expect(put).not.toHaveBeenCalled()
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined, version: undefined, isNext: true})
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined, version: undefined, isNext: false})
 })
 
 it('says why if they may not, or if nobody answers', async () => {

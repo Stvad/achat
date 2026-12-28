@@ -141,7 +141,7 @@ const Came = ({news: {roomId, id, came, known, hash, isUntold, isOn, isWaiting, 
     <section className="asked" aria-label="New versions came">
       <p><b>{came.length === 1 ? 'A new version' : `${came.length} new versions`} of {name ? <>“<Theirs text={name} />”</> : 'an extension'}{isElsewhere && <> of “<Theirs text={nameOf(roomId)} />”</>} came without asking, as you had chosen.</b>{isWaiting && ' The last one doesn’t run on this device yet, because you’ve said since then that they have to ask.'}</p>
       <ol className="people-told">{came.map((version, i) => (
-        <li key={version.eventId}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
+        <li key={version.version}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
       ))}</ol>
       {!isUntold ? <p>You’ve turned on another version since then.</p> : !before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
         : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" />}
@@ -149,7 +149,7 @@ const Came = ({news: {roomId, id, came, known, hash, isUntold, isOn, isWaiting, 
         : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}))}>Back to the one before</button> : <span />}
+        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Back to the one before</button> : <span />}
         {!isWaiting && (now || !isUntold || !isOn) && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>All right</button>}
       </div>
     </section>

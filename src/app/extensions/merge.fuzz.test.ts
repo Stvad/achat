@@ -9,9 +9,9 @@ const offs = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, c
 const counts = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.integer({min: 1, max: 2}))
 const state: fc.Arbitrary<OwnExtension> = fc.record({
   id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), from: fc.constantFrom(null, {id: '@a:x', name: 'A', isChanged: false, isSure: true}, {id: '@a:x', name: 'A', isChanged: false, isSure: true, sentAt: 7}, {id: '@a:x', name: 'A', isChanged: true, isSure: false}), hash: fc.constantFrom('x', 'y'), at: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs,
-  version: fc.constantFrom(undefined, 'v', 'w'), people: fc.constantFrom(null, ['@a:x'], ['@a:x', '@b:x']), knew: counts, asks: counts, came: fc.uniqueArray(fc.record({eventId: fc.constantFrom('$1', '$2', '$3'), nth: fc.constantFrom(2, 9, 10), isTold: fc.boolean()}), {maxLength: 3, selector: ({eventId}) => eventId}),
+  version: fc.constantFrom(undefined, 'v', 'w'), people: fc.constantFrom(null, ['@a:x'], ['@a:x', '@b:x']), knew: counts, asks: counts, came: fc.uniqueArray(fc.record({version: fc.constantFrom('u', 'v', 'w'), eventId: fc.constantFrom('$1', '$2'), nth: fc.constantFrom(2, 9, 10), isTold: fc.boolean()}), {maxLength: 3, selector: ({version}) => version}),
 }).map(({version, people, knew, asks, came, ...rest}) => ({
-  ...rest, ...(version && {version}), ...(people && {takes: {people, offs: timesOf(rest.offs), asks: knew}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came: came.map(({eventId, nth, isTold}) => (isTold ? asTold : (one: CameVersion) => one)({eventId, nth, hash: 'x', by: '@a:x', name: 'A'})).sort((x, y) => x.nth - y.nth || (x.eventId < y.eventId ? -1 : 1))}),
+  ...rest, ...(version && {version}), ...(people && {takes: {people, offs: timesOf(rest.offs), asks: knew}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came: came.map(({version: which, eventId, nth, isTold}) => (isTold ? asTold : (one: CameVersion) => one)({version: which, eventId, nth, hash: 'x', by: '@a:x', name: 'A'})).sort((x, y) => x.nth - y.nth || (x.version < y.version ? -1 : 1))}),
 }))
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {
@@ -51,7 +51,7 @@ fuzz('an off or “ask again” ends a choice made without knowing of it, whatev
 }))
 it('brings what an achat doesn’t know that has only seen the rest back to it', () => {
   const theirs: OwnExtension = {id: 'one', carried: {roomId: '!a', id: 'x', eventId: '$1'}, name: 'a', from: null, hash: 'x', at: '', rooms: ['!a'], removed: false, changes: 1, offs: {}}
-  const mine: OwnExtension = {...theirs, version: 'v', takes: {people: ['@a:x'], offs: {}, asks: {phone: 1}}, asks: {phone: 1}, came: [{eventId: '$1', nth: 1, hash: 'x', by: '@a:x', name: 'A'}]}
+  const mine: OwnExtension = {...theirs, version: 'v', takes: {people: ['@a:x'], offs: {}, asks: {phone: 1}}, asks: {phone: 1}, came: [{version: 'v', eventId: '$1', nth: 1, hash: 'x', by: '@a:x', name: 'A'}]}
   for (const both of [merge(mine, theirs), merge(theirs, mine)]) expect(both).toEqual(mine)
   expect([isTaking(mine), isSame(mine, theirs)]).toEqual([true, false])
 })
@@ -59,6 +59,6 @@ it('brings what an achat doesn’t know that has only seen the rest back to it',
 fuzz('no version that came is lost, and one that they’ve been told of stays told', 300, fc.property(state, state, (a, b) => {
   const {came = []} = merge(a, b)
   const all = [...a.came ?? [], ...b.came ?? []]
-  expect(new Set(came.map(({eventId}) => eventId))).toEqual(new Set(all.map(({eventId}) => eventId)))
-  for (const {eventId, told} of came) expect(!!told).toBe(all.some(each => each.eventId === eventId && each.told))
+  expect(new Set(came.map(({version}) => version))).toEqual(new Set(all.map(({version}) => version)))
+  for (const {version, told} of came) expect(!!told).toBe(all.some(each => each.version === version && each.told))
 }))
