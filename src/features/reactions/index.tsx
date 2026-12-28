@@ -6,6 +6,7 @@ import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {loadEarly} from '../loadEarly'
 import {useKnownNames, useNames} from '../names'
+import {REACT_ICON} from '../messageIcons'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
@@ -114,7 +115,7 @@ const BarReactions = ({message}: {message: Message}) => useChat().reactions.canR
 export const reactionsFeature = [
   messageBarFacet.of({id: 'quick-reactions', Component: BarReactions}),
   actionsFacet.of({
-    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', inBar: '☺', before: 'reply', applies: ({message, chat}) => chat.reactions.canReact(message),
+    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', inBar: REACT_ICON, before: 'reply', applies: ({message, chat}) => chat.reactions.canReact(message),
     run: ({message, chat, show}) => show({
       label: 'React',
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
