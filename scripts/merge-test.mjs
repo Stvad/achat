@@ -175,7 +175,7 @@ const run = async () => {
   world.late += 6 * 60_000
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.press('Merge #7')
-  await phone.reads('Merged. The chat says')
+  await phone.reads('Merged. The chat shows')
   await phone.reads('This is merged.')
   await phone.reads('Dates in a chat say which day')
   await phone.reads('A real iPhone.')

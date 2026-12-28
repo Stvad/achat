@@ -3,6 +3,7 @@ import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import {plainName} from '@/app/TrustSign'
 import type {Person} from '@/chat/api'
+import {nobodyAt} from '@/chat/words'
 import './PersonSearch.css'
 
 const TYPING_MS = 300
@@ -20,8 +21,23 @@ export const PersonRow = ({person, onPick, disabled, children}: {person: Person;
   </li>
 )
 
+interface Arrived {
+  person: Person
+  /** What the server found them for. Then you may not know them. */
+  for?: string
+  nth: number
+}
+/** Whether that's their address, or its first part, before the server. Several servers can have one. */
+const isExactly = (word: string, {id}: Person) => [id, id.slice(1, id.indexOf(':'))].some(each => each.toLowerCase() === word.replace(/^@(?!.*:)/, '').toLowerCase())
+/** Those you know first, because anyone can take any name, and then whose address was typed. */
+const inOrder = (people: readonly Arrived[], word: string) => {
+  const place = (one: Arrived) => (one.for === undefined ? 0 : 2) + (isExactly(word, one.person) ? 0 : 1)
+  return people.toSorted((a, b) => place(a) - place(b) || a.nth - b.nth)
+}
+
 interface PersonSearchProps {
-  onPick: (person: Person) => void
+  /** What was typed goes once that has worked, and stays for another try until then. */
+  onPick: (person: Person) => void | Promise<boolean>
   exclude?: readonly string[]
   disabled?: boolean
   /** Shown between the text box and the people until someone types. */
@@ -32,15 +48,15 @@ interface PersonSearchProps {
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
-  const [answer, setAnswer] = useState<{for: string; failed?: boolean}>({for: ''})
-  /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
-   *  can start a chat at once. `for` is there if the server found them for that text. */
-  const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
+  const [answer, setAnswer] = useState<{for: string; failed?: string}>({for: ''})
+  /** Those who arrive go to the end, so that nobody moves to where somebody else was a moment ago: a tap can start a
+   *  chat at once. Only typing puts them in order anew. */
+  const [arrived, setArrived] = useState<readonly Arrived[]>([])
   const isReady = useChatData(c => c.ready(), [])
   useEffect(() => {
     if (!isReady) return
     let gone = false
-    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map(person => ({person}))])
+    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map((person, i) => ({person, nth: now.length + i}))])
     chat.people.known().then(add, e => console.warn('The people you have chats with aren’t known', e))
       .then(() => chat.people.met()).then(add, e => console.warn('The people in your groups aren’t known', e))
     return () => { gone = true }
@@ -53,14 +69,12 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     if (!asks) return
     let outdated = false
     const timer = setTimeout(() => {
-      // Someone the server doesn't know can still exist, so a full id is always offered.
-      const people = personId ? chat.people.profile(personId).catch(() => ({id: personId, name: personId, me: false, picture: null})).then(person => [person])
-        : chat.people.find(wanted)
+      const people = personId ? chat.people.lookUp(personId).then(person => (person ? [person] : [])) : chat.people.find(wanted)
       people.then(found => {
         if (outdated) return
-        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setArrived(now => [...now, ...inOrder(found.map((person, i) => ({person, for: wanted, nth: now.length + i})), personId ?? wanted)])
         setAnswer({for: wanted})
-      }, () => !outdated && setAnswer({for: wanted, failed: true}))
+      }, (e: Error) => !outdated && setAnswer({for: wanted, failed: e.message}))
     }, TYPING_MS)
     return () => {
       outdated = true
@@ -68,22 +82,36 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  const fitting = arrived.flatMap(({person, for: text}) => ((asks && text === wanted) || matches(person) ? [person] : []))
+  /** Without a word, only people you know. */
+  const fitting = arrived.filter(({person, for: text}) => (wanted ? text === wanted || matches(person) : text === undefined)).map(({person}) => person)
   const offered = [...new Map(fitting.map(person => [person.id, person])).values()].filter(({id}) => !exclude.includes(id))
+  const pick = async (person: Person) => {
+    if (await onPick(person) !== false) setText(now => (now === text ? '' : now))
+  }
+  const isAnswered = asks && answer.for === wanted
+  /** An address that was typed, with nobody offered for it. */
+  const missing = isAnswered && personId && !offered.some(({id}) => id === personId) ? personId : null
+  const isIn = missing !== null && exclude.includes(missing)
+  /** It can't be known whether they exist, so they can be tried. */
+  const unsure = missing !== null && !isIn && answer.failed ? {id: missing, name: missing, me: false, picture: null} : null
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
       <input className="search" type="search" placeholder="Search by name, @id or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
+        value={text} onChange={({target: {value}}) => {
+          setText(value)
+          const word = value.trim()
+          const typed = chat.joining.addressIn(word)
+          setArrived(now => inOrder(now, typed?.kind === 'person' ? typed.id : word))
+        }} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
-      <ul className="people">
-        {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => {
-          setText('')
-          onPick(person)
-        }} />)}
+      <ul className="people whole-ids">
+        {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => void pick(person)} />)}
       </ul>
       {asks && answer.for !== wanted && <p className="quiet pad">Searching…</p>}
-      {asks && answer.for === wanted && !offered.length && (
+      {missing && <p className="pad about-address">{isIn ? `${missing} is already added.` : answer.failed ?? nobodyAt(missing)}</p>}
+      {unsure && <ul className="people whole-ids"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
+      {isAnswered && !personId && !offered.length && (
         <p className="quiet pad">{answer.failed ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
       )}
     </>

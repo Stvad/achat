@@ -723,6 +723,9 @@ export interface ChatApi {
     /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
     find(text: string): Promise<Person[]>
     profile(personId: string): Promise<Person>
+    /** The same, but null if the server says that nobody has this id. If that can't be known, for example because their
+     *  server doesn't answer, it rejects and says so in words to show. */
+    lookUp(personId: string): Promise<Person | null>
     invite(roomId: string, personId: string): Promise<void>
     remove(roomId: string, personId: string): Promise<void>
     /** Who can't come back. They aren't in `inRoom`. */

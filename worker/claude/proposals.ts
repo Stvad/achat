@@ -34,6 +34,8 @@ export interface Proposal {
   found: string | null
   /** The message that has asked the owner since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
+  /** The message that asked only after they had passed. */
+  result_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
   /** Since when GitHub hasn't said what an automatic review found in it. Null if it did the last time. */
@@ -88,6 +90,8 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ? WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
     moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
+    /** Has every look that's changing a message about it notice that it's merged. */
+    noteMerged: (number: number) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || '-merged' WHERE number = ? AND coalesce(reported, '') NOT LIKE '%-merged'").bind(number).run(),
     /** For the message about one without a request. False if another look has changed something in the meantime, or has seen another state. */
     moveReported: async ({number, message_id: message, reported: old, state, seen_sha: sha, is_draft: isDraft}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
       "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state = ? AND seen_sha IS ? AND is_draft IS ? RETURNING *", reported, announcedAt, number, message, old, state, sha, isDraft) !== null,
@@ -164,6 +168,11 @@ export const connectProposals = (db: Database) => {
       `)) threads.set(thread, [...threads.get(thread) ?? [], number])
       return threads
     },
+    /** Who asked for the change that was merged last in the same thread, if that was after this one. */
+    laterAsker: async ({run_id: run, merged_at: at}: Proposal): Promise<string | null> => (await db.prepare(`
+      SELECT r.asker FROM claude_proposals p JOIN claude_runs r ON r.id = p.run_id
+      WHERE r.thread_id = (SELECT thread_id FROM claude_runs WHERE id = ?) AND p.merged_at > ? ORDER BY p.merged_at DESC LIMIT 1
+    `).bind(run, at).first<{asker: string}>())?.asker ?? null,
     /** Merged within that time, and not known to be live. */
     onTheirWay: async (now: number, within = 7 * DAY) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - within)).map(({number}) => number),
   }

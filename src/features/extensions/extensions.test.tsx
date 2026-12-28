@@ -133,6 +133,37 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
 })
 
+it('says that a yes counts only here while the device doesn’t follow the person’s list, and leads to it', async () => {
+  await press('Turn on')
+  expect(page.textContent).toContain('counts on all of your devices')
+  expect(page.textContent).not.toContain('counts only on this device')
+  vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'elsewhere', revision: 1, items: []})
+  await roomHas(...list) // draws it again
+  expect(page.textContent).toContain('Your yes counts only on this device for now.')
+  expect(page.textContent).not.toContain('counts on all of your devices')
+  expect([...page.querySelectorAll('a')].find(({textContent}) => textContent === 'Look at your extensions')!.getAttribute('href')).toBe('#/screen/extensions')
+  const isPutOff = vi.spyOn(extensions.own, 'isPutOff').mockReturnValue(true)
+  await roomHas(...list)
+  expect(page.textContent, 'they’ve said “Not on this device”').not.toContain('Your yes counts only')
+  isPutOff.mockReturnValue(false)
+  await press('Turn off')
+  expect(page.textContent).not.toContain('Your yes counts only')
+})
+
+it('says of what runs before the question is answered only what’s so', async () => {
+  vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'elsewhere', revision: 1, items: []})
+  const hasFollowed = vi.spyOn(extensions.own, 'hasFollowed').mockReturnValue(false)
+  await goToOwn()
+  expect(page.textContent).toContain('Each device asks this once.')
+  expect(page.textContent).toContain('Until then it runs none that you haven’t said yes to here.')
+  hasFollowed.mockReturnValue(true)
+  await act(async () => root.render(null))
+  await goToOwn()
+  expect(page.textContent).toContain('so this device asks again.')
+  expect(page.textContent).toContain('Until then, what’s on here stays on.')
+  expect(page.textContent).not.toContain('it runs none')
+})
+
 it('puts another one below, whatever its id', async () => {
   await roomHas(one('a', '$3'), one('b', '$1'))
   expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”', '“Other”'])
@@ -608,6 +639,15 @@ describe('new versions that needn’t ask', () => {
     given()
     await press('Take new versions without asking…')
     expect([page.textContent!.includes(words), button('Take them')]).toEqual([true, undefined])
+  })
+
+  it('aren’t offered on a device that doesn’t follow the account’s list yet, where nothing would come', async () => {
+    await on()
+    expect(button('Take new versions without asking…')).toBeDefined()
+    vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'l', revision: 1, items: []})
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(button('Take new versions without asking…')).toBeUndefined()
   })
 
   it('aren’t offered in a conversation that isn’t encrypted', async () => {

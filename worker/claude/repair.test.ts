@@ -449,10 +449,10 @@ it('has an answer to a person notify them, though it’s being repaired since', 
   await world.session({seen: 9})
   pass(1)
   await world.session({seen: 9, said: {id: 'two', text: 'Is that all?'}})
-  // Nobody has asked anything since.
+  // Nobody has asked anything since, so it's news.
   pass(1)
   await answer('three')
-  expect(world.last()).toMatchObject({body: expect.stringContaining('On phones'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+  expect(world.last()).toMatchObject({body: expect.stringContaining('On phones'), content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
 })
 
 it('has its last words notify a person whose question came right before what it had to repair', async () => {

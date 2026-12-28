@@ -47,15 +47,15 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   const decidedIn = (roomId: string) => carriedBy.get(roomId)?.flatMap(extension => decisionOnVersion(roomId, extension) ?? []) ?? []
-  /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
-  const isOwnThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
-    copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
+  /** The person's own of exactly this code that's on there. Then the room's one waits, or they'd have everything twice. */
+  const ownThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
+    copy.extensions.find(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
   /** Those of rooms that are on and have the same code there as one of the person's own, which is then for `rooms`. */
   const waitingFor = (own: OwnExtension | undefined, rooms: readonly string[] | null) => copy.extensions.filter(({carried, hash, offs}) =>
     own && carried && isOn({offs}) && hash === own.hash && [own.rooms, rooms].every(those => those?.includes(carried.roomId) ?? true))
   const run = () => {
     runner.run('own', wanted(copy.extensions.filter(isOwn), 'person'))
-    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !isOwnThere(roomId, decision)), 'room'))
+    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !ownThere(roomId, decision)), 'room'))
     lookForTaken()
   }
   const codeOf = async (hash: string): Promise<string | null> => (copy.code[hash] ? readCode(copy.code[hash]) : null)
@@ -469,6 +469,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     },
     /** Null when there's nothing to agree to. */
     asking,
+    /** Whether this device followed a list of the account before. That can get another one, and then it asks again. */
+    hasFollowed: () => (copy.follows?.revision ?? 0) > 0,
     isPutOff: () => copy.notNow === account()?.id,
     putOff: ({id}: OwnExtensionList) => set({notNow: id}),
     /** The code of one that's asked about. */
@@ -543,8 +545,22 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         if (decision.stuck) return {kind: 'stuck'}
         if (!copy.code[decision.hash]) return {kind: 'missing'}
         if (safe) return {kind: 'safe'}
-        return isOwnThere(roomId, decision) ? {kind: 'own'} : runner.state(keyOf(decision.id))
+        const mine = ownThere(roomId, decision)
+        const state = runner.state(keyOf((mine ?? decision).id))
+        return mine && ['on', 'starting'].includes(state.kind) ? {kind: 'own'} : state // or it would be said to be on while neither runs
       },
+      /** The id of what runs for it there: the person's own of the same code, or itself. */
+      worksAs: (roomId: string, extension: RoomExtension): string => {
+        const decision = decisionOnVersion(roomId, extension)
+        return (decision && ownThere(roomId, decision)?.id) ?? idOf(roomId, extension)
+      },
+      /** The rooms where one of the person's own is on as the room's one too, which goes on once theirs is off. */
+      alsoIn: (id: string): readonly string[] => copy.extensions.filter(each => {
+        if (!each.carried || !mayRunHere(each)) return false
+        const {roomId, id: there, eventId} = each.carried
+        const isStillThere = carriedBy.get(roomId)?.some(one => one.id === there && one.eventId === eventId) ?? true // not known before it was opened
+        return isStillThere && ownThere(roomId, each)?.id === id
+      }).map(({carried}) => carried!.roomId),
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       hasRunOther: (roomId: string, extension: RoomExtension) => runner.hasRunOther(keyOf(idOf(roomId, extension))),
       /** What each room that was opened carries, as far as this knows. */
@@ -565,7 +581,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision)) return null
         const hash = knownHash(decision)
         const source = hash && await codeOf(hash)
-        return source ? {eventId: decision.carried!.eventId, source, isOwn: isOwnThere(roomId, {hash: hash!}), isLast: !hasNews(decision)} : null
+        return source ? {eventId: decision.carried!.eventId, source, isOwn: ownThere(roomId, {hash: hash!}) !== undefined, isLast: !hasNews(decision)} : null
       },
       /** Whether they said no to it, or had turned it off, in any version. */
       isRefused: (roomId: string, extension: Pick<RoomExtension, 'id'>): boolean => {
@@ -614,7 +630,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
             const known = previous?.hash ?? null
             return {
               ...each.carried!, came: untold(each), known, wasOff: !!previous?.wasOff, hash: each.hash, isUntold: isUntold(each), isOn: isOn(each) && hasAgreedCode(each),
-              isWaiting: isOn(each) && isWaiting(each), isOwn: known !== null && isOwnThere(each.carried!.roomId, {hash: known}),
+              isWaiting: isOn(each) && isWaiting(each), isOwn: known !== null && ownThere(each.carried!.roomId, {hash: known}) !== undefined,
             }
           }),
         /** `shown` is what they were told. */
@@ -628,7 +644,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]): Promise<void> => {
           const now = lastDecision(roomId, extension)
           const {source, hash, from, wasOff: isOff} = await sourceBefore(now?.id ?? '')
-          if (!isOwnThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from, isOff})
+          if (!ownThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from, isOff})
           turnOffIn(roomId, {id: extension.id, eventId: now!.carried!.eventId})
           decide(now!.id, each => toldOf(each, isAmong(shown)))
         },

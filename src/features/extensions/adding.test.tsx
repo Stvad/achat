@@ -407,6 +407,45 @@ it('doesn’t say that nobody notices one that answers by itself', async () => {
   vi.spyOn(extensions.own.answers, 'rooms').mockReturnValue(['!a:x'])
   await open()
   expect(where()).toEqual(['Only for you, in all of achat.'])
+  await press('Change for whom')
+  expect(page.querySelector('dialog')!.textContent).not.toContain('Nobody else notices')
+})
+
+const THERE = {id: 'there', eventId: '$there', addedBy: '@me:x'}
+const rows = () => [...page.querySelectorAll('section')].map(({textContent}) => textContent!)
+it('says beside “Turn off” that the conversation’s one goes on, and whether what runs there answers by itself', async () => {
+  await act(async () => extensions.turnOn('!a:x', THERE, CODE))
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'mine'))
+  const answering = vi.spyOn(extensions.own.answers, 'rooms').mockImplementation(id => (id === '!a:x there' ? ['!a:x'] : []))
+  const state = vi.spyOn(extensions.own.ofRooms, 'state').mockReturnValue({kind: 'own'})
+  await open()
+  await until(() => expect(rows()).toHaveLength(2))
+  expect(rows()[0]).toContain('It’s on as one of Lunch too. If you turn off or remove yours, that one goes on there')
+  expect(rows()[1], 'that one waits').not.toContain('It answers by itself there.')
+  answering.mockImplementation(id => (id === 'mine' ? ['!a:x'] : []))
+  await open()
+  expect(rows()[1]).toContain('It answers by itself there.')
+  state.mockReturnValue({kind: 'stuck'})
+  await open()
+  expect(rows()[1]).not.toContain('It answers by itself there.')
+  state.mockRestore()
+  answering.mockImplementation(() => [])
+  await open()
+  await press('Turn off')
+  await until(() => expect(rows()[0]).toContain('Off.'))
+  expect(rows()[0]).not.toContain('It’s on as one of')
+})
+
+it('says before it’s added that they have one with this name on another device, which this one doesn’t follow yet', async () => {
+  const items = [{id: 'elsewhere', carried: null, name: 'Quiet', from: null, hash: 'h', at: 'a', rooms: null, removed: false, changes: 1, offs: {}}]
+  const asking = vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'list', revision: 1, items: [{...items[0], name: 'Other'}]})
+  vi.spyOn(extensions.own, 'codeAsked').mockResolvedValue('elsewhere()')
+  const warning = () => page.querySelector('.decision')!.textContent!.includes('You have one with this name on another device.')
+  await openSent()
+  expect(warning()).toBe(false)
+  asking.mockReturnValue({id: 'list', revision: 1, items})
+  await openSent()
+  expect(warning(), 'beside the button, or “To the end” would lead past it').toBe(true)
 })
 
 it('says that the version before was off, and leaves it off', async () => {

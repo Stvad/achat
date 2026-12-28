@@ -4,5 +4,8 @@
 .people .name:last-child { grid-row: span 2; align-self: center; }
 .people .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .people small { grid-column: 2; align-self: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where somebody is chosen, only the address tells two of the same name apart. */
+.whole-ids small { overflow: visible; color: inherit; font-size: .85rem; white-space: normal; overflow-wrap: anywhere; }
 .people .role { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; gap: .4rem; color: var(--quiet); font-size: .8rem; }
+.about-address { margin: 0; overflow-wrap: anywhere; }
 .people + p.pad, .search + p.pad { padding-top: .5rem; }

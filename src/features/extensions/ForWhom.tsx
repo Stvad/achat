@@ -16,10 +16,10 @@ const ANSWERS: readonly {kind: ForWhom; label: string; more: string}[] = [
 ]
 
 type Rooms = readonly string[] | null
-/** What `isAnswering` writes there by itself, others do notice. */
-export const Where = ({rooms, isAnswering = false}: {rooms: Rooms; isAnswering?: boolean}) => {
+/** Others do notice one that answers by itself, and only the device that it answers on knows of that. */
+export const Where = ({rooms, mayBeNoticed = false}: {rooms: Rooms; mayBeNoticed?: boolean}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'}{!isAnswering && ` ${UNNOTICED}`}</p>
+  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'}{!mayBeNoticed && ` ${UNNOTICED}`}</p>
 }
 
 /** Once it's closed, the page under it takes no second half of a double tap: “Turn on” can lie right there. */
@@ -68,25 +68,25 @@ export const AskForWhom = ({answer, rooms, here, disabled, onAnswer}: {answer: F
   )
 }
 
-const Answers = ({isOn, onAnswer}: {isOn: boolean; onAnswer: (answer: ForWhom) => void}) => (
+const Answers = ({isOn, mayBeNoticed, onAnswer}: {isOn: boolean; mayBeNoticed: boolean; onAnswer: (answer: ForWhom) => void}) => (
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
     <ul className="actions">{ANSWERS.map(({kind, label, more}) => (
-      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button></li>
+      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? !mayBeNoticed && more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button></li>
     ))}</ul>
   </div>
 )
 
 /** For one that's there already. */
-export const ChangeForWhom = ({rooms, isAnswering, disabled, isOn, onChange, onOffer}: {rooms: Rooms; isAnswering: boolean; disabled: boolean; isOn: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
+export const ChangeForWhom = ({rooms, mayBeNoticed, disabled, isOn, onChange, onOffer}: {rooms: Rooms; mayBeNoticed: boolean; disabled: boolean; isOn: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
   const [open, setOpen] = useState<'question' | 'rooms' | null>(null)
   const act = {me: () => onChange(null), one: () => setOpen('rooms'), all: onOffer}
   return (
     <div className="where">
-      <Where rooms={rooms} isAnswering={isAnswering} />
+      <Where rooms={rooms} mayBeNoticed={mayBeNoticed} />
       <button className="chip" disabled={disabled} onClick={() => setOpen('question')}>Change for whom</button>
       {open === 'question' && <Sheet label={QUESTION} wide onClose={() => setOpen(now => (now === 'question' ? null : now))}>{close => (
-        <Answers isOn={isOn} onAnswer={answer => {
+        <Answers isOn={isOn} mayBeNoticed={mayBeNoticed} onAnswer={answer => {
           close()
           act[answer]()
         }} />

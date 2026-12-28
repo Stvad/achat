@@ -1,0 +1,3 @@
+.partner-away { padding: .35rem 1.25rem; color: var(--quiet); font-size: .85rem; overflow-wrap: anywhere; }
+/* Who is typing stands below it then, not over it. */
+.partner-away ~ .typing { margin-top: 0; }

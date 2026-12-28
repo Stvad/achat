@@ -111,3 +111,4 @@ export const wordsFor = ({kind, body, caption, voice, marked, html}: Said): stri
 /** A message in a few words, where it isn't shown itself: what was written, or else what it is. */
 export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>
   wordsFor({kind, body, caption, voice: attachment?.voice ?? false, marked: isMarked({attachment}), html}))
+export const nobodyAt = (personId: string): string => `Nobody has the address ${personId}. Check the spelling.`

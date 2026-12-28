@@ -115,6 +115,7 @@ export const createAccount = () => {
         const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId: '@me:x', safe, load: async address => {
           const source = kept.get(address)!
           this.ran.add(source)
+          if (source === 'can’t start') throw new Error('no')
           return {default: ({textLinksFacet: points}) => points.of({id: source, find: () => []})}
         }})
         opened = extensions.own.ofRooms.opened

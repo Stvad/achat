@@ -1,9 +1,9 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
+import {REACTS_TO} from '../../shared/reactions'
 import type {RoomSummary} from './api'
 import {NOTICES} from './calls'
 import {sentAt, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
-import {REACTS_TO} from './reactionRule'
 import {within} from './until'
 
 /** The newest ones. */

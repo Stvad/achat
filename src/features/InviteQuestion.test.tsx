@@ -14,17 +14,20 @@ const readHistory = vi.fn<() => Promise<boolean>>()
 let page: HTMLElement
 let root: Root
 let arrive: (people: RoomPerson[]) => void
+let changed: () => void
+let there: Promise<RoomPerson[]>
 let clock: ReturnType<typeof startTapping>
 beforeEach(async () => {
   clock = startTapping()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   invite.mockReset().mockResolvedValue()
   readHistory.mockReset().mockResolvedValue(false)
-  const {promise: there, resolve} = Promise.withResolvers<RoomPerson[]>()
-  arrive = resolve
+  const people = Promise.withResolvers<RoomPerson[]>()
+  there = people.promise
+  arrive = people.resolve
   const chat = standIn({
     identities: {of: () => null}, joining: {addressIn: () => null}, roomSettings: {newcomersReadHistory: readHistory},
-    people: {inRoom: () => there, known: async () => [person('ann'), person('bea')], met: async () => [], invite},
+    people: {inRoom: () => there, watch: (_, hear) => { changed = hear; return () => {} }, find: async () => [], known: async () => [person('ann'), person('bea')], met: async () => [], invite},
   })
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -126,4 +129,30 @@ it('offers somebody again when inviting them failed, and says why', async () => 
   await press('Invite')
   expect(page.querySelector('[role=alert]')!.textContent).toBe('Not allowed')
   expect(row('ann')).toBeDefined()
+})
+
+it('doesn’t offer somebody who has joined since', async () => {
+  await act(async () => arrive([]))
+  expect(row('ann')).toBeDefined()
+  there = Promise.resolve([person('ann') as RoomPerson])
+  await act(async () => changed())
+  expect(row('ann')).toBeUndefined()
+})
+
+it('keeps what was typed until somebody is invited', async () => {
+  const box = page.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, 'ann')
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await pick('ann')
+  await press('Cancel')
+  expect(box.value).toBe('ann')
+  invite.mockRejectedValueOnce(new Error('Their server doesn’t answer.'))
+  await pick('ann')
+  await press('Invite')
+  expect(box.value).toBe('ann')
+  await pick('ann')
+  await press('Invite')
+  expect(box.value).toBe('')
 })

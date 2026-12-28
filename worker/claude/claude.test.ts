@@ -520,8 +520,8 @@ describe('approving', () => {
   it('merges with a passkey, exactly what the page showed', async () => {
     expect(await world.sign(page)).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toContain('Merged: #12, which the owner approved with their passkey on iPhone. It goes live in a few minutes')
-    expect(world.sent).toHaveLength(3)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
+    expect(world.sent).toHaveLength(2)
   })
 
   it('doesn’t merge what was pushed after the page was opened, and asks again with a new result', async () => {
@@ -602,7 +602,7 @@ describe('approving', () => {
   it('says that it’s merged when somebody else merged it a moment before', async () => {
     Object.assign(world, {mergeStatus: 405, mergedBefore: true})
     await world.sign(page)
-    expect(world.last().body).toMatch(/^Merged/)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it.each([[409, 'has changed since'], [405, 'GitHub refused']])('says so when GitHub answers %i', async (status, why) => {
@@ -617,7 +617,7 @@ describe('approving', () => {
     await expect(world.sign(page)).rejects.toThrow('502')
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toContain('Merged')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('says when it was closed or merged on GitHub', async () => {
@@ -629,7 +629,7 @@ describe('approving', () => {
     expect(world.last().body).toContain('closed without merging')
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toContain('Merged')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 })
 
@@ -666,7 +666,8 @@ describe('merging by itself', () => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough(PLAIN)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('merges by itself'), expect.stringContaining('Merged.')])
+    expect(world.last().body).toContain('merges by itself')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
     expect(world.tokens.length).toBeGreaterThan(0)
   })
 
@@ -813,7 +814,7 @@ describe('merging by itself', () => {
     await goThrough(PLAIN)
     expect(world.merges).toHaveLength(1)
     expect(world.bodies().filter(body => body.includes('merges by itself'))).toHaveLength(1)
-    expect(world.last().body).toContain('Merged.')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('doesn’t say that it goes live when it was merged into some other branch', async () => {
@@ -944,13 +945,14 @@ describe('merging by itself', () => {
     world.mergeStatus = 200
     await world.sign()
     expect(world.merges).toHaveLength(1)
+    expect(world.sent.map(({id}) => world.shown(id)).filter(text => /It’s merged\. The owner approved it with their passkey on iPhone\.$/.test(text))).toHaveLength(1)
   })
 
   it('takes it for merged when somebody else merged it a moment before', async () => {
     await world.write(OWNER, '@Claude show the weekday')
     Object.assign(world, {mergeStatus: 405, mergedBefore: true})
     await goThrough(PLAIN)
-    expect(world.last().body).toContain('Merged.')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('waits when somebody else asked for something in the same thread before', async () => {
@@ -980,68 +982,72 @@ describe('merging by itself', () => {
     world.files = PLAIN
     await world.openPull()
     await Promise.all([world.finishChecks('success'), world.finishChecks('success')])
-    expect(world.sent).toHaveLength(4)
-    expect(world.last().body).toContain('Merged.')
+    expect(world.sent).toHaveLength(3)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 })
 
 describe('going live', () => {
   beforeEach(async () => {
     enter({ownerSkipsApproval: true})
-    await world.write(OWNER, '@Claude show the weekday')
+    thread = (await world.write(OWNER, '@Claude show the weekday')).id
     await world.openPull()
     await world.finishChecks('success')
-    expect(world.last().body).toContain('Merged.')
+    expect(world.marks(thread)).toBe('🔀')
   })
+  let thread: string
   const goLive = () => Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
 
   it('says when the version that is running has the change, once', async () => {
     for (const live of ['e'.repeat(40), '']) { // one that GitHub doesn't know, and one that can't tell
       Object.assign(world, {live, contained: live ? [] : ['merge-commit']})
       await world.finishDeploy('success')
-      expect(world.last().body).toContain('Merged.')
+      expect(world.marks(thread)).toBe('🔀')
     }
     goLive()
     await world.finishDeploy('success')
-    expect(world.last().body).toBe('It’s live. Your app takes it the next time you open it.')
+    expect(world.marks(thread)).toBe('🔀🚀')
     pass(25)
     await world.checkUp()
-    expect(world.sent).toHaveLength(5)
+    expect(world.sent).toHaveLength(3)
+    expect(world.rung.at(-1)).toEqual({key: '🚀', whose: OWNER})
+    expect(world.rung).toHaveLength(2)
   })
 
   it('says so a minute later when GitHub’s call still reached the version before', async () => {
     await world.finishDeploy('success')
     await world.nextMinute()
-    expect(world.last().body).toContain('Merged.')
+    expect(world.marks(thread)).toBe('🔀')
     goLive()
     await world.nextMinute()
     await world.nextMinute()
-    expect(world.bodies().filter(body => body.includes('It’s live.'))).toHaveLength(1)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}, {key: '🚀', whose: OWNER}])
   })
 
-  it('says so a minute later when the homeserver wouldn’t take the message', async () => {
+  it('says so a minute later when the homeserver wouldn’t take that', async () => {
     goLive()
-    world.refusesMessages = 1
+    world.refusesReactions = true
     await world.finishDeploy('success')
-    expect(world.last().body).toContain('Merged.')
+    expect(world.marks(thread)).toBe('🔀')
+    world.refusesReactions = false
     await world.nextMinute()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it('waits for the deploy of the live version to be over, and mentions its problem', async () => {
     goLive()
     world.deploy = {status: 'in_progress', conclusion: null, sha: 'f'.repeat(40)}
     await world.nextMinute()
-    expect(world.last().body).toContain('Merged.')
+    expect(world.marks(thread)).toBe('🔀')
     await world.finishDeploy('failure')
-    expect(world.last().body).toMatch(/It’s live\.[^]*reported a problem/)
+    expect(world.last().body).toMatch(/^It’s live, but the last deploy reported a problem: https/)
   })
 
   it('doesn’t wait for the deploy of something newer', async () => {
     goLive()
     world.deploy = {status: 'in_progress', conclusion: null}
     await world.nextMinute()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it('still says so a minute later in the third hour', async () => {
@@ -1049,7 +1055,7 @@ describe('going live', () => {
     await world.nextMinute()
     goLive()
     await world.nextMinute()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it('looks every minute for three hours, and then every hour', async () => {
@@ -1062,7 +1068,7 @@ describe('going live', () => {
     expect(world.sent).toHaveLength(before)
     goLive()
     await world.checkUp()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it('still looks at pull requests when it can’t find out what’s live', async () => {
@@ -1076,7 +1082,7 @@ describe('going live', () => {
   it('finds out by itself, when somebody deployed by hand', async () => {
     goLive()
     await world.checkUp()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it.each(['failure', 'cancelled', 'timed_out'])('says once that it didn’t work (%s), also in the run of a newer change, and still when it’s live in the end', async conclusion => {
@@ -1084,47 +1090,47 @@ describe('going live', () => {
     expect(world.last().body).toContain('didn’t work')
     pass(25)
     await world.checkUp()
-    expect(world.sent).toHaveLength(5)
+    expect(world.sent).toHaveLength(4)
     goLive()
     world.deploy = {conclusion: 'success'}
     await world.checkUp()
-    expect(world.last().body).toContain('It’s live.')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 
   it.each([['from before the change', {conclusion: 'failure', contains: false}], ['that isn’t over', {status: 'in_progress', conclusion: null}]])('doesn’t blame a run %s', async (_, deploy) => {
     world.deploy = deploy
     await world.checkUp()
-    expect(world.sent).toHaveLength(4)
+    expect(world.sent).toHaveLength(3)
   })
 
   it('mentions a problem although it’s live', async () => {
     goLive()
     await world.finishDeploy('failure')
-    expect(world.last().body).toMatch(/It’s live\.[^]*reported a problem/)
+    expect(world.last().body).toMatch(/^It’s live, but the last deploy reported a problem: https/)
   })
 
   it('says once when nothing puts it live, for example because that’s turned off', async () => {
     world.deploy = {conclusion: 'skipped'}
     pass(2)
     await world.checkUp()
-    expect(world.sent).toHaveLength(4)
+    expect(world.sent).toHaveLength(3)
     pass(2)
     await world.checkUp()
     pass(25)
     await world.checkUp()
-    expect(world.sent).toHaveLength(5)
+    expect(world.sent).toHaveLength(4)
     expect(world.last().body).toContain('not live after three hours')
   })
 })
 
 it('follows a change that was approved long after it was asked for', async () => {
   world.files = [SENSITIVE]
-  await world.write(OWNER, '@Claude show the weekday')
+  const {id} = await world.write(OWNER, '@Claude show the weekday')
   await world.openPull()
   await world.finishChecks('success')
   pass(24 * 8)
   await world.sign()
   Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
   await world.checkUp()
-  expect(world.last().body).toContain('It’s live.')
+  expect(world.marks(id)).toBe('🔀🚀')
 })

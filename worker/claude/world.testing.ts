@@ -73,7 +73,15 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The same as they were sent. */
     rawBriefs: [] as string[],
     merges: [] as {sha: string; number: string}[],
+    /** Those of Claude's that are there. */
     reactions: [] as {target: string; key: string}[],
+    /** All that it ever put, and whose message each said that it's for. Only with that does achat notify. */
+    rung: [] as {key: string; whose: unknown}[],
+    /** After how many messages the first 🔀 came. */
+    mergedAfter: null as number | null,
+    refusesReactions: false,
+    /** Set it to have the homeserver answer every change of a message with this error. */
+    refusesEdits: null as number | null,
     /** One answer for each session to start; after that, all start. */
     starts: [] as (Response | Promise<Response> | 'no answer')[],
     /** The next so many messages are refused by the homeserver. */
@@ -190,9 +198,36 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return event ? json({...event, event_id: eventId}) : json({errcode: 'M_NOT_FOUND'}, 404)
     }
     if (method === 'PUT' && path.includes('/send/m.reaction/')) {
-      const {event_id: target, key} = (JSON.parse(String(init.body)) as {'m.relates_to': {event_id: string; key: string}})['m.relates_to']
+      if (world.refusesReactions) return json({errcode: 'M_UNKNOWN'}, 500)
+      const content = JSON.parse(String(init.body)) as Content
+      const {event_id: target, key} = content['m.relates_to'] as {event_id: string; key: string}
+      const known = byTxn.get(path)
+      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
+      if (world.reactions.some(one => one.target === target && one.key === key)) return json({errcode: 'M_DUPLICATE_ANNOTATION'}, 400)
+      const id = `$reaction-${byTxn.size}`
+      byTxn.set(path, {id, at: Date.now()})
       world.reactions.push({target, key})
-      return json({event_id: '$reaction'})
+      world.rung.push({key, whose: content['dev.achat.reacts_to']})
+      if (key === '🔀') world.mergedAfter ??= world.sent.length
+      events.set(id, {sender: CLAUDE, type: 'm.reaction', content, origin_server_ts: Date.now()})
+      return json({event_id: id})
+    }
+    const [, about] = /\/relations\/(.+)\/m\.annotation\/m\.reaction\?/.exec(path) ?? []
+    if (about) {
+      const query = new URLSearchParams(path.split('?')[1])
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).filter(({type, content}) => type === 'm.reaction' && (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id === about).reverse()
+      const start = Number(query.get('from')?.slice(1) ?? 0)
+      const end = start + Number(query.get('limit'))
+      return json({chunk: all.slice(start, end), ...(end < all.length && {next_batch: `r${end}`})})
+    }
+    const [, takenBack] = /\/redact\/([^/]+)\//.exec(path) ?? []
+    if (takenBack) {
+      const event = events.get(takenBack)!
+      if (event.sender !== CLAUDE) return json({errcode: 'M_FORBIDDEN'}, 403)
+      const {event_id: target, key} = event.content['m.relates_to'] as {event_id: string; key: string}
+      world.reactions = world.reactions.filter(one => one.target !== target || one.key !== key)
+      event.content = {}
+      return json({event_id: '$redaction'})
     }
     const [, txn] = /\/send\/m\.room\.message\/(.+)$/.exec(path) ?? []
     if (method === 'PUT' && txn) {
@@ -202,15 +237,17 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       }
       const content = JSON.parse(String(init.body)) as Content
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
+      if (relation === 'm.replace' && world.refusesEdits) return json({errcode: 'M_TOO_LARGE'}, world.refusesEdits)
+      const known = byTxn.get(txn)
+      // Synapse forgets them after a day.
+      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       if (relation === 'm.replace') {
+        byTxn.set(txn, {id: '$edit', at: Date.now()})
         events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
         world.said.push({id: root!, text: String((content['m.new_content'] as Content).body)})
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
-      const known = byTxn.get(txn)
-      // Synapse forgets them after a day.
-      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
       world.said.push({id, text: String(content.body)})
@@ -402,6 +439,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
 
   const webhook = async (event: string, payload: object, signature?: string) => {
+    vi.setSystemTime(Date.now() + 1) // no two calls come at the same moment, and our transactions rely on that
     const body = JSON.stringify(payload)
     const signed = signature ?? `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
     return (await post('/claude/github', body, {'x-github-event': event, 'x-hub-signature-256': signed})).status
@@ -447,6 +485,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return webhook('workflow_run', {action: 'requested', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
     },
     last: () => world.sent.at(-1)!,
+    /** How far Claude shows a thread's newest change to be. */
+    marks: (id: string) => world.reactions.filter(({target, key}) => target === id && key !== '👀').map(({key}) => key).join(''),
     bodies: () => world.sent.map(({body}) => body),
   })
 }

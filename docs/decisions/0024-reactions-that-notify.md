@@ -10,8 +10,9 @@ It decides what a device hears of while achat is closed, and its rules can't loo
 
 - **Rejected: the rule for this that some servers have** (MSC3664). A server without it takes the rule and never notifies, and nobody could say whether matrix.org has it.
 - **Rejected: asking for all reactions and leaving out the others here.** Our server would have to know who wrote what, all of them would count as unread, and other apps would notify about each.
+- **Claude names whoever asked** with its 🚀 on the first message of a thread, whoever wrote that. If they didn't, the notification quotes nothing. Its 🔀 and 👀 name nobody, so they're quiet.
 - **Anybody in a room can cause a notification** for each of your messages that they name, with one sound a minute at most. They can do as much by writing to you.
-- **Only reactions sent with achat notify**, none from Element. Somebody could also name you for a message that isn't yours. That's no worse than being mentioned for no reason. The notification quotes a message only if this device has it and you wrote it, whatever the reaction says. As with messages, the engine has to be sure of whose key it came with, so there's no quote of what you wrote before signing in here.
+- **Only reactions sent with achat, or by Claude, notify**, none from Element. Somebody could also name you for a message that isn't yours. That's no worse than being mentioned for no reason. The notification quotes a message only if this device has it and you wrote it, whatever the reaction says. As with messages, the engine has to be sure of whose key it came with, so there's no quote of what you wrote before signing in here.
 
 ## One switch for the account
 

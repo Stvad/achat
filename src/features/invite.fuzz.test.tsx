@@ -41,7 +41,7 @@ fuzz('asks and invites the same whatever answers first', 60, fc.asyncProperty(fc
       identities: {of: () => null}, joining: {addressIn: () => null},
       roomSettings: {newcomersReadHistory: () => new Promise<boolean>((resolve, reject) => { histories.push({of: String(++count), resolve, reject}) })},
       people: {
-        inRoom: () => people.promise, known: async () => IDS.map(person), met: async () => [],
+        inRoom: () => people.promise, watch: () => () => {}, known: async () => IDS.map(person), met: async () => [],
         invite: (_: string, id: string) => new Promise<void>((resolve, reject) => {
           calls.push(id)
           invitations.push({of: id, resolve, reject})
