@@ -1,5 +1,7 @@
 export const REPOSITORY = 'Stvad/achat'
 export const BASE_BRANCH = 'main'
+/** Where .github/workflows/engine-update.yml offers a newer engine (`BRANCH` in scripts/engine-update.mjs). */
+export const ENGINE_BRANCH = 'engine-update'
 /** Tells Claude's pushes from those for people's devices, at the same gateway. */
 export const APP_ID = 'dev.achat.claude'
 

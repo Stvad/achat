@@ -78,13 +78,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The next so many messages are refused by the homeserver. */
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
-    checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
+    checks: 'running' as 'running' | 'success' | 'failure' | 'skipped' | 'action_required',
     /** On lines of the pull request, the oldest first. */
     comments: [] as object[],
     /** `all but errors`: what was asked for is there, and errors too. */
     graphqlFails: false as boolean | 'all but errors',
-    /** Of other pull requests with the same commit. */
-    otherRuns: [] as object[],
+    /** More runs for the same commit, the latest first. Those with an `event` only show up where that's asked for. */
+    otherRuns: [] as {event?: string; [name: string]: unknown}[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
     /** What the pull request's page shows, if that's something else. */
     onPage: null as null | File[],
@@ -238,7 +238,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks, html_url: 'https://github.com/checks/1'}
-      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
+      return json({workflow_runs: [...world.otherRuns.filter(({event = 'pull_request'}) => path.includes(`?event=${event}&`) || !path.includes('event=')), {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
     }
     // GitHub's own prepared merge isn't faked: it keeps showing an old one after the main branch has moved.
     if (path === `commits/${BASE_BRANCH}`) return json({sha: world.main})

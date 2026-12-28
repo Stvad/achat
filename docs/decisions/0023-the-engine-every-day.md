@@ -7,7 +7,8 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
 ## What happens
 
 - **Once a day a workflow moves the engine to Sable's newest commit**, builds it, has it checked and offers it as one pull request. It never merges.
-- **A scheduled task of Claude in the cloud starts it**, and looks after it: it waits for the run, repairs what broke or says what's needed, reads what changed, and leaves one comment with the exact commit. Either that's fine, or it says why the owner has to be asked. It merges nothing, and it runs nothing that was built. GitHub's machines do that, without anybody's identity. Until that task exists, somebody starts the workflow by hand, which does all the same.
+- **A scheduled task of Claude in the cloud starts it**, daily at 5:00 Pacific, and looks after it: it waits for the run, repairs what broke or says what's needed, reads what changed, and leaves one comment with the exact commit. Either that's fine, or it says why the owner has to be asked. Then it marks the pull request as ready, which starts the checks that a merge needs. It merges nothing, and it runs nothing that was built. GitHub's machines do that, without anybody's identity.
+- **Then Claude posts it in the group chat**, once those checks have passed, and says first whether the owner has to agree, and why ([how](../asking-claude.md#pull-requests-that-started-elsewhere)). The owner decided that on 2026-12-28. Merging it from there takes their fingerprint, whatever it says. Nothing else that GitHub's own account opens is posted.
 - **It may go live without asking the owner** once every check has passed and a Claude session has read what changed. The pull request says first whether that's so.
 - **The owner is asked** if:
   - one of our patches no longer fits, or fits only after a merge by Git and is about keys, encryption or who a message goes to

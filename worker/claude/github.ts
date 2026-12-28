@@ -2,7 +2,7 @@
 import type {Tokens} from './app'
 import {sha256} from './hash'
 import {fields, type Fields} from './matrix'
-import {BASE_BRANCH, REPOSITORY} from './settings'
+import {BASE_BRANCH, ENGINE_BRANCH, REPOSITORY} from './settings'
 
 export interface Pull {
   number: number
@@ -11,7 +11,8 @@ export interface Pull {
   branch: string
   sha: string
   /** Into our main branch, from this repository and not a fork, and opened with the account that the
-   *  sessions work with. The repository is public: strangers can open pull requests too. */
+   *  sessions work with, or by the workflow that updates the engine. The repository is public: strangers can open
+   *  pull requests too. */
   isOurs: boolean
   draft: boolean
   state: 'open' | 'closed' | 'merged'
@@ -89,6 +90,8 @@ const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
+/** Who a workflow is when it uses the token that GitHub gives it (https://api.github.com/users/github-actions%5Bbot%5D). */
+const WORKFLOWS = {id: 41898282, login: 'github-actions[bot]'}
 /** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Its
  *  comments are asked for by name, and names can be taken by others, so the number has to fit too. */
 const REVIEWER = {id: 199175422, login: 'chatgpt-codex-connector[bot]'}
@@ -131,11 +134,12 @@ const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file 
 const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\n').filter(line => /^[+-]/.test(line)) : null)
 
 const toPull = (pull: Fields): Pull => {
-  const [head, base] = [fields(pull.head), fields(pull.base)]
+  const [head, base, by] = [fields(pull.head), fields(pull.base), fields(pull.user)]
+  const isEngineUpdate = by.id === WORKFLOWS.id && by.login === WORKFLOWS.login && head.ref === ENGINE_BRANCH
   return {
     number: Number(pull.number), title: text(pull.title), body: text(pull.body),
     branch: text(head.ref), sha: text(head.sha),
-    isOurs: base.ref === BASE_BRANCH && fields(head.repo).full_name === REPOSITORY && fields(pull.user).login === OWNER,
+    isOurs: base.ref === BASE_BRANCH && fields(head.repo).full_name === REPOSITORY && (by.login === OWNER || isEngineUpdate),
     draft: pull.draft === true,
     state: pull.merged_at ? 'merged' : pull.state === 'open' ? 'open' : 'closed',
     mergeCommit: text(pull.merge_commit_sha),
@@ -193,7 +197,8 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
         // Skipped is what it is for a draft. Once that's ready, another one comes, if there wasn't one before.
         return run.conclusion !== 'skipped' && text(run.created_at) >= since && fields(run.head_repository).full_name === REPOSITORY && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
       })
-      const isOver = latest?.status === 'completed'
+      // One that GitHub's own token caused waits for somebody to let it run, and GitHub calls that completed, too.
+      const isOver = latest?.status === 'completed' && latest.conclusion !== 'action_required'
       return {state: !isOver ? 'running' : latest.conclusion === 'success' ? 'passed' : 'failed', url: text(latest?.html_url)}
     },
     mainCommit,

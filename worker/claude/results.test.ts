@@ -117,6 +117,68 @@ describe('a pull request that didn’t start in the chat', () => {
   })
 })
 
+describe('the daily update of the engine', () => {
+  const ROBOT = {login: 'github-actions[bot]', id: 41898282}
+  const WHY = '**The owner has to agree before this goes live:**\n\n- The code that stores things on a device changed: `store.rs`.'
+  const UPDATE = {
+    user: ROBOT, head: {...OTHER.head, ref: 'engine-update'}, title: 'The engine moves to Sable’s version of 28 December',
+    body: `${WHY}\n\n## What changed\n\nachat’s engine is brought up to date.\n\n## Not tested\n\nNothing was tried on a phone.\n\n## To read before this goes live\n\nThe titles.`,
+  }
+  const FILES = [{filename: 'engine/lock.json', additions: 4, deletions: 3}, {filename: 'engine/patches/0007-one.patch', additions: 20, deletions: 50}, {filename: 'engine/upstream.json', additions: 1, deletions: 1}]
+  /** The run that GitHub makes when its own token opens a pull request or pushes to it. */
+  const WAITS = {status: 'completed', conclusion: 'action_required', created_at: '2026-12-25T00:00:01Z', head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: 12, base: {ref: 'main'}}]}
+  beforeEach(() => { world.files = FILES })
+
+  it('is posted once somebody has marked it as ready and it passed, and says first whether the owner has to agree, and why', async () => {
+    world.checks = 'action_required'
+    await open({...UPDATE, draft: true})
+    // The workflow has the branch checked by itself, without what `main` has by now.
+    world.otherRuns = [{...WAITS, event: 'workflow_dispatch', conclusion: 'success'}]
+    await world.finishChecks('success')
+    world.checks = 'action_required'
+    world.pull!.draft = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await world.checkUp()
+    expect(world.sent).toEqual([])
+    await world.finishChecks('success')
+    expect(inRoom()).toHaveLength(1)
+    expect(world.last().body).toMatch(/^The pull request is ready for review\. It says:\n│ The engine moves to [^\n]*\n│ \n│ \*\*The owner has to agree before this goes live:\*\*\n│ \n│ - The code that stores[^\n]*\n│ \n│ achat’s engine is brought up to date\.\n│ \n│ Not tested: Nothing was tried on a phone\.\n\n3 files/)
+    expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+  })
+
+  it('merges with the owner’s passkey, and only what the page showed', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const page = (await world.openPage())!
+    expect((await world.button().show(12))!.view.change).toMatchObject({problem: null, what: `${WHY}\n\nachat’s engine is brought up to date.`})
+    world.pull!.body = UPDATE.body.replace('`store.rs`', 'nothing much')
+    expect(await world.sign(page)).toContain('description has changed')
+    expect(world.merges).toEqual([])
+    world.pull!.body = UPDATE.body
+    expect(await world.sign(page)).toBeNull()
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+  })
+
+  it('never merges by itself', async () => {
+    enter({ownerSkipsApproval: true})
+    await open({...UPDATE, body: UPDATE.body.replace(WHY, '**This may go live without asking the owner**')})
+    await world.finishChecks('success')
+    await world.checkUp()
+    expect(inRoom()).toHaveLength(1)
+    expect(world.merges).toEqual([])
+  })
+
+  it('that waits for somebody to let its checks run hasn’t failed', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const {id, body} = world.last()
+    world.otherRuns = [{...WAITS, created_at: '2026-12-25T01:00:00Z'}]
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toBe(body)
+    expect(await world.sign()).toContain('nothing to sign')
+  })
+})
+
 describe('after a new push', () => {
   const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.'
   const LINK = 'https://github.com/Stvad/achat/pull/12'

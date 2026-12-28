@@ -3,7 +3,7 @@ import {notToTurnOn} from '../../shared/extension'
 import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
-import {REPOSITORY} from './settings'
+import {ENGINE_BRANCH, REPOSITORY} from './settings'
 import {whyNoButton} from './touched'
 
 const MAX_SECTION = 1200
@@ -41,22 +41,26 @@ const isUnder = (body: string, heading?: string): ('words' | 'heading' | false)[
 
 export interface Parts {
   title: string
+  /** For an update of the engine, it begins with what the description says before its first heading: whether the
+   *  owner has to agree, and why. */
   changed: string
   untested: string
   /** The description has something that isn't in these. */
   hasMore: boolean
 }
-export const partsOf = ({title, body}: Pull): Parts => {
+export const partsOf = ({title, body, branch}: Pick<Pull, 'title' | 'body' | 'branch'>): Parts => {
   const lines = linesOf(body)
   const textOf = (under: ReturnType<typeof isUnder>) => lines.filter((_, i) => under[i] === 'words').join('\n').trim()
   const isLong = (text: string) => text.length > MAX_SECTION
   const short = (text: string) => (isLong(text) ? `${text.slice(0, MAX_SECTION).replace(/[\uD800-\uDBFF]$/, '')} …` : text) // not half a character
   const [named, not] = [isUnder(body, 'what changed'), isUnder(body, 'not tested')]
-  const what = textOf(named) ? named : isUnder(body)
-  const [changed, untested] = [textOf(what), textOf(not)]
+  const start = isUnder(body)
+  const what = textOf(named) ? named : start
+  const first = branch === ENGINE_BRANCH ? start.map((words, i) => !what[i] && !not[i] && words) : []
+  const [reasons, changed, untested] = [textOf(first), textOf(what), textOf(not)]
   return {
-    title, changed: short(changed) || '(nothing about what changed)', untested: short(untested) || '(it doesn’t say)',
-    hasMore: isLong(changed) || isLong(untested) || lines.some((line, i) => line.trim() && !what[i] && !not[i] && !named[i]),
+    title, changed: [reasons, changed].filter(Boolean).map(short).join('\n\n') || '(nothing about what changed)', untested: short(untested) || '(it doesn’t say)',
+    hasMore: [reasons, changed, untested].some(isLong) || lines.some((line, i) => line.trim() && !first[i] && !what[i] && !not[i] && !named[i]),
   }
 }
 /** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
