@@ -41,7 +41,7 @@ interface Asked {
 /** A message or a file on its way out. */
 const isSending = (pathname: string) => /\/(send\/|media\/.*upload)/.test(pathname)
 
-const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
+export const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
 
 const withoutWaiting = async (request: Request): Promise<Request> => {
   const url = urlOf(request)

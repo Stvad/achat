@@ -11,7 +11,13 @@ import {createVerification} from './verification'
 
 const ME = '@me:x'
 const phase = fc.constantFrom('requested', 'requested', 'requested', 'waiting', 'choose', 'choose', 'compare', 'compare', 'compare', 'confirmed', 'done', 'cancelled', 'accepted_elsewhere')
-const [HOLDS, NEEDS] = [{verification: 'verified', cross_signing_ready: true}, {verification: 'unverified', cross_signing_ready: false}]
+const statusOf = (verification: string, cross_signing_ready: boolean, {self_signing = cross_signing_ready, backup_unlocked = cross_signing_ready, account_data_key = cross_signing_ready} = {}) =>
+  ({verification, cross_signing_ready, backup_unlocked, account_data_key, signing_keys: {master: cross_signing_ready, self_signing, user_signing: cross_signing_ready}})
+const [HOLDS, NEEDS, SIGNED] = [statusOf('verified', true), statusOf('unverified', false), statusOf('verified', false)]
+/** Verified, and with something to give away, but not all of it. */
+const PARTS = [statusOf('verified', false, {self_signing: true}), statusOf('verified', false, {backup_unlocked: true}), statusOf('verified', false, {account_data_key: true})]
+/** Whoever is verified may be given the keys, so only a device without any may take part when another one asks. */
+const hasNothing = (one: ReturnType<typeof statusOf>) => one === NEEDS || one === SIGNED
 const step = fc.oneof(
   // The comparison that is under way goes on as it should.
   {weight: 5, arbitrary: fc.record({act: fc.constant('go on' as const), by: fc.integer({min: 1, max: 4})})},
@@ -24,14 +30,16 @@ const step = fc.oneof(
   {weight: 3, arbitrary: fc.record({act: fc.constant('hear' as const), phase, id: fc.constantFrom('newest', 'newest', 'newest', 'mine0', 'mine1', 'mine2', 'a', 'b'), user: fc.constantFrom(ME, ME, ME, '@else:x'), self: mostly})},
   {weight: 3, arbitrary: fc.record({act: fc.constantFrom('start' as const, 'join' as const, 'match' as const, 'match' as const, 'differ' as const, 'stop' as const, 'decline' as const)})},
   {weight: 5, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(5), ok: mostly})},
-  {weight: 2, arbitrary: fc.record({act: fc.constant('keys' as const), status: fc.constantFrom(HOLDS, NEEDS, {verification: 'unverified', cross_signing_ready: true}, {verification: 'unknown', cross_signing_ready: false}, {verification: 'verified', cross_signing_ready: false})})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('keys' as const), status: fc.constantFrom(HOLDS, NEEDS, SIGNED, ...PARTS, statusOf('unverified', true), statusOf('unknown', false))})},
 )
 
-fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(fc.constantFrom(HOLDS, NEEDS, {verification: 'unknown', cross_signing_ready: false}), fc.array(step, {maxLength: 30, size: 'max'}), async (first, steps) => {
+fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(fc.constantFrom(HOLDS, NEEDS, SIGNED, ...PARTS, statusOf('unknown', false)), fc.array(step, {maxLength: 30, size: 'max'}), async (first, steps) => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {later, answer, answerAll} = createAnswers()
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
   let status = first
+  /** All keys came to a device that lacked them. */
+  let hasGotKeys = false
   /** How many requests the engine was given, by this device and by others. */
   let [sent, theirs] = [0, 0]
   /** What each request compares, and what the person says matches. */
@@ -49,10 +57,10 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
   const broken: string[] = []
   const must = (rule: string, holds: boolean) => void (holds || broken.push(rule))
   const {engine, emit} = fakeEngine({encryption: {
-    status: async () => status,
+    status: async () => status, keyBackupStatus: async () => ({can_restore: status.backup_unlocked}),
     requestVerification: ({device_id}: {device_id?: string}) => {
-      must('only a device without the keys asks everyone', device_id !== undefined || (status.verification === 'unverified' && !status.cross_signing_ready))
-      must('only a device with the keys picks one', device_id === undefined || (status.verification === 'verified' && status.cross_signing_ready))
+      must('only a device without the keys asks everyone', device_id !== undefined || hasNothing(status))
+      must('only a device with the keys picks one', device_id === undefined || status === HOLDS)
       const id = `mine${sent++}`
       going = {id, at: 0}
       return later(() => id).catch(() => {
@@ -62,7 +70,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
       })
     },
     acceptVerification: ({user_id, flow_id}: {user_id: string; flow_id: string}) => {
-      must('a device with the keys accepts nothing', status.verification === 'unverified' && !status.cross_signing_ready)
+      must('a device with any of the keys accepts nothing', hasNothing(status))
       must('nothing is accepted unless the person waits for it', open)
       must('only a request from another device of the same account is accepted', user_id === ME && fromElsewhere.has(flow_id))
       going = {id: flow_id, at: 1}
@@ -89,7 +97,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     if (phase === 'requested' && user === ME && self && !byUs) fromElsewhere.add(id)
     emit({type: 'verification', user_id: user, flow_id: id, state: {phase, is_self: self, initiated_by_us: byUs, can_compare: self, emojis: [], decimals: [numberOf(id), 0, 0], reason: ''}})
   }
-  const holds = () => status.verification === 'verified' && status.cross_signing_ready
+  const holds = () => status === HOLDS
   for (const step of steps) {
     const now = step.act === 'ask' ? {act: holds() ? 'start' as const : 'join' as const} : step
     const shown = verification.current()
@@ -114,6 +122,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     } else if (now.act === 'keys') {
       // A status from the engine may be late, but only what it said counts.
       emit({type: 'encryption_status', status: now.status})
+      if (hasNothing(status) || PARTS.includes(status)) hasGotKeys ||= now.status === HOLDS
       status = now.status
     } else if (now.act === 'answer') answer(now.pick, now.ok)
     else if (now.act === 'stop' || now.act === 'decline') verification[now.act]()
@@ -121,6 +130,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     await settle()
     const seen = verification.current()
     must('no emoji are shown of a request that was called off', seen?.step !== 'compare' || ![...calledOff].some(id => numberOf(id) === seen.numbers[0]))
+    must('nothing counts as verified that nobody confirmed', seen?.step !== 'done' || confirmed.size > 0 || hasGotKeys)
     if (now.act === 'stop') expect(verification.current()).toBeNull()
     if (now.act === 'match') expect(verification.current()?.step).not.toBe('compare')
   }

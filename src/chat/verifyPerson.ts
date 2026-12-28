@@ -1,7 +1,7 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
-import {calledOffAt, createFlows, CROSSED, isOver, toCompare, type Flow} from './comparison'
+import {calledOffAt, createFlows, CROSSED, isHeard, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 import {personIn} from './rooms'
 import {until} from './until'
@@ -92,7 +92,8 @@ export const createVerifyPerson = (
 
   /** The engine's word that the emoji were confirmed isn't enough: they count as verified when it says so of them. */
   const finish = async (mine: WithPerson) => {
-    if (mine.now.step !== 'matched') return failed(mine)(new Error('It ended before the emoji were confirmed here'))
+    if (!mine.isMatched) return failed(mine)(new Error('It ended before the emoji were confirmed here'))
+    mine.isEnding = true
     const isVerified = () => identities.look(mine.userId).then(({trust}) => trust === 'verified', () => false)
     const isSigned = await until(async () => mine !== flows.current || isVerified(), SIGNED_WITHIN_MS)
     show(mine, isSigned ? {step: 'done'} : {step: 'ended', why: 'failed'})
@@ -126,7 +127,7 @@ export const createVerifyPerson = (
       void changed()
     }
     const flow = flows.current
-    if (flow?.userId === personId && id === flow.id && !isOver(flow.now)) advance(flow, state)
+    if (flow?.userId === personId && id === flow.id && isHeard(flow, state)) advance(flow, state)
   }))
 
   const asked = () => {

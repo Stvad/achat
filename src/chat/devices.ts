@@ -31,7 +31,7 @@ export const createDevices = ({engine}: ChatCore): ChatApi['devices'] => ({
       devices: devices.map(({device_id: id, display_name, last_seen_ts: lastSeen, is_own: current, is_verified, has_keys}) => ({
         id, name: clean(display_name), lastSeen, current,
         verified: current || verifiedHere ? is_verified : null,
-        canVerify: !current && has_keys && !is_verified && holdsKeys(status),
+        canVerify: !current && has_keys && holdsKeys(status),
         signOutPage: current || !hasKeys ? null : accountPage(metadata, 'org.matrix.device_delete', {device_id: id}),
       })),
     }

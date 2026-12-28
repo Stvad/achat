@@ -1,4 +1,4 @@
-import {beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createVerification} from './verification'
@@ -6,6 +6,9 @@ import {createVerification} from './verification'
 const ME = '@me:x'
 const HOLDS = {verification: 'verified', cross_signing_ready: true}
 const NEEDS = {verification: 'unverified', cross_signing_ready: false}
+const NO_KEYS = {master: false, self_signing: false, user_signing: false}
+/** It counts as verified, and its keys haven't come. */
+const SIGNED = {verification: 'verified', cross_signing_ready: false, backup_unlocked: false, account_data_key: false, signing_keys: NO_KEYS}
 const EMOJI = {phase: 'compare', emojis: [{symbol: '🐶', description: 'Dog'}], decimals: [1, 2, 3]}
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
@@ -17,7 +20,7 @@ const device = async (status: object) => {
   })
   let asks = 0
   const encryption = {
-    status: async () => status,
+    status: vi.fn(async () => status), keyBackupStatus: vi.fn(async () => ({can_restore: false})),
     requestVerification: vi.fn(async (params: {device_id?: string}) => {
       await call('request')(params)
       return `mine${++asks}`
@@ -35,6 +38,7 @@ const device = async (status: object) => {
   return {verification, calls, encryption, hear, hearRequest, emit}
 }
 beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}))
+afterEach(() => void vi.useRealTimers())
 
 it('compares with exactly the device that was picked, and confirms only when told', async () => {
   const {verification, calls, hear} = await device(HOLDS)
@@ -45,7 +49,7 @@ it('compares with exactly the device that was picked, and confirms only when tol
   expect(calls).toEqual(['request PHONE', 'emoji mine1'])
   await verification.match()
   expect(calls.at(-1)).toBe('confirm mine1')
-  expect(verification.current()).toEqual({step: 'matched'})
+  expect(verification.current()).toEqual({step: 'matched', isSlow: false})
   await hear('mine1', {phase: 'done'})
   expect(verification.current()).toEqual({step: 'done'})
   verification.stop()
@@ -409,11 +413,14 @@ it.each(['emoji on the screen', 'done'])('lets a request that it never heard of 
   const {verification, calls, hear} = await device(HOLDS)
   await verification.start('PHONE')
   await hear('mine1', EMOJI)
-  if (when === 'done') await hear('mine1', {phase: 'done'})
+  if (when === 'done') {
+    await verification.match()
+    await hear('mine1', {phase: 'done'})
+  }
   const shown = verification.current()
   await hear('unheard', CALLED_OFF)
   expect(verification.current()).toEqual(shown)
-  expect(calls).toEqual(['request PHONE'])
+  expect(calls).toEqual(when === 'done' ? ['request PHONE', 'confirm mine1'] : ['request PHONE'])
 })
 
 it('says that it failed when asking once more does', async () => {
@@ -450,4 +457,187 @@ it('doesn’t take a request that was left for the one that follows it', async (
   await settle()
   await hear('mine1', EMOJI)
   expect(verification.current()?.step).toBe('compare')
+})
+
+/** Both said that the emoji match, as far as this one knows. */
+const matched = async (status: object) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const all = await device(status)
+  if (status === HOLDS) await all.verification.start('PHONE')
+  else {
+    await all.hearRequest('mine1')
+    await all.verification.join()
+  }
+  await all.hear('mine1', EMOJI)
+  await all.verification.match()
+  return all
+}
+
+it.each([HOLDS, NEEDS])('says after a while that it takes long, and gives up in the end, also without a word from the engine: %j', async status => {
+  const {verification, calls} = await matched(status)
+  await vi.advanceTimersByTimeAsync(14_000)
+  expect(verification.current()).toEqual({step: 'matched', isSlow: false})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(verification.current()).toEqual({step: 'matched', isSlow: true})
+  await vi.advanceTimersByTimeAsync(80_000)
+  expect(verification.current(), 'the engine gives up first, if it can').toEqual({step: 'matched', isSlow: true})
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  expect(calls.at(-1)).toBe('cancel mine1')
+})
+
+it('counts anew for the next comparison', async () => {
+  const {verification, hear} = await matched(HOLDS)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await verification.start('PHONE')
+  await hear('mine2', EMOJI)
+  await verification.match()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(verification.current()).toEqual({step: 'matched', isSlow: false})
+})
+
+it('is done after all when the engine says so later, but only if it had failed', async () => {
+  const {verification, hear} = await matched(HOLDS)
+  await vi.advanceTimersByTimeAsync(110_000)
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  await hear('mine1', {phase: 'confirmed'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  await hear('mine1', {phase: 'done'})
+  expect(verification.current()).toEqual({step: 'done'})
+})
+
+it.each([HOLDS, NEEDS])('counts nothing as done that the person didn’t confirm here: %j', async status => {
+  const {verification, hear, hearRequest} = await device(status)
+  if (status === HOLDS) await verification.start('PHONE')
+  else {
+    await hearRequest('mine1')
+    await verification.join()
+  }
+  await hear('mine1', {phase: 'done'})
+  await hear('mine1', {phase: 'done'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+})
+
+it('waits no longer once the keys have come another way, and calls off what’s left', async () => {
+  const {verification, calls, emit} = await matched(NEEDS)
+  emit({type: 'encryption_status', status: HOLDS})
+  await settle()
+  expect(verification.current()).toEqual({step: 'done'})
+  expect(calls.at(-1)).toBe('cancel mine1')
+})
+
+const PART = {...SIGNED, signing_keys: {...NO_KEYS, self_signing: true}}
+it.each(['while it waits', 'after it gave up'])('is done once all keys have come, also if they come one by one: %s', async when => {
+  const {verification, emit} = await matched(NEEDS)
+  emit({type: 'encryption_status', status: SIGNED})
+  if (when === 'after it gave up') await vi.advanceTimersByTimeAsync(110_000)
+  emit({type: 'encryption_status', status: PART})
+  expect(verification.current()?.step).toBe(when === 'after it gave up' ? 'ended' : 'matched')
+  emit({type: 'encryption_status', status: HOLDS})
+  expect(verification.current()).toEqual({step: 'done'})
+})
+
+it('never takes its own keys for the word of the other device, on the one that has them', async () => {
+  const {verification, emit} = await matched(HOLDS)
+  for (const status of [{...HOLDS, verification: 'unknown'}, HOLDS, NEEDS, HOLDS]) emit({type: 'encryption_status', status})
+  expect(verification.current()?.step).not.toBe('done')
+})
+
+it('says soon that the keys haven’t come if this device counts as verified, and can ask again', async () => {
+  const {verification, calls, emit} = await matched(NEEDS)
+  emit({type: 'encryption_status', status: SIGNED})
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(verification.current()).toEqual({step: 'matched', isSlow: false})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(verification.current()).toEqual({step: 'matched', isSlow: true, isKeyless: true})
+  expect(verification.current()).toBe(verification.current()) // or React would draw for ever
+  await vi.advanceTimersByTimeAsync(100_000)
+  expect(verification.current()).toEqual({step: 'ended', why: 'keyless'})
+  expect(verification.current()).toBe(verification.current())
+  expect(verification.canJoin()).toBe(true)
+  await verification.join()
+  expect(calls.at(-1)).toBe('request')
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+})
+
+it('says only that it failed when nothing was compared, also on a device that counts as verified', async () => {
+  const {verification, hear, hearRequest} = await device(SIGNED)
+  await hearRequest('theirs')
+  await verification.join()
+  await hear('theirs', {phase: 'choose', can_compare: false})
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+})
+
+it('offers nothing while the keys are on their way after a comparison, and does again if they never come', async () => {
+  const {verification, hear, hearRequest, emit} = await matched(NEEDS)
+  await hear('mine1', {phase: 'done'})
+  emit({type: 'encryption_status', status: SIGNED})
+  verification.stop()
+  await hearRequest('theirs')
+  expect([verification.canJoin(), verification.asked()]).toEqual([false, null])
+  await vi.advanceTimersByTimeAsync(61_000)
+  expect([verification.canJoin(), verification.asked()]).toEqual([true, {id: 'theirs', canVerify: false}])
+})
+
+it('warns that the emoji differ, also if it had given up before it heard so', async () => {
+  const {verification, hear} = await matched(HOLDS)
+  await vi.advanceTimersByTimeAsync(110_000)
+  await hear('mine1', {phase: 'cancelled', reason: 'The SAS did not match.'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it('still warns that the emoji differ on a device that another one has verified', async () => {
+  const {verification, hear, hearRequest} = await device(SIGNED)
+  await hearRequest('theirs')
+  await verification.join()
+  await hear('theirs', EMOJI)
+  await verification.differ()
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it.each([
+  ['one of the signing keys', {signing_keys: {...NO_KEYS, self_signing: true}}],
+  ['the key of the backup', {backup_unlocked: true}],
+  ['the key for reminders', {account_data_key: true}],
+])('accepts nothing on a verified device that has %s to give away', async (_, has) => {
+  const {verification, calls, hearRequest} = await device({...SIGNED, ...has})
+  await hearRequest('theirs')
+  expect([verification.asked(), verification.canJoin()]).toEqual([null, false])
+  await expect(verification.join()).rejects.toThrow('already has')
+  expect(calls).toEqual([])
+})
+
+it.each(['the engine says otherwise now', 'it can open the backup'])('looks once more before a verified device takes part, and doesn’t if %s', async why => {
+  const {verification, calls, encryption, hearRequest} = await device(SIGNED)
+  await hearRequest('theirs')
+  if (why === 'it can open the backup') encryption.keyBackupStatus.mockResolvedValue({can_restore: true})
+  else encryption.status.mockResolvedValue(HOLDS)
+  await expect(verification.join()).rejects.toThrow('already has')
+  expect(calls).toEqual([])
+})
+
+it('takes no part if it was left while it looked', async () => {
+  const {verification, calls, encryption} = await device(SIGNED)
+  const {promise, resolve} = Promise.withResolvers<object>()
+  encryption.status.mockReturnValue(promise)
+  const joining = verification.join()
+  verification.stop()
+  resolve(SIGNED)
+  await joining
+  expect([calls, verification.current()]).toEqual([[], null])
+})
+
+it('stays with a warning that the emoji differ, whatever the engine says later', async () => {
+  const {verification, hear} = await matched(HOLDS)
+  await hear('mine1', {phase: 'cancelled', reason: 'The SAS did not match.'})
+  await hear('mine1', {phase: 'done'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it('waits for nothing more once it’s over', async () => {
+  const {verification, calls, hear} = await matched(HOLDS)
+  await hear('mine1', {phase: 'done'})
+  await vi.advanceTimersByTimeAsync(200_000)
+  expect(verification.current()).toEqual({step: 'done'})
+  expect(calls.at(-1)).toBe('confirm mine1')
 })

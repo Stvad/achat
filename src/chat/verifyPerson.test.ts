@@ -306,3 +306,36 @@ it('doesn’t take late news of a request that it called off for its next one', 
   await settle()
   expect(calls.at(-1)).toBe('cancel bea next')
 })
+
+it('says after a while that it takes long, gives up in the end, and is right about it if they turn out to be verified', async () => {
+  const {verify, calls, trust, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', EMOJI)
+  await verify.match()
+  await vi.advanceTimersByTimeAsync(16_000)
+  expect(verify.current()!.now).toEqual({step: 'matched', isSlow: true})
+  await vi.advanceTimersByTimeAsync(90_000)
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'failed'})
+  expect(calls.at(-1)).toBe('cancel bea mine1')
+  await hear('mine1', {phase: 'done'})
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(verify.current()!.now, 'the engine’s word alone isn’t enough').toEqual({step: 'ended', why: 'failed'})
+  trust.now = 'verified'
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(verify.current()!.now).toEqual({step: 'done'})
+})
+
+it('doesn’t give up while it looks whether they’re verified', async () => {
+  const {verify, calls, trust, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', EMOJI)
+  await verify.match()
+  await vi.advanceTimersByTimeAsync(90_000)
+  await hear('mine1', {phase: 'done'})
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(verify.current()!.now.step).toBe('matched')
+  expect(calls.at(-1)).toBe('confirm bea mine1')
+  trust.now = 'verified'
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(verify.current()!.now).toEqual({step: 'done'})
+})

@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {fillSignIn, openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
+import {fillSignIn, inConversation, openRoom, openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
 import {notePageErrors} from './problems.mjs'
 
 export const register = async (homeserver, user) => {
@@ -101,4 +101,16 @@ export const ownDevice = async (homeserver, user, client, but) => {
 export const emojiOn = async page => {
   await page.getByRole('heading', {name: /see the same\?$|show the same\?$/}).waitFor()
   return page.locator('.emoji-to-compare li span').allInnerTexts()
+}
+
+/** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
+export const verificationStep = path => /\/sendToDevice\/m\.key\.verification\.(\w+)/.exec(path)?.[1]
+
+export const askOtherDevices = async page => {
+  await page.getByRole('link', {name: 'Use another device'}).click()
+  await page.getByRole('button', {name: 'Ask my other devices'}).click()
+}
+export const readsHistory = async page => {
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'written before achat existed').waitFor()
 }

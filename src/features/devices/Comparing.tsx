@@ -9,17 +9,22 @@ export interface ComparingWords {
   /** What to look at, and what not to trust. */
   look: string
   almost: string
-  why: Record<Extract<Comparison, {step: 'ended'}>['why'], string>
+  /** What else may be the matter once that takes long. */
+  slow: string
+  why: Record<Exclude<Extract<Comparison, {step: 'ended'}>['why'], 'keyless'>, string>
 }
+/** Only one's own device can be left without keys. */
+const KEYLESS = 'This device counts as verified now, but your keys didn’t arrive. Compare once more, or use your recovery key.'
 const DEVICES: ComparingWords = {
   question: 'Do both devices show the same?',
   look: 'In the same order. Look at the other device itself, not at a picture of it that somebody sent.',
   almost: 'The other device has to say so too.',
+  slow: 'This takes longer than usual. If the other device still shows the emoji, press “They match” there. If it says that it’s verified already, its answer may have got lost on the way: start again.',
   why: {
     declined: 'The other device said no, or it took too long. Nothing was verified.',
     stopped: 'It was stopped on the other device, or took longer than a minute. Nothing was verified.',
     different: 'The emoji weren’t the same on both, so nothing was verified. Someone may be in between, or it’s not the device you think. In Settings, under “Your devices”, sign out any that you don’t know.',
-    failed: 'That didn’t finish. Try again, or use your recovery key.',
+    failed: 'That didn’t finish. The other device can still count as verified: “Your devices” in Settings says so. Try again, or use your recovery key.',
   },
 }
 
@@ -55,14 +60,21 @@ export const Comparing = ({now, waiting, done, again, close, answers, words = DE
         </div>
       )
     case 'matched':
-      return <div className="comparing" {...settled}><h3>Almost done</h3><p role="status">{words.almost}</p><button className="secondary" onClick={close}>Cancel</button></div>
+      return (
+        <div className="comparing" {...settled}>
+          <h3>{now.isKeyless ? 'Not finished' : 'Almost done'}</h3>
+          <p role="status">{now.isKeyless ? KEYLESS : now.isSlow ? words.slow : words.almost}</p>
+          {now.isSlow && <button className="primary" onClick={again}>Start again</button>}
+          <button className="secondary" onClick={close}>Cancel</button>
+        </div>
+      )
     case 'done':
       return <div className="comparing" {...settled}><h3>Verified</h3><p role="status">{done}</p><button className="primary" onClick={close}>Done</button></div>
     case 'ended':
       return (
         <div className="comparing" {...settled}>
-          <h3>Not verified</h3>
-          <p role="alert">{words.why[now.why]}</p>
+          <h3>{now.why === 'keyless' ? 'Not finished' : 'Not verified'}</h3>
+          <p role="alert">{now.why === 'keyless' ? KEYLESS : words.why[now.why]}</p>
           <button className="secondary" onClick={again}>Try again</button>
           <button className="secondary" onClick={close}>Close</button>
         </div>
