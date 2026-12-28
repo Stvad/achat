@@ -150,6 +150,11 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
   return url ? desk.matrix.download(url) : null
 }
 
+/** Whether somebody would go on waiting for a session that leaves: it hasn't said its last words on what it had to do. What came of a change that's
+ *  merged or closed is known, so then only on what a person has written. */
+const leavesSomethingOpen = async ({runs}: Desk, run: Run, seen: number): Promise<boolean> =>
+  (run.state === 'merged' || run.state === 'closed' ? runs.hasWritten(run, seen, 0) : await runs.hasHeard(run, seen) || runs.wentOn(run))
+
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, report: Record<string, unknown>): Promise<Reply | null> => {
   const run = await runOf(desk, report.key)
@@ -178,14 +183,16 @@ const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<s
   if (show === true) return {...nothing, shown: await showSoFar(desk, run, seen)}
   if (!canAct) return nothing
 
+  const isLeaving = state === 'leaving' && run.ended_at === null
+  const isOpen = isLeaving && await leavesSomethingOpen(desk, run, seen) // before it's noted that it has all of it
   for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
   if (state === 'leaving' && await runs.end(run, now)) {
     await desk.proposals.lookAfterReview(run.id, now)
-    const question = await runs.openQuestion(run.thread_id, now)
-    const isOpen = question?.run_id === run.id
+    const last = await runs.openQuestion(run.thread_id, now)
+    const question = last?.run_id === run.id ? last.text : null
     // GitHub's notices can wake it many times. That's said once, and again only if there's something new in it: the homeserver
     // takes the same one no second time.
-    if (run.ended_at === null) await mention(desk, run, `ended-${run.written_at ?? 0}-${isOpen ? await sha256(question.text) : ''}`, `This session has ended. ${isOpen
+    if (question !== null || isOpen) await mention(desk, run, `ended-${run.written_at ?? 0}-${question === null ? '' : await sha256(question)}`, `This session has ended. ${question !== null
       ? `${ANSWER_IT} That works for three days. For anything else, write “@Claude …”.` : 'To go on, write “@Claude …” here, which starts a new one.'}`)
     return nothing
   }

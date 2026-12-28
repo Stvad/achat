@@ -892,7 +892,7 @@ describe('the end', () => {
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await world.checkUp()
-    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.'), expect.stringContaining('has ended')])
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.')])
   })
 
   it('isn’t called overdue after its last words when only Claude’s first answer is still to be said', async () => {

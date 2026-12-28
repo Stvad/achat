@@ -258,7 +258,7 @@ describe('nothing starts', () => {
 
   it.each(['It’s ready.', 'Which one? I took the short ones.', 'You wrote:\n\n> Short or long?'])('after last words that ask nothing: %s', async words => {
     await endWith(words)
-    expect(world.last().body).toContain('To go on, write “@Claude …” here')
+    expect(world.bodies().join()).not.toContain('This session has ended') // nobody waits for it
     await nothing(() => add(OWNER, 'thanks'))
     expect(world.last().body).toContain(HINT)
   })
@@ -356,7 +356,7 @@ describe('nothing starts', () => {
     pass(1)
     await world.session({key: old, said: {id: 'old', text: QUESTION}})
     await world.session({key: old, state: 'leaving'})
-    expect(world.last().body).toContain('To go on, write “@Claude …” here')
+    expect(world.bodies().join(), 'the open question isn’t its own').not.toContain('This session has ended')
     pass(1)
     await nothing(() => add(OWNER, 'bold'))
     expect(await world.session()).toMatchObject({follow_ups: [{text: 'bold'}]})

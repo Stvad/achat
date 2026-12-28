@@ -157,6 +157,9 @@ export const connectRuns = (db: Database) => {
       SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND (id <= ?2 AND settled_at IS NULL OR settled_at > ?3 AND (id <= ?2 OR NOT was_lost))
     `, id, seen, saidAt) !== null,
 
+    /** Whether its last words only said that it goes on with something. */
+    wentOn: async ({id, said_at: saidAt}: Run): Promise<boolean> => await first('SELECT 1 AS found FROM claude_said WHERE run_id = ? AND said_at = ? AND goes_on', id, saidAt) !== null,
+
     /** Who wrote what the session has got since it last ended a turn with words for them. It has all up to `seen`. */
     writers: async ({id}: Run, seen: number): Promise<string[]> => (await all<{sender: string}>(`
       SELECT DISTINCT sender FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost

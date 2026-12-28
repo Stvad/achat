@@ -222,8 +222,63 @@ it('nor what it says about a repair before anybody has heard of its pull request
 })
 
 describe('that a session has ended', () => {
-  const ended = (text: string) => text.startsWith('This session has ended')
-  it('is said once, also if GitHub’s notices wake it, and never that it’s back', async () => {
+  const leave = (more: object = {}) => posted(async () => {
+    pass(20)
+    await world.session({seen: 99, state: 'leaving', ...more})
+  })
+  const ENDED = [[expect.stringMatching(/^This session has ended\. To go on, write/), []]]
+
+  it('is said if somebody would wait for it: it went without a word', async () => {
+    expect(await leave()).toEqual(ENDED)
+  })
+
+  it('or without a word on what somebody has written', async () => {
+    await says('It already does that.')
+    pass(1)
+    await write(OWNER, 'and on tablets?')
+    await world.session({seen: 99})
+    expect(await leave()).toEqual(ENDED)
+  })
+
+  it('or on what somebody has written after the merge', async () => {
+    await world.openPull()
+    await world.finishChecks('success')
+    await world.sign()
+    await write(OWNER, 'and on tablets?')
+    await world.session({seen: 99})
+    expect(await leave()).toEqual(ENDED)
+  })
+
+  it('or after it had only said that it goes on with something', async () => {
+    await says('I’m trying it on a tablet.', {}, {goes_on: true})
+    expect(await leave()).toEqual(ENDED)
+  })
+
+  it('or with a question that’s open, also after the merge', async () => {
+    const OPEN = [[expect.stringMatching(/^This session has ended\. If you answer its question here/), []]]
+    await says('Which one?')
+    expect(await leave()).toEqual(OPEN)
+    await world.openPull()
+    await world.finishChecks('success')
+    await world.sign()
+    await world.session({seen: 99})
+    pass(1)
+    await says('It’s merged. Should tablets have it, too?')
+    expect(await leave()).toEqual(OPEN)
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['it has answered', () => says('It already does that.')],
+    ['its pull request is ready', async () => { await world.openPull(); await says(READY) }],
+    ['that’s merged', async () => { await world.openPull(); await world.finishChecks('success'); await world.sign() }],
+    ['that’s closed', async () => { await world.openPull(); world.pull!.state = 'closed'; await look() }],
+    ['it has answered what was written after the merge', async () => { await world.openPull(); await world.finishChecks('success'); await world.sign(); await write(OWNER, 'thanks!'); await world.session({seen: 99}); pass(1); await says('You’re welcome.') }],
+  ])('isn’t said once %s', async (_, happens) => {
+    await happens()
+    expect(await leave()).toEqual([])
+  })
+
+  it('isn’t said again when GitHub’s notices wake it, and never that it’s back', async () => {
     const words = await posted(async () => {
       for (let i = 0; i < 3; i++) {
         await world.session({state: 'leaving'})
@@ -232,26 +287,13 @@ describe('that a session has ended', () => {
         pass(20)
       }
     })
-    expect(words.map(([body]) => body as string)).toEqual([expect.stringMatching(/^This session has ended\. To go on, write/)])
+    expect(words).toEqual(ENDED)
   })
 
-  it('is said again after somebody has written, or when it has asked something meanwhile', async () => {
-    await world.session({state: 'leaving'})
-    await world.session()
-    await write(OWNER, 'short, please')
-    await world.session({seen: 99})
-    pass(20)
-    expect((await posted(() => world.session({seen: 99, state: 'leaving'}))).filter(([body]) => ended(body as string))).toHaveLength(1)
-    await says('Which one?')
-    pass(20)
-    expect(await posted(() => world.session({seen: 99, state: 'leaving'}))).toEqual([[expect.stringMatching(/^This session has ended\. If you answer its question here/), []]])
-  })
-
-  it('is said of each session', async () => {
-    await world.session({state: 'leaving'})
-    await write(OWNER, '@Claude and the month')
-    await world.session()
-    pass(20)
-    expect(await posted(() => world.session({state: 'leaving'}))).toHaveLength(1)
+  it('is told to whoever writes later while the request isn’t done', async () => {
+    await world.openPull()
+    await says(READY)
+    await leave()
+    expect(await posted(() => write(OWNER, 'and on tablets?'))).toEqual([[expect.stringContaining('Nobody has read that'), [OWNER]]])
   })
 })
