@@ -454,6 +454,37 @@ it('runs what was turned on in a conversation on every device, once the conversa
   expect([...phone.kept.values(), ...tablet.kept.values()], 'its code is gone').toEqual(['code', 'code'])
 })
 
+it('never runs the same code twice in a conversation, and goes on with the other one once one of them is off', async () => {
+  const {page} = await turnedOn()
+  await enter(page)
+  const kind = () => page.extensions.state(ROOM, one()).kind
+  await page.own.put(put('first', [ROOM]), 'mine')
+  await settle()
+  expect([page.runs(ROOM).filter(code => code === 'first'), kind()]).toEqual([['first'], 'own'])
+  page.own.setRooms('mine', [OTHER])
+  await settle()
+  expect([page.runs(ROOM), kind()]).toEqual([['code', 'first'], 'on'])
+  page.own.setRooms('mine', null)
+  page.own.turnOff('mine')
+  await settle()
+  expect([page.runs(ROOM), kind()]).toEqual([['code', 'first'], 'on'])
+})
+
+it('moves one of the person’s own into a conversation in one step, on every device', async () => {
+  const {phone, tablet} = await sharing()
+  const page = await tablet.open()
+  const {hash} = shownIn(page)
+  await page.extensions.turnOn(ROOM, one(), 'code', {id: 'one', hash: 'of other code'})
+  expect(page.own.list(), 'it’s another by now').toHaveLength(1)
+  await page.extensions.turnOn(ROOM, one(), 'code', {id: 'one', hash})
+  await settle()
+  await enter(page)
+  expect([page.own.list(), page.runs(ROOM), page.runs(OTHER), page.extensions.state(ROOM, one()).kind]).toEqual([[], ['code'], [], 'on'])
+  const there = await phone.open()
+  await enter(there)
+  expect([there.own.list(), there.runs(ROOM), there.runs(OTHER)]).toEqual([[], ['code'], []])
+})
+
 it('ends what a conversation no longer has, or has another version of, also while another one is open', async () => {
   const {page} = await turnedOn()
   await enter(page)

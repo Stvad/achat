@@ -307,7 +307,7 @@ it('leaves somebody else’s version that came while the code was being sent', a
   })
   await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
   expect(sendEvent).not.toHaveBeenCalled()
-  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))
+  expect(await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))).toMatchObject({id: 'a', eventId: '$sent'})
   expect(sendEvent).toHaveBeenCalledOnce()
 })
 

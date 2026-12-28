@@ -38,7 +38,7 @@ const chat = standIn({
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
+  version: () => version, room: (id: string) => ({id, name: 'Lunch', encrypted}), get drafts() { return drafts },
   ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
     list: () => list, mayChange: async () => false,

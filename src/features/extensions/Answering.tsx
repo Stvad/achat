@@ -1,11 +1,10 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions} from '@/app/context'
-import {RoomPicker} from '@/app/RoomPicker'
 import {Settled, useSettled} from '@/app/settled'
-import {Sheet} from '@/app/Sheet'
 import type {Message} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
+import {PickRoom} from './ForWhom'
 import {Theirs} from './Shown'
 
 /** With more, not everyone there is someone you know well. */
@@ -76,12 +75,7 @@ export const Answering = ({id, name, only = null, isOfRoom = false}: {id: string
     <>
       {rooms.length > 0 && <ul className="in-rooms" {...list}>{rooms.map(roomId => <Allowed key={roomId} id={id} roomId={roomId} />)}</ul>}
       {!(only && rooms.length) && <div className="choices"><button className="chip" onClick={() => (only ? ask(only) : setChoosing(true))}>Let it answer by itself…</button></div>}
-      {choosing && <Sheet label="In which conversation?" wide onClose={() => setChoosing(false)}>{close => (
-        <RoomPicker onPick={roomId => {
-          close()
-          ask(roomId)
-        }} />
-      )}</Sheet>}
+      {choosing && <PickRoom onPick={ask} onClose={() => setChoosing(false)} />}
     </>
   )
 }

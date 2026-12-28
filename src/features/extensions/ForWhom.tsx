@@ -1,6 +1,6 @@
-import {useState} from 'react'
+import {useRef, useState} from 'react'
 import {RoomPicker} from '@/app/RoomPicker'
-import {useSettled} from '@/app/settled'
+import {settle, Settled, useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import {useRoomNames} from '../roomNames'
 import {Theirs} from './Shown'
@@ -8,44 +8,62 @@ import {Theirs} from './Shown'
 /** Oneself in all of achat, oneself in one conversation, or everybody there. For the last one it goes into the conversation (`Offer`). */
 export type ForWhom = 'me' | 'one' | 'all'
 const QUESTION = 'For whom?'
-const ANSWERS: readonly {kind: ForWhom; label: string; more?: string}[] = [
-  {kind: 'me', label: 'For me, in all of achat'},
-  {kind: 'one', label: 'For me, in one conversation'},
-  {kind: 'all', label: 'For everybody in a conversation', more: 'Each of them is asked, you too, and turns it on for themselves. Only where you may change the conversation.'},
+const UNNOTICED = 'Nobody else notices.'
+const ANSWERS: readonly {kind: ForWhom; label: string; more: string}[] = [
+  {kind: 'me', label: 'Only for me, in all of achat', more: UNNOTICED},
+  {kind: 'one', label: 'Only for me, in one conversation', more: UNNOTICED},
+  {kind: 'all', label: 'For everybody in a conversation', more: 'They see a line in the chat, and each of them decides for themselves. Only where you may change the conversation.'},
 ]
 
 type Rooms = readonly string[] | null
 export const Where = ({rooms}: {rooms: Rooms}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat'}</p>
+  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'} {UNNOTICED}</p>
 }
 
-const Picker = ({onPick, onClose}: {onPick: (rooms: readonly string[]) => void; onClose: () => void}) => (
-  <Sheet label="In which conversation?" wide onClose={onClose}>{close => (
-    <RoomPicker onPick={id => {
-      close()
-      onPick([id])
-    }} />
-  )}</Sheet>
-)
+/** Once it's closed, the page under it takes no second half of a double tap: “Turn on” can lie right there. */
+export const PickRoom = ({onPick, onClose}: {onPick: (roomId: string) => void; onClose: () => void}) => {
+  const place = useRef<HTMLDivElement>(null)
+  const settlePage = () => {
+    const page = place.current?.closest('.extensions')
+    if (page) settle(page)
+  }
+  return (
+    <div className="settled" ref={place}>
+      <Sheet label="In which conversation?" wide onClose={() => {
+        settlePage()
+        onClose()
+      }}>{close => (
+        <Settled><RoomPicker onPick={roomId => {
+          settlePage()
+          close()
+          onPick(roomId)
+        }} /></Settled>
+      )}</Sheet>
+    </div>
+  )
+}
 
-/** While somebody decides about one. The button for the conversation is apart from the answers, or arrow keys would open a list on their way
- *  from one answer to the next. */
-export const AskForWhom = ({answer, rooms, onAnswer}: {answer: ForWhom; rooms: Rooms; onAnswer: (answer: ForWhom, rooms: Rooms) => void}) => {
+/** While somebody decides about one. `here` is the conversation that they came from, which is taken until they choose another. The button for
+ *  that is apart from the answers, or arrow keys would open a list on their way from one answer to the next. */
+export const AskForWhom = ({answer, rooms, here, disabled, onAnswer}: {answer: ForWhom; rooms: Rooms; here: string | null; disabled: boolean; onAnswer: (answer: ForWhom, rooms: Rooms) => void}) => {
+  const {nameOf} = useRoomNames()
   const [picking, setPicking] = useState(false)
+  const inOne = rooms ?? (here === null ? null : [here])
+  const roomsFor = {me: null, one: inOne, all: inOne && [inOne[0]]}
   return (
     <>
-      <fieldset>
+      <fieldset disabled={disabled}>
         <legend>{QUESTION}</legend>
         {ANSWERS.map(({kind, label, more}) => (
-          <label key={kind}><input type="radio" name="for-whom" checked={answer === kind} onChange={() => onAnswer(kind, kind === 'me' ? null : rooms)} /><span>{label}{more && <small>{more}</small>}</span></label>
+          <label key={kind}><input type="radio" name="for-whom" checked={answer === kind} onChange={() => onAnswer(kind, roomsFor[kind])} /><span>{label}<small>{more}</small></span></label>
         ))}
       </fieldset>
-      {answer === 'one' && <div className="where">
-        {rooms ? <Where rooms={rooms} /> : <p>In which one?</p>}
-        <button className="chip" onClick={() => setPicking(true)}>{rooms ? 'Another conversation' : 'Choose a conversation'}</button>
+      {answer !== 'me' && <div className="where">
+        {!rooms ? <p>In which one?</p> : answer === 'one' ? <Where rooms={rooms} /> : <p>For everybody in <Theirs text={nameOf(rooms[0])} /></p>}
+        <button className="chip" disabled={disabled} onClick={() => setPicking(true)}>{rooms ? 'Another conversation' : 'Choose a conversation'}</button>
       </div>}
-      {picking && <Picker onPick={chosen => onAnswer('one', chosen)} onClose={() => setPicking(false)} />}
+      {picking && <PickRoom onPick={roomId => onAnswer(answer, [roomId])} onClose={() => setPicking(false)} />}
     </>
   )
 }
@@ -54,7 +72,7 @@ const Answers = ({onAnswer}: {onAnswer: (answer: ForWhom) => void}) => (
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
     {ANSWERS.map(({kind, label, more}) => (
-      <button key={kind} onClick={() => onAnswer(kind)}>{label}{more && <small>{more} Yours stays as it is.</small>}</button>
+      <button key={kind} onClick={() => onAnswer(kind)}>{label}<small>{more}{kind === 'all' && ' Then it’s theirs too, and not only yours any more.'}</small></button>
     ))}
   </div>
 )
@@ -73,7 +91,7 @@ export const ChangeForWhom = ({rooms, disabled, onChange, onOffer}: {rooms: Room
           act[answer]()
         }} />
       )}</Sheet>}
-      {open === 'rooms' && <Picker onPick={onChange} onClose={() => setOpen(null)} />}
+      {open === 'rooms' && <PickRoom onPick={roomId => onChange([roomId])} onClose={() => setOpen(null)} />}
     </div>
   )
 }

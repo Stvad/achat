@@ -844,8 +844,9 @@ export interface ChatApi {
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
-     *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<void>
+     *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
+     *  Gives what was put there. */
+    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */

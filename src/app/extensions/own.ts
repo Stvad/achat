@@ -64,6 +64,8 @@ const stillAnswering = (extension: Kept): Kept['answers'] => {
   const left = answers.rooms.filter(roomId => rooms === null || rooms.includes(roomId))
   return left.length === answers.rooms.length ? answers : left.length ? {...answers, rooms: left} : null
 }
+/** One that goes because another takes its place, and the hash of its code as the person saw it. */
+export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
 const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false, answers: null}
 /** The id of what the person decided about a room's extension. Their own have a random one without a space. */
 const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${id}`
@@ -94,9 +96,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   const decidedIn = (roomId: string) => carriedBy.get(roomId)?.flatMap(extension => decisionOnVersion(roomId, extension) ?? []) ?? []
+  /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
+  const isOwnThere = (roomId: string, {hash}: OwnExtension) =>
+    copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
   const run = () => {
     runner.run('own', wanted(copy.extensions.filter(isOwn), 'person'))
-    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId), 'room'))
+    for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !isOwnThere(roomId, decision)), 'room'))
   }
   /** Counts at once. Throws if it couldn't be kept for the next start, and then `keepFirst` changes nothing. */
   const set = (change: Partial<Copy>, keepFirst = false) => {
@@ -287,15 +292,17 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return going
   }
 
-  /** What the person decides counts here at once. The other devices hear of it when they can. */
-  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, keepFirst = false) => {
+  /** What the person decides counts here at once. The other devices hear of it when they can. What it's `insteadOf` goes in the same
+   *  step, unless it has other code by now than what the person saw. */
+  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, {keepFirst = false, insteadOf}: {keepFirst?: boolean; insteadOf?: InsteadOf} = {}) => {
     const known = copy.extensions.find(each => each.id === id)
     const now = known ?? {id, ...UNKNOWN}
     waits = 0
     try {
       const after = {...now, ...change(now)}
       // In its place, because the page shows them in this order, and another would come under the finger.
-      set({code: {...copy.code, ...code}, extensions: known ? copy.extensions.map(each => (each === known ? after : each)) : [...copy.extensions, after]}, keepFirst)
+      const rest = copy.extensions.map(each => (each.id === insteadOf?.id && each.hash === insteadOf.hash ? {...each, ...gone(each)} : each))
+      set({code: {...copy.code, ...code}, extensions: known ? rest.map(each => (each.id === id ? after : each)) : [...rest, after]}, keepFirst)
     } finally {
       void sync()
     }
@@ -303,6 +310,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const on = (now: Kept) => ({offs: switchedOn(now)})
   /** Also if it's off already: someone may have turned it on elsewhere, and that can come later. */
   const off = (now: Kept) => ({offs: switchedOff(now, copy.device)})
+  const gone = (now: Kept) => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, changes: now.changes + 1, ...off(now)})
 
   /** Where one may answer now. Not where anyone can come in by now, unless the person was told so. */
   const answersIn = (id: string): readonly string[] => {
@@ -413,7 +421,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }),
     turnOff: (id: string) => decide(id, off),
     setRooms: (id: string, rooms: readonly string[] | null) => decide(id, ({changes}) => ({rooms, changes: changes + 1})),
-    remove: (id: string) => decide(id, now => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, changes: now.changes + 1, ...off(now)})),
+    remove: (id: string) => decide(id, gone),
     /** By the id of the person's own, or `ofRooms.idOf`. */
     answers: {
       /** The name of one that may answer by itself in that room, by its key in the runner. */
@@ -451,7 +459,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         if (decision.unseen) return {kind: 'new'}
         if (decision.stuck) return {kind: 'stuck'}
         if (!copy.code[decision.hash]) return {kind: 'missing'}
-        return safe ? {kind: 'safe'} : runner.state(keyOf(decision.id))
+        if (safe) return {kind: 'safe'}
+        return isOwnThere(roomId, decision) ? {kind: 'own'} : runner.state(keyOf(decision.id))
       },
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       /** What each room that was opened carries, as far as this knows. */
@@ -464,14 +473,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         waits = 0
         void sync()
       },
-      /** `source` is what the person was shown. */
-      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string): Promise<void> => withCopy(source, (hash, address) => {
+      /** `source` is what the person was shown. `insteadOf` is one of their own that moves there. */
+      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, insteadOf?: InsteadOf): Promise<void> => withCopy(source, (hash, address) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         checkLength([...copy.extensions.map(plain), {...UNKNOWN, ...about}])
         decide(about.id, now => ({
           ...about, stuck: false, unseen: false, ...on(now),
           changes: now.hash === hash && now.carried?.eventId === eventId ? now.changes : now.changes + 1,
-        }), {[hash]: address}, true)
+        }), {[hash]: address}, {keepFirst: true, insteadOf})
       }),
       /** Also for one that was never on, so that it isn't asked about again. Without a hash if they never agreed to
        *  this version, or code that they refused could be on by another device's word. */

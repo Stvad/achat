@@ -25,6 +25,7 @@ export const WORDS = {
   starting: 'Starting…',
   missing: 'On, but its code hasn’t arrived on this device yet.',
   on: 'On.',
+  own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
 }
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (
@@ -46,7 +47,7 @@ export const StillRuns = () => <p>What it started can go on until achat is opene
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
-  <label>Its code<textarea rows={12} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
+  <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
 )
 
 /** What the extension did wrong, if anything. */

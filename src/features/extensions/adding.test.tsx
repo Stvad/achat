@@ -25,11 +25,12 @@ let root: Root
 let extensions: ReturnType<typeof createExtensions>
 let device: ReturnType<typeof createDevice>
 let drafts: ReturnType<ReturnType<typeof createDevice>['reopen']>
-const put = vi.fn(async () => {})
+const put = vi.fn(async () => ({id: 'new', eventId: '$new', addedBy: '@me:x'}))
+let mayChange: boolean
 const makeChat = () => standIn({
   rooms: () => rooms, room: () => rooms[0], ownExtensions: {list: () => null}, get drafts() { return drafts },
   identities: {of: () => null, look: async () => ({})},
-  roomExtensions: {mayChange: async () => true, current: async () => [], put},
+  roomExtensions: {mayChange: async () => mayChange, current: async () => [], put},
 })
 /** Whatever takes how long: code is hashed on another thread. */
 const until = (isSo: () => void) => vi.waitFor(async () => {
@@ -56,8 +57,8 @@ const open = async () => {
   const chat = makeChat()
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page argument={null} /></AppProvider>))
 }
-const openSent = async () => {
-  fillIn(makeChat(), extensions.own.list(), {source: CODE, from: FROM})
+const openSent = async (here?: string) => {
+  fillIn(makeChat(), extensions.own.list(), {source: CODE, from: FROM, here})
   await open()
 }
 beforeEach(() => {
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
   localStorage.clear()
   put.mockClear()
+  mayChange = true
   clock = startTapping()
   device = createDevice()
   drafts = device.reopen()
@@ -75,6 +77,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  await clock.pass(5000) // or what waits for the second half of a double tap would still be there in the next test
   extensions.dispose()
   page.remove()
   location.hash = ''
@@ -101,6 +104,10 @@ it('begins with the text box where the person writes it, or had begun to change 
   expect([page.querySelector('textarea')!.value, button('Turn on')]).toEqual(['', undefined])
   await press('Cancel')
   await openSent()
+  await press('Change the code')
+  await type(`${CODE}\n// not so`)
+  await press('Leave it as it was')
+  expect(page.querySelector('pre')!.textContent).toBe(CODE)
   await press('Change the code')
   await type(`${CODE}\n// mine`)
   drafts = device.reopen()
@@ -136,8 +143,8 @@ it('takes nothing for a press on the list with the second half of a double tap t
 
 it('is for one conversation only once it’s chosen', async () => {
   await openSent()
-  expect(answer('For me, in all of achat').checked).toBe(true)
-  await choose('For me, in one conversation')
+  expect(answer('Only for me, in all of achat').checked).toBe(true)
+  await choose('Only for me, in one conversation')
   expect(button('Turn on').disabled, 'or it would count everywhere').toBe(true)
   await press('Choose a conversation')
   await press('Lunch')
@@ -148,31 +155,48 @@ it('is for one conversation only once it’s chosen', async () => {
 
 it('counts everywhere again if that’s chosen after a conversation', async () => {
   await openSent()
-  await choose('For me, in one conversation')
+  await choose('Only for me, in one conversation')
   await press('Choose a conversation')
   await press('Lunch')
-  await choose('For me, in all of achat')
+  await choose('Only for me, in all of achat')
   await press('Turn on')
   await until(() => expect(extensions.own.list()).toMatchObject([{rooms: null}]))
 })
 
-it('goes into a conversation if it’s for everybody there, and is turned on for nobody by that', async () => {
+it('goes straight into a conversation if it’s for everybody there: on for the person, with nothing of their own left', async () => {
+  await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// old`, rooms: null}))
   await openSent()
   await choose('For everybody in a conversation')
   expect(button('Turn on')).toBeUndefined()
-  expect(page.textContent, 'also for them').toContain('can’t tell who wrote this')
-  await press('Offer it')
-  expect(put).not.toHaveBeenCalled()
+  expect(button('Offer it').disabled).toBe(true)
+  await press('Choose a conversation')
   await press('Lunch')
-  await until(() => expect(page.querySelector('dialog')!.textContent).toContain('Everyone there can look at it'))
+  await until(() => expect(button('Offer it').disabled).toBe(false))
+  expect(page.textContent).toContain('A line in the chat says that it’s there.')
+  expect(page.textContent).toContain('For you it’s on at once, and works only there. The one that’s only yours goes')
+  expect(page.textContent, 'also for them').toContain('can’t tell who wrote this')
+  expect(page.textContent).toContain('Only turn on code by someone you’d trust')
   expect(put).not.toHaveBeenCalled()
-  await clock.pass(1000)
-  await clock.tap([...page.querySelectorAll('dialog button')].find(({textContent}) => textContent === 'Offer it'))
-  await until(() => expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, undefined, []]]))
+  await press('Offer it')
+  await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, undefined, []]])
   expect(extensions.own.list()).toEqual([])
-  expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions')
+  expect(extensions.state('!a:x', {id: 'new', eventId: '$new', addedBy: '@me:x'}).kind, 'nobody asks them again').toBe('starting')
   await open()
-  expect(page.textContent, 'it isn’t still waiting').toContain('You have none.')
+  expect(page.textContent, 'it isn’t still waiting').toContain('For everybody in Lunch who turns it on')
+  expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Quiet”'])
+})
+
+it('offers the conversation that the person came from first, and says if they may not change it', async () => {
+  mayChange = false
+  await openSent('!a:x')
+  await choose('For everybody in a conversation')
+  await until(() => expect(page.querySelector('[role=alert]')?.textContent).toBe('You may not change which extensions “Lunch” has.'))
+  expect(button('Offer it').disabled).toBe(true)
+  await choose('Only for me, in one conversation')
+  expect(page.querySelector('[role=alert]')).toBeNull()
+  await press('Turn on')
+  await until(() => expect(extensions.own.list()).toMatchObject([{rooms: ['!a:x']}]))
 })
 
 it('asks right there whether it takes the place of one with its name, and stays for whom that is', async () => {
@@ -180,11 +204,7 @@ it('asks right there whether it takes the place of one with its name, and stays 
   await openSent()
   expect(page.textContent).toContain('This takes the place of “Quiet”')
   expect(page.textContent).toContain('This new version is from somebody else.')
-  expect(answer('For me, in one conversation').checked).toBe(true)
-  await choose('For everybody in a conversation')
-  expect(page.textContent, 'nothing of theirs changes then').not.toContain('This takes the place of')
-  await openSent()
-  expect(page.textContent).toContain('This takes the place of “Quiet”')
+  expect(answer('Only for me, in one conversation').checked).toBe(true)
   await choose('Another one beside it')
   expect(page.textContent).not.toContain('This takes the place of')
   await press('Turn on')
@@ -204,6 +224,11 @@ it('leaves the focus on what comes next, for keys and screen readers', async () 
   expect(document.activeElement!.closest('section')!.contains(button('Turn off'))).toBe(true)
   await press('New version')
   expect(at()).toBe('A new version')
+  await type(`${CODE}\n// better`)
+  await press('Next')
+  await press('Turn on')
+  await until(() => expect(document.activeElement!.closest('section')?.contains(button('Turn off'))).toBe(true))
+  await press('New version')
   await press('Cancel')
   expect(at()).toBe('Add an extension')
 })
@@ -213,6 +238,73 @@ it.each([['the conversation it’s from', roomHref('!a:x'), 1], ['Settings', set
   await openSent()
   history.replaceState({before}, '')
   await press('Cancel')
+  const under = vi.fn()
+  page.addEventListener('click', under)
+  await clock.pass(HALF_TO_HALF_MS)
+  await clock.tap(page)
+  expect(under, 'the second half of a double tap would hit something in the conversation').toHaveBeenCalledTimes(1 - times)
   expect(back).toHaveBeenCalledTimes(times)
   expect(drafts.saved('extension').size).toBe(0)
+})
+
+const EDITED = `${CODE}\n// mine`
+const edit = async () => {
+  await press('Change the code')
+  await type(EDITED)
+  await press('Next')
+  expect(page.querySelector('pre')!.textContent).toBe(EDITED)
+}
+it('turns on and offers what’s shown, also after somebody changed it', async () => {
+  const add = vi.spyOn(extensions.own, 'put')
+  await openSent('!a:x')
+  await edit()
+  await press('Turn on')
+  expect(add.mock.calls[0][0]).toMatchObject({source: EDITED})
+  await until(() => expect(button('Turn off')).toBeDefined())
+  await openSent('!a:x')
+  await edit()
+  await choose('For everybody in a conversation')
+  await until(() => expect(button('Offer it').disabled).toBe(false))
+  await press('Offer it')
+  await until(() => expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: EDITED}, undefined, []]]))
+})
+
+it('turns nothing on, and takes no other conversation, with the second half of a double tap in a list', async () => {
+  const [add, move] = [vi.spyOn(extensions.own, 'put'), vi.spyOn(extensions.own, 'setRooms')]
+  await openSent()
+  await choose('Only for me, in one conversation')
+  await press('Choose a conversation')
+  await press('Lunch')
+  await clock.pass(HALF_TO_HALF_MS)
+  await clock.tap(button('Turn on'))
+  expect(add).not.toHaveBeenCalled()
+  await press('Turn on')
+  await until(() => expect(button('Change for whom')).toBeDefined())
+  await press('Change for whom')
+  await press('Only for me, in one conversation')
+  await clock.pass(HALF_TO_HALF_MS)
+  await clock.tap(button('Lunch'))
+  expect(move).not.toHaveBeenCalled()
+  await press('Lunch')
+  expect(move).toHaveBeenCalledOnce()
+})
+
+it('still knows after achat was closed that it’s for one conversation, though none was chosen', async () => {
+  await openSent()
+  await choose('Only for me, in one conversation')
+  drafts = device.reopen()
+  await open()
+  expect(answer('Only for me, in one conversation').checked).toBe(true)
+  expect(button('Turn on').disabled).toBe(true)
+})
+
+it('lets nobody call off or change what’s being done, and forgets no other code that came meanwhile', async () => {
+  let done = () => {}
+  vi.spyOn(extensions.own, 'put').mockImplementation(() => new Promise<void>(resolve => { done = resolve }))
+  await openSent()
+  await press('Turn on')
+  expect([button('Cancel').disabled, button('Change the code').disabled, answer('Only for me, in one conversation').closest('fieldset')!.disabled]).toEqual([true, true, true])
+  drafts.save('extension', 'own', {source: EDITED, replacing: null, rooms: null})
+  await act(async () => done())
+  expect(drafts.saved('extension').get('own')).toMatchObject({source: EDITED})
 })
