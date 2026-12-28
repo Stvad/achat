@@ -256,6 +256,9 @@ const takeNews = (key, {follow_ups: followUps}) => {
   return `${introduction} It’s long, so it’s in a file. Read all of it before anything else: ${long}\n${rules}`
 }
 
+/** Our Worker posts no last words that the thread has already, in the message about the pull request. Only Claude can tell whether there's more in them. */
+const WITHHELD = `Your last words weren’t posted in the chat, because the message about your pull request is there already and goes on saying how it is, and nobody has written to you since. If there’s something in them that isn’t in that message and that somebody there has to know, such as a gap or an answer that you owe, say only that:\n${ANSWER}\nIf not, just end your turn again.`
+
 const STOPPED = {continue: false, stopReason: 'Stopped from the chat. To go on, ask there with @Claude, which starts a new session.'}
 
 const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
@@ -268,6 +271,9 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
   const news = takeNews(key, reply)
   if (news) print({hookSpecificOutput: {hookEventName: name, additionalContext: news}})
 }
+
+/** What Claude hears when it wants to end its turn. Null if it may. */
+const whatNext = (key, reply, isAgain) => [takeNews(key, reply), reply.withheld && !isAgain && WITHHELD].filter(Boolean).join('\n\n') || null
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
@@ -285,8 +291,8 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     }
     const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})
     if (reply.stop) return print(STOPPED)
-    const news = takeNews(key, reply)
-    return news ? print({decision: 'block', reason: news}) : undefined
+    const next = whatNext(key, reply, isAgain)
+    return next ? print({decision: 'block', reason: next}) : undefined
   }
   if (words) {
     answer(words, {asked: wasAskedFor()})
@@ -298,8 +304,8 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     try {
       const reply = call(key, {state: isLast ? 'leaving' : 'listening'})
       if (reply.stop) return print(STOPPED)
-      const news = takeNews(key, reply)
-      if (news) return print({decision: 'block', reason: news})
+      const next = whatNext(key, reply, isAgain)
+      if (next) return print({decision: 'block', reason: next})
       if (isLast) return
     } catch (error) {
       if (error instanceof Unwelcome || Date.now() > deadline + LEAVE) return

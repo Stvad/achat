@@ -1,0 +1,208 @@
+// @vitest-environment node
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {createWorld, finding, FRIEND, MERGED, OWNER, type World} from './world.testing'
+
+// Once the thread has the message about a session's pull request, what the session says about its change is there already.
+// It hears that its words weren't posted, so that it can say what's new in them.
+
+let world: World
+const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000)
+const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: '$event-0'}}
+const write = (who: string, text: string) => world.write(who, text, inThread)
+const says = (text: string, more: object = {}, said: object = {}) => world.session({seen: 99, state: 'listening', ...more, said: {id: `x${world.requested.length}`, text, asked: true, ...said}})
+/** What was posted since, with whom it notifies. */
+const posted = async (act: () => Promise<unknown>) => {
+  const before = world.sent.length
+  await act()
+  return world.sent.slice(before).map(({body, content}) => [body, (content['m.mentions'] as {user_ids?: string[]}).user_ids ?? []])
+}
+const READY = 'It’s ready for the owner’s approval.'
+const WITHHELD = {follow_ups: [], stop: false, withheld: true}
+const look = () => world.webhook('pull_request', {pull_request: {number: 12}})
+
+beforeEach(async () => {
+  vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-28')})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  world = createWorld()
+  vi.stubGlobal('fetch', world.fakeFetch)
+  world.invited.set(FRIEND, OWNER)
+  await world.write(OWNER, '@Claude show the weekday')
+  await world.session()
+  pass(5)
+})
+afterEach(() => vi.useRealTimers())
+
+describe('once the thread has the message about its pull request, a session’s words', () => {
+  beforeEach(async () => {
+    await world.openPull()
+    pass(5)
+  })
+
+  it('aren’t posted, and it hears that', async () => {
+    expect(await posted(async () => expect(await says(READY)).toEqual(WITHHELD))).toEqual([])
+  })
+
+  it.each([
+    ['its checks have passed', () => world.finishChecks('success')],
+    ['it’s merged', async () => { await world.finishChecks('success'); await world.sign() }],
+    ['it’s merged elsewhere', async () => { Object.assign(world.pull!, MERGED); await look() }],
+    ['it’s closed', async () => { world.pull!.state = 'closed'; await look() }],
+    ['its checks failed and it’s being repaired', () => world.finishChecks('failure')],
+  ])('nor when %s', async (_, happens) => {
+    await happens()
+    pass(1)
+    expect(await posted(async () => expect(await says(READY)).toMatchObject({withheld: true}))).toEqual([])
+  })
+
+  it('nor is what it’s doing', async () => {
+    expect(await posted(() => world.session({doing: 'It’s ready, and GitHub is running the checks'}))).toEqual([])
+  })
+
+  it('are posted if they ask something new, and can be answered', async () => {
+    expect(await posted(async () => expect(await says('It’s done.\n\nIn bold, too?')).not.toHaveProperty('withheld'))).toEqual([['│ It’s done.\n│ \n│ In bold, too?', [OWNER]]])
+    pass(1)
+    expect(await posted(() => says('I’m still waiting. In bold, too?', {}, {asked: false}))).toEqual([])
+    expect(await posted(() => says('Or in blue?')), 'another one').toHaveLength(1)
+    await write(OWNER, 'yes')
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'yes'}]})
+  })
+
+  it.each([OWNER, FRIEND])('are posted if %s has written to it since, and notify them', async who => {
+    await write(who, 'and short, please')
+    await world.session({seen: 99}) // as the hook says that it has it
+    pass(1)
+    const [[body, whom], ...more] = await posted(async () => expect(await says('Short names now.')).not.toHaveProperty('withheld'))
+    expect([body, whom, more]).toEqual(['│ Short names now.', who === OWNER ? [OWNER] : [OWNER, FRIEND], []])
+    // That has been answered.
+    pass(1)
+    expect(await posted(() => says(READY))).toEqual([])
+  })
+
+  it('show what it’s doing again after somebody has written', async () => {
+    await write(OWNER, 'and short, please')
+    await world.session({seen: 99})
+    expect(await posted(() => world.session({seen: 99, doing: 'Making them short'}))).toEqual([['│ Making them short', []]])
+  })
+
+  it('aren’t held back for what it hasn’t got yet', async () => {
+    await write(OWNER, 'and short, please')
+    expect(await posted(() => says(READY, {seen: 0}))).toEqual([])
+  })
+
+  it('are posted with the code of an extension', async () => {
+    expect(await posted(() => says('Here:\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'))).toHaveLength(1)
+  })
+
+  it('are always posted as an answer or news, which it says on purpose', async () => {
+    expect(await posted(() => says('One gap: not on iPads.', {state: 'busy'}, {midway: true}))).toEqual([['│ One gap: not on iPads.', [OWNER]]])
+  })
+
+  it('are posted when the pull request is a draft again, because it can’t go on by itself', async () => {
+    world.pull!.draft = true
+    await look()
+    expect(await posted(() => says('I can’t get it to pass.'))).toEqual([['│ I can’t get it to pass.', [OWNER]]])
+  })
+
+  it('are posted when that message was deleted', async () => {
+    world.events.get(world.last().id)!.content = {}
+    expect(await posted(() => says(READY))).toHaveLength(1)
+  })
+
+  it('end its turn all the same: with what a review found, and as its last ones', async () => {
+    world.comments = [finding(1)]
+    await look()
+    await world.session()
+    await world.session({seen: 99})
+    pass(1)
+    expect(await says('That finding is wrong.')).toMatchObject({withheld: true})
+    pass(1)
+    expect(await posted(() => world.finishChecks('success'))).toEqual([])
+    expect(world.shown(world.sent.find(({body}) => body.startsWith('The pull request is ready'))!.id)).toContain('It needs the owner’s approval')
+    expect(world.rows('SELECT said_at IS NOT NULL AS has FROM claude_runs')).toEqual([{has: 1}])
+  })
+
+  it('are known to the next session in the thread', async () => {
+    await says('Short names it is.')
+    await world.session({state: 'leaving'})
+    await write(OWNER, '@Claude and the month')
+    expect(JSON.stringify(world.briefs.at(-1))).toContain('Short names it is.')
+  })
+
+  it('come again when the homeserver was away, and aren’t taken for told by mistake', async () => {
+    world.homeserverError = 502
+    expect(await says(READY)).toBe(502)
+    world.homeserverError = null
+    expect(await says(READY)).toEqual(WITHHELD)
+  })
+
+  it('leave alone what nobody asked for, about which it hears nothing', async () => {
+    await says(READY)
+    pass(1)
+    expect(await says('It’s merged.', {}, {asked: false})).toEqual({follow_ups: [], stop: false})
+  })
+})
+
+it('a session’s words are posted while there’s no pull request, or a draft', async () => {
+  expect(await posted(() => says('It already does that.'))).toEqual([['│ It already does that.', [OWNER]]])
+  await world.openPull({draft: true})
+  await write(OWNER, 'ok')
+  expect(await posted(() => says('I can’t mark it as ready.'))).toHaveLength(1)
+})
+
+it('they aren’t if the message is still to come: the thread was told that it does', async () => {
+  world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}]
+  await world.openPull()
+  expect(world.last().body).toContain('I’ll say what changed when its checks are done')
+  pass(1)
+  expect(await posted(() => says(READY))).toEqual([])
+  expect(await posted(() => world.finishChecks('success'))).toHaveLength(1)
+})
+
+it('nor what it says about a repair before anybody has heard of its pull request, unless somebody has written', async () => {
+  world.hasConflict = true
+  world.checks = 'success'
+  await world.openPull({mergeable: false})
+  await world.session()
+  await world.session({seen: 99})
+  pass(1)
+  expect(await posted(() => says('It fits again.'))).toEqual([])
+  await write(OWNER, 'on phones, too?')
+  await world.session({seen: 99})
+  pass(1)
+  expect(await posted(() => says('Yes.'))).toEqual([['│ Yes.', [OWNER]]])
+})
+
+describe('that a session has ended', () => {
+  const ended = (text: string) => text.startsWith('This session has ended')
+  it('is said once, also if GitHub’s notices wake it, and never that it’s back', async () => {
+    const words = await posted(async () => {
+      for (let i = 0; i < 3; i++) {
+        await world.session({state: 'leaving'})
+        pass(20)
+        await world.session()
+        pass(20)
+      }
+    })
+    expect(words.map(([body]) => body as string)).toEqual([expect.stringMatching(/^This session has ended\. To go on, write/)])
+  })
+
+  it('is said again after somebody has written, or when it has asked something meanwhile', async () => {
+    await world.session({state: 'leaving'})
+    await world.session()
+    await write(OWNER, 'short, please')
+    await world.session({seen: 99})
+    pass(20)
+    expect((await posted(() => world.session({seen: 99, state: 'leaving'}))).filter(([body]) => ended(body as string))).toHaveLength(1)
+    await says('Which one?')
+    pass(20)
+    expect(await posted(() => world.session({seen: 99, state: 'leaving'}))).toEqual([[expect.stringMatching(/^This session has ended\. If you answer its question here/), []]])
+  })
+
+  it('is said of each session', async () => {
+    await world.session({state: 'leaving'})
+    await write(OWNER, '@Claude and the month')
+    await world.session()
+    pass(20)
+    expect(await posted(() => world.session({state: 'leaving'}))).toHaveLength(1)
+  })
+})

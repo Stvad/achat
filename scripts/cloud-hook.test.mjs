@@ -393,6 +393,44 @@ describe('when Claude is done', () => {
     expect(new Set(ids).size).toBe(1)
   })
 
+  describe('whose words weren’t posted, because the thread has the message about its pull request', () => {
+    const WITHHELD = {...NOTHING, withheld: true}
+    const TOLD = {decision: 'block', reason: expect.stringMatching(/weren’t posted[^]*cloud-hook\.mjs answer <<[^]*end your turn again/)}
+
+    it('hears that once, and how to say what’s new in them', async () => {
+      await begin()
+      answers = [WITHHELD]
+      expect((await stop()).answer).toEqual(TOLD)
+      expect(reports).toHaveLength(1)
+      // It has nothing to add, and waits like any other.
+      answers = [WITHHELD, NOTHING, {follow_ups: [followUp(1, 'short')], stop: false}]
+      const {answer} = await stop({stop_hook_active: true})
+      expect(answer.reason).toContain('"short"')
+      expect(answer.reason).not.toContain('weren’t posted')
+    })
+
+    it('hears it together with what somebody has written by then', async () => {
+      await begin()
+      answers = [{follow_ups: [followUp(1, 'short')], stop: false, withheld: true}]
+      const {reason} = (await stop()).answer
+      expect(reason).toMatch(/"short"[^]*weren’t posted/)
+    })
+
+    it('hears it also while a part of its work goes on', async () => {
+      await begin()
+      answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+      await hook('PostToolUse')
+      answers = [WITHHELD]
+      expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toEqual(TOLD)
+    })
+
+    it('stops all the same when told to', async () => {
+      await begin()
+      answers = [{...WITHHELD, stop: true}]
+      expect((await stop()).answer).toMatchObject({continue: false})
+    })
+  })
+
   it('leaves after a while, unless something came in the last moment', async () => {
     await begin()
     expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toBeNull()

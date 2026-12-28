@@ -98,12 +98,12 @@ describe('an answer to the last question', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(await world.session()).toMatchObject({follow_ups: [{from: 'achat'}]})
     await world.session({seen: 1, said: {id: 'y', text: words}})
-    expect(world.last().content.msgtype).toBe('m.notice')
+    expect(world.bodies().some(body => body.includes(words)), 'only a question is posted').toBe(words.endsWith('?'))
     pass(20)
     await leave()
   }
 
-  it('counts also after the session has put something right, and said so in passing', async () => {
+  it('counts also after the session has put something right', async () => {
     await putRight('It fits with the app again.')
     expect(world.last().body).toContain('If you answer its question here')
     await add(OWNER, 'short')

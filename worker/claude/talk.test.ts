@@ -107,8 +107,7 @@ describe('a turn that nobody started', () => {
   it('is over when achat tells the session something', async () => {
     await world.openPull()
     await world.finishChecks('failure')
-    await world.session({seen: 1, ...said('second', 'Put right.')})
-    expect(last()).toBe('│ Put right.')
+    expect(await world.session({seen: 1, ...said('second', 'Put right.')})).toMatchObject({withheld: true}) // it counts, though the message about the pull request says it
   })
 
   it('has a new question posted, which can be answered, but not one that’s open already', async () => {
@@ -140,8 +139,7 @@ describe('a turn that nobody started', () => {
     await world.session({state: 'leaving'})
     await world.finishChecks('failure')
     expect(world.briefs).toHaveLength(2)
-    await world.session(said('second', 'Put right.'))
-    expect(last()).toBe('│ Put right.')
+    expect(await world.session(said('second', 'Put right.'))).toMatchObject({withheld: true})
   })
 })
 
@@ -728,28 +726,12 @@ describe('the end', () => {
   it('isn’t final: the session can be woken on Anthropic’s page', async () => {
     await world.session({state: 'leaving'})
     for (let call = 0; call < 2; call++) await world.session()
-    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('has ended'), expect.stringContaining('is back')])
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('has ended')])
     await add(OWNER, 'in bold')
     expect(texts(await world.session())).toEqual(['in bold'])
     pass(60)
     await world.session({seen: 1, state: 'leaving'})
-    expect(world.last().body).toContain('has ended')
-    await world.session({seen: 1})
-    expect(world.last().body).toContain('is back')
-  })
-
-  it('is over for whoever answers at once that the session is back', async () => {
-    await world.session({state: 'leaving'})
-    let isWritten = false
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      const response = await world.fakeFetch(url, init)
-      if (String(init?.body).includes('is back') && !isWritten) {
-        isWritten = true
-        await add(OWNER, 'in bold')
-      }
-      return response
-    })
-    expect(texts(await world.session())).toEqual(['in bold'])
+    expect(world.bodies().filter(body => body.includes('has ended'))).toHaveLength(2)
   })
 
   it.each(['stop', '@Claude stop', 'Stop!', '@Claude: stop.'])('comes at once on “%s”', async words => {

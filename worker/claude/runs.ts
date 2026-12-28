@@ -163,6 +163,12 @@ export const connectRuns = (db: Database) => {
       AND (settled_at IS NULL AND id <= ?2 OR settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing))
     `, id, seen)).map(({sender}) => sender),
 
+    /** Whether a person has written something that the session got after `since`, and after it last ended a turn with words for them. */
+    hasWritten: async ({id}: Run, seen: number, since: number): Promise<boolean> => await first(`
+      SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
+      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= max(?3, (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing)))
+    `, id, seen, since) !== null,
+
     // From here on: talking with its session.
 
     /** The session called. If it had ended, it's back, unless it was told to stop. */

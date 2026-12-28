@@ -39,6 +39,9 @@ export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id
   return signature?.about === keyOf(now) && signature.message_id === offer ? signature : null
 }
 
+/** The message about a pull request, whatever it says now. */
+export const messageAbout = ({offer_id: offer, result_id: result, message_id: message}: Proposal): string | null => offer ?? result ?? message
+
 /** Stands for the message that asks the owner to approve it, and what it asks. Another one once that was taken back and asked
  *  anew. Null while nothing asks, or while it's being changed: it may say already that it no longer counts. */
 export const askedIn = ({state, run_id: run, offer_id: offer, ended_because: ended, result_id: result, message_id: message, announced_at: at, asks, reported}: Proposal): string | null => {
