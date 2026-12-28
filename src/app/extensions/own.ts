@@ -112,7 +112,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         // This device can hear at once that it was switched off and that there's other code.
         previous: previous && isNew && wasSwitchedOffSince(mine, both) ? {...previous, wasOff: true} : previous,
         // An achat that doesn't know of versions saves none, nor that one came. So it isn't known whether anybody has looked at this.
-        waits: isNew && ((isUntold(both) && !isTaking(both)) || (both.carried && mine.version && !both.version)) ? both.hash : mine.waits,
+        waits: isNew && ((isUntold(both) && !isTaking(both)) || (both.carried && !both.version && (mine.version || isWaiting(mine)))) ? both.hash : mine.waits,
       }
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless

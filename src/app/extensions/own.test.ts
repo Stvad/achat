@@ -1443,6 +1443,19 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(page.runs(ROOM)).toEqual([code(2)])
   })
 
+  it('go on waiting if that happens again with the next one', async () => {
+    const {phone, tablet} = await both()
+    for (const n of [2, 3]) {
+      const there = await tablet.open()
+      await enter(there, n)
+      account.close()
+      savedByOlder()
+      const page = await phone.open()
+      await enter(page, n)
+      expect([page.runs(ROOM), phone.ran.has(code(n))], `version ${n}`).toEqual([[], false])
+    }
+  })
+
   it('don’t start one that achat got stuck in, by way of another device', async () => {
     const {phone, tablet} = await both()
     await phone.open({stuckIn: `own ${ROOM} x`})
