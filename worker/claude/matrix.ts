@@ -33,7 +33,7 @@ export interface Matrix {
   send(txn: string, content: Fields): Promise<string>
   /** Does nothing if we have put it there already. */
   react(txn: string, id: string, key: string, more?: Fields): Promise<void>
-  /** The newest reactions to a message, without those taken back. */
+  /** The newest 500 reactions to a message, without those taken back. */
   reactions(id: string): Promise<MatrixEvent[]>
   /** Deletes something that we sent. */
   takeBack(id: string): Promise<void>
@@ -45,6 +45,8 @@ export interface Matrix {
 const TIMEOUT = 20_000
 const DOWNLOAD_TIMEOUT = 60_000
 const PAGE = '100'
+/** Each is one of the requests that Cloudflare lets us make. */
+const REACTION_PAGES = 5
 
 const parseEvent = ({event_id: id, sender, type, origin_server_ts: sentAt, content, unsigned}: Fields): MatrixEvent | null => {
   if (typeof id !== 'string' || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
@@ -132,9 +134,15 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       if (!response.ok && answer.errcode !== 'M_DUPLICATE_ANNOTATION') throw failure('take a reaction', response.status, answer)
     },
     reactions: async id => {
-      const {response, answer} = await call('GET', `client/v1/rooms/${encodeURIComponent(room)}/relations/${encodeURIComponent(id)}/m.annotation/m.reaction?limit=${PAGE}`)
-      if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the reactions to a message', response.status, answer)
-      return answer.chunk.map(event => parseEvent(fields(event))).filter(event => event?.type === 'm.reaction' && fields(event.content['m.relates_to']).event_id === id) as MatrixEvent[]
+      const all: unknown[] = []
+      for (let page = 0, from: unknown = ''; page < REACTION_PAGES && typeof from === 'string'; page++) {
+        const query = new URLSearchParams({limit: PAGE, ...(from && {from})})
+        const {response, answer} = await call('GET', `client/v1/rooms/${encodeURIComponent(room)}/relations/${encodeURIComponent(id)}/m.annotation/m.reaction?${query}`)
+        if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the reactions to a message', response.status, answer)
+        all.push(...answer.chunk as unknown[])
+        from = answer.next_batch
+      }
+      return all.map(event => parseEvent(fields(event))).filter(event => event?.type === 'm.reaction' && fields(event.content['m.relates_to']).event_id === id) as MatrixEvent[]
     },
     takeBack: async id => {
       const {response, answer} = await call('PUT', `${inRoom}/redact/${encodeURIComponent(id)}/${encodeURIComponent(`claude-back-${id}`)}`, '{}')

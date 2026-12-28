@@ -211,7 +211,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return json({event_id: id})
     }
     const [, about] = /\/relations\/(.+)\/m\.annotation\/m\.reaction\?/.exec(path) ?? []
-    if (about) return json({chunk: [...events].map(([id, event]) => ({...event, event_id: id})).filter(({type, content}) => type === 'm.reaction' && (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id === about).reverse()})
+    if (about) {
+      const query = new URLSearchParams(path.split('?')[1])
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).filter(({type, content}) => type === 'm.reaction' && (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id === about).reverse()
+      const start = Number(query.get('from')?.slice(1) ?? 0)
+      const end = start + Number(query.get('limit'))
+      return json({chunk: all.slice(start, end), ...(end < all.length && {next_batch: `r${end}`})})
+    }
     const [, takenBack] = /\/redact\/([^/]+)\//.exec(path) ?? []
     if (takenBack) {
       const event = events.get(takenBack)!

@@ -182,6 +182,18 @@ it('keeps nothing from being merged, nor the owner from hearing of their passkey
   expect(world.rows('SELECT state FROM claude_proposals')).toEqual([{state: 'merged'}])
 })
 
+it('is found among many reactions of others', async () => {
+  await merge()
+  await goLive()
+  for (let count = 0; count < 250; count++) world.put(FRIEND, {'m.relates_to': {rel_type: 'm.annotation', event_id: thread, key: String(count)}}, 'm.reaction')
+  wait()
+  await world.session({state: 'leaving'})
+  await world.write(OWNER, '@Claude in bold', inThread())
+  await merge(13)
+  expect(world.marks(thread)).toBe('🔀')
+  expect(world.rung.map(({key}) => key).join('')).toBe('🔀🚀🔀')
+})
+
 it('is put there once, also when that’s repeated a day later', async () => {
   await merge()
   world.rows("UPDATE claude_proposals SET live_at = NULL RETURNING number")

@@ -539,9 +539,10 @@ it('has all that Claude said before get through first, when something was writte
 })
 
 describe('whether somebody asked for a turn', () => {
-  // As Claude Code gives them to hooks. GitHub’s is by its own description (2.1.352), tried with one like it.
+  // As Claude Code gives them to hooks. GitHub’s is by its own description (2.1.352), tried with one like it. The note is from its program.
   const NOTICE = '<wake reason="external-event" current-time="2026-12-28T00:00:00Z">\n<event source="github" kind="pull_request.closed" untrusted-keys="title">{"pr":"Stvad/achat#1"}</event>\n</wake>'
   const DONE = '<task-notification>\n<task-id>x</task-id>\n</task-notification>'
+  const QUEUED = 'Notifications are queued for this session (more may arrive before you read them). Call ReadNotifications now, before other work, and keep calling it until it reports 0 remaining.'
   const OVER = {follow_ups: [], stop: true}
   const wordsAfter = async (...prompts) => {
     for (const prompt of prompts) await hook('UserPromptSubmit', {prompt})
@@ -552,13 +553,13 @@ describe('whether somebody asked for a turn', () => {
   }
   const words = {id: expect.any(String), text: 'Which one?', asked: false}
 
-  it.each([['GitHub', NOTICE], ['something in the background', DONE], ['a note that there are notices', 'You have 2 notifications. Call ReadNotifications.']])('isn’t claimed when %s started it', async (_, prompt) => {
+  it.each([['GitHub', NOTICE], ['something in the background', DONE], ['a note that there are notices', QUEUED], ['the same as a reminder', `<system-reminder>\n${QUEUED}\n</system-reminder>`]])('isn’t claimed when %s started it', async (_, prompt) => {
     await begin()
     await wordsAfter()
     expect(await wordsAfter(prompt)).toEqual(words)
   })
 
-  it.each([['on Anthropic’s page', 'in bold, please'], ['who quotes one', `What is this? ${NOTICE}`]])('is said when it was somebody %s, and only of that turn', async (_, prompt) => {
+  it.each([['on Anthropic’s page', 'in bold, please'], ['who quotes one', `What is this? ${NOTICE}`], ['who names what reads them', 'What does ReadNotifications do?']])('is said when it was somebody %s, and only of that turn', async (_, prompt) => {
     await begin()
     await wordsAfter()
     expect(await wordsAfter(prompt)).toEqual({...words, asked: true})

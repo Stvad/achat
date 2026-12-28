@@ -72,7 +72,8 @@ const answer = (text, {midway, asked} = {}) => {
 }
 
 /** How a turn begins that nobody started: GitHub's notices about the pull request, and what ends in the background. */
-const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<github-webhook-activity\b/, /^\s*<task-notification>/, /\bReadNotifications\b/]
+const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<github-webhook-activity\b/, /^\s*<task-notification>/,
+  /^\s*(<[\w-]+>\s*)?Notifications are queued for this session \(more may arrive before you read them\)\./]
 /** Our Worker posts what ends a turn only if somebody in the thread or achat itself said something before it. Of anybody
  *  else who may have asked, only we can know. */
 const wasAskedFor = () => existsSync(file('turn-was-asked-for'))
