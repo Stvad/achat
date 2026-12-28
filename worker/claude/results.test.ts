@@ -143,7 +143,7 @@ describe('the daily update of the engine', () => {
     await world.finishChecks('success')
     expect(inRoom()).toHaveLength(1)
     expect(world.last().body).toMatch(/^The pull request is ready for review\. It says:\n│ The engine moves to [^\n]*\n│ \n│ \*\*The owner has to agree before this goes live:\*\*\n│ \n│ - The code that stores[^\n]*\n│ \n│ achat’s engine is brought up to date\.\n│ \n│ Not tested: Nothing was tried on a phone\.\n\n3 files/)
-    expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+    expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. Whether a session has read this commit is in the comments on GitHub\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
   it('merges with the owner’s passkey, and the page says first why, too', async () => {

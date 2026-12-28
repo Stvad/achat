@@ -7,7 +7,7 @@ import {ENGINE_BRANCH, REPOSITORY} from './settings'
 import {whyNoButton} from './touched'
 
 const MAX_SECTION = 1200
-/** Why the owner has to agree. Those about packages come last, and must not be what's cut. */
+/** Why the owner has to agree. Enough for most updates. With very many packages the last reasons are cut, and it says so. */
 const MAX_REASONS = 6000
 
 /** `running`: the owner can approve it already, and `approved`: they have. */
@@ -79,9 +79,10 @@ const shownWordsOf = (pull: Pull): string => {
  *  changes, all of those are outdated. */
 export const wordsOf = ({title, body}: Pull): string => `${title}\n${linesOf(body).join('\n').trim()}`
 
-/** For a pull request without a request, whoever made it may have said where. */
-const sessionOf = ({body}: Pull, run: Run | null): string | null =>
-  run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(body)?.[0] ?? null
+/** For a pull request without a request, whoever made it may have said where. Not for an update of the engine: its
+ *  description has titles of commits by others. */
+const sessionOf = ({body, branch}: Pull, run: Run | null): string | null =>
+  run ? run.session_url : branch === ENGINE_BRANCH ? null : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(body)?.[0] ?? null
 
 /** How it's merged. `button`: where the owner can do it with a passkey, if there. */
 export const readAndMerge = (button: string | null | undefined): string =>
@@ -104,12 +105,13 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
     return brief(pull, `The pull request can’t go in: ${why}.`, whatNow)
   }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
+  const whoRead = pull.branch === ENGINE_BRANCH ? 'Whether a session has read this commit is in the comments on GitHub. ' : ''
   const [because, problem] = [reasons.join(', and because '), changes && whyNoButton(changes)]
   const [headline, whatNow] =
     outcome === 'approved' ? ['The pull request is ready for review.', `The owner approved it with their passkey on ${device}. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, write something here.`]
       : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. It needs the owner’s approval, because ${because}. The owner can approve it now with their fingerprint, and I’ll merge it once the checks pass: ${button}`]
       : changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
-      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It needs the owner’s approval, because ${because}. ${problem ?? readAndMerge(button)}`]
+      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It needs the owner’s approval, because ${because}. ${whoRead}${problem ?? readAndMerge(button)}`]
       : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no approval, because the owner asked for it and it changes nothing that needs a second look.']
   return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${partsOf(pull).hasMore ? 'Its description says more than this:\n' : ''}${linkTo(pull.number)}`, whatNow].join('\n\n')
 }
