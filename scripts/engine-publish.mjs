@@ -6,7 +6,7 @@ import {existsSync, writeFileSync} from 'node:fs'
 import {cachedArchive, currentLock, LOCK, main, readJson, RELEASES, sha256, withOlder} from './engine-bundle.mjs'
 
 const noteOlder = lock => {
-  const live = JSON.parse(execFileSync('git', ['show', `origin/main:${LOCK}`], {encoding: 'utf8'}))
+  const live = JSON.parse(execFileSync('git', ['show', `refs/remotes/origin/main:${LOCK}`], {encoding: 'utf8'}))
   const noted = withOlder(lock, live, Date.now())
   if (noted === lock) return
   writeFileSync(LOCK, `${JSON.stringify(noted, null, 2)}\n`)
