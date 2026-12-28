@@ -25,7 +25,7 @@ The owner closed the page right after the fingerprint, and the merge seemed to s
 - **A later try merges nothing if somebody may have objected.** Merging at once leaves no time for a no, but a minute does. So it stops if something was written in the thread since, if the message that asked was taken back or replaced, or if nobody noted how the chat was. The homeserver can stop a later try by that, but not the first.
 - **If nothing was merged, the chat says why**, to the owner, once, in the thread about it. Not if they've just read it on the page, have approved it again, or it's merged by then. If the chat doesn't take it, it's tried again for a day. If it can't be approved again by then, the owner hears later when it can. If it was merged, the chat shows no more than before.
 - **While its checks run, it's kept as before.** That ends the note in the same step. Otherwise a note that was left could bring back an approval that the chat has taken back meanwhile.
-- **That a device was removed is noted the same way**, so the chat hears of it also if it didn't answer right then, for a day as well.
+- **That a device was removed is noted the same way**, so the chat hears of it also if it didn't answer right then. That's tried for as long as it takes, and before anything else, because it's how the owner notices that it wasn't them.
 
 Not chosen: keeping every approval where those that wait for their checks are (`claude_signed`). Those belong to a message that has asked early, which most pull requests never get.
 
