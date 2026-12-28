@@ -19,7 +19,7 @@ export const settle = (holder: Element) => {
   settling.set(holder, {began, last: now, until, timer: setTimeout(() => holder.removeAttribute(SETTLING), until - now)})
 }
 /** Goes by when the finger touched: on a slow device, the page gets to it later. */
-export const isTooSoon = (holder: Element, {timeStamp}: MouseEvent) => timeStamp < (settling.get(holder)?.until ?? -Infinity)
+export const isTooSoon = (holder: Element, {timeStamp}: Pick<Event, 'timeStamp'>) => timeStamp < (settling.get(holder)?.until ?? -Infinity)
 
 /**
  * For what holds buttons, if the next thing to answer can take the place of the one before: the second half of a double tap

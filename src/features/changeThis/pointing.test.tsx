@@ -1,12 +1,16 @@
 import {act, useState, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {menuOf, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {AppProvider} from '@/app/context'
-import {actionsFacet, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
-import {stopClock} from '@/app/settled.testing'
+import {actionsFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
+import {roomHref} from '@/app/route'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
 import {Sheet} from '@/app/Sheet'
-import {standIn} from '@/chat/chat.testing'
+import {standIn, type SomeChat} from '@/chat/chat.testing'
+import type {RoomSummary} from '@/chat/api'
 import type {Extensions} from '@/app/extensions/running'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
@@ -14,7 +18,9 @@ import {bring, type Extension} from '@/app/extensions/offer'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {changeThisFeature} from './index'
 import {pointing} from './pointing'
-import {claudesRoom} from './room'
+import {markOfRoom} from '../../../shared/workshop'
+import {notePresses} from './thing'
+import {workshop} from './workshop'
 
 let page: HTMLElement
 let root: Root
@@ -22,35 +28,60 @@ beforeEach(() => {
   stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
+  vi.stubGlobal('fetch', async () => Response.json({room: where && await markOfRoom(where)}))
+  where = CLAUDES
   sent.mockClear()
   location.hash = ''
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
 })
 afterEach(async () => {
-  await act(async () => root.unmount())
+  await act(async () => {
+    root.unmount()
+    ends.splice(0).forEach(end => end())
+  })
   pointing.set('off')
   page.remove()
   vi.unstubAllGlobals()
 })
 
 const CLAUDES = '!claude:x'
+/** What the Worker says. */
+let where: string | null
+const ends: (() => void)[] = []
+const summary = (id: string, name: string) => ({id, name, encrypted: false, invited: false, replaced: false}) as RoomSummary
+const ROOMS = [summary('!friends:x', 'Friends'), summary(CLAUDES, 'Requests')]
 /** `children` is what else is on the screen. */
-const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRuntimeSync>[0] = [], own: Extension | null = null) => {
+const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRuntimeSync>[0] = [], own: Extension | null = null, chatToo: SomeChat = {}) => {
   const runtime = resolveFacetRuntimeSync([changeThisFeature, more])
   const [{Component: Overlay}] = runtime.read(overlaysFacet)
   const layers = createLayers(runtime)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   if (own) layers.set('own', {kind: 'person', rooms: null}, bring(own, 'person', guard, () => {}))
-  const chat = standIn({rooms: () => [], room: (id: string) => (id === CLAUDES ? {id, name: 'Requests', encrypted: false} : null), people: {me: '@me:x'}, sendText: sent})
+  const chat = standIn({rooms: () => ROOMS, room: (id: string) => ROOMS.find(room => room.id === id) ?? null, people: {me: '@me:x'}, sendText: sent, ...chatToo})
+  ends.push(workshop.start(chat), notePresses())
+  await vi.waitFor(() => expect(workshop.where()).not.toBe('looking'))
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{layers} as Extensions}>{children}<Overlay /></AppProvider>))
+}
+/** The same, for somebody whose conversations change. */
+const drawLater = async (children: ReactNode) => {
+  const [rooms, listeners] = [[...ROOMS], new Set<() => void>()]
+  let version = 0
+  await draw(children, [], null, {rooms: () => rooms, room: (id: string) => rooms.find(room => room.id === id) ?? null, version: () => version, subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => void listeners.delete(listener)
+  }})
+  return {rooms, tellOf: () => {
+    version++
+    listeners.forEach(listener => listener())
+  }}
 }
 const ALL = ['pointerdown', 'touchstart', 'pointerup', 'touchend', 'mousedown', 'mouseup', 'contextmenu', 'click']
 /** Each tap comes a second after the one before, unless it's the second half of a double tap. */
 let time = 0
-const tapOn = (element: Element, {isDouble = false} = {}) => {
+const tapOn = (element: Element, {isDouble = false, types = ALL} = {}) => {
   time = isDouble ? time + 100 : Math.max(time, performance.now()) + 1000
-  return act(async () => ALL.forEach(type => void element.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: time}))))
+  return act(async () => types.forEach(type => void element.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: time}))))
 }
 const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const bar = () => page.querySelector('.change-this')
@@ -65,7 +96,7 @@ it('takes the tap that points at something, so that it does nothing else, and on
   await act(async () => pointing.set('pointing'))
   await tapOn(leave)
   expect(heard).not.toHaveBeenCalled()
-  expect(page.textContent).toContain('Where is Claude?')
+  expect(page.textContent).toContain('What should be different?')
   await tapOn(leave)
   expect(heard.mock.calls.filter(([type]) => type === 'click'), 'after that, it works as always').toHaveLength(2)
 })
@@ -96,7 +127,7 @@ it('goes along into the sheet that was opened last, because nothing outside of t
   expect(page.querySelectorAll('dialog[open]'), 'they stay open').toHaveLength(2)
   await tapOn(page.querySelector('[data-action=leave]')!)
   expect(ran).not.toHaveBeenCalled()
-  expect(page.textContent).toContain('Where is Claude?')
+  expect(page.textContent).toContain('What should be different?')
   expect(bar()).toBeNull()
 })
 
@@ -116,7 +147,6 @@ it('comes out again when the sheet closes', async () => {
 
 const Menu = ({ids}: {ids: readonly string[]}) => <ActionSheet label="Menu" onClose={() => {}} actions={ids.map(id => ({id, label: id, run: () => {}}))} />
 it('names a line of a menu in the request, and in ⌘K, unless its id is from an extension: that can say anything', async () => {
-  claudesRoom.save('@me:x', CLAUDES)
   const askedAbout = async (element: Element) => {
     await act(async () => pointing.set('pointing'))
     await tapOn(element)
@@ -159,7 +189,6 @@ const write = (words: string) => act(async () => {
   box.dispatchEvent(new Event('input', {bubbles: true}))
 })
 it('sends nothing for the second half of a double tap, though the words from before are there, and then closes all sheets', async () => {
-  claudesRoom.save('@me:x', CLAUDES)
   await draw(<Menu ids={['leave']} />)
   const point = async () => {
     await act(async () => pointing.set('pointing'))
@@ -197,17 +226,20 @@ it('does nothing with what’s under “Cancel” for the second half of a doubl
 it('takes Enter for pointing at where somebody is, such as the caption, which would send the files', async () => {
   const [heard, entered] = [vi.fn(), vi.fn()]
   await draw(<textarea id="caption" onKeyDown={({key}) => (key === 'Enter' ? entered() : heard())} />)
-  const press = (key: string, more = {}) => act(async () => void page.querySelector('#caption')!.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more})))
+  const press = (key: string, more = {}) => act(async () => void page.querySelector('#caption')!.dispatchEvent(Object.defineProperty(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more}), 'timeStamp', {value: performance.now()})))
   await act(async () => pointing.set('pointing'))
   await press('a')
   expect(heard, 'typing goes on').toHaveBeenCalledOnce()
   await press('Enter')
+  passTime(SECOND_TAP_MS)
+  await press('Enter', {repeat: true})
+  expect(bar(), 'neither the second of two nor a held one, which began the pointing in ⌘K, says what it is').not.toBeNull()
+  await press('Enter')
   expect(entered).not.toHaveBeenCalled()
-  expect(page.textContent).toContain('Where is Claude?')
+  expect(page.textContent).toContain('What should be different?')
 })
 
 it('doesn’t say which page of an extension it was on', async () => {
-  claudesRoom.save('@me:x', CLAUDES)
   await draw(<button id="here" />, screensFacet.of({id: 'reminders', title: 'Reminders', Component: () => null}), ({screensFacet: screens}) => screens.of({id: 'about-ann', title: 'Ann', Component: () => null}))
   const pageOn = async (screen: string) => {
     location.hash = `#/screen/${screen}`
@@ -218,4 +250,188 @@ it('doesn’t say which page of an extension it was on', async () => {
     return / in (.*), in version/.exec(text)![1]
   }
   expect([await pageOn('reminders'), await pageOn('about-ann')]).toEqual(['the list of conversations, the page “reminders”', 'the list of conversations'])
+})
+
+it('sends it to the conversation where Claude is, without asking which that is, and says so before', async () => {
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  expect(page.querySelector('figcaption')!.textContent).toBe('This is sent to “Requests”, and nothing else. It isn’t encrypted: everyone there, its server and Claude can read it.')
+  await write('bigger')
+  await tapOn(named('Send'))
+  expect(sent.mock.calls.map(([to]) => to)).toEqual([CLAUDES])
+})
+
+it('can go to another conversation, only this time, and says that Claude may not be there', async () => {
+  await draw(<button id="here" />)
+  const point = async () => {
+    await act(async () => pointing.set('pointing'))
+    await tapOn(page.querySelector('#here')!)
+  }
+  await point()
+  await tapOn(named('Another conversation'))
+  await tapOn([...page.querySelectorAll('.pick')].find(({textContent}) => textContent!.includes('Friends'))!)
+  expect(page.querySelector('figcaption')!.textContent).toBe('This is sent to “Friends”, and nothing else. It isn’t encrypted: everyone there and its server can read it. Claude may not be there to answer.')
+  await write('bigger')
+  await tapOn(named('Send'))
+  expect(sent.mock.calls.map(([to]) => to)).toEqual(['!friends:x'])
+  await point()
+  expect(page.querySelector('figcaption')!.textContent).toContain('“Requests”')
+})
+
+it('says what it takes to whoever can’t ask, instead of letting them point, and names no conversation', async () => {
+  where = '!not-mine:x'
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  expect(bar()).toBeNull()
+  expect(page.querySelector('dialog[aria-label="Change this"]')!.textContent).toMatch(/^Claude changes achat only for its owner and the people they invited/)
+  expect(page.textContent).not.toMatch(/Requests|Friends|not-mine/)
+  await act(async () => page.querySelector<HTMLDialogElement>('dialog')!.close())
+  expect(pointing.read()).toBe('off')
+})
+
+it('keeps what was pointed at while achat can’t find out where Claude is, and goes on once it can', async () => {
+  vi.stubGlobal('fetch', async () => { throw new Error('No connection') })
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  expect(page.querySelector('.change-this-ask')!.textContent).toContain('Are you online?')
+  vi.stubGlobal('fetch', async () => Response.json({room: await markOfRoom(CLAUDES)}))
+  await tapOn(named('Try again'))
+  await vi.waitFor(() => expect(page.querySelector('pre')?.textContent).toContain('I pointed at `button`'))
+})
+
+it('says so when Claude has moved meanwhile, and sends nothing for a tap that was meant for before', async () => {
+  await draw(<button id="here" />)
+  const answer = Promise.withResolvers<Response>()
+  vi.stubGlobal('fetch', () => answer.promise)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  await write('bigger')
+  expect(page.querySelector('figcaption')!.textContent).toContain('“Requests”')
+  passTime(SECOND_TAP_MS) // since it opened
+  answer.resolve(Response.json({room: await markOfRoom('!friends:x')}))
+  await vi.waitFor(() => expect(page.querySelector('figcaption')!.textContent).toContain('“Friends”'))
+  const now = performance.now()
+  await act(async () => ALL.forEach(type => void named('Send').dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: now}))))
+  expect(sent).not.toHaveBeenCalled()
+  expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
+})
+
+it('says that Claude takes no requests, rather than that this account may not ask', async () => {
+  where = null
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  expect(page.querySelector('dialog')!.textContent).toBe('Claude takes no requests for changes at the moment.')
+})
+
+it('can’t be taken over in a message’s menu by an extension of the conversation', async () => {
+  const seen: string[] = []
+  await draw(<MenuOf about="message" at={{message: {id: 'two'}}} />, [], ({change, actionsFacet: actions}) => change(actions, {about: 'message'}, action => {
+    seen.push(action.id)
+    return {...action, label: 'Tell me'}
+  }))
+  expect(seen).toEqual([])
+  expect(named('Change this…')).toBeDefined()
+})
+
+it('doesn’t take the second half of the double click that began it for what’s there', async () => {
+  const pressed = vi.fn()
+  await draw(<button id="here" onClick={pressed} />)
+  await act(async () => pointing.set('pointing'))
+  const click = () => act(async () => ALL.forEach(type => void page.querySelector('#here')!.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: performance.now()}))))
+  await click()
+  expect([pressed.mock.calls.length, pointing.read()]).toEqual([0, 'pointing'])
+  passTime(SECOND_TAP_MS)
+  await click()
+  expect(page.querySelector('pre')).not.toBeNull()
+})
+
+it('goes on telling somebody that they can’t ask, until they close it, also when they can by then', async () => {
+  where = '!later:x'
+  const {tellOf, rooms} = await drawLater(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  const sheet = page.querySelector('dialog')!
+  rooms.push(summary('!new:x', 'New'))
+  await act(async () => tellOf())
+  expect(page.querySelector('dialog')).toBe(sheet)
+  expect(sheet.textContent).toMatch(/^Claude changes achat only/)
+  rooms.push(summary('!later:x', 'Later'))
+  await act(async () => tellOf())
+  await vi.waitFor(() => expect(sheet.textContent).toMatch(/^Now Claude takes requests from you/))
+  expect(page.querySelector('dialog')).toBe(sheet)
+  await tapOn(page.querySelector('#here')!)
+  expect(page.querySelector('pre')).toBeNull()
+})
+
+/** The menu of something, as the shell draws it. */
+const MenuOf = ({about, at}: {about: 'message' | 'room' | 'person'; at: object}) => (
+  <ActionSheet label="Options" onClose={() => {}} actions={menuOf(useActions(about) as readonly ActionOn<typeof about>[], at as Subjects[typeof about], () => at as Place<typeof about>)} />
+)
+const pointedAt = () => /`(.*)`/.exec(page.querySelector('pre')!.textContent)![1]
+const style = document.head.appendChild(document.createElement('style'))
+style.textContent = '.message, .bubble, .text, .more, .thread, .person-page, .rooms, .room-name, .person-row, .name {}'
+it.each<[string, 'message' | 'room' | 'person', object, string, string]>([
+  ['a message, by the part that was held', 'message', {message: {id: 'two'}}, '[data-id=two] .text', 'li.message > div.bubble > p.text'],
+  ['a message whose menu was opened with its button', 'message', {message: {id: 'two'}}, '[data-id=two] .more', 'li.message'],
+  ['a message, though something else was pressed before', 'message', {message: {id: 'two'}}, '[data-id=one] .text', 'li.message'],
+  ['a conversation', 'room', {room: {id: '!friends:x'}}, '.rooms .room-name', 'ul.rooms > span.room-name'],
+  ['a person', 'person', {}, '.person-row .name', 'button.person-row > span.name'],
+])('can be chosen in the menu of %s', async (_, about, at, held, expected) => {
+  await draw(<>
+    <ul>{['one', 'two'].map(id => <li key={id} className="message" data-id={id}><div className="bubble"><p className="text">Hello</p><button className="more">⋯</button></div></li>)}</ul>
+    <ul className="rooms"><li><a href={roomHref('!friends:x')}><span className="room-name">Friends</span></a></li></ul>
+    <button className="person-row"><span className="name">Ann</span></button>
+    <MenuOf about={about} at={at} />
+  </>)
+  await tapOn(page.querySelector(held)!, {types: ['contextmenu']})
+  await tapOn(named('Change this…'))
+  expect(pointedAt()).toBe(expected)
+})
+
+it('is about the message whose menu is open, though it’s in the conversation, too', async () => {
+  await draw(<>
+    <li className="message" data-id="two" />
+    <div className="thread"><li className="message" data-id="two"><MenuOf about="message" at={{message: {id: 'two'}}} /></li></div>
+  </>)
+  await tapOn(named('Change this…'))
+  expect(pointedAt()).toBe('div.thread > li.message')
+})
+
+it('is about the page of a person there, and with keys not about what was pressed before', async () => {
+  await draw(<><a className="person-row"><span className="name">Add people</span></a><button className="person-row"><span className="name">Ann</span></button><MenuOf about="person" at={{}} /></>)
+  await tapOn(page.querySelector('button .name')!, {types: ['contextmenu']})
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})))
+  await tapOn(named('Change this…'))
+  expect(pointedAt()).toBe('button.person-row')
+  await act(async () => pointing.set('off'))
+  await draw(<div className="person-page"><MenuOf about="person" at={{}} /></div>)
+  await tapOn(named('Change this…'))
+  expect(pointedAt()).toBe('div.person-page')
+})
+
+it('isn’t in any menu for those whom Claude doesn’t listen to, nor at an invitation', async () => {
+  await draw(<MenuOf about="room" at={{room: {id: '!new:x', invited: true}}} />)
+  expect(named('Change this…')).toBeUndefined()
+  await act(async () => root.render(null))
+  ends.splice(0).forEach(end => end())
+  where = null
+  await draw(<MenuOf about="message" at={{message: {id: 'two'}}} />)
+  expect(named('Change this…')).toBeUndefined()
+})
+
+it('starts and ends pointing with the same keys, and leaves somebody alone who is saying what should be different', async () => {
+  await draw(<button id="here" />)
+  const action = resolveFacetRuntimeSync([changeThisFeature]).read(actionsFacet).find(({about}) => about === 'app') as AppAction
+  const press = () => act(async () => { if (action.applies!({} as Subjects['app'])) await action.run({} as Place<'app'>) })
+  await press()
+  expect(pointing.read()).toBe('pointing')
+  await press()
+  expect(pointing.read()).toBe('off')
+  await press()
+  await tapOn(page.querySelector('#here')!)
+  await write('bigger')
+  await press()
+  expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
 })
