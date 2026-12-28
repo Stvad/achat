@@ -179,7 +179,16 @@ One that achat got stuck with is off only on the device where that happened.
 
 **"For whom?"** is asked once (`ForWhom.tsx`): only for oneself in all of achat, only for oneself in one conversation, or for everybody in a conversation. The last one puts the code straight there (`offering.ts`) and turns it on for whoever did it, because they've just read exactly this code. The one that was only theirs goes in the same step (`insteadOf` in `own.ts`). The others are asked as always. If the conversation has exactly this code already, nothing is sent, and they get that one.
 
-**Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose.
+**A new version** in a message is found by its name (`versions.ts`). The button under the message says "Update", or that the person has this version or a newer one, going by when the server says each was sent. From somebody else it's never called an update. There are two ways to agree to one:
+
+- **In one step**, with only what changed (`compare.ts`), all of the code one press away, and a button that leads back to the conversation. Only if it's surely from whom the one before surely was: an encrypted conversation, a verified sender, and a message that nobody changed. And only if the person agreed to the code that it's compared with on this device, or something in there would stay unseen.
+- **As something new** in all other cases, with every warning and all of the code. What changed is shown besides.
+
+A comparison hides nothing: characters that can't be seen are named as in all of the code, a line that moved is gone in one place and new in the other, and what's left out are only lines that stay, with how many. Where it would show less than all of the code, such as with one very long line, all of the code is shown.
+
+The version before works until the new one has loaded, so nothing flickers, and then everything it brought is taken away: colours, components with their effects, and work in the background. If the new one can't be started, neither is on. What the old one started on its own, such as a timer, goes on until achat is opened again, but can't reach the chat any more (`runner.ts`). It keeps its place and whether it's only for some conversations. Answering by itself has to be allowed again.
+
+**Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose. When their own gets a new version, the conversation's one that waited is turned off.
 
 ### After a gap in syncing
 

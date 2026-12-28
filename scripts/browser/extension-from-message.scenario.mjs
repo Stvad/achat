@@ -102,8 +102,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.locator('.message', {hasText: 'June'}).getByText('cake for everyone').waitFor()
   step('it can be for oneself in one conversation, and works there')
 
+  await bob.sendTextMessage(garden, `Now with candles.\n\n\`\`\`\n${CODE.replace('🎂 cake', '🎂🕯️ cake')}\n\`\`\``)
   await page.setViewportSize(NARROW)
-  await look.click()
+  await page.getByRole('button', {name: 'Update “Birthday cake”'}).click()
   await mine.getByText('This takes the place of “Birthday cake”').waitFor()
   await mine.getByLabel('For everybody in a conversation').check()
   await mine.getByText('You may not change which extensions “Garden club” has.').waitFor()
