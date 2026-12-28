@@ -87,7 +87,8 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
   await openRoom(page, /Secret plans/)
   await page.locator('.unread-line').waitFor()
   await page.getByRole('link', {name: /2 replies/}).filter({hasText: '1 new'}).waitFor()
-  await page.getByRole('link', {name: /2 replies/}).last().click()
+  // If the link still moves, Playwright would scroll it to the lower edge, and the conversation wouldn't be at its end after the thread.
+  await page.getByRole('link', {name: /2 replies/}).last().click({scroll: 'none'})
   await page.getByRole('region', {name: 'Thread'}).getByText('or tomorrow?').waitFor()
   await untilRead(other)
   await page.getByRole('region', {name: 'Thread'}).getByRole('button', {name: 'Back to the conversation'}).click()
