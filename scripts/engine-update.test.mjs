@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+import {BEFORE, event, OUR_REACTION, protocolOf, SHARES, withOurs} from './engine-types.testing.mjs'
 import {comparePackages, findLoose, findReaching, findRunning, findStores, findVersions, movePatches, packageIn, readPackages, readPins, TYPES, TYPES_PATCH} from './engine-update.mjs'
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
@@ -231,9 +232,72 @@ describe('moving our patches', () => {
     const patches = patchesAfter(from, {a: lines([3, 'ours']), [TYPES]: lines([3, 'ours'])})
     git('checkout', '--quiet', from)
     const to = commit({[TYPES]: lines([4, 'theirs'])})
-    const moved = move(from, to, [...patches, {path: TYPES_PATCH, text: patches[0].text}])
+    const moved = move(from, to, patches)
     expect(moved.patches.map(({path, outcome}) => [path, outcome])).toEqual([[patches[0].path, 'types']])
     expect(moved.patches[0].text).not.toContain(TYPES)
     expect(fileIn(moved.tree, TYPES)).toBe(lines([4, 'theirs']))
+  })
+
+  describe('and the types that they add', () => {
+    const [OLD, WITH_OURS] = [protocolOf(BEFORE), protocolOf(withOurs(BEFORE), OUR_REACTION)]
+    /** The types patch, moved to where Sable's file is `now`, beside others that are `more` than that. */
+    const moveTypes = (now, {more = () => [], ours = WITH_OURS} = {}) => {
+      const from = commit({a: lines(), [TYPES]: OLD})
+      commit({[TYPES]: ours})
+      const patch = {path: TYPES_PATCH, text: git('diff', '--full-index', from, 'HEAD')}
+      git('checkout', '--quiet', from)
+      const others = more(from)
+      git('checkout', '--quiet', from)
+      const to = commit({a: lines([3, 'theirs']), [TYPES]: now})
+      const {tree, patches} = move(from, to, [...others, patch])
+      return {to, tree, patch, patches}
+    }
+
+    it('takes over the names of fields that Sable’s events have since then, as was done by hand on 28 December 2026', () => {
+      const now = BEFORE.toSpliced(1, 0, SHARES)
+      const {to, tree, patch, patches: [moved, ...rest]} = moveTypes(protocolOf(now))
+      expect([moved, rest]).toEqual([{path: TYPES_PATCH, outcome: 'carried', added: ['shares'], removed: [], text: expect.any(String)}, []])
+      expect(fileIn(tree, TYPES)).toBe(protocolOf(withOurs(now), OUR_REACTION))
+      expect(git('diff', '--name-only', to, tree)).toBe(`${TYPES}\n`)
+      // Beside where it goes, that one name is all that differs.
+      const changed = text => text.split('\n').filter(line => /^[-+ ]/.test(line)).join('\n')
+      expect(changed(moved.text)).toContain('shares?: never; ')
+      expect(changed(moved.text).replaceAll('shares?: never; ', '')).toBe(changed(patch.text))
+      expect(move(to, to, [moved]).patches).toEqual([{path: TYPES_PATCH, text: moved.text, outcome: 'fits'}])
+    })
+
+    it('leaves out a name that none of Sable’s events has any more', () => {
+      const now = BEFORE.map(each => (each.type === 'others' ? event('others', {status: 'string', user_ids: 'string[]'}, each.about) : each))
+      const {tree, patches: [moved]} = moveTypes(protocolOf(now))
+      expect(moved).toMatchObject({outcome: 'carried', added: [], removed: expect.arrayContaining(['account_id', 'uploads'])})
+      expect(fileIn(tree, TYPES)).toBe(protocolOf(withOurs(now), OUR_REACTION))
+    })
+
+    it('touches no list but those of the events', () => {
+      const another = 'export type Another = ({ a: string }) & { b?: never } | ({ b: string }) & { a?: never };\n'
+      const now = protocolOf(BEFORE.toSpliced(1, 0, SHARES))
+      expect(fileIn(moveTypes(now, {ours: WITH_OURS + another}).tree, TYPES)).toBe(protocolOf(withOurs(BEFORE.toSpliced(1, 0, SHARES)), OUR_REACTION) + another)
+    })
+
+    const change = (type, to) => BEFORE.toSpliced(1, 0, SHARES).flatMap(each => (each.type === type ? to(each) : [each]))
+    it.each([
+      ['an event next to ours has another field', change('space_sidebar_changed', each => [event(each.type, {...each.fields, status: 'string'})])],
+      ['there’s another event next to ours', change('space_sidebar_changed', each => [event('new_one'), each])],
+      ['the description of the next one is another', change('room_widgets_changed', each => [{...each, about: '/**  Another. */'}])],
+      ['only our event has a field now', change('others', ({fields, about}) => [event('others', Object.fromEntries(Object.entries(fields).filter(([name]) => name !== 'user_ids')), about)])],
+      ['the names are in another order', BEFORE.toSpliced(1, 0, SHARES), text => text.replaceAll('account_id?: never; avatar_url?: never', 'avatar_url?: never; account_id?: never')],
+      ['the events are called something else', BEFORE.toSpliced(1, 0, SHARES), text => text.replace('CoreEvent', 'Event')],
+      ['what else we change isn’t there', BEFORE.toSpliced(1, 0, SHARES), text => text.replace('subscription?: SubscriptionId', 'subscription?: string')],
+    ])('leaves it out instead of guessing when %s', (_, now, edit = text => text) => {
+      const text = edit(protocolOf(now))
+      const {tree, patches} = moveTypes(text)
+      expect(patches).toEqual([{path: TYPES_PATCH, text: expect.any(String), outcome: 'left', said: expect.any(String)}])
+      expect(fileIn(tree, TYPES)).toBe(text)
+    })
+
+    it('says that it’s left out also when a patch before it doesn’t fit', () => {
+      const {patches} = moveTypes(OLD, {more: from => patchesAfter(from, {a: lines([3, 'ours'])})})
+      expect(patches.map(({path, outcome}) => [path, outcome])).toEqual([['engine/patches/0001-x.patch', 'conflict'], [TYPES_PATCH, 'left']])
+    })
   })
 })
