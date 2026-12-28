@@ -6,7 +6,7 @@ import {screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
 import {roomHref, settingsHref} from '@/app/route'
 import {HALF_TO_HALF_MS, startTapping} from '@/app/settled.testing'
-import type {RoomSummary} from '@/chat/api'
+import type {RoomSummary, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -367,4 +367,32 @@ it('leaves the one they have if they want another one beside it, also if they sa
   await press('Offer it')
   await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
   expect(extensions.own.list()).toMatchObject([{name: 'Quiet'}])
+})
+
+it('has every warning in the part with the button, where “To the end” leads', async () => {
+  await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// old`, rooms: null}))
+  const warningsFor = async (from: {encrypted?: boolean; trustIssue?: TrustIssue}) => {
+    fillIn(makeChat(), extensions.own.list(), {source: CODE, from: {...FROM, ...from}})
+    await open()
+    const decision = page.querySelector<HTMLElement>('.decision')!
+    decision.scrollIntoView = () => {}
+    await press('To the end')
+    expect([document.activeElement, decision.contains(button('Turn on'))]).toEqual([decision, true])
+    return decision.textContent
+  }
+  const unverified = await warningsFor({encrypted: true})
+  expect(unverified).toContain('You haven’t verified Ann.')
+  expect(unverified).toContain('This new version is from somebody else.')
+  expect(await warningsFor({encrypted: true, trustIssue: {text: 'Sent from an unknown device', level: 'warning'}})).toContain('Sent from an unknown device. Someone else could have made this')
+  expect(await warningsFor({})).toContain('achat can’t tell who wrote this.')
+})
+
+it('doesn’t say that nobody notices one that answers by itself', async () => {
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}))
+  const where = () => [...page.querySelectorAll('.where p')].map(({textContent}) => textContent)
+  await open()
+  expect(where()).toEqual(['Only for you, in all of achat. Nobody else notices.'])
+  vi.spyOn(extensions.own.answers, 'rooms').mockReturnValue(['!a:x'])
+  await open()
+  expect(where()).toEqual(['Only for you, in all of achat.'])
 })
