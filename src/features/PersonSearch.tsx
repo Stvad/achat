@@ -3,6 +3,7 @@ import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import {plainName} from '@/app/TrustSign'
 import type {Person} from '@/chat/api'
+import {nobodyAt, unsureAbout} from '@/chat/words'
 import './PersonSearch.css'
 
 const TYPING_MS = 300
@@ -21,7 +22,8 @@ export const PersonRow = ({person, onPick, disabled, children}: {person: Person;
 )
 
 interface PersonSearchProps {
-  onPick: (person: Person) => void
+  /** False, once that's known, keeps what was typed, for another try. */
+  onPick: (person: Person) => void | Promise<boolean>
   exclude?: readonly string[]
   disabled?: boolean
   /** Shown between the text box and the people until someone types. */
@@ -32,9 +34,10 @@ interface PersonSearchProps {
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
-  const [answer, setAnswer] = useState<{for: string; failed?: boolean}>({for: ''})
+  /** `nobody` and `unsure` are about an address, `failed` is about a name. */
+  const [answer, setAnswer] = useState<{for: string; is?: 'nobody' | 'unsure' | 'failed'}>({for: ''})
   /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
-   *  can start a chat at once. `for` is there if the server found them for that text. */
+   *  can start a chat at once. `for` is there if the server found them for that text, so you may not know them. */
   const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
   const isReady = useChatData(c => c.ready(), [])
   useEffect(() => {
@@ -53,14 +56,12 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     if (!asks) return
     let outdated = false
     const timer = setTimeout(() => {
-      // Someone the server doesn't know can still exist, so a full id is always offered.
-      const people = personId ? chat.people.profile(personId).catch(() => ({id: personId, name: personId, me: false, picture: null})).then(person => [person])
-        : chat.people.find(wanted)
+      const people = personId ? chat.people.lookUp(personId).then(person => person && [person]) : chat.people.find(wanted)
       people.then(found => {
         if (outdated) return
-        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
-        setAnswer({for: wanted})
-      }, () => !outdated && setAnswer({for: wanted, failed: true}))
+        if (found) setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setAnswer({for: wanted, is: found ? undefined : 'nobody'})
+      }, () => !outdated && setAnswer({for: wanted, is: personId ? 'unsure' : 'failed'}))
     }, TYPING_MS)
     return () => {
       outdated = true
@@ -68,8 +69,17 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  const fitting = arrived.flatMap(({person, for: text}) => ((asks && text === wanted) || matches(person) ? [person] : []))
+  /** Without a word, only people you know. */
+  const fitting = arrived.filter(({person, for: text}) => (wanted ? text === wanted || matches(person) : text === undefined)).map(({person}) => person)
   const offered = [...new Map(fitting.map(person => [person.id, person])).values()].filter(({id}) => !exclude.includes(id))
+  const pick = async (person: Person) => {
+    if (await onPick(person) !== false) setText(now => (now === text ? '' : now))
+  }
+  const isAnswered = asks && answer.for === wanted
+  /** An address that was typed, with nobody offered for it. */
+  const missing = isAnswered && personId && !offered.some(({id}) => id === personId) ? personId : null
+  const isIn = missing !== null && exclude.includes(missing)
+  const unsure = missing !== null && !isIn && answer.is === 'unsure' ? {id: missing, name: missing, me: false, picture: null} : null
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
@@ -77,14 +87,13 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
         value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
       <ul className="people">
-        {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => {
-          setText('')
-          onPick(person)
-        }} />)}
+        {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => void pick(person)} />)}
       </ul>
       {asks && answer.for !== wanted && <p className="quiet pad">Searching…</p>}
-      {asks && answer.for === wanted && !offered.length && (
-        <p className="quiet pad">{answer.failed ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
+      {missing && <p className="pad about-address">{isIn ? `${missing} is in it already.` : unsure ? unsureAbout(missing) : nobodyAt(missing)}</p>}
+      {unsure && <ul className="people"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
+      {isAnswered && !personId && !offered.length && (
+        <p className="quiet pad">{answer.is === 'failed' ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
       )}
     </>
   )

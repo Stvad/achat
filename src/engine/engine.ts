@@ -9,6 +9,8 @@ export class EngineError extends Error {
   readonly code: string
   /** What the server calls it, such as `M_FORBIDDEN`. Null if it isn't the Matrix server that refused. */
   readonly errcode: string | null
+  /** The HTTP status. Null if nothing came back, or it isn't about a request. */
+  readonly status: number | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
   /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
@@ -32,6 +34,7 @@ export class EngineError extends Error {
         : `${method}: ${frames || detail.code || reason}`)
     this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
     this.errcode = http?.errcode ?? null
+    this.status = http?.status ?? null
     this.isUnreachable = hasNoAnswer || isFromElsewhere
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }

@@ -81,7 +81,8 @@ const settings = port => ({
   form_secret: 'test',
   report_stats: false,
   trusted_key_servers: [],
-  federation_domain_whitelist: [],
+  // The one server that it looks for, and nobody can ever have a server of that name.
+  federation_domain_whitelist: ['nowhere.invalid'],
   enable_registration: true,
   enable_registration_without_verification: true,
   bcrypt_rounds: 4, // the usual 12 were most of the work of a sign-in

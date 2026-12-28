@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, panelsFacet, type RoomAction, type Subjects} from '@/app/extensionPoints'
+import {addressIn} from '@/chat/address'
 import type {RoomPerson, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -74,5 +75,36 @@ it('lets “Leave this room” stay where it is during a tap, however late the p
   expect(above()).toBe('Loading…')
   await happen('click')
   expect(above()).toContain('Mika')
+  await act(async () => root.unmount())
+})
+
+it('keeps the address of somebody who couldn’t be invited, or whom you didn’t want to invite after all', async () => {
+  const confirm = vi.fn(() => true)
+  vi.stubGlobal('confirm', confirm)
+  let answer: () => Promise<void> = async () => { throw new Error('Their server doesn’t answer.') }
+  const chat = standIn({
+    joining: {addressIn}, roomSettings: {newcomersReadHistory: async () => false},
+    people: {inRoom: async () => [], known: async () => [person('@bea:x')], met: async () => [], find: async () => [], invite: () => answer()},
+  })
+  const Invite = runtime.read(panelsFacet).find(({id}) => id === 'invite')!.Component
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Invite roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))
+  const box = page.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, 'bea')
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const choose = () => act(async () => page.querySelector<HTMLElement>('.person-row')!.click())
+  await choose()
+  expect([page.querySelector('[role=alert]')!.textContent, box.value]).toEqual(['Their server doesn’t answer.', 'bea'])
+  confirm.mockReturnValueOnce(false)
+  await choose()
+  expect([page.querySelector('[role=alert]'), box.value]).toEqual([null, 'bea'])
+  const {promise, resolve: finish} = Promise.withResolvers<void>()
+  answer = () => promise
+  await choose()
+  expect(page.querySelector<HTMLButtonElement>('.person-row')!.disabled, 'a second tap asks nothing').toBe(true)
+  await act(async () => finish())
+  expect([page.querySelector('[role=status]')!.textContent, box.value]).toEqual(['bea is invited.', ''])
   await act(async () => root.unmount())
 })

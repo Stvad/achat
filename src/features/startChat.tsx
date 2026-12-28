@@ -1,14 +1,15 @@
 import {useEffect, useMemo, useState} from 'react'
 import {doesApply, runAction, useActions, useMeans} from '@/app/actions'
-import {useChat, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type NewChatRow} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
+import {nobodyAt, unsureAbout} from '@/chat/words'
 import {onPlainClick} from './onPlainClick'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
-import {usePerson} from './verifyPerson/usePerson'
+import {useLookUp} from './verifyPerson/usePerson'
 import './startChat.css'
 
 
@@ -44,7 +45,7 @@ const NewChat = () => {
     <div>
       <Problem text={problem || error} />
       {busy && <p className="quiet pad">Opening…</p>}
-      <PersonSearch disabled={busy} onPick={person => void open(() => chat.joining.direct(person.id))}>
+      <PersonSearch disabled={busy} onPick={person => open(() => chat.joining.direct(person.id))}>
         <ul className="people">
           {rows.map((row, i) => <Start key={row.id} {...row} hue={3 + i % 3} onError={setProblem} />)}
         </ul>
@@ -129,42 +130,52 @@ const Room = ({address}: {address: RoomAddress}) => {
   )
 }
 
-const Someone = ({id}: {id: string}) => {
+const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const person = usePerson(id)
+  const {person, is} = useLookUp(id)
+  // The server may not know somebody any more with whom you have a chat.
+  const hasChat = useChatData(c => c.rooms().some(({personId}) => personId === id), [id])
+  const isNobody = is === 'nobody' && !hasChat
+  useEffect(() => { if (isNobody) onNobody() }, [isNobody, onNobody])
+  if (isNobody) return <p className="pad about-address">{nobodyAt(id)}</p>
   return (
     <div className="about">
       <Picture id={id} name={person.name} picture={person.picture} shape="person" size="large" />
       <h3>{person.name}</h3>
       <p className="quiet">{id}</p>
+      {is === 'unsure' && !hasChat && <p>{unsureAbout(id)}</p>}
       <Problem text={error} />
       {!person.me && <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.direct(id))}>{busy ? 'Opening…' : 'Send a message'}</button>}
     </div>
   )
 }
 
-/** `argument` is what a link in a message points to. Without one, asks for it, and looks only when
+/** `argument` is what a link in a message points to. Without one, or if it leads to nobody, asks for it, and looks only when
  *  told to: every letter of a half-typed address would send servers looking for it. */
 const Join = ({argument}: {argument: string | null}) => {
   const chat = useChat()
-  const [text, setText] = useState('')
+  const [asks, setAsks] = useState(argument === null)
+  const [text, setText] = useState(() => {
+    const address = argument === null ? null : chat.joining.addressIn(argument)
+    return address?.kind === 'person' ? address.id : argument ?? ''
+  })
   const [wanted, setWanted] = useState(argument)
   const address = useMemo(() => (wanted === null ? null : chat.joining.addressIn(wanted)), [chat, wanted])
   return (
     <div>
-      {argument === null && (
+      {asks && (
         <form className="look-up" onSubmit={event => {
           event.preventDefault()
           setWanted(text)
         }}>
-          <input className="search" type="search" autoFocus placeholder="#room:server or a matrix.to link" aria-label="Address or link" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          <input className="search" type="search" autoFocus={argument === null} placeholder="#room:server or a matrix.to link" aria-label="Address or link" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             value={text} onChange={e => setText(e.target.value)} />
           <button className="primary" disabled={!text.trim()}>Look</button>
         </form>
       )}
       {address?.kind === 'room' && <Room key={wanted} address={address} />}
-      {address?.kind === 'person' && <Someone key={wanted} id={address.id} />}
+      {address?.kind === 'person' && <Someone key={wanted} id={address.id} onNobody={() => setAsks(true)} />}
       {wanted !== null && !address && <p className="quiet pad">That isn’t an address achat understands.</p>}
     </div>
   )

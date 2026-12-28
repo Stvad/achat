@@ -3,6 +3,7 @@ import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink} from './address'
 import type {ChatApi} from './api'
 import {eventIdOf, type ChatCore} from './core'
+import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
 import {personIn} from './rooms'
 
@@ -70,13 +71,14 @@ const createRetries = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']) => {
 
 const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['group'] => {
   const {findHalfMade, make, worked} = createRetries(rpc, userId, rooms)
-  return async ({name, people, encrypted}) => {
+  const create: ChatApi['joining']['group'] = async ({name, people, encrypted}) => {
     const halfMade = await findHalfMade({people, encrypted, mayBe: room => room.name === name && !room.is_direct})
     if (halfMade) for (const user_id of people) if (membershipIn(halfMade.state, user_id) === 'leave') await rpc.rooms.invite({room_id: halfMade.room_id, user_id})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true}))
     worked()
     return roomId
   }
+  return group => inviting(group.people, create(group))
 }
 
 /** Asked again while it's still finding out, the engine would make a second chat with someone. */
@@ -155,7 +157,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): Recor
     const shared = await sharedWith(personId, stateOf)
     return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
   })
-  return {direct, asEngine: personId => asEngine(personId, askOnce(rpc))}
+  return {direct: personId => inviting([personId], direct(personId)), asEngine: personId => asEngine(personId, askOnce(rpc))}
 }
 
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] & {

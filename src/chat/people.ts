@@ -2,6 +2,7 @@ import type {MembershipView, MemberView} from '@/engine/generated/protocol'
 import type {Acquaintance, ChatApi, Person, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
+import {inviting, isNobody} from './inviting'
 import {tellApart} from './lookalike'
 import {personIn} from './rooms'
 
@@ -64,6 +65,7 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     const names = tellApart([...people.values()])
     return [...people.values()].map(person => ({...person, name: names.get(person.id)!})).sort((a, b) => a.name.localeCompare(b.name))
   }
+  const profile = async (id: string) => toPerson(await rpc.account.userProfile({user_id: id}), userId)
   return {
     me: userId,
     inRoom: roomId => membersOf(roomId, IN_ROOM),
@@ -100,9 +102,13 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
       const {results} = await rpc.account.searchUserDirectory({term: text, limit: FOUND})
       return results.map(person => toPerson(person, userId)).filter(({me}) => !me)
     },
-    profile: async id => toPerson(await rpc.account.userProfile({user_id: id}), userId),
+    profile,
+    lookUp: id => profile(id).catch((error: unknown) => {
+      if (isNobody(error)) return null
+      throw error
+    }),
     invite: async (roomId, personId) => {
-      await rpc.rooms.invite({room_id: roomId, user_id: personId})
+      await inviting([personId], rpc.rooms.invite({room_id: roomId, user_id: personId}))
     },
     remove: async (roomId, personId) => {
       await rpc.members.kick({room_id: roomId, user_id: personId})
