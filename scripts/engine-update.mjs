@@ -122,8 +122,8 @@ export const findRunning = (paths, diff) => {
  *  Such a one would be missed here, while a folder with the same name in it, which nobody builds, is compared instead. */
 export const packageIn = text => {
   const isPackage = /^(?!package = ")[ \t]*\[*[ \t]*["']?(?:package|project)["']?[ \t]*(?:[\].=]|$)/m.test(text) // not another name for a dependency
-  const name = /^\[package\]\n(?:(?:[^[{\n][^{\n]*)?\n)*?name = "([\w-]+)"$/m.exec(text)?.[1]
-  const canHide = /"""|'''|[\r\u2028\u2029\uFEFF]/.test(text) || /^[ \t]*\[*[ \t]*"[^"\n]*\\[^"\n]*"[ \t]*[\].=]/m.test(text)
+  const [head, name] = /^[^]*?^\[package\]\n(?:(?:[^[{\n][^{\n]*)?\n)*?name = "([\w-]+)"$/m.exec(text) ?? [text] // what comes after can't change it
+  const canHide = /"""|'''|[\r\u2028\u2029\uFEFF]/.test(head) || /^[ \t]*\[*[ \t]*"[^"\n]*\\[^"\n]*"[ \t]*[\].=]/m.test(head)
   if (canHide || (isPackage ? !name : !/^\[workspace\]$/m.test(text))) throw new Error('it isn’t written in the usual way')
   return isPackage ? name : null
 }

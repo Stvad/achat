@@ -12,10 +12,14 @@ vi.setConfig({testTimeout: 30_000, hookTimeout: 30_000}) // many small programs,
 const SCRIPTS = resolve('scripts')
 /** Answers from a file, and writes down what it's asked to do. */
 const GH = `#!/usr/bin/env node
-const {appendFileSync, readFileSync} = require('node:fs')
+const {appendFileSync, readFileSync, writeFileSync} = require('node:fs')
 const args = process.argv.slice(2).join(' ')
 const read = name => readFileSync(process.env.FAKE + '/' + name, 'utf8')
+// While the checks ran, somebody did something with it.
+if (args.includes('/jobs?')) try { writeFileSync(process.env.FAKE + '/pulls', read('then')) } catch {}
 if (args.includes('/pulls?')) console.log(JSON.stringify(JSON.parse(read('pulls')).filter(({state}) => state === 'open' || args.includes('state=all'))))
+else if (args.includes('/check.yml/runs?')) console.log(JSON.stringify({workflow_runs: [{id: 3, status: 'completed', conclusion: 'success', html_url: 'https://github.com/x', head_sha: 'b'.repeat(40)}]}))
+else if (args.includes('/jobs?')) console.log('{"jobs": []}')
 else if (args.includes('/releases?')) console.log(read('releases'))
 else if (read('refuses') && args.includes(read('refuses'))) process.exit(1)
 else appendFileSync(process.env.FAKE + '/did', JSON.stringify({args, input: args.includes('--input -') ? JSON.parse(readFileSync(0, 'utf8')) : null}) + '\\n')
@@ -60,6 +64,7 @@ const bundle = (files, ...more) => archiveOf([...entriesOf({...FILES, ...files})
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 const offer = (built = bundle(), {tried = built, storedLogin = 'success '} = {}) => {
   rmSync(at('built'), {recursive: true, force: true})
+  git('work', 'checkout', '--quiet', '--', 'engine/lock.json') // as in the job's own checkout
   if (built) write('built', {'engine.tar.gz': built})
   return run('engine-offer.mjs', ['offer', at('built')], {STORED_LOGIN: storedLogin, SHA256: tried ? sha256(tried) : ''})
 }
@@ -120,19 +125,29 @@ it('offers what’s new as a draft, with the live engine allowed for ten more da
   expect(did()[1].input).toMatchObject({head: 'engine-update', base: 'main', draft: true, body: expect.stringMatching(/^\*\*This may go live without asking the owner\*\*/)})
 })
 
+it('offers nothing if what was built is the live engine, because Sable changed only something else', () => {
+  commit('ours', {'engine/lock.json': JSON.stringify({hash: 'live', sha256: sha256(bundle())})})
+  git('ours', 'push', '--quiet', at('origin'), 'main')
+  look()
+  expect(offer()).toMatchObject({status: 0, said: expect.stringContaining('the same file as the live engine')})
+  expect([did(), existsSync(at('output')) && readFileSync(at('output'), 'utf8').includes('built=')]).toEqual([[], false])
+})
+
 it('asks the owner unless a stored login was tried with this very engine', () => {
   const said = () => did().at(-1).input.body
   look()
+  expect(offer(bundle(), {tried: bundle({'sable_wasm.js': 'another'})})).toMatchObject({status: 1, said: expect.stringContaining('isn’t the one that was built and tried')})
   offer(bundle(), {storedLogin: 'failure failed'})
   expect(said()).toMatch(/^\*\*The owner has to agree before this goes live:\*\*\n\n- The test with a stored login failed\.\n\n/)
-  expect(offer(bundle(), {tried: bundle({'sable_wasm.js': 'another'})})).toMatchObject({status: 1, said: expect.stringContaining('isn’t the one that was built and tried')})
   // The same inputs were published once, and gave another bundle then.
   pulls({})
   const {hash} = JSON.parse(inBranch('engine/lock.json'))
   const published = digest => writeFileSync(at('releases'), JSON.stringify([{tag_name: `engine-${hash}`, draft: false, assets: [{name: `engine-${hash}.tar.gz`, digest: `sha256:${digest}`}]}]))
   published('f'.repeat(64))
   offer()
-  expect(said()).toContain('- The test with a stored login didn’t run, or not to its end.')
+  expect(said()).toContain('- The test with a stored login didn’t run to its end with this very engine.')
+  offer(bundle(), {storedLogin: 'failure failed'})
+  expect(said()).toContain('- The test with a stored login failed.')
   published(sha256(bundle()))
   offer()
   expect(said()).toMatch(/^\*\*This may go live/)
@@ -188,6 +203,18 @@ it('says which patch no longer fits, and builds what somebody made of it, on top
   expect(offer()).toMatchObject({status: 0})
   expect(git('origin', 'rev-parse', 'engine-update~1')).toBe(repair)
   expect(look().state).toBe('nothing')
+})
+
+it.each([['while it’s an open draft', {}, 1], ['but not once it’s ready', {draft: false}, 0], ['nor once it’s closed', {state: 'closed'}, 0]])('writes the result of the checks into it, %s', (_, then, times) => {
+  firstNight()
+  const body = 'before\n**Checks:** started\nafter'
+  pulls({body})
+  writeFileSync(at('then'), JSON.stringify([{...JSON.parse(readFileSync(at('pulls'), 'utf8'))[0], ...then}]))
+  const count = did().length
+  expect(run('engine-offer.mjs', ['check'])).toMatchObject({status: 0})
+  const written = did().slice(count).filter(({args}) => args.includes('PATCH'))
+  expect(written).toHaveLength(times)
+  if (times) expect(written[0].input).toEqual({body: 'before\n**Checks:** [all passed](https://github.com/x) for `bbbbbbbbbb`.\nafter'})
 })
 
 it('keeps somebody’s commits when there’s no pull request, but not a branch that was merged', () => {
@@ -249,6 +276,12 @@ it('names a crate that the engine didn’t have before, because what was in it i
 it('looks into files that Git takes for something else than text', () => {
   commit('sable', {[CODE]: `// \0\n${lines()}#[path = "../../x.rs"]\nconst DB_VERSION: u8 = 2;\n`, '.gitattributes': '*.rs -diff\n'})
   expect(look().core).toMatchObject({reaching: [CODE], versions: [{name: 'DB_VERSION'}]})
+})
+
+it('knows the crates of the library, and those that are gone since', () => {
+  const pin = library => ({'Cargo.toml': `[workspace]\n\n[workspace.dependencies]\nmatrix-sdk = { git = "${at('library')}", rev = "${library}" }\n`})
+  commit('sable', {...pin(commit('library', {'bindings/ffi/Cargo.toml': '[package]\nname = "ffi"\n', 'bindings/ffi/src/x.rs': 'x', 'other/x.rs': 'x'})), 'other/Cargo.toml': '[package]\nname = "other"\n'})
+  expect(look().library).toMatchObject({outside: ['bindings/ffi/Cargo.toml', 'bindings/ffi/src/x.rs', 'other/x.rs'], loose: ['other/x.rs']})
 })
 
 it('stops at names that are one file on the Mac that builds', () => {

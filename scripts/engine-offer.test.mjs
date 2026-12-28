@@ -23,8 +23,8 @@ group('whether the owner has to agree', () => {
 
   it.each([
     ['a patch no longer fits', {core: {patches: [patch('0001-one', 'conflict', {files: ['crates/x/src/rooms.rs']})]}}, '`0001-one.patch` no longer fits'],
-    ['Git merged one about keys', {library: {patches: [patch('0005-hold-back-from-a-changed-identity', 'merged')]}}, 'Git merged our patch `0005-hold-back-from-a-changed-identity.patch`'],
-    ['Sable has the same as a patch', {core: {patches: [patch('0001-one', 'taken')]}}, 'what our patch `0001-one.patch` does'],
+    ['Git merged one about keys', {library: {patches: [patch('0005-hold-back-from-a-changed-identity', 'merged')]}}, 'or who a message goes to: `0005-hold-back-from-a-changed-identity.patch`.'],
+    ['Sable has the same as a patch', {core: {patches: [patch('0001-one', 'taken')]}}, 'what these patches of ours do, so they’re gone: `0001-one.patch`.'],
     ['somebody changed something by hand', {byHand: ['src/engine/worker.ts']}, 'these differ from `main`: `src/engine/worker.ts`'],
     ['Sable went back', {isBackwards: true}, 'doesn’t come after ours'],
     ['a number of the stores changed', {library: {versions: [{path: 'x', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}]}}, '`CURRENT_DB_VERSION` from `16` to `17`'],
@@ -44,13 +44,13 @@ group('whether the owner has to agree', () => {
   it.each([
     ['success ', 'passed'], ['failure failed', 'failed'],
     // It never got to the test, or was stopped in the middle.
-    ['failure ', 'unfinished'], ['cancelled ', 'unfinished'], ['skipped ', 'unfinished'], ['success', 'passed'], ['', 'unfinished'], [undefined, 'unfinished'],
+    ['failure ', 'unfinished'], ['cancelled ', 'unfinished'], ['skipped ', 'unfinished'], ['cancelled failed', 'unfinished'], ['success', 'passed'], ['', 'unfinished'], [undefined, 'unfinished'],
   ])('unless the test with a stored login passed, and it says which: %j', (given, how) => {
     const storedLogin = readStoredLogin(given)
     expect(storedLogin).toBe(how)
     const body = describe(planOf(), {...about, storedLogin})
     const [, says] = /^\*\*Stored login:\*\* (.*)$/m.exec(body)
-    const [reason, start] = {passed: [null, 'passed, in'], failed: ['failed.', '**failed.**'], unfinished: ['didn’t run, or not to its end.', '**didn’t run, or not to its end**, which counts as failed.']}[how]
+    const [reason, start] = {passed: [null, 'passed, in'], failed: ['failed.', '**failed.**'], unfinished: ['didn’t run to its end with this very engine.', '**didn’t run to its end with this very engine**, which counts as failed.']}[how]
     expect(says.startsWith(start)).toBe(true)
     expect(reasonsToAsk(planOf(), {storedLogin})).toEqual(reason ? [`The test with a stored login ${reason}`] : [])
     expect(body.includes('This may go live without asking')).toBe(how === 'passed')
@@ -71,6 +71,24 @@ group('whether the owner has to agree', () => {
 })
 
 group('the pull request', () => {
+  it('says the reasons before its first heading, the short ones first, and short enough for the group chat', () => {
+    const long = Array.from({length: 40}, (_, i) => `crates/${'x'.repeat(300)}/${i}.rs`)
+    const every = {files: 1, outside: long, running: long, stores: long, loose: long, reaching: long, versions: long.map(name => ({name, from: name, to: name})), commits: long}
+    const patches = [patch('0001-key', 'conflict', {files: long}), ...long.map((_, i) => patch(`${i}-key`, i % 2 ? 'merged' : 'taken'))]
+    const plan = planOf({isBackwards: true, byHand: long, core: {...every, patches}, library: every, packages: ['new', 'moved', 'commit', 'content'].flatMap(how => long.map((name, i) => ({name, version: `${i}.0.0`, place: name, how, from: 'a'.repeat(40), to: 'b'.repeat(40)})))})
+    const body = describe(plan, {...about, storedLogin: 'failed'})
+    const [quoted] = body.split('\n## ')
+    expect(quoted).toMatch(/^\*\*The owner has to agree before this goes live:\*\*\n\n- The test with a stored login failed\.\n- Sable’s newest commit doesn’t come after ours/)
+    expect(quoted).toContain('and 37 more.\n')
+    // With 140 characters for a name, only somebody who wants to be cut off gets there.
+    const usual = describe(JSON.parse(JSON.stringify(plan).replaceAll('x'.repeat(300), 'sable-core/src/some-file')), {...about, storedLogin: 'failed'})
+    expect(usual.split('\n## ')[0].length).toBeLessThan(6000)
+    // All of them, for who reads it.
+    const [, rest] = usual.split('## To read before this goes live')
+    for (const how of ['New packages', 'Packages from another place than before']) expect(rest).toMatch(new RegExp(`^\\*\\*${how}:\\*\\* .*39\\.0\\.0`, 'm'))
+    expect(quoted).not.toContain('**Checks:**')
+  })
+
   it('has the parts that the group chat quotes', () => {
     const headings = describe(planOf(), about).split('\n').filter(line => line.startsWith('#'))
     expect(headings.slice(0, 2)).toEqual(['## What changed', '## Not tested'])
@@ -142,8 +160,9 @@ group('the workflow', () => {
       expect(jobCalled(name)).toContain('          artifact-ids: ${{ needs.build.outputs.artifact }}\n')
       expect(jobCalled(name)).toContain('          SHA256: ${{ needs.build.outputs.sha256 }}\n')
     }
-    expect(jobCalled('stored-login')).toMatch(/lock\.json\) {2}\$live" \| sha256sum --check --strict\n +echo "\$SHA256 {2}\$new" \| sha256sum --check --strict\n +pnpm test:stored-login "\$live" "\$new" chromium webkit\n/)
-    expect(jobCalled('offer')).toContain('    needs: [look, build, stored-login]\n')
+    expect(jobCalled('stored-login')).toMatch(/lock\.json\) {2}\$live" \| sha256sum --check --strict\n +echo "\$SHA256 {2}\$new" \| sha256sum --check --strict\n.*cmp .*\n +pnpm test:stored-login "\$live" "\$new" chromium webkit\n/)
+    // Also when one of them failed, or nobody would hear of it.
+    expect(jobCalled('offer')).toMatch(/^ {4}needs: \[look, build, stored-login\]\n.*\n {4}if: \$\{\{ !cancelled\(\) && needs\.look\.outputs\.artifact && /m)
     expect(jobCalled('offer')).toContain('          STORED_LOGIN: ${{ needs.stored-login.result }} ${{ needs.stored-login.outputs.ended }}\n')
     expect(workflow).not.toContain('continue-on-error')
   })

@@ -128,6 +128,7 @@ jobs:
           new=$RUNNER_TEMP/built/engine.tar.gz
           echo "$(jq -r .sha256 engine/lock.json)  $live" | sha256sum --check --strict
           echo "$SHA256  $new" | sha256sum --check --strict
+          if cmp "$live" "$new"; then exit; fi # then it isn't offered either
           pnpm test:stored-login "$live" "$new" chromium webkit
         env:
           SHA256: ${{ needs.build.outputs.sha256 }}

@@ -104,6 +104,7 @@ describe('what somebody has to know', () => {
   it.each([
     ['as usual', '[package]\nname = "a"\nversion = "1"\n\n[dependencies.b]\npackage = "c"\nversion = "1"\n\n[package.metadata.docs]\nx = 1\n', 'a'],
     ['after other things', '# x\n\n[package]\nedition = "2021"\n\nauthors = [\n    "x",\n]\nname = "a"\n', 'a'],
+    ['with a long text after it', '[package]\nname = "a"\ndescription = """\n[package]\nname = "b"\n"""\n', 'a'],
     ['only of others', '[workspace]\nmembers = ["a"]\n\n[workspace.package]\nversion = "1"\n\n[profile.dev.package.a]\nx = 1\n', null],
   ])('reads which package a Cargo.toml is for: %s', (_, text, name) => {
     expect(packageIn(text)).toBe(name)
@@ -135,7 +136,7 @@ describe('what somebody has to know', () => {
     const odd = 'diff --git "a/\\303\\274.rs" "b/\\303\\274.rs"'
     expect(findReaching(`${odd}\n+#[path = "../x.rs"]\n`)).toEqual([odd])
     const those = [['a.rs', '+#[path = "../../node/src/x.rs"]'], ['b.rs', '+    "../x.rs"'], ['c/Cargo.toml', '+path = "../node/src/root.txt"'], ['c2/Cargo.toml', '+lib.path = "/x/y.rs"'], ['c3/Cargo.toml', String.raw`+lib."p\u0061th" = "../x.rs"`],
-      ['b2.rs', String.raw`+#[path = "\x2e./x.rs"]`], ['b3.rs', '+include!(concat!("..", "/x"))'], ['b4.rs', '+include!("x.rs"); include!(X);'], ['b5.rs', '+#[path ='], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000']]
+      ['b2.rs', String.raw`+#[path = "\x2e./x.rs"]`], ['b3.rs', '+include!(concat!("..", "/x"))'], ['b4.rs', '+include!("x.rs"); include!(X);'], ['b5.rs', '+#[path ='], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000'], ['e2.txt', '', 'old mode 100644\nnew mode 120000']]
     const others = [['f.rs', '+#[path = "x_tests.rs"]'], ['f2.rs', '+let x = include_str!("golden/x-1.json");'], ['f3/Cargo.toml', '+path = "examples/x.rs"'], ['g.rs', '-#[path = "../x.rs"]'], ['h/Cargo.toml', '+core = { version = "1" }'], ['i.rs', '+for _ in 0..9 {} // ../x', 'index 1234567..89abcde 100644'], ['j.md', '+"../x.rs"']]
     expect(findReaching([...those, ...others].map(each => diff(...each)).join(''))).toEqual(those.map(([path]) => path))
   })
