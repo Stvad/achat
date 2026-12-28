@@ -111,6 +111,20 @@ describe('a message that a slow look changes at the moment of the merge', () => 
     expect(card()).toMatch(BY_PASSKEY)
   })
 
+  it('isn’t said to be what was merged if that has other words by then', async () => {
+    const {id} = world.sent.find(({body}) => body.startsWith('The pull request is ready'))!
+    world.checks = 'success'
+    holdUp('-12-offer-', async () => {
+      world.pull!.body = '## What changed\nDates show the month.\n\n## Not tested\nNothing.\n'
+      await look()
+      expect(await world.sign()).toBeNull()
+    })
+    await look()
+    expect(world.merges).toHaveLength(1)
+    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since, and that was merged\. The owner approved it with their passkey on iPhone\.\n│ [^]*weekday/)
+    expect(world.shown(world.last().id)).toMatch(/│ Dates show the month\.[^]*It’s merged\. The owner approved it with their passkey on iPhone\.$/)
+  })
+
   it.each([['of a request', true], ['of one that started elsewhere', false]])('still says who approved it when that comes before the merge is noted: %s', async (_, isAsked) => {
     if (!isAsked) {
       world = createWorld()

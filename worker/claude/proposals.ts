@@ -34,7 +34,7 @@ export interface Proposal {
   found: string | null
   /** The message that has asked the owner since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
-  /** The message that asked only after they had passed. */
+  /** The message that asked only after they had passed. Once it's merged, the one that asked last. */
   result_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
@@ -102,10 +102,10 @@ export const connectProposals = (db: Database) => {
     unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
-    /** Null if another look has done it, and perhaps asked anew since. */
+    /** Null if another look has done it, and perhaps asked anew since, or if it's merged. */
     closeOffer: async ({number, offer_id: offer}: Proposal): Promise<Proposal | null> => {
       await db.prepare('DELETE FROM claude_signed WHERE pull = ? AND message_id IS ?').bind(number, offer).run()
-      return first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL RETURNING *', number, offer)
+      return first("UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL AND coalesce(reported, '') NOT LIKE '%-merged' RETURNING *", number, offer)
     },
     forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
     /** Of earlier pull requests for the same request. */
