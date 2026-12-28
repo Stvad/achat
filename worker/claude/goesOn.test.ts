@@ -39,9 +39,9 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 it('knows which message asks for an approval, and that none does once that’s over', () => {
-  const asking = {number: 12, run_id: 'run', state: 'open', offer_id: '$offer', result_id: '$result', message_id: null, announced_at: 5, ended_because: null, reported: 'x'} as Proposal
-  expect(askedIn(asking)).toBe('$offer')
-  expect(askedIn({...asking, offer_id: null})).toBe('$result')
+  const asking = {number: 12, run_id: 'run', state: 'open', offer_id: '$offer', result_id: '$result', message_id: null, announced_at: 5, asks: 2, ended_because: null, reported: 'x'} as Proposal
+  expect(askedIn(asking)).toBe('$offer 2')
+  expect(askedIn({...asking, offer_id: null})).toBe('$result 5')
   expect(askedIn({...asking, run_id: null, message_id: '$message'})).toBe('$message 5')
   for (const over of [{state: 'closed'}, {ended_because: 'it’s a draft again'}, {reported: null}, {reported: 'x-unshown'}, {reported: 'x-unshown-7'}, {offer_id: null, result_id: null}, {run_id: null}] as Partial<Proposal>[]) expect([over, askedIn({...asking, ...over})]).toEqual([over, null])
 })
@@ -287,7 +287,7 @@ describe('an approval that was cut off', () => {
     await world.openPull()
     await cutOff(await read())
     const {offer_id: message} = world.rows('SELECT offer_id FROM claude_proposals')[0] as {offer_id: string}
-    const keep = () => connectProposals(world.env.DB).keepSignature({pull: 12, message_id: message, passkey: 'id-iPhone', about: 'x', after_id: '$x'}, 'once', Date.now())
+    const keep = () => connectProposals(world.env.DB).keepSignature({pull: 12, message_id: message, passkey: 'id-iPhone', about: 'x', after_id: '$x'}, 1, 'once', Date.now())
     await world.env.DB.prepare('UPDATE merge_used SET ended_at = 1').bind().run()
     expect([await keep(), world.rows('SELECT * FROM claude_signed')]).toEqual([false, []])
     await world.env.DB.prepare('UPDATE merge_used SET ended_at = NULL').bind().run()

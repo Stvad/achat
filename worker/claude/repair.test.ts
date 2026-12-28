@@ -26,6 +26,8 @@ const push = async (sha: string, checks: 'success' | 'failure') => {
 const news = async () => (await world.session() as {follow_ups: {text: string; from?: string}[]}).follow_ups
 const mentions = () => world.sent.filter(({content}) => (content['m.mentions'] as {user_ids?: string[]}).user_ids).map(({body}) => body)
 const write = (text: string) => world.write(OWNER, text, {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+/** What the message about it says now. */
+const shown = () => world.shown(world.sent.find(({body}) => body.startsWith('The pull request is ready for review'))!.id)
 /** What comes after the first answer and the announcement. */
 const since = () => world.sent.slice(2)
 
@@ -37,11 +39,12 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('while the session is there', () => {
-  it('it hears of a conflict, and the thread gets a quiet line', async () => {
+  it('it hears of a conflict, and the message about it says so without a sound', async () => {
     await Promise.all([conflict(), look()])
     await look()
     expect(await news()).toEqual([expect.objectContaining({from: 'achat', text: expect.stringContaining('newest `main`')})])
-    expect(since()).toEqual([expect.objectContaining({body: expect.stringContaining('brought up to date'), content: expect.objectContaining({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': expect.objectContaining({event_id: thread})})})])
+    expect(since()).toEqual([])
+    expect(shown()).toMatch(/^Not ready for review right now: I’m having this brought up to date, because the app has changed meanwhile\. This message says so/)
     await world.session({seen: 1})
     expect(world.reactions).toEqual([])
   })
@@ -60,7 +63,8 @@ describe('while the session is there', () => {
     await world.session({seen: 1})
     await look()
     expect(await world.session({seen: 1})).toMatchObject({follow_ups: []})
-    expect(since()).toHaveLength(1)
+    expect(since()).toEqual([])
+    expect(world.said.filter(({text}) => text.includes('brought up to date'))).toHaveLength(1)
   })
 
   it('its next failure is a new one', async () => {
@@ -80,7 +84,7 @@ describe('when the session has ended', () => {
     await Promise.all([conflict(), look()])
     expect(world.briefs).toHaveLength(2)
     expect(world.briefs[1]).toMatchObject({request_id: world.briefs[0].request_id, request: '@Claude show the weekday', go_on: {pull_request: 12, now: expect.stringMatching(/Don’t start over.*newest `main`/)}})
-    expect(world.last()).toMatchObject({body: expect.stringContaining(SESSION), content: {msgtype: 'm.notice'}})
+    expect(shown()).toContain(`You can watch here: ${SESSION}`)
     expect(world.rows('SELECT id FROM claude_runs')).toHaveLength(1)
     expect(await world.session({key: old})).toBe(401)
     await world.write(OWNER, 'in bold too', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
@@ -151,7 +155,7 @@ describe('when the session has ended', () => {
     expect(world.briefs).toHaveLength(1)
     await world.nextMinute()
     expect(world.briefs).toHaveLength(2)
-    expect(world.last().body).toContain(SESSION)
+    expect(shown()).toContain(`You can watch here: ${SESSION}`)
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await look()
@@ -174,7 +178,7 @@ describe('when the session has ended', () => {
     await world.session({state: 'leaving'})
     await conflictWithout(/^UPDATE claude_runs SET.*session_url/)
     expect(world.briefs).toHaveLength(2)
-    expect(world.last().body).toContain(SESSION)
+    expect(shown()).toContain(`You can watch here: ${SESSION}`)
     await world.nextMinute()
     expect(world.briefs).toHaveLength(2)
     expect(world.rows('SELECT was_lost FROM claude_repairs')).toEqual([{was_lost: 0}])
@@ -186,7 +190,7 @@ describe('when the session has ended', () => {
     expect(world.briefs).toHaveLength(1)
     await world.nextMinute()
     expect(world.briefs).toHaveLength(2)
-    expect(world.last().body).toContain(SESSION)
+    expect(shown()).toContain(`You can watch here: ${SESSION}`)
   })
 
   it('that uses up none of the owner’s requests, but there’s a limit of its own', async () => {
@@ -255,7 +259,8 @@ describe('giving up', () => {
     expect(given()).toEqual([])
     await fail(3, 3)
     expect(given()).toEqual([expect.stringMatching(/checks failed\.\n│ Show the weekday\n\nI had it looked into 3 times[^]*claude\.ai/)])
-    expect(since().filter(({body}) => body.includes('having this looked into'))).toHaveLength(3)
+    expect(world.said.filter(({text}) => text.includes('having this looked into'))).toHaveLength(3)
+    expect(shown()).toMatch(/^The pull request can’t go in: its checks failed\./)
   })
 
   it('is what a ✅ is told, too', async () => {
@@ -270,7 +275,8 @@ describe('giving up', () => {
     pass(5)
     await world.session({seen: 99})
     await push('sha-9', 'failure')
-    expect(world.last().body).toContain('having this looked into')
+    // Quietly in the thread, because the message about it said for good that it can't go in.
+    expect(world.last()).toMatchObject({body: expect.stringContaining('having this looked into'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
     expect(given()).toHaveLength(1)
   })
 
@@ -402,7 +408,9 @@ describe('the brakes', () => {
     await Promise.all([look(), look()])
     expect(world.briefs).toHaveLength(sessions)
     expect(await news()).toHaveLength(sessions === 1 ? 1 : 0)
-    expect(since()).toHaveLength(sessions === 1 ? 1 : 2)
+    // The words of a session that has ended, and nothing else.
+    expect(since()).toHaveLength(sessions === 1 ? 0 : 1)
+    expect(shown()).toContain('brought up to date')
   })
 
   it('hold when somebody tries to approve it again and again', async () => {

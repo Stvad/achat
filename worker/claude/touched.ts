@@ -39,7 +39,8 @@ const DELICATE_LINE = 'a line about trust, keys, stored data or other addresses'
 const TOO_LONG = 'a file that GitHub doesn’t show in full'
 const UNKNOWN = 'a part I have no rule for'
 const TOO_MANY = 'more files than GitHub lists'
-const UNSEEN = 'something that its page on GitHub may not show'
+/** Then nobody can approve it until somebody has brought its branch up to date. */
+export const UNSEEN = 'something that its page on GitHub may not show'
 
 const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
   const [, words] = AREAS.find(([pattern]) => pattern.test(path)) ?? []

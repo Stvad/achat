@@ -115,8 +115,10 @@ const goesOn = async ({kind, checks, steps, isDone, happens, passesAfter, stepsL
     expect(world.merges.every(({sha}) => sha === 'aaa'), all).toBe(true)
     if (isLeft && happens !== 'the device goes') expect(replayed, all).toBe(403)
     // Nothing that was approved is lost without a word, nor said to be lost though it was merged.
-    if (isLeft && ['nothing', 'main moves', 'main moves over it', 'a push', 'a no', 'a draft for a while', 'the device goes', 'closed'].includes(happens) && replayed === 403 && !(happens === 'the device goes' && wasKept)) expect(merges + told.length, all).toBe(1)
+    if (isLeft && ['nothing', 'main moves', 'main moves over it', 'a push', 'a no', 'a draft for a while', 'the device goes'].includes(happens) && replayed === 403 && !(happens === 'the device goes' && wasKept)) expect(merges + told.length, all).toBe(1)
     if (merges) expect(told, all).toEqual([])
+    // Closing it is said in the thread by itself, and in the message about it if nobody asked for it here.
+    if (isLeft && happens === 'closed' && !merges) expect(told.length + world.sent.filter(({body}) => body.includes('won’t go in')).length, all).toBeGreaterThan(0)
     if (happens === 'the page again' && isLeft) expect([merges, told], all).toEqual([1, []])
     if (happens === 'merged elsewhere') expect(told, all).toEqual([])
     if (happens === 'nothing' && isLeft) expect(merges, all).toBe(mergedBefore || wasKept || noted[0].after_id ? 1 : 0)

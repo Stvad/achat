@@ -75,7 +75,7 @@ describe('the message about a request’s change', () => {
     await look()
     await goLive()
     expectNamed()
-    expect(world.shown('$claude-1')).toMatch(/^This no longer counts, because it has changed since, and that was merged\. The owner approved it with their passkey on iPhone\.\n│ [^]*│ Dates show the weekday\./)
+    expect(world.shown('$claude-1')).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\.\n│ [^\n]*\n\nhttps/)
   })
 
   it('names the device when the owner signs again after somebody wrote something, and saying that is slow', async () => {
@@ -170,7 +170,7 @@ describe('the message about a request’s change', () => {
     expect(await signed).toBeNull()
     await goLive()
     expect(said().filter(text => text.includes('needs the owner’s approval'))).toEqual([])
-    expect(world.shown(world.last().id)).toMatch(/│ Dates show the month\.[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
+    expect(world.shown(world.last().id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\./)
   })
 
   it('isn’t followed by another one that asks, if a look had seen it before the merge', async () => {

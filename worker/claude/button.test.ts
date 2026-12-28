@@ -105,7 +105,8 @@ describe('what the page shows', () => {
     await world.openPull()
     const [no, yes] = [[true, true, true], [false, false, false]]
     expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
-    expect(world.last().body).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
+    expect(world.last().body).toMatch(/^The pull request can’t be approved any more\. Merging it changes something/)
+    expect(world.shown(world.sent.at(-2)!.id)).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toMatch(/A ✅ doesn’t merge anything\. Merging it.*newest main/)
     for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
@@ -546,7 +547,7 @@ describe('a change to a workflow', () => {
     expect(await press()).toBeNull()
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(world.bodies()).toContainEqual(expect.stringContaining(`I haven’t merged it, because ${MISSING}`))
+    expect(world.bodies()).toContainEqual(expect.stringContaining(`The owner’s approval no longer counts, because ${MISSING}`))
   })
 })
 

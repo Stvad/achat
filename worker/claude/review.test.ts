@@ -16,6 +16,8 @@ const push = async (sha: string) => {
 }
 interface FollowUp { id: number; text: string; refers_to: string[]; from?: string }
 const news = async (seen = 0) => (await world.session({seen}) as {follow_ups: FollowUp[]}).follow_ups
+/** What the owner heard of an approval that no longer counts. */
+const lost = () => world.bodies().filter(body => body.startsWith('The owner’s approval no longer counts'))
 /** The messages that ask the owner now, as they read by now. */
 const asked = () => world.sent.filter(({id, content}) => (content['m.mentions'] as {user_ids?: string[]}).user_ids?.includes(OWNER) && world.shown(id).includes('It needs the owner’s approval')).map(({id}) => ({id, body: world.shown(id)}))
 const shownOnPage = async () => (await world.button().show(12))!.view.change
@@ -189,17 +191,17 @@ describe('approving', () => {
     world.comments = [finding(1)]
     for (let minute = 0; minute < 6; minute++) await world.nextMinute()
     expect(await news()).toHaveLength(1)
-    expect(world.last().body).toContain('An automatic review found something in this')
+    expect(world.shown(before)).toMatch(/^Not ready for review right now: An automatic review found something in this, so I’m having that looked into\./)
     expect(await shownOnPage()).toBeNull()
     expect(await world.sign(page)).toContain('its session has to look into that')
     expect(world.merges).toEqual([])
     await push('bbb')
     await world.finishChecks('success')
     expect(asked()).toHaveLength(1)
-    expect(asked()[0].id).not.toBe(before)
+    expect(world.shown(before)).toContain('The checks passed')
   })
 
-  it('is asked for again in a new message, too, when nothing was changed after a later round', async () => {
+  it('is asked for again in the same message when nothing was changed after a later round', async () => {
     world.comments = [finding(1)]
     await world.finishChecks('success')
     await push('bbb')
@@ -211,7 +213,8 @@ describe('approving', () => {
     await world.session({seen: 2, state: 'leaving'})
     pass(1)
     await look()
-    expect(asked().at(-1)!.id).not.toBe(before.at(-1)!.id)
+    expect(asked()).toHaveLength(before.length)
+    expect(world.shown(before.at(-1)!.id)).toMatch(/needs the owner’s approval[^]*nothing has been changed since/)
   })
 
   it('that was given while the checks ran no longer counts, and the owner hears why', async () => {
@@ -220,7 +223,10 @@ describe('approving', () => {
     world.comments = [finding(1)]
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(world.bodies()).toContainEqual(expect.stringMatching(/^I haven’t merged it, because an automatic review found something in it.*no longer counts/))
+    expect(lost()).toEqual([])
+    await push('bbb')
+    await world.finishChecks('success')
+    expect(lost()).toEqual([expect.stringContaining('because an automatic review found something in it. It has also changed since you approved it, so please read it again. It takes another one now.')])
   })
 
   it('is always needed for a pull request whose session has read such words', async () => {
@@ -486,7 +492,7 @@ describe('a finding that no session takes', () => {
     happen()
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(world.bodies().filter(body => body.startsWith('I haven’t merged it, because'))).toEqual([expect.stringContaining('because an automatic review found something in it')])
+    expect(lost()).toEqual([expect.stringContaining('because an automatic review found something in it')])
     expect(asked()).toHaveLength(1)
   })
 
@@ -700,7 +706,6 @@ it('says so beside the code of an extension that such a session writes', async (
 
 describe('when GitHub doesn’t say what was found', () => {
   const UNREAD = 'I couldn’t read what an automatic review found in it, if anything'
-  const over = () => world.bodies().filter(body => body.startsWith('I haven’t merged it, because'))
 
   it.each([[true], ['all but errors' as const]])('for a short time (%s), nobody is asked and nothing merges, and then it goes on', async how => {
     expect(await world.sign()).toBeNull()
@@ -713,7 +718,7 @@ describe('when GitHub doesn’t say what was found', () => {
     world.graphqlFails = false
     await minutes(20)
     expect(world.merges).toHaveLength(1)
-    expect(over()).toEqual([])
+    expect(lost()).toEqual([])
   })
 
   it('for half an hour, the owner is asked all the same, and hears it in the chat and on the page', async () => {
@@ -748,7 +753,7 @@ describe('when GitHub doesn’t say what was found', () => {
     await world.finishChecks('success')
     await minutes(40)
     expect(world.merges).toEqual([])
-    expect(over()).toEqual([expect.stringContaining('because I can no longer read what an automatic review found in it.')])
+    expect(lost()).toEqual([expect.stringContaining('because I can no longer read what an automatic review found in it. It takes another one now.')])
     expect(asked()).toHaveLength(1)
   })
 
@@ -773,7 +778,7 @@ describe('when GitHub doesn’t say what was found', () => {
     world.graphqlFails = false
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(over()).toEqual([expect.stringContaining('because by now I know that an automatic review found nothing important in it.')])
+    expect(lost()).toEqual([expect.stringContaining('because by now I know that an automatic review found nothing important in it. It takes another one now.')])
     expect(asked().at(-1)!.body).not.toContain('automatic review')
   })
 

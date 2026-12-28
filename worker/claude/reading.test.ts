@@ -95,13 +95,13 @@ describe('reading the room', () => {
     expect([pulls, edited]).toEqual([[12], Date.now()])
   })
 
-  it('says it of a result that has changed, and of the note about that', async () => {
+  it('says it of a result that has changed', async () => {
     await world.openPull({head: {ref: 'claude/other', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
     await world.finishChecks('success')
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('success')
     const {messages} = await read()
-    expect(messages.map(({pulls, text}) => [pulls, text.includes('has new commits')])).toEqual([[[12], false], [[12], true]])
+    expect(messages.map(({pulls}) => pulls)).toEqual([[12]])
   })
 
   it('says how new a page is by what the owner and Claude did, because others’ servers can claim any time', async () => {

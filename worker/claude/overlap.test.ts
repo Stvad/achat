@@ -121,8 +121,8 @@ describe('a message that a slow look changes at the moment of the merge', () => 
     })
     await look()
     expect(world.merges).toHaveLength(1)
-    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since, and that was merged\. The owner approved it with their passkey on iPhone\.\n│ [^]*weekday/)
-    expect(world.shown(world.last().id)).toMatch(/│ Dates show the month\.[^]*It’s merged\. The owner approved it with their passkey on iPhone\.$/)
+    expect(world.shown(id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\./)
+    expect(world.shown(id)).not.toContain('Dates show the weekday')
   })
 
   it.each([['of a request', true], ['of one that started elsewhere', false]])('still says who approved it when that comes before the merge is noted: %s', async (_, isAsked) => {
