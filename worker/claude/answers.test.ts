@@ -380,11 +380,15 @@ describe('nothing starts', () => {
     await nothing(() => world.push(id))
   })
 
-  it('for a friend whose question the owner has answered, and they hear that once', async () => {
+  it('for a friend whose question the owner has answered, and they hear that once its session has ended', async () => {
     await enter(FRIEND)
     await endWith(QUESTION)
     await add(OWNER, 'long')
     pass(1)
+    const {length} = world.sent
+    await nothing(() => add(FRIEND, 'hm'))
+    expect(world.sent).toHaveLength(length) // its session gets that
+    await world.session({seen: 9, state: 'leaving'})
     const before = world.sent.length
     await nothing(async () => {
       await add(FRIEND, 'short')

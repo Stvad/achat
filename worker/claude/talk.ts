@@ -63,6 +63,10 @@ export interface Reply {
   stop: boolean
 }
 
+/** Before words that aren't by whoever asked or the owner. The session's instructions explain that. */
+export const BY_ANOTHER = '(by somebody else) '
+const BY_A_FRIEND = '(by somebody else who may steer) '
+
 const line = (value: unknown, max: number) => {
   const text = typeof value === 'string' ? withoutInvisible(value).replace(/\s+/g, ' ').trim() : ''
   return text.length > max ? `${text.slice(0, max)}…` : text
@@ -118,7 +122,7 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
-  const {runs, matrix, now} = desk
+  const {runs, matrix, settings, now} = desk
   const run = await runOf(desk, key)
   if (!run) return null
   const seen = Number.isSafeInteger(given) ? given as number : 0
@@ -149,15 +153,16 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
   }
   const waiting = await runs.waiting(run)
   const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
-  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
+  return {follow_ups: waiting.map(({id, event_id: event, sender, text, refers_to: others, from_achat: fromAchat, may_steer: maySteer}) => ({id, text: `${fromAchat || [run.asker, settings.owner].includes(sender) ? '' : maySteer ? BY_A_FRIEND : BY_ANOTHER}${text}`, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
 }
 
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
-  for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat} of await desk.runs.lost(desk.now - SILENCE)) {
+  for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat, is_aside: isAside} of await desk.runs.lost(desk.now - SILENCE)) {
     // Another session gets that, the next time we look.
     if (fromAchat) await desk.proposals.repairLost(Number(event.slice('repair-'.length)))
-    else await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
+    // Who only talked along expects nothing. The next session there gets it.
+    else if (!isAside) await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

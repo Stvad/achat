@@ -47,7 +47,12 @@ interface FollowUp {
   written_at: number
   /** 1 if nobody wrote it but we did. It counts for nothing about who has to approve. */
   from_achat: number
+  /** 1 if it was said by somebody else than who asked or the owner, or to somebody else. It closes no question and starts nothing. */
+  is_aside: number
+  /** For those by somebody else: 1 if it can change what is built. */
+  may_steer: number
 }
+type NewFollowUp = Omit<FollowUp, 'id' | 'is_aside' | 'may_steer'> & {is_aside?: number; may_steer?: number}
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 
@@ -142,17 +147,23 @@ export const connectRuns = (db: Database) => {
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
     /** False if the session ended a moment ago. One statement, and so is `end`: what's written while
      *  a session is leaving either reaches it, or is known not to. */
-    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at, from_achat: fromAchat}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
-      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, from_achat)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
+    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at, from_achat: fromAchat, is_aside: isAside = 0, may_steer: maySteer = 0}: NewFollowUp): Promise<boolean> => await first(`
+      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, from_achat, is_aside, may_steer)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
-    `, id, event, sender, text, others, at, fromAchat) !== null,
+    `, id, event, sender, text, others, at, fromAchat, isAside, maySteer) !== null,
+    /** For the next session in the thread, which gets it with the rest of what was said there. */
+    keepAside: ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at, may_steer: maySteer = 0}: NewFollowUp, now: number) => run(`
+      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, may_steer, is_aside, settled_at, was_lost)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 1) ON CONFLICT (event_id) DO NOTHING`, id, event, sender, text, others, at, maySteer, now),
+    /** Whether something said among people came into one of these, so that whoever goes on there gets it. */
+    haveAsides: async (ids: string[]) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE is_aside AND run_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)) !== null,
     /** `inPassing`: nobody was notified of them, and they ask nothing. */
     keepWords: ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number) => run(
       'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, inPassing ? 1 : 0, now),
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
-    conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
-      SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' ELSE 'somebody else' END AS who, text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, written_at AS at,
+    conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'somebody else who may steer' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
+      SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' WHEN may_steer OR NOT is_aside THEN 'somebody else who may steer' ELSE 'somebody else' END AS who, text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, written_at AS at,
           (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
         UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
     `, id, asker)).map(({who, text, refers_to: others, pictures}) =>
@@ -164,7 +175,7 @@ export const connectRuns = (db: Database) => {
         SELECT s.run_id, s.text FROM claude_said s JOIN claude_runs r ON r.id = s.run_id
         WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2 AND s.said_at > ?2 - ${3 * DAY}
         AND s.rowid = (SELECT rowid FROM claude_said WHERE run_id = r.id AND NOT in_passing ORDER BY said_at DESC, rowid DESC LIMIT 1)
-        AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = r.id AND NOT f.from_achat AND NOT f.was_lost
+        AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = r.id AND NOT f.from_achat AND NOT f.is_aside AND NOT f.was_lost
           AND f.written_at > s.said_at AND coalesce(f.settled_at, ?2) > s.said_at) -- by both clocks, because the writer's may be ahead
       `, thread, at)
       return last && endsInQuestion(last.text) ? last : null
