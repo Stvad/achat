@@ -59,17 +59,35 @@ describe('pictures of a change that isn’t done', () => {
     for (const file of [drawn(3), drawn(2), drawn(3)]) expect(await after(file)).toEqual([expect.stringContaining('so far'), '2-after.png'])
   })
 
-  it('come once when two calls are at it, and completely after a failure', async () => {
+  it('come once when two calls are at it, and the rest after a failure, under the same words again', async () => {
     expect(await since(() => Promise.all([show(), show()]))).toHaveLength(3)
     await enter()
     for (const refused of ['so far', '1-before.png', '2-after.png']) {
       vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes(refused) ? Promise.resolve(new Response('{}', {status: 429})) : world.fakeFetch(url, init)))
       expect(await show()).toBe(502)
+      pass(1000)
     }
     vi.stubGlobal('fetch', world.fakeFetch)
     await show()
-    expect(world.sent.slice(1).map(({body}) => body)).toEqual([expect.stringContaining('so far'), '1-before.png', '2-after.png'])
+    const words = expect.stringContaining('so far')
+    expect(world.sent.slice(1).map(({body}) => body)).toEqual([words, words, '1-before.png', words, '2-after.png'])
     expect(await since(show)).toEqual([])
+  })
+
+  it('end with the one that’s true, also if the answer to another one got lost', async () => {
+    const after = async (what: number) => {
+      world.screenshots = {'after.png': drawn(...Array<number>(what).fill(7))}
+      await show()
+      return (world.sent.findLast(({content}) => content.msgtype === 'm.image')!.content.info as {size: number}).size - PNG.length
+    }
+    expect(await after(1)).toBe(1)
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      return String(init?.body).includes('m.image') ? Promise.reject(new TypeError('Failed to fetch')) : response
+    })
+    expect(await after(2)).toBe(2)
+    vi.stubGlobal('fetch', world.fakeFetch)
+    expect(await after(1)).toBe(1)
   })
 
   it('never come without those words: nothing is posted if one can’t be had, whatever they’re called', async () => {
@@ -130,6 +148,18 @@ describe('pictures of a change that isn’t done', () => {
     })
     expect((await since(show)).map(({body}) => body).join()).not.toContain('nothing to approve yet')
     expect(hasCome).toBe(true)
+  })
+
+  it('aren’t posted if somebody says “stop” while they’re on their way', async () => {
+    let hasCome = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/upload') && !hasCome) {
+        hasCome = true
+        await world.write(OWNER, 'stop', inThread(thread))
+      }
+      return world.fakeFetch(url, init)
+    })
+    expect((await since(show)).map(({body}) => body)).toEqual([expect.stringContaining('I’ll stop')])
   })
 
   it('aren’t posted for a session that was told to stop', async () => {

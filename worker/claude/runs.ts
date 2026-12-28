@@ -246,10 +246,8 @@ export const connectRuns = (db: Database) => {
     /** Null unless it was meant for a session in the same thread. */
     pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
     shown: ({id}: Run) => all<Shown>('SELECT name, blob, nth FROM claude_shown WHERE run_id = ?', id),
-    keepShown: ({id}: Run, posted: Shown[]) => run(`
-      INSERT INTO claude_shown (run_id, name, blob, nth) SELECT ?1, value ->> 'name', value ->> 'blob', value ->> 'nth' FROM json_each(?2) WHERE true
-      ON CONFLICT (run_id, name) DO UPDATE SET blob = excluded.blob, nth = excluded.nth
-    `, id, JSON.stringify(posted)),
+    keepShown: ({id}: Run, {name, blob, nth}: Shown) => run(
+      'INSERT INTO claude_shown (run_id, name, blob, nth) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, name) DO UPDATE SET blob = excluded.blob, nth = excluded.nth', id, name, blob, nth),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }
