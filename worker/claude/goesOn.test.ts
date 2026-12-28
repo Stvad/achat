@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectStore} from '../../merge/store'
 import {askedIn} from './early'
+import {openDesk} from './index'
 import {connectProposals, type Proposal} from './proposals'
 import {createWorld, FRIEND, MERGED, OWNER, PAGE, type World} from './world.testing'
 
@@ -305,8 +306,48 @@ it('merges nothing if the device is removed while GitHub takes its time over the
     }
     return world.fakeFetch(url, init)
   })
-  expect(await world.sign(page)).not.toBeNull()
+  expect(await world.sign(page)).toContain('The device that approved it was removed')
   expect([asked > 1, world.merges]).toEqual([true, []])
+})
+
+it('says that the device was removed also if that happens right before it’s kept for the checks', async () => {
+  await world.openPull()
+  const page = await read()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    if (init?.method === 'DELETE') await world.env.DB.prepare('DELETE FROM merge_passkeys').bind().run()
+    return response
+  })
+  expect(await world.sign(page)).toContain('The device that approved it was removed')
+})
+
+it('still names the device after a second approval of the same came to nothing, by an outdated answer from GitHub', async () => {
+  await ready()
+  const [page, before] = [await read(), structuredClone(world.pull)]
+  await cutOff(page)
+  expect(await world.sign(page)).toBeNull()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/pulls/12') ? new Response(JSON.stringify(before)) : world.fakeFetch(url, init)))
+  await minutes(1)
+  expect(world.rows("SELECT words IS NOT NULL AS failed FROM merge_used WHERE once = 'once'")).toEqual([{failed: 1}])
+  expect(world.rows('SELECT signed_by FROM claude_proposals')).toEqual([{signed_by: 'iPhone'}])
+})
+
+it.each([[{reported: 'x'}, null], [{reported: 'x-merged'}, 'iPhone'], [{state: 'merged'}, 'iPhone']])('takes back the note of a device only as long as nothing is noted as merged: %j', async (over, left) => {
+  await ready()
+  const {proposals} = openDesk(world.env)!
+  await proposals.update((await proposals.byNumber(12))!, over as Partial<Proposal>)
+  await world.env.DB.prepare("UPDATE claude_proposals SET signed_by = 'iPhone', signed_sha = 'aaa'").bind().run()
+  await proposals.unsign(12, 'aaa', 'iPhone')
+  expect(await proposals.signerOf(12, 'aaa')).toBe(left)
+})
+
+it('says that the device was removed also at a later try, whatever else has changed', async () => {
+  await ready()
+  await cutOff(await read())
+  world.pull!.head.sha = 'bbb'
+  await world.env.DB.prepare('DELETE FROM merge_passkeys').bind().run()
+  await minutes(3)
+  expect(told()).toMatchObject([{body: expect.stringContaining('The device that approved it was removed')}])
 })
 
 it('is shown as merged on the page as soon as GitHub has done it, though the chat can’t be told', async () => {

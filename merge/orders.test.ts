@@ -5,7 +5,7 @@ import {fromBase64Url, toBase64Url} from './bytes'
 import {createDevice} from './device.testing'
 import {knock, workOnLeft, type Door, type Main, type Order} from './door'
 import {readNew} from './passkey'
-import {HEARING, PATIENCE, TAKEN} from './store'
+import {HEARING, PATIENCE, TAKEN, TELLING} from './store'
 
 // What becomes of a signature once it's here, whatever happens to the page and to the call that brought it.
 
@@ -201,6 +201,41 @@ it('that came to nothing is told of in the chat, once, unless the owner has read
   expect(more).toEqual([[approved, once, words]]) // the first got lost, and the chat knows it by `once`
 })
 
+it('that came to nothing isn’t told of for ever if the chat never takes it, nor does that keep a newer one from being told', async () => {
+  main.merge.mockResolvedValue('It has changed.')
+  const approveOf = async (pull: number) => {
+    main.show.mockResolvedValue({view: {state: 'open', change: null}, approve: {...APPROVED, pull}})
+    await approve()
+    pass(1)
+  }
+  main.refused.mockImplementation(async ({pull}) => pull < 20 ? Promise.reject(new Error('never')) : undefined)
+  for (let pull = 10; pull < 16; pull++) await approveOf(pull)
+  await approveOf(20)
+  await nextMinute()
+  expect(main.refused.mock.calls.map(([{pull}]) => pull)).toContain(20)
+  await nextMinute(TELLING - 3 * MINUTE)
+  main.refused.mockClear()
+  await nextMinute()
+  expect(main.refused).toHaveBeenCalled()
+  await nextMinute()
+  main.refused.mockClear()
+  await nextMinute()
+  expect(main.refused).not.toHaveBeenCalled()
+})
+
+it('comes before what’s still to be said, which can wait a minute', async () => {
+  main.merge.mockResolvedValueOnce('It has changed.').mockReturnValueOnce(stopped())
+  await approve()
+  main.show.mockResolvedValue({view: {state: 'open', change: null}, approve: {...APPROVED, pull: 8}})
+  await approve()
+  main.refused.mockReturnValue(stopped()) // a homeserver that hangs
+  expect(await nextMinute()).toBe(true)
+  expect(main.merge).toHaveBeenCalledTimes(3)
+  expect(main.refused).not.toHaveBeenCalled()
+  void nextMinute()
+  await vi.waitFor(() => expect(main.refused).toHaveBeenCalledTimes(1))
+})
+
 it('can’t be called read before it’s over', async () => {
   main.merge.mockReturnValueOnce(stopped()).mockResolvedValue('It has changed.')
   await how(await approve(), true)
@@ -258,6 +293,23 @@ it('tells the chat once that a device was removed, though two others did it, and
   for (const [, challenge] of removals) expect((await call('how', {challenge, isRead: true})).status).toBe(404)
   await nextMinute()
   expect(main.tell.mock.calls.map(([, words]) => words)).toEqual(['One of your devices can no longer merge: iPhone. Mac removed it.'])
+})
+
+it('tells the chat of a removed device before anything else', async () => {
+  const mac = await join('Mac')
+  main.tell.mockRejectedValueOnce(new Error('away'))
+  await act(mac, await removal(mac))
+  phone = mac
+  main.merge.mockResolvedValue('It has changed.')
+  main.refused.mockRejectedValue(new Error('never'))
+  for (let pull = 10; pull < 16; pull++) {
+    pass(1)
+    main.show.mockResolvedValue({view: {state: 'open', change: null}, approve: {...APPROVED, pull}})
+    await approve()
+  }
+  await nextMinute()
+  expect(main.tell).toHaveBeenCalledTimes(2)
+  expect(main.tell.mock.invocationCallOrder[1]).toBeLessThan(main.refused.mock.invocationCallOrder[0])
 })
 
 it('says nothing of an approval to whoever can’t show what was signed for it', async () => {
