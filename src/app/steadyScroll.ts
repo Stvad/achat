@@ -224,9 +224,15 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
 
   /** Nothing was missed, or it's below. */
   const goOn = useCallback(() => {
+    if (isLost()) {
+      // It still has to go back there first, and then it's like anywhere else. A line for what happened can have outlived the list.
+      held.current = held.current.filter(({element}) => !element.isConnected)
+      atBottom.current = false
+    }
     stop.current = null
+    mightHave.current = false // it can still be true while the place is lost
     remember()
-  }, [remember])
+  }, [isLost, remember])
 
   return {atBottom, away, lost, isLost, isStopped, settle, onScroll, goTo, goToBottom, goOn, here}
 }

@@ -122,7 +122,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
     const {scrollHeight, clientHeight, scrollTop} = element!
     const topOf = (id: number) => element!.querySelector(`[data-event="$${id}"]`)?.getBoundingClientRect().top
     places = [...element!.querySelectorAll<HTMLElement>('li')].map(row => ({id: row.dataset.event, ...row.getBoundingClientRect().toJSON() as {top: number; bottom: number}}))
-    return {isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, isStopped: steady.isStopped(), topOf20: topOf(20), topOfFound: topOf(1020)}
+    return {isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, isLost: steady.isLost(), isStopped: steady.isStopped(), topOf20: topOf(20), topOfFound: topOf(1020)}
   } finally {
     await act(async () => root.unmount())
     document.body.replaceChildren()
@@ -282,6 +282,18 @@ describe('while something may be missed', () => {
     const startsOver: Step[] = [{act: 'leave'}, ...arrive(1), {act: 'startOver'}]
     expect(await after(startsOver, {atOnce: true})).toMatchObject({lost: {eventId: '$37'}})
     expect(await after([...startsOver, {act: 'found'}], {atOnce: true})).toMatchObject({lost: null, isStopped: true, away: true})
+  })
+  // `Timeline` tells at once how far somebody has read, before `lost` is drawn.
+  it.each([['', false], [', also when a line for what happened outlives the list', true]])('still knows that the place is lost when it’s over before it was found%s', async (_, endsWithLine) => {
+    const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'comeBack'}, {act: 'goOn'}]
+    const {lost, ...rest} = await after(steps, {atOnce: true, endsWithLine})
+    expect(lost).not.toBeNull()
+    expect(rest).toMatchObject({isLost: true, isStopped: false})
+    expect(await after([...steps, {act: 'found'}, ...arrive(1)], {atOnce: true, endsWithLine})).toMatchObject({lost: null, isLost: false, isStopped: false, away: true, topOfFound: lost!.top})
+  })
+  it('follows the end again when the place wasn’t found, because it was over by then', async () => {
+    const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'comeBack'}, {act: 'goOn'}, {act: 'newest'}, ...arrive(20)]
+    expect(await after(steps, {atOnce: true})).toMatchObject({lost: null, isStopped: false, below: 0, away: false})
   })
   it('stays at that place too if it’s at the end of the new list', async () => {
     const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'found'}, {act: 'comeBack'}]
