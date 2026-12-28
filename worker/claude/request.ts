@@ -1,5 +1,5 @@
 // Reading what people write in the group chat. All of it is untrusted.
-import {BLOCK_OF_CODE} from '../../shared/markdown'
+import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
 export const MAX_TEXT = 8000
@@ -34,12 +34,14 @@ const wholeTextOf = (content: Fields): string => {
 const MARKS_OF_BLOCKS = /^[ \t]*`{3}/gm
 /** With thousands that nothing closes, looking for their ends would take seconds, and anybody can send that. */
 const MOST_MARKS = 100
-/** The same without what achat shows as blocks of code. That isn't said to anybody, such as an extension that somebody shares. The rest
+/** The same without what achat shows as code. That isn't said to anybody, such as an extension that somebody shares, or
+ *  `@Claude` where somebody explains how to ask. The rest
  *  stays where it is, so that what's cut off is the same. */
 const wordsOf = (content: Fields): string => {
   const text = wholeTextOf(content)
   const isTooMuch = (text.match(MARKS_OF_BLOCKS)?.length ?? 0) > MOST_MARKS
-  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, code => ' '.repeat(code.length))).slice(0, MAX_TEXT)
+  const blank = (code: string) => ' '.repeat(code.length)
+  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, blank)).replace(CODE_IN_LINE, blank).slice(0, MAX_TEXT)
 }
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])

@@ -2,6 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
+import {toHtml} from '../../shared/markdown'
 import type {Approved} from '../../merge/door'
 import {hasLink, parseRequest, parseTick, seenText, textOf} from './request'
 import {RESULT} from './results'
@@ -151,4 +152,11 @@ fuzz('keeps an address to one word, and never passes on a link without saying so
     const seen = seenText(content, CLAUDE)!
     if (hasLink(content, CLAUDE)) expect(/\]\(([^\s()]|&#(32|10|41);)*\) after$/.test(seen), seen).toBe(true)
     else expect(seen).toMatch(/^before @?claude(:x)? after$/i)
+  }))
+
+fuzz('hears its name wherever achat shows it as words, and never in code', 500, fc.property(
+  fc.array(fc.constantFrom('@Claude', '`', '```', ' ', '\n', 'x'), {maxLength: 14}).map(parts => parts.join('')), body => {
+    const shown = toHtml(body)?.replace(/<code[^>]*>[^]*?<\/code>/g, ' ').replace(/<[^>]*>/g, '\n') ?? body
+    const event = {id: '$x', sender: STRANGER, type: 'm.room.message', sentAt: 0, editedAt: null, original: {}, content: {msgtype: 'm.text', body}}
+    expect(parseRequest(event, CLAUDE) !== null).toBe(/(?<!\w)@Claude(?!\w)/.test(shown))
   }))
