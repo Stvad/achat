@@ -28,6 +28,28 @@ const ThreadRow = ({start}: {start: Start}) => {
   )
 }
 
+const UnlistedRow = ({href, name, isNew, draft}: {href: string; name: string; isNew: boolean; draft: string | undefined}) => (
+  <li>
+    <a href={href}>
+      <span className="thread-sender">{name}</span>
+      {isNew && <span className="badge">New</span>}
+      {draft !== undefined && <span className="thread-about"><b>Draft{draft && ':'}</b> {draft}</span>}
+    </a>
+  </li>
+)
+
+interface Row {threadId: string; at: number; start?: Start}
+/** A draft without news has no time. Finite, because the times are subtracted. */
+const FIRST = Number.MAX_SAFE_INTEGER
+
+/** So that what the room says is new or half written can always be found in the list. */
+const unlistedOf = (threads: readonly Start[], news: readonly {threadId: string; at: number}[], drafts: ReadonlyMap<string, string>): Row[] => {
+  const times = new Map([...drafts.keys()].map(threadId => [threadId, FIRST]))
+  for (const {threadId, at} of news) times.set(threadId, at)
+  for (const {eventId} of threads) times.delete(eventId!)
+  return [...times].map(([threadId, at]) => ({threadId, at}))
+}
+
 const byId = (threads: readonly Message[]) => threads.map(message => [message.eventId, message] as const)
 const isStart = (message: Message): message is Start => message.eventId !== null && message.thread !== null
 
@@ -36,6 +58,8 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const [listed, setListed] = useState<ThreadPage | null>(null)
   const [failed, setFailed] = useState(false)
+  /** How many replies were new when the first page was last asked for and came. */
+  const [newestFor, setNewestFor] = useState<number | null>(null)
   const {busy, error, attempt} = useAttempt()
   /** What the room has loaded up to the newest is up to date, and has what the server can't know, such as an answer that didn't send. */
   const wholeChat = useWholeChat()
@@ -46,6 +70,7 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
     chat.threads.list(roomId).then(first => {
       if (outdated) return
       setFailed(false)
+      setNewestFor(unread)
       setListed(now => ({threads: [...(now?.threads ?? []), ...first.threads], more: now ? now.more : first.more}))
     }, () => !outdated && setFailed(true))
     return () => { outdated = true }
@@ -56,27 +81,25 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
     setListed(now => ({threads: [...now!.threads, ...next.threads], more: next.more}))
   })
   const news = useChatData(c => c.threads.news(roomId), [roomId])
-  const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart)
-    .toSorted((a, b) => b.thread.lastAt - a.thread.lastAt), [listed, loaded])
+  const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart), [listed, loaded])
   const drafts = useThreadDrafts(roomId)
-  /** So that what the room says is new or half written can always be found here. */
-  const unlisted = listed ? [...new Set([...news.map(({threadId}) => threadId), ...drafts.keys()])].filter(threadId => !threads.some(({eventId}) => eventId === threadId)) : []
+  const unlisted = listed ? unlistedOf(threads, news, drafts) : []
+  const rows: Row[] = [...unlisted, ...threads.map(start => ({threadId: start.eventId!, at: start.thread.lastAt, start}))].toSorted((a, b) => b.at - a.at)
+  const isNews = (threadId: string) => news.some(one => one.threadId === threadId)
+  /** Not for a draft alone, because its thread may have no reply yet, and then no page has it. Not while the first page may have
+   *  it, nor after a failure: the button tries again. */
+  const looksFurther = unlisted.some(({threadId}) => isNews(threadId)) && !!listed?.more && newestFor === unread && !error
+  useEffect(() => {
+    if (looksFurther && !busy) void showMore()
+  })
   return (
     <div className="thread-list">
-      {failed && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
-      {error && <p className="error pad" role="alert">{error}</p>}
+      {(failed || error) && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
       {!threads.length && !unlisted.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
       <ul>
-        {unlisted.map(threadId => (
-          <li key={threadId}>
-            <a href={threadHref(roomId, threadId)}>
-              <span className="thread-sender">Another thread</span>
-              {news.some(one => one.threadId === threadId) && <span className="badge">New</span>}
-              {drafts.has(threadId) && <span className="thread-about"><b>Draft{drafts.get(threadId) && ':'}</b> {drafts.get(threadId)}</span>}
-            </a>
-          </li>
-        ))}
-        {threads.map(start => <ThreadRow key={start.eventId} start={start} />)}
+        {rows.map(({threadId, start}) => (start
+          ? <ThreadRow key={threadId} start={start} />
+          : <UnlistedRow key={threadId} href={threadHref(roomId, threadId)} name={looksFurther && isNews(threadId) ? 'Loading…' : 'Another thread'} isNew={isNews(threadId)} draft={drafts.get(threadId)} />))}
       </ul>
       {listed?.more && <button className="chip" disabled={busy} onClick={() => void showMore()}>{busy ? 'Loading…' : 'Older threads'}</button>}
     </div>

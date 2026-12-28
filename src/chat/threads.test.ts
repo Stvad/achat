@@ -1782,3 +1782,10 @@ it('says that more was read, in the room and in each thread by itself', async ()
   receipts.main = '$two'
   expect((await positions())[0]).not.toBe(inRoom)
 })
+
+it('ends the list of threads when the server says to go on from the same place', async () => {
+  const {chat, listThreads} = await setUp({}, false)
+  listThreads.mockImplementation(async () => ({roots: [], next_batch: 'same'}))
+  const next = await (await chat.threads.list(ROOM)).more!()
+  expect(next.more).toBeNull()
+})

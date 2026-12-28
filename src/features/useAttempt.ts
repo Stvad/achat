@@ -10,7 +10,7 @@ export const useAttempt = () => {
     try {
       await act()
     } catch (e) {
-      setError((e as Error).message)
+      setError((e as Error).message || 'It didn’t work.')
     } finally {
       setBusy(false)
     }
