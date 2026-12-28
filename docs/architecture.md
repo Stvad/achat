@@ -76,6 +76,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `screensFacet` | The same over the room list, such as starting a chat. With `wide` it has the place of a conversation, beside the list, for what needs room to read or to work on |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
+| `listHeaderFacet` | A button at the top of the room list, beside the settings wheel |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `roomWordsFacet` | What a room says under its name in the list, such as its newest message. An invitation, and what somebody hasn't sent, always come first, and no extension is asked then |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space. It names the action that does it |
@@ -328,6 +329,8 @@ People choose in Settings what notifications show. With "Only that something cam
 - A name is what the homeserver says it is. Unlike achat, a notification doesn't tell apart two people who use the same one.
 - It waits a second at most, because every push must show a notification.
 
+**Why a text was missing** is noted on the device (`public/sw/texts.js`), for the last 20 notifications that came without one: the reason, how long it took, which windows of achat there were, and, if it was open, whether the text could be read within ten seconds. Beside them stands how many encrypted messages did come with their text. Nothing says which conversation or person it was, and nothing is sent. Times are shown and copied to the minute. Settings shows the list while notifications are on, with a button to copy it. Turning them off or signing out deletes it. `public/sw/notes.js` is what this shares with the notes about taps.
+
 Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
 
 On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
@@ -396,7 +399,7 @@ The engine keeps an index of message text on the device, because no server can s
 ## Security boundaries
 
 - **Its own origin.** Browsers isolate storage by origin, so anything served from the same one could read the keys. Nothing else may be hosted beside achat, previews included.
-- **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there.
+- **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there and to `src/engine/servers.ts`, which is what the sign-in screen offers. A test holds the two together. Only on `localhost` can any server be typed, for the tests, which serve the build with a rule of their own.
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
 - **The recovery key** is held in memory only while an unlock runs or asks about the backup, or while a new one is on the screen. It goes to the clipboard, a file or the password manager only on a tap. `localStorage` notes that one was made and nobody has shown yet that they saved it, never the key.
 - **An account's keys are never replaced by setting up** ([decision 14](decisions/0014-recovery-keys.md)). Entering the recovery key doesn't replace the backup either, without asking. `src/engine/recovery.ts` is the only place that makes any. For this it asks the server directly, with the engine's token.

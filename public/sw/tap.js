@@ -9,37 +9,24 @@
   const OPEN_BY_MS = 1700
   const LOOK_MS = 600
   const UP_MS = 10_000
+  /** A window can come up a little after its time. Later than that, it was more likely somebody who opened achat by hand. */
+  const LATE_MS = 1500
   /** Chrome's permission ends 10 seconds after the tap. */
   const WAIT_MS = 4000
   const AGAIN_MS = 100
-  const KEEP_MS = 1000
-  const NOTES = 20
 
-  const pause = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value))
-  const within = (ms, promise, otherwise) => Promise.race([promise.catch(() => otherwise), pause(ms, otherwise)])
-
-  /** Only achat itself: other pages have this address too, and pages inside of achat's. */
-  const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
-    .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
-  const isVisible = ({visibilityState}) => visibilityState === 'visible'
+  const {pause, within, windowsOfAchat, isVisible, seenAs, read: readKept, change} = self.notes
   /** The window that's on the screen, as soon as there is one. */
   const upBy = async end => {
     for (;;) {
-      const up = (await within(end - Date.now(), windowsOfAchat(), [])).find(isVisible)
-      if (up || Date.now() >= end) return up
+      const up = (await within(end() - Date.now(), windowsOfAchat(), [])).find(isVisible)
+      if (up || Date.now() >= end()) return up
       await pause(AGAIN_MS)
     }
   }
 
-  const readKept = async (cache, path) => (await (await cache).match(path))?.json()
-  let turn = Promise.resolve()
-  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => {
-    if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await readKept(cache, path)))) // or somebody has signed out
-  })))
-
-  /** Without anything that says which conversation it was. Settings shows them (src/features/notificationTaps.tsx), and a new window goes by
-   *  them (src/app/openedByTap.ts). */
-  const write = (cache, note) => change(cache, '/taps', (before = []) => [...before.filter(({at}) => at !== note.at), note].slice(-NOTES))
+  /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
+  const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))
 
   const MINUTE = 60_000
   /** A window that was there didn't come up: in which browser, by version, and until when a tap opens a new one instead. That's `ms` long,
@@ -47,7 +34,7 @@
   let failure
   const setFailure = (cache, to) => {
     failure = to
-    void change(cache, '/stuck', () => to)
+    void change(cache, '/stuck', () => to ?? {}) // or `change` would leave it as it is
   }
   const nextFailure = (browser, before) => {
     const ms = before?.browser === browser ? before.ms * 8 : 10 * MINUTE
@@ -63,7 +50,7 @@
     const [at, browser] = [Date.now(), self.navigator.userAgent]
     const before = coming
     let settle
-    coming = new Promise(resolve => { settle = resolve })
+    const mine = coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
     const [windows, failed] = await Promise.all([
@@ -72,7 +59,7 @@
     ])
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
-      windows: windows.map(one => ({visible: isVisible(one), focused: one.focused, frozen: one.lifecycleState === 'frozen'})),
+      windows: windows.map(seenAs),
     }
     const attempt = (did, act) => {
       const [started, step] = [Date.now(), {did}]
@@ -88,15 +75,24 @@
     if (toFocus) {
       if (message) toFocus.postMessage(message)
       void attempt('focus', () => toFocus.focus())
-      up = await upBy(from + OPEN_BY_MS)
+      up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))
-      else if (failed && !inSight) setFailure(cache, null)
+      else if (failed?.browser && !inSight) setFailure(cache, null)
     }
     if (!up) {
-      void attempt('open', () => self.clients.openWindow(address)).then(ended => ended !== 'done' && settle())
-      up = await upBy(Date.now() + UP_MS)
-      if (up && up.id === toFocus?.id) setFailure(cache, null) // it was only slow
-      if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
+      let [isRefused, end] = [false, Date.now() + UP_MS]
+      void attempt('open', () => self.clients.openWindow(address)).then(ended => {
+        isRefused = ended !== 'done'
+        if (isRefused) {
+          end = Date.now() + LATE_MS
+          settle()
+        }
+      })
+      up = await upBy(() => end)
+      if (isRefused) {
+        if (coming !== mine) up = undefined // a later tap did that
+        if (up && toFocus) setFailure(cache, null) // it was only slow
+      } else if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
     }
     settle()
     if (up) onUp()

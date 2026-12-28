@@ -541,6 +541,13 @@ export interface RoomWordsSource {
 const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
 export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
 
+/** A button at the top of the room list, left of the settings wheel. There's room for one or two, 44 px wide (`.icon-button`). */
+export interface ListHeaderControl {
+  id: string
+  Component: ComponentType
+}
+export const listHeaderFacet = listFacet<ListHeaderControl>('list-header', 'person', {Component: component})
+
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {
   id: string

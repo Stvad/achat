@@ -1,4 +1,4 @@
-// The ways to "Change this" beside Settings: the menus and a key. And what it says to people whom Claude doesn't listen to.
+// The ways to "Change this" beside Settings: the menus, a key and a pen. And what it says to people whom Claude doesn't listen to.
 import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
 import {menuOf, openRoom, pressLong, shotInBothColours, until, untilPointing} from './fixture.mjs'
@@ -42,6 +42,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   const menu = page.getByRole('dialog', {name: 'Message options'})
   await menu.getByRole('button', {name: 'Reply', exact: true}).waitFor()
   assert.equal(await menu.getByRole('button', {name: 'Change this…'}).count(), 0)
+  assert.equal(await page.locator('.change-this-pen').count(), 0)
   await page.keyboard.press('Escape')
   await gone(menu)
   step('a conversation that only has the same name isn’t taken for the one with Claude')
@@ -88,7 +89,40 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await close()
   step('so do those of a person and of a conversation')
 
+  const pen = page.getByRole('button', {name: 'Point at something to change it'})
+  await inBothSizes('pen')
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844})
+    const [title, button, wheel] = await Promise.all([page.getByRole('heading', {name: 'achat'}), pen, page.getByRole('link', {name: 'Settings', exact: true})].map(each => each.boundingBox()))
+    assert.ok(title.width >= 60 && title.x + title.width <= button.x, `at ${width} px the title keeps its place`)
+    assert.ok(button.width >= 44 && button.height >= 44 && button.x + button.width <= wheel.x && wheel.x + wheel.width <= width, `at ${width} px there’s room for a finger on each`)
+    await pen.click()
+    await untilPointing(page)
+    const bar = await page.locator('.change-this').boundingBox()
+    assert.ok(bar.x >= 0 && bar.x + bar.width <= width, `at ${width} px the bar is on the screen`)
+    await shotInBothColours(page, shot, `pen-pressed-${width}`)
+    await page.locator('.change-this').getByRole('button', {name: 'Cancel'}).click()
+    await gone(page.locator('.change-this'))
+  }
+  await pen.click()
+  await untilPointing(page)
+  await page.getByRole('button', {name: 'Unread', exact: true}).click()
+  assert.match(await request(), /^I pointed at `[^`]*button\.chip[^`]*` in the list of conversations,/m)
+  await close()
+  await pen.click()
+  await page.locator('.change-this:not([data-settling])').getByRole('button', {name: 'Go elsewhere'}).click()
   await openRoom(page, /Lake house/)
+  await page.locator('.message', {hasText: 'a secret plan'}).waitFor()
+  await page.getByRole('button', {name: 'I’m there'}).click()
+  await untilPointing(page)
+  const newestMessage = page.locator('.message', {hasText: 'a secret plan'}).locator('.bubble')
+  const [above, below] = await Promise.all([page.locator('.change-this').boundingBox(), newestMessage.boundingBox()])
+  assert.ok(above.y + above.height <= below.y, 'nor does it lie over the newest message on a phone')
+  await newestMessage.click()
+  assert.match(await request(), /^I pointed at `[^`]*li\.message[^`]*` in a conversation,/m)
+  await close()
+  step('the pen points at once by touch, and leads elsewhere first for whoever wants that')
+
   await menuOf(page, 'a secret plan')
   await page.keyboard.press('F2')
   await untilPointing(page)
@@ -108,7 +142,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   await gone(menu)
   await page.setViewportSize(SIZES[1][1])
   const box = page.getByRole('main').getByRole('textbox', {name: 'Message'})
-  await page.keyboard.press('F2')
+  await page.keyboard.press('ControlOrMeta+\'')
   await untilPointing(page)
   const [bar, newest] = await Promise.all([page.locator('.change-this').boundingBox(), page.locator('.message').last().boundingBox()])
   assert.ok(bar.y + bar.height <= newest.y, 'it isn’t over the newest message')
@@ -118,7 +152,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   assert.match(await request(), /\.composer/)
   await close()
   await page.keyboard.press('ControlOrMeta+/')
-  await page.getByRole('dialog', {name: 'Keyboard shortcuts'}).getByText('Point at something to change it').scrollIntoViewIfNeeded()
+  const listed = page.getByRole('dialog', {name: 'Keyboard shortcuts'}).locator('dl > div', {hasText: 'Point at something to change it'})
+  await listed.scrollIntoViewIfNeeded()
+  assert.equal(await listed.locator('kbd').count(), 2)
   await shotInBothColours(page, shot, 'listed-computer')
   step('a key points at once, also into a menu, and Escape ends only that')
 }

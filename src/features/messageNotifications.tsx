@@ -12,6 +12,7 @@ import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {LastTaps} from './notificationTaps'
+import {MissingTexts} from './missingTexts'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
@@ -157,7 +158,7 @@ const Notifications = () => {
       )}
       {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
       <AboutReactions />
-      {kind === 'on' && <LastTaps />}
+      {kind === 'on' && <><MissingTexts /><LastTaps /></>}
       {error && <p className="error" role="alert">{error}</p>}
     </SettingsSection>
   )

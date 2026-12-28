@@ -1,6 +1,7 @@
 import {useState, type FormEvent, type ReactNode} from 'react'
 import {discoverSignIn} from '@/engine/homeserver'
 import {beginOAuth} from '@/engine/oauth'
+import {serversAt} from '@/engine/servers'
 
 export interface PasswordSignIn {
   homeserver: string
@@ -8,8 +9,16 @@ export interface PasswordSignIn {
   password: string
 }
 
-export const SignIn = ({initialError, children, onPassword}: {initialError?: string; children?: ReactNode; onPassword: (details: PasswordSignIn) => Promise<void>}) => {
-  const [server, setServer] = useState('matrix.org')
+interface Props {
+  /** Null if the name of one is typed instead. */
+  servers?: readonly string[] | null
+  initialError?: string
+  children?: ReactNode
+  onPassword: (details: PasswordSignIn) => Promise<void>
+}
+
+export const SignIn = ({servers = serversAt(location.hostname), initialError, children, onPassword}: Props) => {
+  const [server, setServer] = useState('')
   const [found, setFound] = useState<{typed: string; homeserver: string} | null>(null)
   /** Only for the name on the screen: the password goes there. */
   const homeserver = found?.typed === server ? found.homeserver : null
@@ -18,19 +27,28 @@ export const SignIn = ({initialError, children, onPassword}: {initialError?: str
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError ?? '')
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
+  const attempt = async (step: () => Promise<void>) => {
     setBusy(true)
     setError('')
     try {
-      if (homeserver) return await onPassword({homeserver, user, password})
-      const method = await discoverSignIn(server)
-      if (method.kind === 'password') setFound({typed: server, homeserver: method.homeserver})
-      else location.assign(await beginOAuth(method.homeserver, method.server))
+      await step()
     } catch (e) {
       setError((e as Error).message)
     }
     setBusy(false)
+  }
+  const lookUp = async (name: string) => {
+    const method = await discoverSignIn(name)
+    if (method.kind === 'password') setFound({typed: name, homeserver: method.homeserver})
+    else location.assign(await beginOAuth(method.homeserver, method.server))
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void attempt(() => (homeserver ? onPassword({homeserver, user, password}) : lookUp(server)))
+  }
+  const choose = (name: string) => {
+    setServer(name)
+    void attempt(() => lookUp(name))
   }
 
   return (
@@ -38,9 +56,10 @@ export const SignIn = ({initialError, children, onPassword}: {initialError?: str
       {children}
       <form onSubmit={submit}>
         <h1>achat</h1>
-        <label>Server
+        {!servers && <label>Server
           <input value={server} onChange={e => { setServer(e.target.value); setPassword('') }} readOnly={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-        </label>
+        </label>}
+        {servers && homeserver && <p>Your account on {server}</p>}
         {homeserver && <>
           <label>Username
             <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" autoCapitalize="none" required autoFocus />
@@ -50,7 +69,9 @@ export const SignIn = ({initialError, children, onPassword}: {initialError?: str
           </label>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'One moment…' : homeserver ? 'Sign in' : 'Continue'}</button>
+        {servers && !homeserver ? servers.map(name => (
+          <button key={name} type="button" className="primary" disabled={busy} onClick={() => choose(name)}>{busy && name === server ? 'One moment…' : `Sign in with ${name}`}</button>
+        )) : <button className="primary" disabled={busy}>{busy ? 'One moment…' : homeserver ? 'Sign in' : 'Continue'}</button>}
       </form>
     </main>
   )
