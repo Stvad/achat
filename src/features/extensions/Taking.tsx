@@ -144,7 +144,7 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
         <li key={version.version}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
       ))}</ol>
       {!isUntold ? <p>You’ve turned on another version since then.</p> : !before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
-        : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" />}
+        : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" otherwise={<Code source={now} />} />}
       {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
         : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -156,9 +156,9 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
   )
 }
 /** It goes by what the person's devices keep, so it's there also once the conversation has no such extension any more, or they've left it.
- *  Without `roomId`, those of all conversations. */
+ *  Without `roomId`, those of all conversations. Each belongs right into what holds them and everything below (`useSettled`). */
 export const AllThatCame = ({roomId}: {roomId?: string}) => {
   const news = useStill(useExtensions().own.ofRooms.taking.news())
   return news.filter(each => roomId === undefined || each.roomId === roomId)
-    .map(each => <Settled key={`${each.roomId} ${each.id} ${each.eventId}`}><Came news={each} isElsewhere={roomId === undefined} /></Settled>)
+    .map(each => <Came key={`${each.roomId} ${each.id} ${each.eventId}`} news={each} isElsewhere={roomId === undefined} />)
 }

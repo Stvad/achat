@@ -1381,6 +1381,15 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(page.runs(ROOM)).toEqual([code(1)])
   })
 
+  it('keep the version that the person knows also if the first that comes has the same code', async () => {
+    const {page} = await taking()
+    account.server.inRoom.set('$2', code(1))
+    await enter(page, 2)
+    await enter(page, 3)
+    expect(news(page)).toMatchObject([{came: await came(2, 3), known: await hashOf(code(1)), hash: await hashOf(code(3))}])
+    expect(await page.own.code(news(page)[0].known!)).toBe(code(1))
+  })
+
   it('switch nothing else off', async () => {
     const {page} = await taking()
     const other = {id: 'y', eventId: '$other', addedBy: '@bob:x'}

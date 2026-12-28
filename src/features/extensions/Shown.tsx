@@ -7,9 +7,9 @@ import {countLines, seen} from './code'
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
 
-export const Code = ({source}: {source: string}) => (
+export const Code = ({source, title = 'All of its code'}: {source: string; title?: string}) => (
   <figure>
-    <figcaption>All of its code, {countLines(source)} lines</figcaption>
+    <figcaption>{title}, {countLines(source)} lines</figcaption>
     <pre><Theirs text={source} /></pre>
   </figure>
 )

@@ -498,6 +498,22 @@ describe('a new version in a conversation', () => {
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
   })
 
+  it('shows all of theirs if a comparison can’t, and takes the second half of a double tap for nothing', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    sources.$3 = `/** @name Links */ ${'x'.repeat(500)}`
+    list = [one('b', '$3')]
+    await press('Update')
+    expect([...page.querySelectorAll('pre')].map(({textContent}) => textContent)).toEqual([sources.$3, lines('mine')])
+    await act(async () => button('Update')!.click())
+    await settle()
+    expect(put).not.toHaveBeenCalled()
+    await press('Update')
+    expect(put).toHaveBeenCalledOnce()
+  })
+
   it('says so if it was removed while the next one was written, and keeps what was written', async () => {
     mayChange = true
     await changed()
@@ -677,6 +693,24 @@ describe('new versions that needn’t ask', () => {
     await showPanel()
     expect(page.textContent).toContain('New versions needn’t ask you here, but achat couldn’t be sure enough about this one.')
     expect(page.textContent, 'taking it by hand ends the choice').toContain('A new version asks again.')
+  })
+
+  it('show all of the new code where a comparison can’t, and take one “All right” for one', async () => {
+    await on()
+    sources.$2 = `/** @name Links */ ${'x'.repeat(500)}`
+    await take()
+    await comes()
+    const [first] = extensions.own.ofRooms.taking.news()
+    const told = vi.spyOn(extensions.own.ofRooms.taking, 'told')
+    vi.spyOn(extensions.own.ofRooms.taking, 'news').mockImplementation(() => [first, {...first, id: 'c'}].slice(told.mock.calls.length))
+    await showPanel()
+    const box = page.querySelector('[aria-label="New versions came"]')!
+    expect([...box.querySelectorAll('pre')].map(({textContent}) => textContent)).toEqual([sources.$2])
+    await press('All right')
+    expect(page.querySelectorAll('[aria-label="New versions came"]')).toHaveLength(1)
+    await act(async () => button('All right')!.click())
+    await settle()
+    expect(told, 'the second half of a double tap').toHaveBeenCalledOnce()
   })
 
   it('need a version that achat surely knows', async () => {

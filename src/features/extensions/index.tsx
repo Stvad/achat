@@ -180,11 +180,11 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {looking ? (
-        <section key="look">
+        <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
           {theirs ? <>
             <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
-            <Changes before={theirs.source} now={source} since="that version" />
+            <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}
           <Code source={source} />
           <Danger />
@@ -216,16 +216,19 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const inOrder = useOrder(carried)
   const mayChange = useStill(useMayChange(roomId) ?? false)
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
+  const settled = useSettled<HTMLDivElement>() // what goes brings the next one under the finger
   if (unsent) return <Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
   return (
-    <div className="extensions">
+    <div className="extensions" {...settled}>
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
       <AllThatCame roomId={roomId} />
       {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id, onto: extension.eventId})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
-      <p className="quiet"><SafeStart safe={safe} /></p>
-      <Untold />
+      <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
+        <p className="quiet"><SafeStart safe={safe} /></p>
+        <Untold />
+      </div>
     </div>
   )
 }

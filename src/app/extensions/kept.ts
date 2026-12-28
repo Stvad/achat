@@ -77,7 +77,9 @@ export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, h
  *  that they know. */
 export const previousFor = (now: Kept, next: Pick<OwnExtension, 'hash' | 'carried' | 'came'>): Kept['previous'] => {
   if (next.carried && !hasNews(next)) return null
-  return now.hash === next.hash || !hasAgreedCode(now) || now.unseen || hasNews(now) ? now.previous : {hash: now.hash, name: now.name, from: now.from, wasOff: !isOn(now) || now.stuck}
+  const isKnown = hasAgreedCode(now) && !now.unseen && !hasNews(now)
+  // Also the same code, if that came without asking: the next one that comes has to be compared with something.
+  return isKnown && (now.hash !== next.hash || next.carried) ? {hash: now.hash, name: now.name, from: now.from, wasOff: !isOn(now) || now.stuck} : now.previous
 }
 /** The hash of the last code that they know: what stays the same in another version is something that they never saw, otherwise.
  *  Null if there's none. */

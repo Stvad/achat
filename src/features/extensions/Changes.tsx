@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react'
+import {useMemo, useState, type ReactNode} from 'react'
 import {compare, nearChanges, type Part} from './compare'
 import {Code, Theirs} from './Shown'
 
@@ -24,10 +24,10 @@ const Pieces = ({parts, since}: {parts: readonly Part[]; since: string}) => (
 )
 const useParts = (before: string, now: string) => useMemo(() => compare(before, now), [before, now])
 
-/** What changed, besides all of the code. Where a comparison would show less than that, it only says so. */
-export const Changes = ({before, now, since = NOW}: {before: string; now: string; since?: string}) => {
+/** What changed, besides all of the code. Where a comparison would show less than that, `otherwise` stands in its place, or a word that there's none. */
+export const Changes = ({before, now, since = NOW, otherwise}: {before: string; now: string; since?: string; otherwise?: ReactNode}) => {
   const parts = useParts(before, now)
-  return parts ? <Pieces parts={parts} since={since} /> : <p>Too much is different for showing only what changed since {since}. All of the code is below.</p>
+  return parts ? <Pieces parts={parts} since={since} /> : <><p>Too much is different for showing only what changed since {since}.</p>{otherwise}</>
 }
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
