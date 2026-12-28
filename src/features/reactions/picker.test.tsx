@@ -8,19 +8,32 @@ const chat = standIn({reactions: {recent: () => null, frequent: async () => [], 
 const message = {roomId: '!r', reactions: []} as unknown as Message
 const loaded = vi.fn()
 
+let place = 0
+/** Somewhere else each time, or achat takes it for the second half of a double tap. */
+const click = (target: Element | null, {clientX = place += 100, timeStamp = performance.now()} = {}) => {
+  const event = new MouseEvent('click', {bubbles: true, clientX})
+  Object.defineProperty(event, 'timeStamp', {value: timeStamp})
+  target!.dispatchEvent(event)
+}
+
 /** With fresh modules, because what was loaded once stays. */
 const open = async () => {
   const [{AppProvider}, points, {resolveFacetRuntimeSync}, {reactionsFeature}] =
     await Promise.all([import('@/app/context'), import('@/app/extensionPoints'), import('@/facets/facet.js'), import('.')])
   return {AppProvider, ...points, runtime: resolveFacetRuntimeSync(reactionsFeature)}
 }
-const askForMore = async () => {
+const openMenu = async () => {
   const {AppProvider, messageMenuTopFacet, runtime} = await open()
   const [{Component}] = runtime.read(messageMenuTopFacet)
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={message} close={() => {}} /></AppProvider>))
-  await act(async () => page.querySelector<HTMLButtonElement>('[aria-label="More emoji"]')!.click())
+  return {page, root, plus: () => page.querySelector('[aria-label="More emoji"]')}
+}
+const askForMore = async () => {
+  const {page, root, plus} = await openMenu()
+  await act(async () => click(plus()))
+  expect(plus()).toBeNull()
   await vi.waitFor(async () => {
     await act(async () => {})
     expect(page.textContent).not.toContain('Loading')
@@ -44,6 +57,32 @@ afterEach(() => {
 it('says so when the list of emoji is gone from the server, because a newer version is there', async () => {
   vi.doMock('./EmojiPicker', () => { throw new Error('Failed to fetch dynamically imported module') })
   expect(await askForMore()).toContain('couldn’t be loaded')
+})
+
+it('gets the list when a menu opens, before anyone asks for more', async () => {
+  vi.doMock('./EmojiPicker', () => {
+    loaded()
+    return {default: () => null}
+  })
+  const {root} = await openMenu()
+  await vi.waitFor(() => expect(loaded).toHaveBeenCalled())
+  await act(async () => root.unmount())
+})
+
+it('shows the list at once when it’s there, and doesn’t send what the second half of a double tap hits', async () => {
+  const picked = vi.fn()
+  vi.doMock('./EmojiPicker', () => ({default: () => <button className="new" onClick={picked}>🎉</button>}))
+  await askForMore()
+  const {page, root, plus} = await openMenu()
+  const at = {clientX: -500, timeStamp: performance.now()}
+  act(() => click(plus(), at)) // not awaited, so this is what's drawn first
+  expect(page.textContent).toBe('🎉')
+  const tap = (clientX: number) => act(() => click(page.querySelector('.new'), {clientX, timeStamp: at.timeStamp + 100}))
+  tap(at.clientX + 1)
+  expect(picked).not.toHaveBeenCalled()
+  tap(at.clientX + 200) // farther off, it's meant
+  expect(picked).toHaveBeenCalledOnce()
+  await act(async () => root.unmount())
 })
 
 it('gets the list soon after the start, before anyone asks for it', async () => {

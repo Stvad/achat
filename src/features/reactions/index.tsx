@@ -1,7 +1,8 @@
-import {lazy, Suspense, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {useChat} from '@/app/context'
 import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
+import {dropSecondTap} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {loadEarly} from '../loadEarly'
@@ -13,8 +14,18 @@ import './reactions.css'
 const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
 
 // The list of all emoji is most of this feature's size, so it has a file of its own.
-const loadPicker = () => import('./EmojiPicker')
-const EmojiPicker = lazy(() => loadPicker().catch(() => ({default: NotLoaded})))
+type Picker = typeof import('./EmojiPicker').default
+let loaded: Picker | undefined
+const loadPicker = async () => loaded ??= (await import('./EmojiPicker')).default
+
+/** Not `lazy`: that shows its fallback the first time even if the file is there, and React then keeps it for 300 ms. */
+const EmojiPicker: Picker = props => {
+  const [Shown, setShown] = useState<Picker | undefined>(() => loaded)
+  useEffect(() => {
+    if (!Shown) loadPicker().then(picker => setShown(() => picker), () => setShown(() => NotLoaded))
+  }, [Shown])
+  return Shown ? <Shown {...props} /> : <p className="quiet pad" aria-busy>Loading…</p>
+}
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const pick = (chat: ChatApi, message: Message, key: string) => void pickToned(chat, message, key).catch(warn)
@@ -69,12 +80,10 @@ const Reactions = ({message}: {message: Message}) => {
 }
 
 const AllEmoji = ({message, chat, byKeyboard, close}: {message: Message; chat: ChatApi; byKeyboard?: boolean; close: () => void}) => (
-  <Suspense fallback={<p className="quiet pad" aria-busy>Loading…</p>}>
-    <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {
-      pick(chat, message, key)
-      close()
-    }} />
-  </Suspense>
+  <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {
+    pick(chat, message, key)
+    close()
+  }} />
 )
 
 const QuickButtons = ({message, most, tabIndex, onPicked}: {message: Message; most?: number; tabIndex?: number; onPicked?: () => void}) => {
@@ -96,12 +105,16 @@ const QuickButtons = ({message, most, tabIndex, onPicked}: {message: Message; mo
 const QuickReactions = ({message, close}: {message: Message; close: () => void}) => {
   const chat = useChat()
   const [all, setAll] = useState(false)
+  useEffect(() => void loadPicker().catch(() => {}), []) // for a menu opened right after the start, before `load-emoji`
   if (all) return <AllEmoji message={message} chat={chat} close={close} />
   return (
     <>
       <div className="quick-reactions">
         <QuickButtons message={message} onPicked={close} />
-        <button aria-label="More emoji" onClick={() => setAll(true)}>＋</button>
+        <button aria-label="More emoji" onClick={event => {
+          dropSecondTap(event) // or it would send the emoji that's there now
+          setAll(true)
+        }}>＋</button>
       </div>
       {message.reactions.length > 0 && <WhoReacted message={message} />}
     </>

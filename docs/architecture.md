@@ -401,7 +401,7 @@ The one cause we know was [an opened thread whose first record is thrown away](h
 It does more than matrix-js-sdk did. What a person or server might notice:
 
 - Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
-- The server and the people in a room learn what you've read and when you're typing. Both are on by default, as in other messengers, and each has a switch in Settings, under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
+- The server and the people in a room learn what you've read and when you're typing. Matrix has no way to say in which thread that is, so achat tells it to the others' devices apart (`src/chat/typing.ts`), not encrypted, like the thread of each message. The servers keep that until each device has got it. In other apps it shows as typing in the room. Both are on by default, as in other messengers, and each has a switch in Settings, under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
 - Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.

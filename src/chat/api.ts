@@ -534,7 +534,7 @@ export interface ChatApi {
     missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
-    /** User ids of others who are writing. */
+    /** User ids of others who are writing there. Who writes in a thread is only in that one, if their app says so: only achat does. */
     typing(roomId: string): readonly string[]
     /** Does nothing when you don't share it. Lasts a few seconds, so repeat it. */
     setTyping(roomId: string, typing: boolean): Promise<void>
