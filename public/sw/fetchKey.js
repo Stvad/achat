@@ -219,17 +219,17 @@
   const until = (signal, work) => Promise.race([work, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))])
   const PASSING = ['server', 'not renewed', 'no connection', 'too slow']
   let failure = {why: undefined, until: 0}
-  /** Tries once more after the rest, if there's time for that. */
-  const askInTime = async (signal, ends) => {
+  /** With `canWait` it tries again after each rest, as long as there's time for that. */
+  const askInTime = async (signal, ends, canWait) => {
     for (;;) {
       const restsMs = failure.until - Date.now()
       if (restsMs > 0) {
-        if (Date.now() + restsMs >= ends) return refuse(failure.why)
+        if (!canWait || Date.now() + restsMs >= ends) return refuse(failure.why)
         await new Promise(resolve => setTimeout(resolve, restsMs))
       }
       const {why, isRenewed, restMs = 0} = await until(signal, askAnew(signal)).catch(error => ({why: error?.name === 'TypeError' ? 'no connection' : reasonOf(error)}))
-      if (!PASSING.includes(why)) return {why, isRenewed}
-      failure = {why, until: Date.now() + Math.max(REST_MS, restMs)}
+      if (PASSING.includes(why)) failure = {why, until: Date.now() + Math.max(REST_MS, restMs)}
+      if (!canWait || !PASSING.includes(why)) return {why, isRenewed}
     }
   }
   const findInLast = async (signal, wanted) => {
@@ -242,7 +242,7 @@
     const signal = AbortSignal.timeout(Math.max(1, ends - Date.now()))
     const known = await until(signal, findInLast(signal, wanted))
     if (known.why !== 'not there' || last?.at >= from) return known
-    const {why, isRenewed} = await askInTime(signal, canWait ? ends : 0)
+    const {why, isRenewed} = await askInTime(signal, ends, canWait)
     if (why) return {why, isRenewed}
     return {...await until(signal, findKey(signal, {...last.login, ...last}, wanted)), isRenewed}
   }

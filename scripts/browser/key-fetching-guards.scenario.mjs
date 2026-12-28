@@ -43,7 +43,8 @@ const swapIdentity = async ({user, before}) => {
 
 export const run = async world => {
   const {page, context, app, alice, bob, answers, step} = world
-  serveWorker(answers)
+  // It asks the server each time, also for a key that it has just had.
+  serveWorker(answers, {changes: [['fetchKey', 'return last ? findKey(', 'return false ? findKey(']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()
