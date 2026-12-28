@@ -1,5 +1,5 @@
 // A homeserver, GitHub and Anthropic made of variables, and the real Worker and database between them.
-import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
+import {createHash, createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
 import {vi} from 'vitest'
 import type {Approved} from '../../merge/door'
@@ -26,6 +26,7 @@ interface Sent {
 
 export const SESSION = 'https://claude.ai/code/session_1'
 export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 2, 0, 8])
+const blobOf = (file: Uint8Array) => createHash('sha1').update(`blob ${file.length}\0`).update(file).digest('hex')
 
 /** A comment of the automatic reviewer as GitHub gives it (from 27 December 2026). It moves `commit_id` along with what's pushed. */
 export const finding = (id: number, {priority = 1, title = 'Something is wrong', text = 'It breaks.', path = 'src/a.ts', line = 3, sha = 'aaa'} = {}) => ({
@@ -267,8 +268,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const [, base] = new RegExp(`^compare/(.+)[.]{3}(preview|${pull?.head.sha})$`).exec(path) ?? []
     const files = changesTo(base)
     if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
-    if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
-    if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
+    if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length, sha: blobOf(file)})))
+    if (path.startsWith('git/blobs/')) return new Response(Object.values(world.screenshots).find(file => blobOf(file) === path.slice('git/blobs/'.length)))
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
       const {sha, merge_method: method_, commit_title: title, commit_message: words} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string; commit_message: string}

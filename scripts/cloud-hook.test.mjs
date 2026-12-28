@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {spawn} from 'node:child_process'
+import {execFileSync, spawn} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
@@ -36,8 +36,8 @@ afterEach(() => {
   rmSync(folder, {recursive: true, force: true})
 })
 
-const run = (args, input, env = {}) => new Promise(done => {
-  const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}})
+const run = (args, input, env = {}, cwd = undefined) => new Promise(done => {
+  const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}, cwd})
   let said = ''
   child.stdout.on('data', text => (said += text))
   child.on('close', code => done({code, answer: said ? args.length ? said : JSON.parse(said) : null}))
@@ -198,6 +198,62 @@ describe('an answer to somebody while Claude goes on', () => {
   })
 })
 
+describe('showing pictures', () => {
+  const png = (path, what = 0, size = 100) => {
+    writeFileSync(join(folder, path), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, what]), Buffer.alloc(size)]))
+    return join(folder, path)
+  }
+  const git = (...args) => execFileSync('git', args, {cwd: join(folder, 'session'), encoding: 'utf8', env: GIT_ENV}).trim()
+  const GIT_ENV = {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', ...Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap(who => [[`GIT_${who}_NAME`, 'a'], [`GIT_${who}_EMAIL`, 'a@x']]))}
+  const BRANCH = 'claude/ask-0123456789ab'
+  const show = (...paths) => run(['show', ...paths], '', GIT_ENV, join(folder, 'session'))
+  const onBranch = (...args) => execFileSync('git', [`--git-dir=${join(folder, 'github')}`, ...args, `refs/heads/${BRANCH}-screenshots`], {encoding: 'utf8'}).trim().split('\n')
+  beforeEach(async () => {
+    execFileSync('git', ['init', '-q', '--bare', join(folder, 'github')])
+    mkdirSync(join(folder, 'session'))
+    git('init', '-q')
+    git('checkout', '-q', '-b', BRANCH)
+    git('remote', 'add', 'origin', join(folder, 'github'))
+    writeFileSync(join(folder, 'session/private.txt'), 'x')
+    git('add', '.')
+    git('commit', '-qm', 'a')
+    writeFileSync(join(folder, 'session/staged.txt'), 'x')
+    git('add', '.')
+    await begin()
+  })
+
+  it('puts them, and nothing else, on a branch of their own, and has them posted', async () => {
+    answers = [{...NOTHING, shown: 2}]
+    const status = git('status', '--short', '--branch')
+    expect(await show(png('1-before.png'), png('2-after.png', 1))).toEqual({code: 0, answer: 'Posted in the thread: 2 pictures.\n'})
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy', show: true}])
+    expect(onBranch('ls-tree', '--name-only')).toEqual(['1-before.png', '2-after.png'])
+    expect(git('status', '--short', '--branch')).toBe(status)
+    // And later others, in place of those.
+    answers = [{...NOTHING, shown: 1}]
+    expect((await show(png('2-after.png', 2))).answer).toContain('the one that has changed')
+    expect(onBranch('ls-tree', '--name-only')).toEqual(['2-after.png'])
+    expect(onBranch('rev-list')).toHaveLength(2)
+  })
+
+  it('asks again if they aren’t there yet or nobody answers, and says so if nothing comes of it', async () => {
+    answers = [{...NOTHING, shown: 0}, 502, {...NOTHING, shown: 1}]
+    expect((await show(png('1.png'))).answer).toContain('Posted')
+    reports = []
+    expect(await show(png('1.png'))).toEqual({code: 0, answer: expect.stringContaining('Nothing was posted now')})
+    expect(reports).toHaveLength(3)
+  })
+
+  it.each([
+    ['none', () => []], ['five', () => [1, 2, 3, 4, 5].map(n => png(`${n}.png`))], ['what isn’t there', () => ['gone.png']], ['what isn’t one', () => { writeFileSync(join(folder, 'a.png'), '<svg>'); return [join(folder, 'a.png')] }],
+    ['a large one', () => [png('a.png', 0, 3_000_000)]], ['one with an odd name', () => [png('a b.png')]],
+    ['one from another branch', () => { git('checkout', '-q', '-b', 'main'); return [png('a.png')] }],
+  ])('refuses %s, and publishes nothing', async (_, given) => {
+    expect(await show(...given())).toEqual({code: 1, answer: expect.stringContaining('Not shown')})
+    expect([reports, execFileSync('git', [`--git-dir=${join(folder, 'github')}`, 'for-each-ref'], {encoding: 'utf8'})]).toEqual([[], ''])
+  })
+})
+
 describe('waiting', () => {
   const LONG = '60'
   /** Prints something the third time. */
@@ -219,6 +275,46 @@ describe('waiting', () => {
     // Its words come only from the hook, so that nothing else can pass for them.
     expect(answer).not.toContain('iPad')
     expect((await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '60000'})).answer.hookSpecificOutput.additionalContext).toContain('on the iPad too?')
+  })
+
+  describe('for reviewers', () => {
+    const launch = id => hook('PostToolUse', {tool_name: 'Agent', tool_response: {status: 'async_launched', agentId: id}})
+    const handIn = id => hook('PostToolUse', {tool_name: 'SubagentHandback', agent_id: id})
+    const DONE = {code: 0, answer: expect.stringContaining('All reviewers are done')}
+
+    it.each([['hands in what it found', handIn], ['just ends', id => hook('SubagentStop', {agent_id: id})]])('ends when the last one %s', async (_, end) => {
+      await begin()
+      for (const id of ['a1', 'a2']) await launch(id)
+      await end('a1')
+      const waiting = run(['wait', LONG], '')
+      await hook('PostToolUse', {tool_name: 'Bash', agent_id: 'a2'})
+      await end('a2')
+      expect(await waiting).toEqual(DONE)
+    })
+
+    it('ends at once if they were done before it began, but not once Claude has heard from them', async () => {
+      await begin()
+      await launch('a1')
+      await handIn('a1')
+      expect(await run(['wait', LONG], '')).toEqual(DONE)
+      await hook('PostToolUse', {tool_name: 'Bash'}) // now it hears
+      expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
+      // A new one counts, and the old one no more.
+      await launch('a2')
+      expect((await run(['wait', '1'], '')).answer).toContain('Nothing yet')
+      await handIn('a2')
+      expect(await run(['wait', LONG], '')).toEqual(DONE)
+    })
+
+    it('looks only at those that work in the background', async () => {
+      await begin()
+      await hook('PostToolUse', {tool_name: 'Agent', tool_response: {status: 'completed', agentId: 'a1'}})
+      await handIn('b1') // a part of a part
+      expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
+      await launch('a2')
+      await handIn('a2')
+      expect(await run(['wait', LONG], '')).toEqual(DONE)
+    })
   })
 
   it('ends when it’s told to stop, which the hook then does', async () => {

@@ -5,6 +5,7 @@ import {extensionsIn} from '../../shared/extension'
 import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {withoutInvisible} from './request'
+import {showSoFar} from './screenshots'
 import type {Run} from './runs'
 import {endsInQuestion, inWords, quote, readable} from './words'
 
@@ -61,6 +62,8 @@ export interface Reply {
   /** `from`: only if it's from us and not from a person. `pictures`, if there are any: what `picture` below takes. */
   follow_ups: {id: number; text: string; refers_to: string[]; from?: 'achat'; pictures?: number[]}[]
   stop: boolean
+  /** How many pictures were posted, if the session wanted that. */
+  shown?: number
 }
 
 const line = (value: unknown, max: number) => {
@@ -122,7 +125,7 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
 }
 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
-export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
+export const hear = async (desk: Desk, {key, seen: given, doing, said, state, show}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
   const run = await runOf(desk, key)
   if (!run) return null
@@ -142,6 +145,7 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
   // Somebody can wake it on Anthropic's page after it ended.
   if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')
   if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
+  if (show === true) return {...nothing, shown: await showSoFar(desk, run, seen)}
   if (!canAct) return nothing
 
   for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
