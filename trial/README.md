@@ -10,9 +10,12 @@
 After `pnpm build`:
 
 ```bash
-node scripts/browser-test.mjs --only peek --only peek-breaking --only peek-old
-BREAK=look ROUNDS=0 node scripts/browser-test.mjs chromium --only peek-breaking   # without a guard it has to fail
+node scripts/browser-test.mjs --only peek --only peek-breaking --only peek-old --only peek-guards
 node trial/measure.mjs chromium --cpu 4
 ```
 
-`scripts/browser/authServer.mjs` stands in for matrix.org's login server, by the rules read in its source. It wasn't tried with the real one.
+`BREAK=<names>` takes guards away (`BREAKS` in `scripts/browser/trialWorker.mjs`). Then these fail, in Chromium with `ROUNDS=0`: `peek-breaking` without `look`, or without `lock,before,after`. `peek-old` without `before,compare` or `before,after`. `peek-guards` without `store`, `sender`, `identity` or `close`. The guards of the login partly cover for each other, so taking one of those alone can go unnoticed. Three checks in `peek.js` have no test: that the message was meant for this device, that the key has the id it should, and the key's own signature.
+
+**Not tried:** a phone, a real push, matrix.org's login server (`scripts/browser/authServer.mjs` stands in for it, by the rules in its source), 300 rooms, a long backlog. The service worker is asked by a test page. WebKit was measured at full speed only.
+
+**It stays at "New message"** when the key comes later than the message, when more than 100 messages between devices wait, for the first key of a new session between two devices, and for a sender whose device the engine hasn't linked to them yet.

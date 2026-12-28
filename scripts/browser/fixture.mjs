@@ -98,6 +98,8 @@ export const startGate = async homeserver => {
      *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets another one than the page sent. */
     meddle: null,
+    /** Runs before each answer to what a browser asks first when a page wants something from another address. */
+    beforePreflight: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -125,6 +127,7 @@ export const startGate = async homeserver => {
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    if (incoming.method === 'OPTIONS') await gate.beforePreflight?.()
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }

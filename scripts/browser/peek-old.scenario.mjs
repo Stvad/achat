@@ -34,4 +34,22 @@ export const run = async world => {
   await page.getByRole('link', {name: /Secret plans.*two/s}).waitFor()
   assert.equal(auth.refusals, 0)
   step('the worker doesn’t write its login over a newer one')
+
+  // The other order: achat has read the old login, and the worker's renewal is the first to be done.
+  await page.goto('about:blank')
+  auth.expireAll()
+  const [letWorkerGo, before] = [hold(auth, 'hold'), auth.renewals]
+  const second = askWorker(beside, await say('three'))
+  await until('the renewal to be asked for', () => auth.renewals > before)
+  auth.hold = null
+  const letOldGo = hold(auth, 'renewHeld')
+  const opening = page.goto(app)
+  await until('achat to want to renew the old login', () => auth.renewAsked > 0)
+  letWorkerGo()
+  step(`the worker said: ${(await second).why}`)
+  letOldGo()
+  await opening
+  await page.getByRole('link', {name: /Secret plans.*three/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('and doesn’t use a login that achat is about to renew')
 }

@@ -63,6 +63,7 @@ try {
   })
   const before = await speed()
   auth.slowMs = 150
+  world.gate.beforePreflight = () => new Promise(resolve => setTimeout(resolve, 150))
   if (Number(cpu) > 1) normalSpeed = slowProcessor(profile, Number(cpu))
   const isSlow = async () => Number(cpu) <= 1 || await speed() > before * 1.5
   await until('it to be slow', isSlow)
@@ -81,6 +82,11 @@ try {
       await beside.goto(`${app}/icon-192.png`)
       await until('it to be slow', isSlow)
       least = Math.max(least, memory())
+      if (browserName === 'chromium') { // it runs already, for that page. WebKit has no way to end it.
+        const devtools = await current.newCDPSession(beside)
+        await devtools.send('ServiceWorker.enable')
+        await devtools.send('ServiceWorker.stopAllWorkers')
+      }
       if (name.includes('renewed')) auth.expireAll()
       const looking = setInterval(() => { most = Math.max(most, memory()) }, 300)
       const started = performance.now()

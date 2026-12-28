@@ -7,15 +7,20 @@ const script = text => response => response.writeHead(200, {'content-type': 'tex
 
 /** To see the tests fail: `BREAK=name` takes one guard away. */
 const BREAKS = {
-  lock: ['login', "'achat-login'", "'achat-other'"], // so that achat doesn't wait for a renewal
-  compare: ['login', 'if (tokens?.refresh_token !== before) return', ''],
-  look: ['login', "if (await isEngineThere()) return {why: 'achat is open'}", ''],
-  later: ['login', "if (!await replace(login.tokens.refresh_token, fresh)) return {why: 'changed meanwhile'}", 'setTimeout(() => replace(login.tokens.refresh_token, fresh), 200)'], // used before it's saved
+  lock: [['login', "'achat-login'", "'achat-other'"]], // so that achat doesn't wait for a renewal
+  compare: [['login', 'if (tokens?.refresh_token !== before) return', '']],
+  look: [['login', 'if (await isEngineThere()) return OPEN\n    const login', 'const login']],
+  before: [['login', 'if (await isEngineThere()) return OPEN\n    if (!await replace', 'if (!await replace']], // the next two cover for it, and it for them
+  after: [['login', "if (await isEngineThere()) return {...OPEN, why: 'achat has opened'}", '']],
+  later: [['login', "if (!await replace(login.tokens.refresh_token, fresh)) return {why: 'changed meanwhile'}", 'setTimeout(() => replace(login.tokens.refresh_token, fresh), 200)']], // used before it's saved
+  store: [['peek', "const name = `${store}::matrix-sdk-crypto`", "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"]],
+  sender: [['peek', 'from !== sender || ', ''], ['peek', 'if (!await isTheirs(keysIn, sender, told, device)) return', 'if (false) return']],
+  identity: [['peek', 'if (!signature || !await crypto', 'if (false && !await crypto']],
+  close: [['peek', 'database.onversionchange = () => database.close()', ''], ['peek', '    const response = await fetch(', '    await indexedDB.databases()\n    const held = await answer(indexedDB.open(`${store}::matrix-sdk-crypto`)) // open while it waits\n    setTimeout(() => held.close(), 12_000)\n    const response = await fetch(']],
 }
-const read = (name, broken) => broken.reduce((code, guard) => {
-  const [where, what, instead] = BREAKS[guard]
-  if (where === name && !code.includes(what)) throw new Error('That guard isn’t there.')
-  return where === name ? code.replace(what, instead) : code
+const read = (name, broken) => broken.flatMap(guard => BREAKS[guard]).filter(([where]) => where === name).reduce((code, [, what, instead]) => {
+  if (!code.includes(what)) throw new Error(`That guard isn’t there: ${what}`)
+  return code.replace(what, () => instead)
 }, readFileSync(`trial/${name}.js`, 'utf8'))
 
 export const addTrial = (answers, {more = [], without = []} = {}) => {

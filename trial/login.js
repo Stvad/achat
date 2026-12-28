@@ -3,6 +3,8 @@
 // A refresh token works once. So:
 // - Only one of us renews: whoever holds the lock LOGIN. An engine takes the lock ENGINE first and then waits for LOGIN before it
 //   reads the login. This holds LOGIN first and then looks at ENGINE. So either this sees the engine, or the engine waits.
+// - An engine can stop waiting, and one from before doesn't wait at all. So this looks for one again once the new login is saved, and
+//   then doesn't use it. An engine that comes later reads the new one.
 // - The new login is on disk before it's used. matrix.org's server takes a used refresh token again for as long as nobody has
 //   used what it gave out for it. So being ended at any moment leaves one on disk that works.
 {
@@ -21,6 +23,7 @@
     const opening = indexedDB.open(DATABASE)
     opening.onupgradeneeded = () => opening.transaction.abort()
     const database = await answer(opening)
+    database.onversionchange = () => database.close()
     try {
       return await use(database)
     } finally {
@@ -29,8 +32,8 @@
   }
   const read = stored => {
     const all = stored && JSON.parse(new TextDecoder().decode(stored))
-    const session = all?.accounts.find(({account_id: id}) => id === all.active_account_id)?.session
-    return {all, session, tokens: session?.credentials.user ?? session?.credentials}
+    const {session, store_id: store} = all?.accounts.find(({account_id: id}) => id === all.active_account_id) ?? {}
+    return {all, session, store, tokens: session?.credentials.user ?? session?.credentials}
   }
   const load = () => withLogin(async database => read(await answer(database.transaction(STORE).objectStore(STORE).get(KEY))))
 
@@ -62,17 +65,22 @@
     return typeof access_token === 'string' && typeof refresh_token === 'string' ? {access_token, refresh_token} : null
   }
 
-  const known = ({session, tokens}) => ({homeserver: (session.resolved_homeserver ?? session.homeserver).replace(/\/$/, ''), token: tokens.access_token})
-  /** `{homeserver, token}`, or `{why}` there's none. With `refused`, one that no longer works, it's renewed. */
+  const known = ({session, store, tokens: {access_token: token, user_id: userId, device_id: deviceId}}) =>
+    ({homeserver: (session.resolved_homeserver ?? session.homeserver).replace(/\/+$/, ''), token, store, userId, deviceId})
+  const OPEN = {why: 'achat is open'}
+  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `refused`, a token that no longer works, it's renewed. */
   self.borrowLogin = ({refused} = {}) => navigator.locks.request(LOGIN, async () => {
-    if (await isEngineThere()) return {why: 'achat is open'}
+    if (await isEngineThere()) return OPEN
     const login = await load()
     if (!login?.tokens) return {why: 'signed out'}
     if (login.tokens.access_token !== refused) return known(login)
     if (!login.tokens.refresh_token) return {why: 'can’t be renewed'}
     const fresh = await renew(login, AbortSignal.timeout(WITHIN_MS))
     if (!fresh) return {why: 'refused'}
+    if (await isEngineThere()) return OPEN
     if (!await replace(login.tokens.refresh_token, fresh)) return {why: 'changed meanwhile'}
-    return known({...login, tokens: fresh})
+    // One that has read the old login will renew it, too. The server lets it for as long as nobody uses this one.
+    if (await isEngineThere()) return {...OPEN, why: 'achat has opened'}
+    return known({...login, tokens: {...login.tokens, ...fresh}})
   })
 }

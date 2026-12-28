@@ -22,7 +22,7 @@ const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: 
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
 /** Only for `pnpm test:stored-login`, which builds achat with two engines first. And the trial of issue #24, which isn't part of achat. */
-const APART = ['stored-login', 'peek', 'peek-breaking', 'peek-old']
+const APART = ['stored-login', 'peek', 'peek-breaking', 'peek-old', 'peek-guards']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 const [nth, parts] = part.split('/').map(Number)

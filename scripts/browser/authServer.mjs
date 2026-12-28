@@ -9,7 +9,7 @@ export const startAuthServer = ({gate, token: real}) => {
   const access = new Map()
   const refresh = new Map()
   const log = []
-  const server = {lastsMs: 300_000, log, hold: null, holdOld: null, slowMs: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
+  const server = {lastsMs: 300_000, log, hold: null, holdOld: null, slowMs: 0, renewHeld: null, renewAsked: 0, peekHeld: null, peeks: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
     expireAll: () => access.forEach(one => { one.until = 0 })}
   const issue = () => {
     const [a, r] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`]
@@ -41,6 +41,10 @@ export const startAuthServer = ({gate, token: real}) => {
     if (path === '/oauth2/token') {
       const given = new URLSearchParams(body)
       if (given.get('grant_type') === 'authorization_code') return {status: 200, json: issue()}
+      if (server.renewHeld) {
+        server.renewAsked++
+        await server.renewHeld
+      }
       const fresh = renew(given.get('refresh_token'))
       server[fresh ? 'renewals' : 'refusals']++
       log.push(fresh ? 'renewed' : 'REFUSED')
@@ -59,6 +63,10 @@ export const startAuthServer = ({gate, token: real}) => {
     }
     if (mine.isRevoked || mine.until < Date.now()) return refusal
     mine.isUsed = true
+    if (body.includes('achat-peek')) {
+      server.peeks++
+      await server.peekHeld
+    }
     return {...await others?.(request), token: real}
   }
   return server

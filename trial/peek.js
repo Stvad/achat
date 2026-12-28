@@ -75,28 +75,45 @@
     }
   }
 
-  const withKeys = async read => {
-    const {name} = (await indexedDB.databases()).find(({name}) => name.startsWith('achat') && name.endsWith('::matrix-sdk-crypto')) ?? {}
-    if (!name) throw new Error('No keys here')
+  const withKeys = async (store, read) => {
+    const name = `${store}::matrix-sdk-crypto`
+    if (!(await indexedDB.databases()).some(one => one.name === name)) throw new Error('No keys here')
     const opening = indexedDB.open(name)
     opening.onupgradeneeded = () => opening.transaction.abort()
     const database = await answer(opening)
+    database.onversionchange = () => database.close() // signing out deletes it, and a new engine may change it
     try {
-      return await read(store => database.transaction(store, 'readonly').objectStore(store))
+      return await read(where => database.transaction(where, 'readonly').objectStore(where))
     } finally {
       database.close()
     }
   }
 
-  /** Whose device this is, if the engine has found out before: some key that came from it says so. */
-  const ownerOf = async (keysIn, device) => {
+  /** As it's signed: keys in order, without spaces. */
+  const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]`
+    : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}` : JSON.stringify(value)
+
+  /** Whether this device is `sender`'s, for all that the engine knows now: their identity of today has signed it, and the engine has
+   *  come to that itself before, for some key that came from it. Otherwise achat would show a warning, or not the text. */
+  const isTheirs = async (keysIn, sender, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
+    const deviceId = named ?? about?.device_id
+    const [identity, devices] = await Promise.all([answer(keysIn('identities').get(sender)), answer(keysIn('devices').getAll(IDBKeyRange.bound(`${sender}\u001D`, `${sender}\u001E`)))])
+    const {master_key: master, self_signing_key: signing} = Object.values(identity ? unpacked(identity) : {})[0] ?? {}
+    const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
+    if (!master || !signing || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
+    const [[keyId, key]] = Object.entries(signing.keys)
+    const {signatures, ...signed} = device
+    delete signed.unsigned
+    const signature = signatures?.[sender]?.[keyId]
+    if (!signature || !await crypto.subtle.verify('Ed25519', await crypto.subtle.importKey('raw', bytes(key), 'Ed25519', false, ['verify']), bytes(signature), text.encode(canonical(signed)))) return false
     const index = keysIn('inbound_group_sessions3').index('inbound_group_session_sender_key_sender_data_type_idx')
     for (const known of [VERIFIED, UNVERIFIED]) {
-      const row = await answer(index.get(IDBKeyRange.bound([device, known], [device, known, []]))) // the third part is any session's id
+      const row = await answer(index.get(IDBKeyRange.bound([curve25519, known], [curve25519, known, []]))) // the third part is any session's id
       const {SenderVerified, SenderUnverified} = row ? unpacked(row.pickled_session).sender_data : {}
-      const owner = (SenderVerified ?? SenderUnverified)?.user_id
-      if (owner) return owner
+      const {user_id: owner, master_key: by} = SenderVerified ?? SenderUnverified ?? {}
+      if (owner === sender && Object.values(master.keys)[0] === by) return true
     }
+    return false
   }
 
   /** Version, index, ratchet, public key, signature. In the shape in which the engine stores it. */
@@ -109,38 +126,44 @@
     return {id: base64(signer), pickle: {signing_key: signer, initial_ratchet: {inner: data.slice(5, 133), counter: new DataView(data.buffer).getUint32(1)}}}
   }
 
-  /** Finds the key of a room's message among what waits on the server. `{session}`, or `{why}` there's none. */
-  self.peekKey = async ({homeserver, token, roomId, sessionId, sender, times = {}}) => withKeys(async keysIn => {
+  /** Finds the key of a room's message among what waits on the server, with what `borrowLogin` gives. `{session}`, or `{why}` there's none. */
+  self.peekKey = async ({homeserver, token, store, userId, deviceId, roomId, sessionId, sender, times = {}}) => {
     const started = performance.now()
-    const [since, account] = await Promise.all([answer(keysIn('core').get('next_batch_token')), answer(keysIn('core').get('account'))])
-    if (!since) return {why: 'no position'} // without one it would be from the beginning, which is harmless but may be a lot
-    const me = unpacked(account)
-    const signedAs = unpacked(await answer(keysIn('devices').get(`${me.user_id}\u001D${me.device_id}`))).device_keys.keys[`ed25519:${me.device_id}`]
+    const mine = await withKeys(store, async keysIn => {
+      const [since, account, device] = await Promise.all([answer(keysIn('core').get('next_batch_token')), answer(keysIn('core').get('account')), answer(keysIn('devices').get(`${userId}\u001D${deviceId}`))])
+      const {user_id, device_id} = account ? unpacked(account) : {}
+      return since && device && user_id === userId && device_id === deviceId ? {since: unpacked(since), ed25519: unpacked(device).device_keys.keys[`ed25519:${deviceId}`]} : null
+    })
+    // Never with another login's position: the server deletes everything before it.
+    if (!mine) return {why: 'not this login’s keys'}
     times.read = performance.now() - started
     const response = await fetch(`${homeserver}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0&set_presence=offline`, {
       method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, signal: AbortSignal.timeout(10_000),
       // Always from the engine's own position: a later one would delete what the engine hasn't had yet.
-      body: JSON.stringify({conn_id: 'achat-peek', extensions: {to_device: {enabled: true, limit: 100, since: unpacked(since)}}}),
+      body: JSON.stringify({conn_id: 'achat-peek', extensions: {to_device: {enabled: true, limit: 100, since: mine.since}}}),
     })
     if (!response.ok) return {why: `status ${response.status}`}
     const {events = []} = (await response.json()).extensions?.to_device ?? {}
     times.asked = performance.now() - started
-    for (const {type, sender: from, content} of events) {
-      if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
-      const mine = Object.values(content.ciphertext ?? {})[0]
-      if (!mine) continue
-      const device = content.sender_key
-      const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
-      const told = await decrypt(mine, sessions).catch(() => undefined)
-      if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
-      if (told.sender !== from || told.recipient !== me.user_id || told.recipient_keys?.ed25519 !== signedAs) return {why: 'not meant for this device'}
-      if (await ownerOf(keysIn, device) !== sender) return {why: 'unknown device'}
-      const session = await megolmSession(told.content.session_key)
-      if (session.id !== sessionId) return {why: 'another key'}
-      times.found = performance.now() - started
-      return {session, waiting: events.length}
-    }
-    // The next hundred could only be asked for from a later position, which would delete these.
-    return {why: events.length < 100 ? 'not there' : 'too many wait', waiting: events.length}
-  })
+    // Opened anew, so that nothing waits for the server while it's open.
+    return withKeys(store, async keysIn => {
+      for (const {type, sender: from, content} of events) {
+        if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
+        const message = Object.values(content.ciphertext ?? {})[0]
+        if (!message) continue
+        const device = content.sender_key
+        const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
+        const told = await decrypt(message, sessions).catch(() => undefined)
+        if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
+        if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== mine.ed25519) return {why: 'not meant for this device'}
+        if (!await isTheirs(keysIn, sender, told, device)) return {why: 'unknown device'}
+        const session = await megolmSession(told.content.session_key)
+        if (session.id !== sessionId) return {why: 'another key'}
+        times.found = performance.now() - started
+        return {session, waiting: events.length}
+      }
+      // The next hundred could only be asked for from a later position, which would delete these.
+      return {why: events.length < 100 ? 'not there' : 'too many wait', waiting: events.length}
+    })
+  }
 }
