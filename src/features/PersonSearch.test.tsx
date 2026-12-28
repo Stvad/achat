@@ -156,3 +156,21 @@ it('empties the box after a choice that can’t fail', async () => {
   await tap()
   expect(box().value).toBe('')
 })
+
+const at = (server: string, name = 'kim') => person('Kim', `@${name}:${server}`)
+it('puts whose address is exactly what was typed before the others that the server found', async () => {
+  await type('kim')
+  await answer('kim', at('a', 'kimberly'), at('b', 'old-kim'), at('c'), at('d', 'Kim'))
+  expect(offered()).toEqual(['@kim:c', '@Kim:d', '@kimberly:a', '@old-kim:b'])
+})
+
+it('puts them in order anew only while somebody types, with those you know first', async () => {
+  await type('ki')
+  await answer('ki', at('a', 'kimberly'), at('c'))
+  await act(async () => meet([at('x', 'kimono')]))
+  expect(offered(), 'nobody moves').toEqual(['@kimberly:a', '@kim:c', '@kimono:x'])
+  await type('@kim')
+  expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a'])
+  await answer('@kim', at('b'))
+  expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a', '@kim:b'])
+})

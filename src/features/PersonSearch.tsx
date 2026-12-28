@@ -21,6 +21,19 @@ export const PersonRow = ({person, onPick, disabled, children}: {person: Person;
   </li>
 )
 
+interface Arrived {
+  person: Person
+  /** What the server found them for. Then you may not know them. */
+  for?: string
+}
+/** Whether that's the first part of their address, before the server. Several servers can have one. */
+const isExactly = (word: string, {id}: Person) => id.slice(1, id.indexOf(':')).toLowerCase() === word.replace(/^@/, '').toLowerCase()
+/** Those you know first, because anyone can take any name, and then whose address was typed. */
+const inOrder = (people: readonly Arrived[], word: string) => {
+  const place = (one: Arrived) => (one.for === undefined ? 0 : 2) + (isExactly(word, one.person) ? 0 : 1)
+  return people.toSorted((a, b) => place(a) - place(b))
+}
+
 interface PersonSearchProps {
   /** False, once that's known, keeps what was typed, for another try. */
   onPick: (person: Person) => void | Promise<boolean>
@@ -35,9 +48,9 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
   const chat = useChat()
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<{for: string; failed?: string}>({for: ''})
-  /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
-   *  can start a chat at once. `for` is there if the server found them for that text, so you may not know them. */
-  const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
+  /** Those who arrive go to the end, so that nobody moves to where somebody else was a moment ago: a tap can start a
+   *  chat at once. Only typing puts them in order anew. */
+  const [arrived, setArrived] = useState<readonly Arrived[]>([])
   const isReady = useChatData(c => c.ready(), [])
   useEffect(() => {
     if (!isReady) return
@@ -58,7 +71,7 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
       const people = personId ? chat.people.lookUp(personId).then(person => (person ? [person] : [])) : chat.people.find(wanted)
       people.then(found => {
         if (outdated) return
-        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setArrived(now => [...now, ...inOrder(found.map(person => ({person, for: wanted})), wanted)])
         setAnswer({for: wanted})
       }, (e: Error) => !outdated && setAnswer({for: wanted, failed: e.message}))
     }, TYPING_MS)
@@ -84,14 +97,17 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
       <input className="search" type="search" placeholder="Search by name, @id or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
+        value={text} onChange={({target: {value}}) => {
+          setText(value)
+          setArrived(now => inOrder(now, value.trim()))
+        }} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
-      <ul className="people">
+      <ul className="people whole-ids">
         {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => void pick(person)} />)}
       </ul>
       {asks && answer.for !== wanted && <p className="quiet pad">Searching…</p>}
       {missing && <p className="pad about-address">{isIn ? `${missing} is in it already.` : answer.failed ?? nobodyAt(missing)}</p>}
-      {unsure && <ul className="people"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
+      {unsure && <ul className="people whole-ids"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
       {isAnswered && !personId && !offered.length && (
         <p className="quiet pad">{answer.failed ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
       )}
