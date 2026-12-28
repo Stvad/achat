@@ -78,8 +78,9 @@ export const createServer = () => {
 
 let stops: (() => void)[] = []
 /** achat, from when it's opened. `rooms` is its list, once the server has said what it was asked. Rooms that aren't
- *  `heard` of aren't in it yet. `waiting` has the messages that weren't sent yet, by room. */
-export const open = ({server: {rooms}, rpc}: ReturnType<typeof createServer>, heard: (room: Room) => boolean = () => true, waiting = new Map<string, object>()) => {
+ *  `heard` of aren't in it yet. `waiting` has the messages that weren't sent yet, by room.
+ *  The engine has said which rooms there are once `listed` resolves. */
+export const open = ({server: {rooms}, rpc}: ReturnType<typeof createServer>, heard: (room: Room) => boolean = () => true, waiting = new Map<string, object>(), listed: Promise<unknown> = Promise.resolve()) => {
   const views = new Map<string, object>()
   const view = ({id, membership, name, events}: Room) => {
     const now = {room_id: id, state: membership, name, is_direct: false, direct_targets: [], latest_event: waiting.get(id) ?? {event_id: (events.findLast(({type, state_key}) => state_key === null && type !== UNREADABLE) ?? events[1]).event_id}, count: events.length}
@@ -92,7 +93,7 @@ export const open = ({server: {rooms}, rpc}: ReturnType<typeof createServer>, he
   type View = Parameters<typeof isUnstarted>[0]
   /** Drawn again only when it's told to, or the engine says something new. */
   let drawn: {of: readonly object[]; rooms: string[]} | null = null
-  const {isUnstarted, ...joining} = joiningIn({engine: {rpc}, userId: ME, rooms: all, onDispose: (act: () => void) => stops.push(act)}, () => { drawn = null })
+  const {isUnstarted, ...joining} = joiningIn({engine: {rpc}, userId: ME, rooms: all, listed, onDispose: (act: () => void) => stops.push(act)}, () => { drawn = null })
   return {
     ...joining,
     rooms: async () => {
