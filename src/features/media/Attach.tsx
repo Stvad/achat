@@ -165,7 +165,6 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent)) return
-    if (event.key === 'Escape' && event.repeat) return event.preventDefault() // held down since it put the suggestions away
     const isSecond = event.timeStamp - tookAt.current < SECOND_TAP_MS
     const isTaken = suggestions.onKey(event)
     tookAt.current = isTaken ? event.timeStamp : -Infinity
@@ -176,7 +175,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
   return (
     <>
       {dropping && <div className="drop-here" style={{top: dropping.top, left: dropping.left, width: dropping.width, height: dropping.height}} aria-hidden>Drop to send</div>}
-      <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
+      <dialog className="sheet staging" ref={dialog} aria-label="Send files" onKeyDown={event => {
+        if (event.key === 'Escape' && event.repeat) event.preventDefault() // held down since it put the suggestions away
+      }} onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
         // Also with the focus elsewhere in here, or by a phone's own way back.
