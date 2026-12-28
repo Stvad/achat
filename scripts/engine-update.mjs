@@ -146,7 +146,7 @@ const PLAIN = /(?:\binclude(?:_str|_bytes)?!\(|\bpath = )"\w[\w-]*(?:\/\w[\w-]*)
 const REACHES = {
   code: new RegExp([
     String.raw`\binclude\w*\s*!|\binclude_(?:str|bytes)\b|\binclude\b(?!\s+(?!as\b)[\w(])`, // but not the word in a comment
-    String.raw`\bpath\s*=\s*(?:\w{0,2}#*["']|\w+\s*!|/|$)|\[\s*(?:r#)?path\b|\bcfg_attr\b.*\bpath\b`,
+    String.raw`^\+\s*(?:r#)?path\s*(?:/[/*].*)?$|\bpath\s*=\s*(?:\w{0,2}#*["']|\w+\s*!|/|$)|\[\s*(?:r#)?path\b|\bcfg_attr\b.*\bpath\b`,
     String.raw`"[^"]*\.\.[/\\]`,
   ].join('|')),
   manifest: /\bpath\b|\.\.\/|\\(?!")/,
@@ -306,7 +306,8 @@ const foldersOf = (crates, commit, names) => {
 const makePlan = (before, patches, after) => {
   const [core, library] = [clone('core', before.repository), clone('library', before.library.repository)]
   const read = (commit, path) => git(core, ['show', `${commit}:${path}`])
-  const commit = after?.commit ?? git(core, ['rev-parse', 'refs/heads/main']).trim()
+  const newest = git(core, ['rev-parse', 'refs/heads/main']).trim()
+  const commit = after?.commit ?? newest
   after ??= readPins(before, commit, {manifest: read(commit, 'Cargo.toml'), lock: read(commit, 'Cargo.lock'), toolchain: read(commit, 'rust-toolchain.toml'), tools: read(commit, '.mise/mise.lock')})
   let isBackwards = false
   try {
@@ -332,7 +333,7 @@ const makePlan = (before, patches, after) => {
     }
   }
   return {
-    pins: {before, after}, isBackwards, packages: comparePackages(...packages, before.library.repository),
+    pins: {before, after}, newest, isBackwards, packages: comparePackages(...packages, before.library.repository),
     core: look(core, before.commit, commit, PATCHES, [...new Set(folders)].sort().concat(ALSO)),
     library: look(library, before.library.commit, after.library.commit, LIBRARY_PATCHES, LIBRARY),
   }
@@ -399,7 +400,7 @@ const update = () => {
   const old = inputsHash()
   writeInputs(inputs)
   const hash = inputsHash()
-  if (hash === old) return {...plan, state: offer?.isOpen ? 'gone' : 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
+  if (hash === old) return {...plan, state: offer ? 'gone' : 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
   if (offer?.isOpen && hash === offer.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
   const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict')
   return {...plan, state: isStuck ? 'conflict' : 'build', why: isStuck ? 'A patch no longer fits.' : 'There is a new engine to build.'}

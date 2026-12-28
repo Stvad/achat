@@ -20,6 +20,7 @@ if (args.includes('/jobs?')) try { writeFileSync(process.env.FAKE + '/pulls', re
 if (args.includes('/pulls?')) console.log(JSON.stringify(JSON.parse(read('pulls')).filter(({state}) => state === 'open' || args.includes('state=all'))))
 else if (args.includes('/check.yml/runs?')) console.log(JSON.stringify({workflow_runs: [{id: 3, status: 'completed', conclusion: 'success', html_url: 'https://github.com/x', head_sha: 'b'.repeat(40)}]}))
 else if (args.includes('/jobs?')) console.log('{"jobs": []}')
+else if (args.includes('/comments?')) console.log(JSON.stringify(read('did').trim().split('\\n').map(line => JSON.parse(line)).filter(({args}) => /(POST|PATCH) .*comments/.test(args)).slice(-1).map(({input}) => ({id: 5, user: {login: 'github-actions[bot]'}, body: input.body}))))
 else if (args.includes('/releases?')) console.log(read('releases'))
 else if (read('refuses') && args.includes(read('refuses'))) process.exit(1)
 else appendFileSync(process.env.FAKE + '/did', JSON.stringify({args, input: args.includes('--input -') ? JSON.parse(readFileSync(0, 'utf8')) : null}) + '\\n')
@@ -152,6 +153,32 @@ it('closes what it offered once Sable went back from it, and says why', () => {
   expect(did().slice(count + 2)).toEqual(closed)
   pulls({state: 'closed'})
   expect(look().state).toBe('nothing')
+})
+
+it('says once that somebody’s commits make the live engine, and that Sable has something newer, instead of closing it', () => {
+  firstNight()
+  const pins = JSON.parse(inBranch('engine/upstream.json'))
+  push({'src/x.ts': 'x', 'engine/upstream.json': `${JSON.stringify({...pins, tools: {...pins.tools, x: {}}}, null, 2)}\n`})
+  pulls({})
+  const count = did().length
+  const night = () => {
+    look()
+    write('work', {'engine/lock.json': JSON.stringify({hash: 'live', sha256: sha256(bundle())})})
+    git('work', 'commit', '--quiet', '--all', '-m', 'x')
+    const {status, said} = offer()
+    return {status, said, did: did().slice(count).map(({args, input}) => [/(POST|PATCH) (\S+)/.exec(args)?.[0], input.body?.includes('Sable has a newer version')])}
+  }
+  const first = ['POST repos/Stvad/achat/issues/7/comments', false]
+  expect(night()).toMatchObject({status: 0, did: [first]})
+  expect(night()).toMatchObject({status: 0, did: [first]})
+  const newer = commit('sable', {[CODE]: lines([25, 'theirs'], [27, 'newer'])})
+  const then = [first, ['PATCH repos/Stvad/achat/issues/comments/5', true]]
+  expect(night()).toMatchObject({status: 0, did: then})
+  expect(did().at(-1).input.body).toContain(newer.slice(0, 10))
+  expect(night()).toMatchObject({status: 0, did: then})
+  // Nobody reads a comment there. A run that fails gets an issue.
+  pulls({state: 'closed'})
+  expect(night()).toMatchObject({status: 1, said: expect.stringContaining('Nothing newer is offered while these commits are here'), did: then})
 })
 
 it('asks the owner unless a stored login was tried with this very engine', () => {

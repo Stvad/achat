@@ -186,6 +186,20 @@ const pushBranch = ({offered, byHand}, message) => {
 
 const findPull = () => api(`repos/${RELEASES}/pulls?state=open&base=main&head=${RELEASES.split('/')[0]}:${BRANCH}`)[0]
 
+/** Somebody's commits stay, but nothing newer is offered as long as they do. So that has to be said: in one comment, or, when
+ *  nobody would read that, by failing, which ends up in an issue. */
+const keepTheirs = ({pins, newest}, pull) => {
+  const says = `With the commits that somebody made here, this is the same engine as the live one. So it updates nothing, and isn’t to be merged.${newest === pins.after.commit ? '' : ` **Sable has a newer version**, \`${newest.slice(0, 10)}\`.`}`
+  const mark = 'Nothing newer is offered while these commits are here.'
+  const how = `${mark} To go on, close this and delete the branch \`${BRANCH}\`.`
+  if (!pull) throw new Error(`the branch ${BRANCH} has somebody’s commits, makes the live engine, and has no open pull request. ${how}`)
+  const old = api(`repos/${RELEASES}/issues/${pull.number}/comments?per_page=100`).find(({user, body}) => user.login === 'github-actions[bot]' && body.includes(mark))
+  const body = `${says}\n\n${how}`
+  if (!old) send('POST', `repos/${RELEASES}/issues/${pull.number}/comments`, {body})
+  else if (old.body !== body) send('PATCH', `repos/${RELEASES}/issues/comments/${old.id}`, {body})
+  console.log(`engine: #${pull.number} makes the live engine, and stays open because of somebody’s commits. ${mark}`)
+}
+
 const offer = folder => {
   const plan = readJson(PLAN)
   const pull = findPull()
@@ -194,6 +208,7 @@ const offer = folder => {
   const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
   const live = readJson(LOCK)
   if (plan.state === 'gone' || (built && sha256(join(folder, 'engine.tar.gz')) === live.sha256)) {
+    if (plan.byHand) return keepTheirs(plan, pull)
     // What's offered would still have an engine that Sable went back from.
     if (pull) {
       send('POST', `repos/${RELEASES}/issues/${pull.number}/comments`, {body: 'Sable’s newest version makes the same engine as the live one now. So there’s nothing to update, and what’s offered here is out of date. The next update gets a pull request of its own.'})
