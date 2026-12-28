@@ -7,7 +7,7 @@ import {createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.tes
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't. What somebody else writes there reaches it or the next one,
 // and does nothing else. What ends a turn is posted if and only if something had reached the session since the last such words, or it asks
-// something new.
+// something new. That nothing came of the request is said if and only if its session went silent before such words.
 
 const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
@@ -75,6 +75,12 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       if (hasStarted) [seen, isGone, question, isStopped, isAwaited] = [0, false, null, false, true] // the new session counts anew
       return briefs
     }
+    const isOverdue = () => (world.rows('SELECT overdue_at FROM claude_runs ORDER BY created_at DESC, rowid DESC LIMIT 1') as {overdue_at: number | null}[])[0].overdue_at !== null
+    const checkUp = async () => {
+      const wasOverdue = isOverdue()
+      await world.checkUp()
+      if (!isAwaited && !wasOverdue) expect(isOverdue(), 'after its last words').toBe(false)
+    }
     for (const [i, {act, minutes, pick}] of steps.entries()) {
       vi.setSystemTime(Date.now() + 1000) // no two at the same moment
       if (act === 'write' || act === 'ask') {
@@ -97,7 +103,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       else if (act === 'wait') vi.setSystemTime(Date.now() + minutes * MINUTE)
       else if (act === 'hourly') {
         vi.setSystemTime(Date.now() + minutes * MINUTE)
-        await world.checkUp()
+        await checkUp()
       } else if (act === 'pushedAgain') {
         // Our answer to the homeserver got lost.
         const briefs = world.briefs.length
@@ -124,8 +130,13 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     }
     // Everybody goes away, and the hourly check comes.
     world.refusesMessages = 0
-    vi.setSystemTime(Date.now() + 60 * MINUTE)
-    await world.checkUp()
+    for (const minutes of [60, 180]) {
+      vi.setSystemTime(Date.now() + minutes * MINUTE)
+      await checkUp()
+    }
+    // If our Worker didn't hear in time that the session had it, its sender was told that instead.
+    const wasGivenUp = world.rows(`SELECT 1 FROM claude_follow_ups WHERE id = ${seen} AND was_lost`).length > 0
+    if (isAwaited && !isStopped && !wasGivenUp) expect(isOverdue(), 'silent before its last words').toBe(true)
     expect(new Set(got).size).toBe(got.length)
     for (const [i, {text, wasThere}] of written.entries()) {
       const isAsked = world.briefs.some(({request}) => request === text)
