@@ -80,6 +80,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** After how many messages the first 🔀 came. */
     mergedAfter: null as number | null,
     refusesReactions: false,
+    /** Set it to have the homeserver answer every change of a message with this error. */
+    refusesEdits: null as number | null,
     /** One answer for each session to start; after that, all start. */
     starts: [] as (Response | Promise<Response> | 'no answer')[],
     /** The next so many messages are refused by the homeserver. */
@@ -235,15 +237,17 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       }
       const content = JSON.parse(String(init.body)) as Content
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
+      if (relation === 'm.replace' && world.refusesEdits) return json({errcode: 'M_TOO_LARGE'}, world.refusesEdits)
+      const known = byTxn.get(txn)
+      // Synapse forgets them after a day.
+      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       if (relation === 'm.replace') {
+        byTxn.set(txn, {id: '$edit', at: Date.now()})
         events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
         world.said.push({id: root!, text: String((content['m.new_content'] as Content).body)})
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
-      const known = byTxn.get(txn)
-      // Synapse forgets them after a day.
-      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
       world.said.push({id, text: String(content.body)})
@@ -435,6 +439,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
 
   const webhook = async (event: string, payload: object, signature?: string) => {
+    vi.setSystemTime(Date.now() + 1) // no two calls come at the same moment, and our transactions rely on that
     const body = JSON.stringify(payload)
     const signed = signature ?? `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`
     return (await post('/claude/github', body, {'x-github-event': event, 'x-hub-signature-256': signed})).status

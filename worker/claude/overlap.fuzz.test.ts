@@ -43,6 +43,7 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (mergedAfter === null) return
       expect(said.slice(mergedAfter).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
+      if (kind !== 'merges by itself') expect(said.some(text => /(It’s|was) merged\. The owner approved it with their passkey on iPhone\./.test(text)), said.join('\n---\n')).toBe(true)
       if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toMatch(/^It’s merged\. The owner approved it with their passkey on iPhone\./)
     } finally {
       vi.restoreAllMocks()

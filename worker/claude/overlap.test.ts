@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createWorld, OWNER, type World} from './world.testing'
 
 // Two looks at the same pull request at once: GitHub calls more than once when its checks end.
@@ -84,4 +84,63 @@ it('leaves the early message as it is when two looks post the same one', async (
   expect(world.shown(world.last().id)).toContain('The owner approved it')
   await world.finishChecks('success')
   expect(world.merges).toHaveLength(1)
+})
+
+describe('a message that a slow look changes at the moment of the merge', () => {
+  const BY_PASSKEY = /It’s merged\. The owner approved it with their passkey on iPhone\./
+  const look = () => world.webhook('pull_request', {pull_request: {number: 12}})
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.write(OWNER, '@Claude show the weekday')
+    await world.openPull()
+  })
+  const card = () => world.shown(world.sent.find(({body}) => body.startsWith('The pull request is ready'))!.id)
+
+  it('still says who approved it when that says that the checks passed', async () => {
+    world.checks = 'success'
+    holdUp('-12-offer-', async () => { expect(await world.sign()).toBeNull() })
+    await look()
+    expect(world.merges).toHaveLength(1)
+    expect(card()).toMatch(BY_PASSKEY)
+  })
+
+  it('still says who approved it when that says that it’s approved and the checks run', async () => {
+    holdUp('-12-offer-', () => world.finishChecks('success'))
+    await world.sign()
+    expect(world.merges).toHaveLength(1)
+    expect(card()).toMatch(BY_PASSKEY)
+  })
+
+  it.each([['of a request', true], ['of one that started elsewhere', false]])('still says who approved it when that comes before the merge is noted: %s', async (_, isAsked) => {
+    if (!isAsked) {
+      world = createWorld()
+      vi.stubGlobal('fetch', world.fakeFetch)
+      await world.openPull({head: {ref: 'claude/other', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
+      await world.finishChecks('success')
+      world.pull!.title = 'Show the month'
+    }
+    world.checks = 'success'
+    const [isHeld, mayGoOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let slow: Promise<unknown> | null = null
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && url.includes(isAsked ? '-12-offer-' : 'claude-pull-12-again')) {
+        isFirst = false
+        isHeld.resolve()
+        await mayGoOn.promise
+      }
+      const response = await world.fakeFetch(url, init)
+      if (slow && url.includes('-12-merged-')) {
+        const its = slow
+        slow = null
+        mayGoOn.resolve()
+        await its
+      }
+      return response
+    })
+    slow = look()
+    await isHeld.promise
+    expect(await world.sign()).toBeNull()
+    expect(card()).toMatch(BY_PASSKEY)
+  })
 })

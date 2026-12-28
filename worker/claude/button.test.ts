@@ -47,7 +47,7 @@ describe('what the page shows', () => {
     const {approve} = await shown()
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
-        commit: 'aaa', since: Date.now(), version: `aaa-${approve!.changes}-${approve!.words}`,
+        commit: 'aaa', since: Date.now() - 1, version: `aaa-${approve!.changes}-${approve!.words}`, // when it was opened, a call before the checks passed
         title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, review: null, problem: null, workflows: [], isRunning: false, isApproved: false,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},
@@ -213,6 +213,18 @@ describe('a signature', () => {
     happens()
     world.refusesMessages = 1
     await expect(press(approved)).rejects.toThrow()
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last()).toMatchObject({body: 'It’s merged. The owner approved it with their passkey on iPhone.', content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
+  })
+
+  it('is told of in words, to the owner, if the homeserver refuses for good to have the message changed, and not before', async () => {
+    await ready()
+    const approved = await read()
+    world.refusesEdits = 502
+    await expect(press(approved)).rejects.toThrow()
+    expect(world.bodies().filter(body => body.startsWith('It’s merged'))).toEqual([])
+    world.refusesEdits = 413
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.last()).toMatchObject({body: 'It’s merged. The owner approved it with their passkey on iPhone.', content: {'m.mentions': {user_ids: [OWNER]}}})
     expect(world.rung).toEqual([{key: '🔀', whose: undefined}])

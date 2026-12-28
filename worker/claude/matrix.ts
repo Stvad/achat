@@ -16,6 +16,9 @@ export interface MatrixEvent {
   original: Fields
 }
 
+/** Trying again won't help. */
+export class Refusal extends Error {}
+
 export interface Matrix {
   /** Has the homeserver push what we need from the room, if it doesn't yet. */
   keepRules(): Promise<void>
@@ -64,7 +67,7 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
     })
     return {response, answer: fields(await response.json().catch(() => null))}
   }
-  const failure = (what: string, status: number, {errcode}: Fields) => new Error(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
+  const failure = (what: string, status: number, {errcode}: Fields) => new (status >= 400 && status < 500 && status !== 429 ? Refusal : Error)(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
   const inRoom = `client/v3/rooms/${encodeURIComponent(room)}`
 
   const put = async (type: string, txn: string, content: Fields) => {

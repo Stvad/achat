@@ -73,14 +73,14 @@ export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string)
   return closed
 }
 
-/** Changes the message that asks. Of several looks at once only one may, and the others come again. */
-export const showOffer = async (desk: Desk, run: Run, proposal: Proposal, body: string, reported: string, more: Fields): Promise<Proposal> => {
+/** Changes the message that asks. Of several looks at once only one may, and the others come again. Null if something else
+ *  happened with it meanwhile: this change may have come after that, and hide what the message said about it. */
+export const showOffer = async (desk: Desk, run: Run, proposal: Proposal, body: string, reported: string, more: Fields): Promise<Proposal | null> => {
   // Until it's shown, it's noted as something else, so that the next look does it again if this one is cut off.
   const unshown = `${reported}-unshown`
   if (!await desk.proposals.moveOffer(proposal, unshown)) throw new Error('Another look was faster')
   await showInstead(desk, proposal.offer_id!, `${run.id}-${proposal.number}-offer-${desk.now}`, body, more)
-  await desk.proposals.moveOffer({...proposal, reported: unshown}, reported)
-  return {...proposal, reported}
+  return await desk.proposals.moveOffer({...proposal, reported: unshown}, reported) ? {...proposal, reported} : null
 }
 
 // Cloudflare lets us ask others only so often in one call.

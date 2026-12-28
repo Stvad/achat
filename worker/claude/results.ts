@@ -10,7 +10,7 @@ import {approvalOf, askedOf, end, hasObjection, isUnsettled, keyOf, onlyWaitsFor
 import type {Changes, Checks, Merge, Pull} from './github'
 import {foundIn, foundOf, isFoundOf} from './found'
 import {sha256} from './hash'
-import type {Fields, MatrixEvent} from './matrix'
+import {Refusal, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {LIVE, mark, MERGED} from './marks'
 import {repair} from './repair'
@@ -133,12 +133,21 @@ const itsMerged = (device: string | null, words = 'It’s merged.') => (device =
 
 /** What the message that asked says at its end was about the time before. The rest stays, to read later what
  *  was merged, if it was that. */
-const sayMerged = async (desk: Desk, run: Run, {number, reported}: Proposal, id: string, pull: Pull, device: string | null): Promise<void> => {
+const sayMerged = async (desk: Desk, run: Run, {number, reported}: Proposal, id: string, pull: Pull, device: string | null, again = ''): Promise<void> => {
   const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}`)
   const message = isWhatItSaid && await desk.matrix.event(id)
   const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), itsMerged(device)].join('\n\n')
     : around(number, await quotedBy(desk, id), itsMerged(device, 'This no longer counts, because it has changed since, and that was merged.'))
-  await showInstead(desk, id, `${run.id}-${number}-merged-${device}`, body)
+  await showInstead(desk, id, `${run.id}-${number}-merged-${device}${again}`, body)
+}
+
+/** Changes the message that asks. */
+const changeOffer = async (desk: Desk, run: Run, proposal: Proposal, body: string, reported: string, more: Fields): Promise<Proposal> => {
+  const changed = await showOffer(desk, run, proposal, body, reported, more)
+  if (changed) return changed
+  const pull = await desk.github.pull(proposal.number)
+  if (pull?.state === 'merged' && pull.isOurs) await sayMerged(desk, run, (await desk.proposals.byNumber(pull.number))!, proposal.offer_id!, pull, await desk.proposals.signerOf(pull.number, pull.sha), `-after-${desk.now}`)
+  throw new Error('Another look was faster')
 }
 
 const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null): Promise<void> => {
@@ -160,9 +169,12 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
     const id = run ? proposal.offer_id ?? proposal.result_id : proposal.message_id
     const say = async () => signed && !(id && (await desk.matrix.event(id))?.original.body) ? sayIt()
       : id && (run ? sayMerged(desk, run, proposal, id, pull, signed) : showAround(desk, id, `${pull.number}-merged`, brief(pull, itsMerged(signed))))
-    await say().catch(error => {
-      if (signed) throw error // so that it's done again, because nothing else here says which device it was
+    await desk.proposals.noteMerged(pull.number) // first, or a slower look could write over what it says then
+    await say().catch(async error => {
+      // So that it's done again, because nothing else here says which device it was.
+      if (signed && !(error instanceof Refusal)) throw error
       console.error('Couldn’t say in the message that it’s merged', error)
+      if (signed) await sayIt()
     })
   }
   const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
@@ -232,7 +244,7 @@ const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, change
   const body = describe(pull, run, changes, outcome, reasons, {button, device})
   const result = {[RESULT]: {...now, outcome} satisfies Result}
   if (proposal.offer_id) {
-    found.proposal = await showOffer(desk, run, proposal, body, reported, result)
+    found.proposal = await changeOffer(desk, run, proposal, body, reported, result)
     return
   }
   if (await isUnsettled(desk, run, proposal)) return
@@ -321,7 +333,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const {number} = pull
   const mergesItself = result.outcome === 'passed' && !reasons.length
   if (found.proposal.offer_id && !mergesItself) {
-    await showOffer(desk, found.run, found.proposal, body, reported, {[RESULT]: result})
+    await changeOffer(desk, found.run, found.proposal, body, reported, {[RESULT]: result})
     return void await desk.proposals.update(found.proposal, {announced_at: desk.now})
   }
   if (found.proposal.offer_id) found.proposal = await end(desk, found.run, found.proposal, 'it needs no approval any more')

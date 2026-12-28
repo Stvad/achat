@@ -90,6 +90,8 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ? WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
     moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
+    /** Has every look that's changing a message about it notice that it's merged. */
+    noteMerged: (number: number) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || '-merged' WHERE number = ? AND coalesce(reported, '') NOT LIKE '%-merged'").bind(number).run(),
     /** For the message about one without a request. False if another look has changed something in the meantime, or has seen another state. */
     moveReported: async ({number, message_id: message, reported: old, state, seen_sha: sha, is_draft: isDraft}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
       "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state = ? AND seen_sha IS ? AND is_draft IS ? RETURNING *", reported, announcedAt, number, message, old, state, sha, isDraft) !== null,
