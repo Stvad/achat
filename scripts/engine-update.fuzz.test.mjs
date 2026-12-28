@@ -49,7 +49,7 @@ const FIRST = ['package.name = "real"', 'package = {name = "real"}', '"package" 
 const USUAL = ['# [package]\n# name = "decoy"', '[workspace]', '[[bin]]\nname = "decoy"', '[lib]\nname = "decoy"', '[dependencies]\nother = {package = "decoy"}']
 const DECOYS = [
   ...USUAL, '# a\u2028[package]\u2028name = "decoy"', '[dependencies.another]\npackage = "decoy"',
-  '[a]\ntext = """\n[package]\nname = "decoy"\n"""', "[b]\ntext = '''\n[package]\nname = \"decoy\"\n'''", '[c]\nlist = [\n["package"],\n]', '[ d ]\nname = "decoy"', '[e."package"]\nname = "decoy"', '[f]\npackage.name = "decoy"',
+  ' [g.x]\nname = "decoy"', '[a]\ntext = """\n[package]\nname = "decoy"\n"""', "[b]\ntext = '''\n[package]\nname = \"decoy\"\n'''", '[c]\nlist = [\n["package"],\n]', '[ d ]\nname = "decoy"', '[e."package"]\nname = "decoy"', '[f]\npackage.name = "decoy"',
 ]
 const oneOf = parts => fc.constantFrom(...parts).map(each => [each])
 const manifest = fc.oneof(

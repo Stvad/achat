@@ -107,7 +107,7 @@ beforeEach(() => {
   const patch = `${git('sable', 'diff')}\n`
   git('sable', 'checkout', '--quiet', '.')
   commit('ours', {
-    'engine/upstream.json': JSON.stringify({...upstream, repository: at('sable'), commit: from, library: {repository: at('library'), commit: library}}),
+    'engine/upstream.json': `${JSON.stringify({...upstream, repository: at('sable'), commit: from, library: {repository: at('library'), commit: library}}, null, 2)}\n`,
     [PATCH]: patch, 'engine/lock.json': JSON.stringify({hash: 'live', sha256: 'x', older: {before: '2027-01-01'}}), 'scripts/engine-build.mjs': '', '.gitignore': '.local\n',
   })
   git('', 'clone', '--quiet', '--bare', 'ours', 'origin')
@@ -129,8 +129,29 @@ it('offers nothing if what was built is the live engine, because Sable changed o
   commit('ours', {'engine/lock.json': JSON.stringify({hash: 'live', sha256: sha256(bundle())})})
   git('ours', 'push', '--quiet', at('origin'), 'main')
   look()
-  expect(offer()).toMatchObject({status: 0, said: expect.stringContaining('the same file as the live engine')})
+  expect(offer()).toMatchObject({status: 0, said: expect.stringContaining('makes the live engine, so there’s nothing to offer')})
   expect([did(), existsSync(at('output')) && readFileSync(at('output'), 'utf8').includes('built=')]).toEqual([[], false])
+})
+
+it('closes what it offered once Sable went back from it, and says why', () => {
+  const first = git('sable', 'rev-parse', 'HEAD~1')
+  firstNight()
+  const count = did().length
+  const closed = [{args: expect.stringMatching(/POST .*issues\/7\/comments/), input: {body: expect.stringContaining('makes the same engine as the live one')}}, {args: expect.stringMatching(/PATCH .*pulls\/7$|PATCH .*pulls\/7 /), input: {state: 'closed'}}]
+  // Another commit, which makes the same.
+  commit('sable', {[CODE]: lines()})
+  look()
+  write('work', {'engine/lock.json': JSON.stringify({hash: 'live', sha256: sha256(bundle())})})
+  git('work', 'commit', '--quiet', '--all', '-m', 'x')
+  expect(offer()).toMatchObject({status: 0, said: expect.stringContaining('#7 is closed')})
+  expect(did().slice(count)).toEqual(closed)
+  // The very commit that's live.
+  git('sable', 'reset', '--quiet', '--hard', first)
+  expect(look().state).toBe('gone')
+  expect(offer(null, {storedLogin: 'skipped '})).toMatchObject({status: 0, said: expect.stringContaining('#7 is closed')})
+  expect(did().slice(count + 2)).toEqual(closed)
+  pulls({state: 'closed'})
+  expect(look().state).toBe('nothing')
 })
 
 it('asks the owner unless a stored login was tried with this very engine', () => {
@@ -256,8 +277,8 @@ it('expects the types that our patches make', () => {
 })
 
 it('looks at crates wherever they are', () => {
-  commit('sable', {'crates/worker/build.rs': 'x'})
-  expect(look().core.running).toEqual(['crates/worker/build.rs'])
+  commit('sable', {'crates/worker/build.rs': 'x', '.gitattributes': 'x', 'src/x.ts': 'x'})
+  expect(look().core.running).toEqual(['crates/worker/build.rs', '.gitattributes'])
 })
 
 it('stops at a folder whose name would be a command for whoever reads the pull request', () => {
@@ -285,8 +306,19 @@ it('knows the crates of the library, and those that are gone since', () => {
 })
 
 it('stops at names that are one file on the Mac that builds', () => {
-  commit('sable', {'Crates/sable-wasm/src/x.rs': 'x'})
+  const start = git('sable', 'rev-parse', 'HEAD')
+  // Without files, because this may be such a Mac.
+  const add = path => {
+    git('sable', 'reset', '--quiet', '--hard', start)
+    git('sable', '-c', 'core.ignorecase=false', '-c', 'core.precomposeunicode=false', 'update-index', '--add', '--cacheinfo', `100644,${git('sable', 'rev-parse', `HEAD:${CODE}`)},${path}`)
+    git('sable', 'commit', '--quiet', '-m', 'x')
+  }
+  add('Crates/sable-wasm/src/x.rs')
+  expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('`crates` and `Crates` are one file on a Mac')})
+  add('crates/sable-wasm/src/LIB.rs')
   expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('are one file on a Mac')})
+  add('crate\u017F/sable-wasm/src/lib.rs')
+  expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('isn’t written in plain letters')})
 })
 
 it('stops if it can’t tell which folder a crate is in, and names what changed outside of them', () => {
@@ -299,7 +331,9 @@ it('stops if it can’t tell which folder a crate is in, and names what changed 
   // The real one hides from us, but not from cargo.
   commit('sable', {'crates/sable-wasm/Cargo.toml': '[ package ]\nname = "sable-wasm"\n'})
   expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('Can’t tell which package is in `crates/sable-wasm/Cargo.toml`')})
-  commit('sable', {'crates/sable-wasm/Cargo.toml': '[package]\nname = "sable-wasm"\n', 'crates/decoy/Cargo.toml': '[workspace]\n', 'crates/worker/Cargo.toml': '[workspace]\n'})
+  commit('sable', {'crates/sable-wasm/Cargo.toml': '[package]\nname = "sable-wasm"\n', 'crates/worker/Cargo.toml': '[workspace]\n'})
+  expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('Of 2 crates of Sable’s own, 2 were found')}) // one of them twice
+  commit('sable', {'crates/decoy/Cargo.toml': '[workspace]\n'})
   expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('Of 2 crates of Sable’s own, 1 were found')})
 })
 

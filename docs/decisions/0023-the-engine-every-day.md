@@ -15,9 +15,11 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
   - how messages or keys are stored on a device may have changed
   - the test that opens what the old engine has stored with the new one, the old one and the new one again failed, or didn't run to its end
   - a package or a crate of Sable's own is new in the engine, or comes from another place or another commit, or has another content under the same version
-  - something changed that runs while the engine is built (`build.rs`, `.cargo`), or Sable took commits back
+  - something changed that runs while the engine is built (`build.rs`, `.cargo`) or decides how files are put in place, or Sable took commits back
   - Rust files changed that aren't compared and that the engine could be made of, or code that's compared may take in files from elsewhere since then. Crates that the engine does without don't count, such as Sable's desktop app: it changed on most days, and those would all have been a reason to ask. Whoever writes there on purpose can still find a way past this, so it's no substitute for reading
   - the one who reads it finds something odd, or isn't sure
+- **It stops at names and manifests that aren't written plainly**, instead of trying to understand them, and says so in an issue. Then somebody has to look.
+- **If Sable goes back to what's live**, an update that's still a draft is closed, with a comment.
 - **It's read and tested in a cloud session, never on the owner's Mac.** Such a session has no key to `main` and none of the owner's logins, and is thrown away afterwards. On the Mac such an update is only merged, by its exact commit and without running it before: `pnpm merge <number> --yes <commit>`. Not with `pnpm deploy`, which runs all checks right there.
 - **Changes to the engine of our own** wait for the owner, as before. So does everything that changes this rule, the workflow or its scripts.
 

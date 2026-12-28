@@ -47,7 +47,7 @@ const named = plan => {
     ['Sable seems to have what these patches of ours do, so they’re gone', patches(({outcome}) => outcome === 'taken')],
     ['A number that says how things are stored changed', all('versions').map(({name, from, to}) => `${quote(name)} from ${quote(from)} to ${quote(to)}`)],
     ['The code that stores things on a device changed', quoted(all('stores'))],
-    ['What runs while it’s built changed', quoted(all('running'))],
+    ['What runs or decides something while it’s built changed', quoted(all('running'))],
     ['Files in Rust changed that aren’t compared here, and that the engine could be made of', quoted(all('loose'))],
     ['These may take in files from outside of what’s compared here', quoted(all('reaching'))],
     ['New packages', packages('new')],
@@ -193,7 +193,14 @@ const offer = folder => {
   if (pull && !pull.draft) return console.log(`engine: #${pull.number} isn’t a draft any more, so it’s left as it is`)
   const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
   const live = readJson(LOCK)
-  if (built && sha256(join(folder, 'engine.tar.gz')) === live.sha256) return console.log('engine: what was built is the same file as the live engine, so there’s nothing to offer')
+  if (plan.state === 'gone' || (built && sha256(join(folder, 'engine.tar.gz')) === live.sha256)) {
+    // What's offered would still have an engine that Sable went back from.
+    if (pull) {
+      send('POST', `repos/${RELEASES}/issues/${pull.number}/comments`, {body: 'Sable’s newest version makes the same engine as the live one now. So there’s nothing to update, and what’s offered here is out of date. The next update gets a pull request of its own.'})
+      send('PATCH', `repos/${RELEASES}/pulls/${pull.number}`, {state: 'closed'})
+    }
+    return console.log(`engine: Sable’s newest version makes the live engine, so there’s nothing to offer${pull ? `, and #${pull.number} is closed` : ''}`)
+  }
   if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(join(folder, 'engine.tar.gz'), plan.types, live), null, 2)}\n`)
   // One that was published before stays, and then what was tried isn't what people get, unless both are the same.
   const tried = readStoredLogin(process.env.STORED_LOGIN)
