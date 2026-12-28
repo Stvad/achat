@@ -363,6 +363,13 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   }
 }
 
+export const shotInBothColours = async (page, shot, name) => {
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({colorScheme})
+    await shot(`${name}-${colorScheme}`)
+  }
+}
+
 /** A message in the open conversation. Its room's row in the list can show the same words. */
 export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
 

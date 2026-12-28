@@ -25,13 +25,14 @@ interface Arrived {
   person: Person
   /** What the server found them for. Then you may not know them. */
   for?: string
+  nth: number
 }
-/** Whether that's the first part of their address, before the server. Several servers can have one. */
-const isExactly = (word: string, {id}: Person) => id.slice(1, id.indexOf(':')).toLowerCase() === word.replace(/^@/, '').toLowerCase()
+/** Whether that's their address, or its first part, before the server. Several servers can have one. */
+const isExactly = (word: string, {id}: Person) => [id, id.slice(1, id.indexOf(':'))].some(each => each.toLowerCase() === word.replace(/^@(?!.*:)/, '').toLowerCase())
 /** Those you know first, because anyone can take any name, and then whose address was typed. */
 const inOrder = (people: readonly Arrived[], word: string) => {
   const place = (one: Arrived) => (one.for === undefined ? 0 : 2) + (isExactly(word, one.person) ? 0 : 1)
-  return people.toSorted((a, b) => place(a) - place(b))
+  return people.toSorted((a, b) => place(a) - place(b) || a.nth - b.nth)
 }
 
 interface PersonSearchProps {
@@ -55,7 +56,7 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
   useEffect(() => {
     if (!isReady) return
     let gone = false
-    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map(person => ({person}))])
+    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map((person, i) => ({person, nth: now.length + i}))])
     chat.people.known().then(add, e => console.warn('The people you have chats with aren’t known', e))
       .then(() => chat.people.met()).then(add, e => console.warn('The people in your groups aren’t known', e))
     return () => { gone = true }
@@ -71,7 +72,7 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
       const people = personId ? chat.people.lookUp(personId).then(person => (person ? [person] : [])) : chat.people.find(wanted)
       people.then(found => {
         if (outdated) return
-        setArrived(now => [...now, ...inOrder(found.map(person => ({person, for: wanted})), wanted)])
+        setArrived(now => [...now, ...inOrder(found.map((person, i) => ({person, for: wanted, nth: now.length + i})), personId ?? wanted)])
         setAnswer({for: wanted})
       }, (e: Error) => !outdated && setAnswer({for: wanted, failed: e.message}))
     }, TYPING_MS)
@@ -99,7 +100,9 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
       <input className="search" type="search" placeholder="Search by name, @id or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
         value={text} onChange={({target: {value}}) => {
           setText(value)
-          setArrived(now => inOrder(now, value.trim()))
+          const word = value.trim()
+          const typed = chat.joining.addressIn(word)
+          setArrived(now => inOrder(now, typed?.kind === 'person' ? typed.id : word))
         }} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
       <ul className="people whole-ids">

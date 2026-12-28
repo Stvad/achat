@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import type {Person} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {typeInto} from '@/app/typing.testing'
 import {addressIn} from '@/chat/address'
 import {PersonSearch} from './PersonSearch'
 
@@ -41,8 +42,7 @@ afterEach(async () => {
 })
 const type = (text: string) => act(async () => {
   const box = page.querySelector('input')!
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text)
-  box.dispatchEvent(new Event('input', {bubbles: true}))
+  typeInto(box, text)
   await vi.advanceTimersByTimeAsync(1000)
 })
 const answer = (text: string, ...people: Person[]) => act(async () => answers.get(text)!(people))
@@ -173,4 +173,26 @@ it('puts them in order anew only while somebody types, with those you know first
   expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a'])
   await answer('@kim', at('b'))
   expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a', '@kim:b'])
+})
+
+it.each(['@kim:example.com', 'https://matrix.to/#/@kim:example.com'])('puts a whole address before those that only begin that way: %s', async typed => {
+  await type('@kim')
+  await answer('@kim', at('example.community'), at('example.com'))
+  await type(typed)
+  expect(offered()).toEqual(['@kim:example.com', '@kim:example.community'])
+})
+
+it('doesn’t mind capitals or spaces around it', async () => {
+  await type('ki')
+  await answer('ki', at('a', 'kimberly'), at('b'))
+  await type(' Kim ')
+  expect(offered()).toEqual(['@kim:b', '@kimberly:a'])
+})
+
+it('has the people you know in their usual order again after a search', async () => {
+  await act(async () => meet([person('bob'), person('kim')]))
+  await type('kim')
+  await type('bob')
+  await type('')
+  expect(offered()).toEqual(['@ann:x', '@bob:x', '@kim:x'])
 })

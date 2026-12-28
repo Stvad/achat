@@ -3,6 +3,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {typeInto} from '@/app/typing.testing'
 import {addressIn} from '@/chat/address'
 import type {Person} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -61,8 +62,7 @@ fuzz('goes by what’s typed now, in whatever order the answers come', 60, fc.as
   let typed = ''
   const type = (now: string, pauses: boolean) => act(async () => {
     typed = now
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box(), now)
-    box().dispatchEvent(new Event('input', {bubbles: true}))
+    typeInto(box(), now)
     await vi.advanceTimersByTimeAsync(pauses ? 1000 : 10)
   })
   const check = () => {
@@ -117,9 +117,7 @@ fuzz('puts nobody before those who are there already, except while somebody type
     if ('word' in one) {
       if (one.word === page.querySelector('input')!.value) continue // nothing is typed then
       await act(async () => {
-        const box = page.querySelector('input')!
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, one.word)
-        box.dispatchEvent(new Event('input', {bubbles: true}))
+        typeInto(page.querySelector('input')!, one.word)
         await vi.advanceTimersByTimeAsync(1000)
       })
       const exact = strangers(offered()).map(id => isExact(id, one.word))
