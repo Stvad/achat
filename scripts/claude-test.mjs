@@ -71,8 +71,8 @@ const startGitHub = async () => {
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
     if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
     if (['preview', github.pull?.head.sha].some(head => path === `compare/main-commit...${head}`)) return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
-    if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
-    if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
+    if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length, sha: 'blob-1'}]]
+    if (path === 'git/blobs/blob-1') return [200, PNG]
     if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
       github.merges.push(JSON.parse(body))
       Object.assign(github.pull, {state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'})
@@ -187,6 +187,11 @@ const run = async () => {
   assert.equal(fires.length, 1)
   step('what’s written in the thread reaches the session at work, and what it does and asks shows there')
 
+  const show = async () => (await fetch(`${worker.url}/claude/session`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({key: brief.chat_key, state: 'busy', show: true})})).json()
+  assert.deepEqual([(await show()).shown, (await show()).shown], [1, 0])
+  await hears('there’s nothing to approve yet', asked)
+  step('what a change looks like shows in the thread while it’s being worked on, once')
+
   cleanups.push(await startMergeHost(mergePort, worker.dir))
   // The owner's phone, with achat open first, and its service worker.
   const browser = await chromium.launch()
@@ -252,11 +257,12 @@ const run = async () => {
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('The checks passed', asked)
   assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed\. It needs the owner’s approval, because [^\n]*it changes the trust warnings/)
-  const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
+  const [picture, ...again] = (await said()).filter(({content}) => content.msgtype === 'm.image')
+  assert.deepEqual(again, [], 'it’s there already')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})
   assert.deepEqual(Buffer.from(await shown.arrayBuffer()), PNG)
-  step('Claude says when the pull request is there, then what it does, with a screenshot')
+  step('Claude says when the pull request is there, then what it does')
 
   for (const from of [friend, owner]) await tick(from, result.event_id)
   await until('an answer to the owner’s ✅', async () => (await said()).filter(({content}) => content.body.includes('A ✅ doesn’t merge anything')).length === 2)

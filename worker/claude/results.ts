@@ -5,7 +5,7 @@
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
 import type {Approved, By} from '../../merge/door'
-import {inThread, mention, quotedBy, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
+import {mention, quotedBy, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import {approvalOf, askedOf, end, hasObjection, isUnsettled, keyOf, onlyWaitsForChecks, showOffer, whyOver, type State} from './early'
 import type {Changes, Checks, Merge, Pull} from './github'
 import {foundIn, foundOf, isFoundOf} from './found'
@@ -16,6 +16,7 @@ import {repair} from './repair'
 import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
 import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
+import {showScreenshots} from './screenshots'
 import {REPOSITORY} from './settings'
 import {isListening} from './talk'
 import {sensitiveParts, whyNoButton, workflowsIn} from './touched'
@@ -61,7 +62,6 @@ const isOthersAbout = ({settings, runs, now}: Desk, run: Run | null) => runs.oth
 /** Where the owner can merge it with a passkey, or null. */
 const buttonFor = ({mergePage}: Desk, number: number, changes: Changes | null): string | null => (mergePage && changes && !whyNoButton(changes) ? `${mergePage}${number}` : null)
 
-const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
 /** Why a change that passed its checks waits for the owner. If there's nothing here, it merges by itself. */
@@ -78,23 +78,6 @@ const reasonsToWait = async (desk: Desk, {proposal, run: old, review}: Case, pul
     ...(review?.reasons ?? []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
-}
-
-/** Width and height from the start of a PNG, or null if it isn't one. */
-const pngSize = (file: Uint8Array<ArrayBuffer>) => {
-  const view = new DataView(file.buffer)
-  return file.length > 24 && view.getUint32(0) === 0x89504e47 ? {w: view.getUint32(16), h: view.getUint32(20)} : null
-}
-
-const showScreenshots = async ({github, matrix}: Desk, run: Run, sha: string): Promise<void> => {
-  for (const {name, file} of await github.screenshots(`${branchOf(run)}-screenshots`)) {
-    const size = pngSize(file)
-    if (!size) continue
-    await matrix.send(`claude-${run.id}-${sha}-${name}`, {
-      msgtype: 'm.image', body: name, url: await matrix.upload(file, 'image/png'),
-      info: {mimetype: 'image/png', size: file.length, ...size}, 'm.mentions': {}, ...inThread(run.thread_id),
-    })
-  }
 }
 
 const outcomeOf = ({conflicts, draft}: Pull, {state}: Checks): State =>
@@ -229,7 +212,7 @@ const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, change
     return
   }
   if (await isUnsettled(desk, run, proposal)) return
-  await showScreenshots(desk, run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
+  await showScreenshots(desk, run).catch(error => console.error('Couldn’t show the screenshots', error))
   // With when we last asked, because the same words can be right again after a message that no longer counts.
   const id = await tellAsker(desk, run, `${pull.number}-${proposal.announced_at}-${reported}`, body, [desk.settings.owner], result)
   if (await desk.proposals.beginOffer(proposal, id, reported, desk.now)) {
@@ -318,7 +301,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
     return void await desk.proposals.update(found.proposal, {announced_at: desk.now})
   }
   if (found.proposal.offer_id) found.proposal = await end(desk, found.run, found.proposal, 'it needs no approval any more')
-  await showScreenshots(desk, found.run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
+  await showScreenshots(desk, found.run).catch(error => console.error('Couldn’t show the screenshots', error))
   const {owner} = desk.settings
   // With when we last said something, because the same can be true again after something else was.
   const occasion = `${number}-${found.proposal.announced_at}-${reported}`
