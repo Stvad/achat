@@ -245,6 +245,7 @@ describe('asking', () => {
       formatted_body: '<mx-reply><blockquote><a href="https://matrix.to/#/@claude:x">Claude</a> hi</blockquote></mx-reply>good idea'}],
     ['its name in code that somebody shares', OWNER, 'An extension for achat:\n\n```\n/** @name Ask */\n// A button that asks @Claude\n// End\n```', {}],
     ['its name in code within a line', OWNER, 'When something is odd, write `@Claude` here, or `@Claude why?`', html('When something is odd, write <code>@Claude</code> here, or <code>@Claude why?</code>')],
+    ['its name in an indented block of code at the very start', OWNER, ' ```\n@Claude\n ```', {}],
     ['its name in code longer than what it reads', OWNER, `Look:\n\`\`\`js\n// asks @Claude\n${'x'.repeat(9000)}\n\`\`\``, {}],
     ['its name after more than it reads', OWNER, `${'x '.repeat(4500)}@Claude`, {}],
     ['a message that can’t have a thread', OWNER, '@Claude show it', {'m.relates_to': {rel_type: 'm.reference', event_id: '$x'}}],
@@ -258,7 +259,7 @@ describe('asking', () => {
   it.each(['@Claude fix this:\n```\nsay("@Claude ")\n```', '```\nconst a = 1\n```\nWhat does this do, @claude?', '```\na\n```\n@Claude which of them?\n```\nb\n```',
     'Why does this fail: ```\nnpm test\n```\n@Claude please fix it', '```\nnpm test\n``` @Claude what does this do?', '```npm test``` fails, @Claude fix it', '```\nnpm test```\n@Claude fix it',
     '```\nnpm test\n````\n@Claude fix it', '```\nnpm test\n\n@Claude fix it', '~~~\nnpm test\n~~~\n@Claude fix it', '~~~\n@Claude fix it',
-    '@Claude what does `@Claude` do?', 'Why does `npm test` fail, @Claude?', 'The ` key, @Claude', 'The ` key\n@Claude and the ` key'])('hears its name wherever achat shows it as words: %j', async body => {
+    '@Claude what does `@Claude` do?', 'Why does `npm test` fail, @Claude, and `npm start` not?', 'The ` key, @Claude', 'The ` key\n@Claude and the ` key'])('hears its name wherever achat shows it as words: %j', async body => {
     await world.write(OWNER, body)
     expect(world.briefs).toHaveLength(1)
   })

@@ -57,7 +57,7 @@ const spelledOutIn = (text: string): string => {
 /** The indent, the marks, the language and the code of each block. Everything else that looks like one is words. */
 export const BLOCK_OF_CODE = /^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm
 
-/** Code within a line. */
+/** Take out the blocks of code first: this would match inside them, too. */
 export const CODE_IN_LINE = /`([^`\n]+)`/g
 
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was

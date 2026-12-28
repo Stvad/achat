@@ -26,22 +26,22 @@ export const isVoice = ({type, original}: MatrixEvent): boolean =>
 export const markSpoken = (event: MatrixEvent, text: string) => (text && isVoice(event) ? `(transcript) ${text}` : text)
 
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
-export const textOf = (content: Fields): string => wholeTextOf(content).slice(0, MAX_TEXT)
+export const textOf = (content: Fields): string => wholeTextOf(content).trim().slice(0, MAX_TEXT)
 const wholeTextOf = (content: Fields): string => {
   const text = withoutInvisible(shownBody(content))
-  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim()
+  return isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text
 }
 const MARKS_OF_BLOCKS = /^[ \t]*`{3}/gm
 /** With thousands that nothing closes, looking for their ends would take seconds, and anybody can send that. */
 const MOST_MARKS = 100
-/** The same without what achat shows as code. That isn't said to anybody, such as an extension that somebody shares, or
- *  `@Claude` where somebody explains how to ask. The rest
- *  stays where it is, so that what's cut off is the same. */
+/** The same without what achat shows as code. That isn't said to anybody: it may be an extension that somebody shares,
+ *  or how to ask. The rest stays where it is, so that what's cut off is the same. */
 const wordsOf = (content: Fields): string => {
   const text = wholeTextOf(content)
+  const start = text.length - text.trimStart().length // cut off only now: a block's end is indented like its first line
   const isTooMuch = (text.match(MARKS_OF_BLOCKS)?.length ?? 0) > MOST_MARKS
   const blank = (code: string) => ' '.repeat(code.length)
-  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, blank)).replace(CODE_IN_LINE, blank).slice(0, MAX_TEXT)
+  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, blank)).replace(CODE_IN_LINE, blank).slice(start, start + MAX_TEXT)
 }
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
