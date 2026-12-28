@@ -143,6 +143,13 @@ describe('what the page shows', () => {
     expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
   })
 
+  it('is only that it was merged if an older version noted that, and its last look saw another commit', async () => {
+    await ready()
+    await press()
+    await world.env.DB.prepare("UPDATE claude_proposals SET seen_sha = 'bbb'").bind().run()
+    expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+
   it('is only that it was closed, if it was', async () => {
     await ready()
     Object.assign(world.pull!, {state: 'closed'})
