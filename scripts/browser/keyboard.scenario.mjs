@@ -168,7 +168,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await until('the message in the text box again', async () => await box.inputValue() === 'erm, yes')
   await keyboard.press(`${mod}+a`)
   await keyboard.type('yes, I am')
-  await keyboard.press('ArrowUp') // in the text, it only moves the cursor
+  for (const keys of ['ArrowUp', `${mod}+ArrowUp`]) await keyboard.press(keys) // in the text, they only move the cursor
   assert.equal(await box.inputValue(), 'yes, I am')
   await keyboard.press('Enter')
   await main.locator('.message', {hasText: 'yes, I am'}).getByText(/edited/).waitFor()
@@ -286,6 +286,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('e')
   await until('the reply in its own text box', async () => await threadBox.inputValue() === 'in here')
   await keyboard.press('Escape')
+  assert.equal(await threadBox.inputValue(), '')
   await keyboard.press(`${mod}+ArrowUp`)
   await until('the reply in there again', async () => await threadBox.inputValue() === 'in here')
   assert.equal(await box.inputValue(), '')

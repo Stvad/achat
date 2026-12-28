@@ -41,7 +41,7 @@ Not measured: Safari with ⌥ and an arrow, or with F6, because the machine's ke
 
 ## ↑ selects the last message
 
-The owner asked for it on 2026-12-28: "we should change this so that up does select (and then we 'e' to edit) like in slack". Until then ↑ edited, which is Slack's default too (its list, read 2026-12-28), and selecting had ⌘↑, which nobody found. Now the two have changed places. ⌘↑ for editing is our own choice: Slack's pages name no key for it where ↑ selects. So everything that has a letter is two keys away, for any message.
+The owner asked for it on 2026-12-28: "we should change this so that up does select (and then we 'e' to edit) like in slack". Until then ↑ edited, which is Slack's default too (its list, read 2026-12-28), and selecting had ⌘↑, which nobody found. Now the two have changed places. ⌘↑ for editing is our own choice: Slack's pages name no key for it where ↑ selects. So everything that has a letter is two keys away for the last message, whoever wrote it. To edit your own after somebody has answered, it's ⌘↑, or more ↑ and then E.
 
 - It's the last message on the screen, also for somebody who has scrolled up, and in a thread the last one there. ⇧F6 goes back to the one that was selected before, unless somebody clicked since, or selected one in a thread.
 - ↓ from the last message leads back to the text box, and so does Escape from any.

@@ -1,7 +1,8 @@
 import {expect, it} from 'vitest'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {actionsFacet, type ShortcutKeys} from './extensionPoints'
+import {actionsFacet, type ShortcutKeys, type WritingAction} from './extensionPoints'
 import {bind, pressed} from './shortcuts/bind'
 import {parseKeys} from './shortcuts/keys'
 import {shellShortcuts} from './shortcuts/shell'
@@ -39,5 +40,13 @@ it('somebody can have the arrow up edit their last message, with keys of their o
       .find(({action}) => action.about === 'writing')?.action.id)
   }
   expect(usersOfArrowUp([])).toEqual(['to-messages', 'edit-last'])
+  expect(usersOfArrowUp([{id: 'edit-last', keys: 'ArrowUp'}])[0], 'what’s for getting around goes first').toBe('to-messages')
   expect(usersOfArrowUp([{id: 'edit-last', keys: 'ArrowUp'}, {id: 'to-messages', keys: 'Mod+ArrowUp'}])).toEqual(['edit-last', 'to-messages'])
+})
+
+it('editing your last message never begins over what’s in the text box', () => {
+  const chat = standIn({messages: () => [{mine: true, kind: 'm.text', body: 'one'}], changes: {canEdit: () => true}})
+  const editLast = runtime.read(actionsFacet).find(({id}) => id === 'edit-last') as WritingAction
+  const applies = (text: string, mode: string | null) => editLast.applies!({writing: {text, start: 0, end: 0, mode}, roomId: '!a:x', threadId: null, chat})
+  expect([applies('', null), applies('a draft', null), applies('', 'reply')]).toEqual([true, false, false])
 })
