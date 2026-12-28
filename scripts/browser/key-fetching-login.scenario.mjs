@@ -86,6 +86,7 @@ export const run = async world => {
     const opening = opens()
     opening.catch(() => {}) // looked at below
     await Promise.race([until('achat to ask with the old login', () => auth.oldAsked > asked, 3000).catch(() => {}), pause(3000)])
+    assert.equal(auth.oldAsked, asked, 'it doesn’t have the old login')
     goOn()
     await reading
     letOldGo()

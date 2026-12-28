@@ -4,6 +4,8 @@
 const DATABASE = 'achat-session'
 const STORE = 'session'
 const KEY = 'current'
+/** What the service worker leaves beside it (public/sw/login.js). */
+const BEFORE = 'before'
 
 /** The engine can't refresh its login or save another while it waits for an answer. */
 const TELL_MS = 10_000
@@ -102,7 +104,10 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
       return change(store => store.put(copy, KEY))
     },
-    clear: () => change(store => store.delete(KEY)),
+    clear: () => change(store => {
+      store.delete(BEFORE)
+      return store.delete(KEY)
+    }),
     settled: async () => {
       let seen
       do {

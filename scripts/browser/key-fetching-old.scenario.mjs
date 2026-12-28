@@ -66,4 +66,24 @@ export const run = async world => {
   await page.getByRole('link', {name: /Secret plans.*five/s}).waitFor()
   assert.equal(auth.refusals, 0)
   step('nor does it do harm when both renew at the same moment')
+
+  // achat opens, renews it and is closed again, all while the worker's renewal is on its way.
+  await page.goto('about:blank')
+  auth.expireAll()
+  const [letWorkerGoOn, sofar] = [hold(auth, 'hold'), auth.renewals]
+  const fourth = readClosed(beside, await say('six'))
+  await until('the renewal to be asked for', () => auth.renewals === sofar + 1)
+  auth.hold = null
+  await page.goto(app)
+  await page.getByRole('link', {name: /Secret plans.*six/s}).waitFor()
+  await until('achat to have renewed it, too', () => auth.renewals === sofar + 2)
+  await page.goto('about:blank')
+  letWorkerGoOn()
+  assert.equal((await fourth).why, 'not renewed')
+  auth.expireAll()
+  await page.goto(app)
+  await say('seven')
+  await page.getByRole('link', {name: /Secret plans.*seven/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('nor when achat has come and gone meanwhile')
 }

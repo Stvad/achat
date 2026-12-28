@@ -10,10 +10,11 @@ const script = text => response => response.writeHead(200, {'content-type': 'tex
 const BREAKS = {
   look: ['login', 'if (await isEngineThere()) return OPEN\n      const login', 'const login'],
   lock: ['login', "'achat-login'", "'achat-other'"], // as an achat from before, which doesn't wait for a renewal
-  compare: ['login', 'if (tokens?.refresh_token !== before) return', ''],
-  before: ['login', '    if (await isEngineThere()) return OPEN\n    const {access_token', '    const {access_token'],
-  after: ['login', '      if (await isEngineThere()) return OPEN\n      last =', '      last ='],
-  back: ['login', 'if (isRefused && last?.token === access_token)', 'if (false)'],
+  compare: ['login', 'if (tokens?.refresh_token !== refresh) return', ''],
+  before: ['login', '= await renew(signal, login)\n    if (await isEngineThere()) return OPEN', '= await renew(signal, login)'],
+  after: ['login', '{access_token, refresh_token})) return NOT\n    if (await isEngineThere()) return OPEN', '{access_token, refresh_token})) return NOT'],
+  back: ['login', 'else if (isOver)', 'else if (false)'], // the next one covers for it
+  beside: ['login', 'if (before) store.put({of: after.refresh_token, ...before}, BEFORE)', 'if (false) return'],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
   sender: ['fetchKey', 'if (!await isTheirs(keysIn, sender, userId, told, device)) return', 'if (false) return'],
   signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],

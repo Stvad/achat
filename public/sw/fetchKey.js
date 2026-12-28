@@ -66,7 +66,7 @@
       ;[key, at] = [(await hkdf(await agree(mine, ratchet), Uint8Array.from(root), 'OLM_RATCHET', 64)).slice(32), 0]
     }
     if (index - at > SKIP_AT_MOST) return undefined
-    if ((budget.steps -= index - at) < 0) throw new Error('Too much to do')
+    if (!((budget.steps -= index - at) >= 0)) throw new Error('Too much to do')
     for (; at < index; at++) key = await hmac(key, new Uint8Array([2]))
     return hmac(key, new Uint8Array([1]))
   }
@@ -77,6 +77,7 @@
     const message = type === 0 ? fieldsOf(outer.slice(1))[4] : outer
     const signed = message.slice(0, -MAC)
     const {1: ratchet, 2: index, 4: ciphertext} = fieldsOf(signed.slice(1))
+    if (!Number.isSafeInteger(index) || ratchet?.length !== 32 || !ciphertext?.length) return undefined
     for (const session of sessions) {
       const secret = await messageKey(session.pickle, ratchet, index, budget)
       if (!secret?.length) continue
@@ -162,7 +163,7 @@
       signal.throwIfAborted()
       const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
       const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
-      if (budget.steps < 0) return refuse('too slow')
+      if (!(budget.steps >= 0)) return refuse('too slow')
       if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
       if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== ed25519) return refuse('not sure')
       if (!await isTheirs(keysIn, sender, userId, told, device)) return refuse('not sure')
@@ -179,7 +180,10 @@
       // Always from the engine's own position: a later one would delete what the engine hasn't had yet.
       body: JSON.stringify({conn_id: 'achat-keys', extensions: {to_device: {enabled: true, limit: PAGE, since}}}),
     })
-    if (!response.ok) return {status: response.status, restMs: Number((await response.json().catch(() => null))?.retry_after_ms) || 0}
+    if (!response.ok) {
+      const {errcode, retry_after_ms: rest} = await response.json().catch(() => null) ?? {}
+      return {status: response.status === 401 && errcode !== 'M_UNKNOWN_TOKEN' ? 403 : response.status, restMs: Number(rest) || 0} // only that is about the login
+    }
     const {events} = (await response.json()).extensions?.to_device ?? {}
     return {events: Array.isArray(events) ? events.filter(event => event && typeof event === 'object') : []}
   }
@@ -195,24 +199,20 @@
   let last
   const askAnew = async signal => {
     const at = Date.now()
-    const [isWanted, first] = await Promise.all([isOn(signal), self.borrowLogin()])
+    const [isWanted, login] = await Promise.all([isOn(signal), self.borrowLogin()])
     if (!isWanted) return refuse('switched off')
-    let login = first
-    let isRenewed = false
-    // The second time with a new login, and the third only to find out whether that has been ended already.
-    for (let tries = 0; ; tries++) {
-      if (login.why) return {...login, isRenewed}
+    if (login.why) return login
+    /** With this login, which may be another one the second time. */
+    const use = async (login, until = signal) => {
       const place = await placeOf(login)
-      if (!place) return {why: 'not these keys', isRenewed}
-      const {status, events, restMs} = await ask(signal, login, place.since)
-      if (events) {
-        last = {at, login, ...place, events}
-        return {isRenewed}
-      }
-      if (status !== 401 || tries === 2) return {why: status === 401 ? 'not renewed' : 'server', isRenewed, restMs}
-      login = await self.borrowLogin({refused: login.token})
-      isRenewed ||= !!login.isRenewed
+      if (!place) return refuse('not these keys')
+      const {events, ...failure} = await ask(AbortSignal.any([signal, until]), login, place.since)
+      if (events) last = {at, login, ...place, events}
+      return failure
     }
+    const first = await use(login)
+    const {why, status, isRenewed, restMs} = first.status === 401 ? await self.renewLogin(login.token, use) : first
+    return {why: why ?? (status && (status === 401 ? 'not renewed' : 'server')), isRenewed, restMs}
   }
 
   /** The storage of a browser can hang for ever, and would hold up all that come after. */

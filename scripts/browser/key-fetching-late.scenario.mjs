@@ -1,10 +1,11 @@
-// Renewals of the login that reach the login server late (public/sw/login.js). Here the service worker waits only a second, and tries again at once.
+// Renewals of the login that reach the login server late, and end a newer login (public/sw/login.js, src/engine/renewals.ts). Here the
+// service worker waits only a second, and tries again at once.
 import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
 import {isKnown, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
 
 export const run = async world => {
-  const {page, context, app, answers, step} = world
+  const {page, context, browserName, app, answers, step} = world
   serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 1000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
@@ -16,7 +17,7 @@ export const run = async world => {
   const opens = async message => {
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await until('achat to have the key', () => beside.evaluate(isKnown, message))
+    await until('achat to have the key, and still be signed in', () => beside.evaluate(isKnown, message))
     await page.goto('about:blank')
   }
   await page.goto('about:blank')
@@ -37,6 +38,72 @@ export const run = async world => {
   assert.equal((await second).why, 'not renewed')
   assert.equal(auth.refusals, 1, 'the server says that the second is over, too')
   await opens(one)
-  assert.equal(auth.refusals, 1, 'achat isn’t signed out')
   step('a renewal that arrives late ends the next one, and the login from before that is put back')
+
+  /** The first renewal is given up, and `then` begins with the second one on its way. */
+  const withALateOne = async (message, then) => {
+    auth.expireAll()
+    const [letLateGo, before] = [hold(auth, 'renewHeld'), auth.renewals]
+    assert.equal((await read(message)).why, 'too slow')
+    auth.renewHeld = null
+    await then(async () => {
+      letLateGo()
+      await until('the late one', () => auth.renewals === before + 2)
+    }, before)
+  }
+
+  const two = await say('two')
+  await withALateOne(two, async (comeLate, before) => {
+    const letAnswerGo = hold(auth, 'hold')
+    const letFirstUseGo = hold(auth, 'askedHeld')
+    const reading = read(two)
+    await until('the second renewal', () => auth.renewals === before + 1)
+    await comeLate()
+    letAnswerGo()
+    const opening = opens(two)
+    letFirstUseGo()
+    await Promise.all([reading, opening])
+  })
+  step('also when achat opens before the new login was used')
+
+  if (browserName === 'chromium') {
+    const devtools = await context.newCDPSession(beside)
+    await devtools.send('ServiceWorker.enable')
+    const endWorker = () => devtools.send('ServiceWorker.stopAllWorkers')
+    const three = await say('three')
+    await withALateOne(three, async (comeLate, before) => {
+      const letFirstUseGo = hold(auth, 'anyHeld')
+      void read(three).catch(() => {})
+      await until('the second renewal to be on this device', () => beside.evaluate(async () => {
+        const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
+        const database = await answer(indexedDB.open('achat-session'))
+        const before = await answer(database.transaction('session').objectStore('session').get('before'))
+        const now = JSON.parse(new TextDecoder().decode(await answer(database.transaction('session').objectStore('session').get('current'))))
+        database.close()
+        return before && before.of === now.accounts[0].session.credentials.user.refresh_token
+      }))
+      assert.equal(auth.renewals, before + 1)
+      await endWorker()
+      await comeLate()
+      letFirstUseGo()
+      await opens(three)
+    })
+    step('and when the service worker was ended before it used it')
+
+    const four = await say('four')
+    auth.expireAll()
+    const [letLateGo, before] = [hold(auth, 'renewHeld'), auth.renewals]
+    void read(four).catch(() => {})
+    await until('it to be on its way', () => auth.waitingRenewals > 0)
+    auth.renewHeld = null
+    await endWorker()
+    const letAnswerGo = hold(auth, 'hold')
+    const opening = opens(four)
+    await until('achat’s renewal', () => auth.renewals === before + 1)
+    letLateGo()
+    await until('the late one', () => auth.renewals === before + 2)
+    letAnswerGo()
+    await opening
+    step('and when it was ended in the middle, and its renewal ends achat’s own')
+  }
 }
