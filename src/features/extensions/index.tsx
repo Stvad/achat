@@ -156,7 +156,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
     setLooking(true)
   })
   /** One that somebody else put there meanwhile, which the person has to see before theirs takes its place. */
-  const [theirs, setTheirs] = useState<ExtensionCode | null>(null)
+  const [theirs, setTheirs] = useState<ExtensionCode | 'unread' | null>(null)
   const add = () => attempt(async () => {
     const now = await chat.roomExtensions.current(roomId)
     const there = now.find(({id}) => id === replacing)
@@ -165,7 +165,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
       throw new Error('Somebody removed this extension from the conversation meanwhile. You can add yours as a new one.')
     }
     if (there && there.eventId !== onto) {
-      setTheirs(await chat.roomExtensions.load(roomId, there))
+      setTheirs(await inTime(chat.roomExtensions.load(roomId, there), SOON_MS).catch(() => 'unread'))
       return onChange({...unsent, onto: there.eventId})
     }
     const added = await chat.roomExtensions.put(roomId, {name: readClaims(source).name!, source}, replacing ?? undefined, now)
@@ -182,7 +182,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
       {looking ? (
         <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
-          {theirs ? <>
+          {theirs === 'unread' ? <p><b>This conversation got another version meanwhile, which can’t be read on this device.</b> Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p> : theirs ? <>
             <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
             <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}

@@ -104,14 +104,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isNew = both.hash !== mine.hash
       const wasShown = !!seen?.has(mine.id) && both.hash === theirs?.hash
       // Other code doesn't make up for not having looked. The server could show one old list after the other.
+      const previous = both.removed ? null : previousFor(mine, both)
       return {
-        ...both, stuck: mine.stuck && !isNew, unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || (isNew && (isOld || isUnseen(both)))), answers: wasSwitchedOffSince(mine, both) ? null : mine.answers,
-        previous: both.removed ? null : previousFor(mine, both), waits: isNew && isUntold(both) && !isTaking(both) ? both.hash : mine.waits,
+        ...both, stuck: isNew ? both.hash !== '' && both.hash === mine.stuckIn : mine.stuck, stuckIn: mine.stuckIn,
+        unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || (isNew && (isOld || isUnseen(both)))), answers: wasSwitchedOffSince(mine, both) ? null : mine.answers,
+        // This device can hear at once that it was switched off and that there's other code.
+        previous: previous && isNew && wasSwitchedOffSince(mine, both) ? {...previous, wasOff: true} : previous,
+        waits: isNew && isUntold(both) && !isTaking(both) ? both.hash : mine.waits,
       }
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
-    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, waits: null}))
+    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, stuckIn: null, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, waits: null}))
     const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: [...known, ...more]}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
@@ -309,7 +313,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const now = lastDecision(roomId, extension)
       const isSo = !!now && !isLate() && mayTake(now) && now.version === before.version && now.takes!.people.includes(code.writer.id) && hasVersion(roomId, extension)
       // Decided meanwhile, or there's another one by now. Or it came before and they went back from it: its mark says that they know it.
-      if (!isSo || now.came?.some(each => each.version === code.version)) return
+      // Or achat got stuck in it here.
+      if (!isSo || now.came?.some(each => each.version === code.version) || now.stuckIn === hash) return
       const {id, eventId} = extension
       const [by, name] = [code.writer.id, beginningOf(code.writtenBy, MOST_OF_NAME)]
       const next = {carried: {roomId, id, eventId}, hash, version: code.version, came: [...now.came ?? [], {version: code.version, eventId, nth: now.changes + 1, hash, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}
@@ -371,7 +376,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await withCopy(source, (hash, address) => {
       const before = copy.extensions.find(each => each.id === id)
       if (onto && before?.changes !== onto.changes) throw new Error('This has changed meanwhile. Look at it again.')
-      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
+      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
         {offToo: before?.hash === hash ? [] : waitingFor(before, rooms)}) // or they'd work there beside the new version
     })
   }
@@ -493,7 +498,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
      *  the person was shown, for one that's `new` here. */
     turnOn: ({id, hash, rooms}: Pick<OwnExtension, 'id' | 'hash' | 'rooms'>, read?: string) => decide(id, now => {
       if (now.hash !== hash || JSON.stringify(now.rooms) !== JSON.stringify(rooms) || (now.unseen && hash !== read)) throw new Error('This has changed meanwhile. Look at it again.')
-      return {stuck: false, unseen: false, ...on(now)}
+      return {stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, ...on(now)}
     }),
     turnOff: (id: string) => decide(id, off),
     setRooms: (id: string, rooms: readonly string[] | null) => decide(id, ({changes}) => ({rooms, changes: changes + 1})),
@@ -575,7 +580,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           if (isSame && version && now.version && version !== now.version) throw new Error('For the same message, the server gives another version now than before. So achat can’t tell which one this is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
           const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null)
-          return {...about, stuck: false, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, changes: now.changes + 1})}
+          return {...about, stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, changes: now.changes + 1})}
         }, {[hash]: address}, {keepFirst: true, insteadOf})
       }),
       turnOff: turnOffIn,
@@ -639,7 +644,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Takes those that achat got stuck with out of use, on this device. Before `connect`, which starts the others. */
     stop: (keys: readonly string[]) => {
       const isStuck = ({id}: Kept) => keys.includes(keyOf(id)) || keys.includes(oldKeyOf(userId, id))
-      if (copy.extensions.some(isStuck)) set({extensions: copy.extensions.map(each => (isStuck(each) ? {...each, stuck: true} : each))})
+      if (copy.extensions.some(isStuck)) set({extensions: copy.extensions.map(each => (isStuck(each) ? {...each, stuck: true, stuckIn: each.hash} : each))})
     },
   }
 }

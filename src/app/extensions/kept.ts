@@ -8,6 +8,8 @@ export type Previous = Pick<OwnExtension, 'hash' | 'name' | 'from'> & {wasOff: b
 export interface Kept extends OwnExtension {
   /** achat got stuck while it ran, on this device. */
   stuck: boolean
+  /** The hash of the code that it was in the last time, also once there's other code. It doesn't start again here by another device's word. */
+  stuckIn: string | null
   /** Its code wasn't there to look at when the person agreed to the others. */
   unseen: boolean
   /** Where it may answer by itself, on this device only: with several, each would answer. Null once it's off or its code
@@ -43,7 +45,7 @@ export const read = (key: string): Copy => {
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
     // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: typeof each.previous?.wasOff === 'boolean' ? each.previous : null, waits: each.waits ?? null}))} : none
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: typeof each.previous?.wasOff === 'boolean' ? each.previous : null, waits: each.waits ?? null, stuckIn: each.stuckIn ?? (each.stuck ? each.hash : null)}))} : none
   } catch {
     return none
   }
@@ -72,7 +74,7 @@ export const stillAnswering = (extension: Kept): Kept['answers'] => {
 }
 /** One that goes because another takes its place, and the hash of its code as the person saw it. */
 export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
-export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false, answers: null, previous: null, waits: null}
+export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, stuckIn: null, unseen: false, answers: null, previous: null, waits: null}
 /** What becomes the version before once there's other code. Never code that they hadn't agreed to, and for one of a room the last one
  *  that they know. */
 export const previousFor = (now: Kept, next: Pick<OwnExtension, 'hash' | 'carried' | 'came'>): Kept['previous'] => {

@@ -48,7 +48,21 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   let gap: (roomId: string) => void = () => {}
   const endings: (() => void)[] = []
   const extensions = createRoomExtensions({engine, changed: async () => {}, rooms: () => [], onDispose: (act: () => void) => endings.push(act), onGap: (act: typeof gap) => { gap = act }} as unknown as ChatCore)
-  const settle = () => vi.advanceTimersByTimeAsync(0)
+  /** On another thread, which no clock here stops. */
+  const hashing = new Set<Promise<unknown>>()
+  const digest = crypto.subtle.digest.bind(crypto.subtle)
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation((...what) => {
+    const hash = digest(...what)
+    hashing.add(hash)
+    void hash.finally(() => hashing.delete(hash))
+    return hash
+  })
+  const settle = async () => {
+    do {
+      await Promise.all(hashing)
+      await vi.advanceTimersByTimeAsync(0)
+    } while (hashing.size)
+  }
   const failed: string[] = []
   const added: string[] = []
   const missing: string[] = []

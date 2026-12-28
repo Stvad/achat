@@ -514,6 +514,20 @@ describe('a new version in a conversation', () => {
     expect(put).toHaveBeenCalledOnce()
   })
 
+  it('says so if theirs can’t be read, and doesn’t hold up what was written', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    list = [one('b', '$3')]
+    vi.spyOn(chat.roomExtensions, 'load').mockRejectedValueOnce(new Error('Its code can’t be read.'))
+    await press('Update')
+    expect(put).not.toHaveBeenCalled()
+    expect(page.textContent).toContain('got another version meanwhile, which can’t be read on this device.')
+    await press('Update')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+  })
+
   it('says so if it was removed while the next one was written, and keeps what was written', async () => {
     mayChange = true
     await changed()
