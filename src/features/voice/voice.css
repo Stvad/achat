@@ -46,8 +46,8 @@
 .recorder-hint { flex: 1; color: var(--quiet); font-size: .9rem; }
 .recorder-time { font-variant-numeric: tabular-nums; font-size: .9rem; }
 .recorder-dot { width: 10px; height: 10px; margin-left: .3rem; border-radius: 99px; background: var(--error); animation: busy 1s ease-in-out infinite alternate; }
-.live-levels { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
-.live-levels i { flex: none; width: 2px; border-radius: 2px; background: var(--accent); }
+.live-levels { flex: 1; min-width: 0; height: 28px; display: flex; justify-content: flex-end; overflow: hidden; }
+.live-levels svg { flex: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
 .voice-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 /* After the text box, where the send button is: there's either something to send or something to say. */
