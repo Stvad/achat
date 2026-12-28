@@ -59,11 +59,11 @@ fuzz('shows whoever approves only those two parts of an ordinary description', 2
   expect(others.filter(word => message.includes(word)), body).toEqual([])
 }))
 
-fuzz('shows whoever approves an update of the engine also all that its description says first, or that it was cut', 200, fc.property(fc.array(plain, {minLength: 1, maxLength: 4}), fc.array(section(plain), {maxLength: 4}), lineEnds, fc.nat(1500), (first, sections, lineEnd, length) => {
-  const start = [`first ${'-'.repeat(length)}`, ...first.map(block => block.replaceAll('## ', '### ').replaceAll('@', 'first')), 'last'].join('\n\n').replaceAll('\n', lineEnd)
-  const {body, asked, others} = write(sections, lineEnd)
-  const message = shown(`${start}${lineEnd}${lineEnd}${body}`, 'engine-update')
-  if (!message.includes(' …')) for (const version of versions(message)) expect(['last', ...asked].filter(word => !version.includes(word)), version).toEqual([])
+fuzz('shows whoever approves an update of the engine also all that its description says first, or that it was cut', 200, fc.property(fc.array(plain, {minLength: 1, maxLength: 4}), fc.array(section(plain), {maxLength: 4}), lineEnds, fc.oneof(fc.nat(100), fc.nat(7000)), (first, sections, lineEnd, length) => {
+  // Without a sign for a heading, this is how the description begins.
+  const {body, asked, others} = write([{heading: `What changed ${'-'.repeat(length)}`, blocks: first}, ...sections], lineEnd)
+  const message = shown(body, 'engine-update')
+  if (!message.includes(' …')) for (const version of versions(message)) expect(asked.filter(word => !version.includes(word)), version).toEqual([])
   else expect(message).toContain('says more than this')
   expect(others.filter(word => message.includes(word)), message).toEqual([])
 }))

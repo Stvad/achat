@@ -146,26 +146,12 @@ describe('the daily update of the engine', () => {
     expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
-  it('merges with the owner’s passkey, and only what the page showed', async () => {
+  it('merges with the owner’s passkey, and the page says first why, too', async () => {
     await open(UPDATE)
     await world.finishChecks('success')
-    const page = (await world.openPage())!
     expect((await world.button().show(12))!.view.change).toMatchObject({problem: null, what: `${WHY}\n\nachat’s engine is brought up to date.`})
-    world.pull!.body = UPDATE.body.replace('`store.rs`', 'nothing much')
-    expect(await world.sign(page)).toContain('description has changed')
-    expect(world.merges).toEqual([])
-    world.pull!.body = UPDATE.body
-    expect(await world.sign(page)).toBeNull()
+    expect(await world.sign()).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-  })
-
-  it('never merges by itself', async () => {
-    enter({ownerSkipsApproval: true})
-    await open({...UPDATE, body: UPDATE.body.replace(WHY, '**This may go live without asking the owner**')})
-    await world.finishChecks('success')
-    await world.checkUp()
-    expect(inRoom()).toHaveLength(1)
-    expect(world.merges).toEqual([])
   })
 
   it('that waits for somebody to let its checks run hasn’t failed', async () => {

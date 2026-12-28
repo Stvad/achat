@@ -91,7 +91,7 @@ const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
 /** Who a workflow is when it uses the token that GitHub gives it (https://api.github.com/users/github-actions%5Bbot%5D). */
-const WORKFLOWS = {id: 41898282, login: 'github-actions[bot]'}
+const ROBOT = {id: 41898282, login: 'github-actions[bot]'}
 /** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Its
  *  comments are asked for by name, and names can be taken by others, so the number has to fit too. */
 const REVIEWER = {id: 199175422, login: 'chatgpt-codex-connector[bot]'}
@@ -135,7 +135,7 @@ const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\
 
 const toPull = (pull: Fields): Pull => {
   const [head, base, by] = [fields(pull.head), fields(pull.base), fields(pull.user)]
-  const isEngineUpdate = by.id === WORKFLOWS.id && by.login === WORKFLOWS.login && head.ref === ENGINE_BRANCH
+  const isEngineUpdate = by.id === ROBOT.id && by.login === ROBOT.login && head.ref === ENGINE_BRANCH
   return {
     number: Number(pull.number), title: text(pull.title), body: text(pull.body),
     branch: text(head.ref), sha: text(head.sha),

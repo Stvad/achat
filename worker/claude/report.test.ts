@@ -42,8 +42,9 @@ group('what whoever approves gets to read', () => {
     expect(partsOf(pull(body))).toMatchObject({changed: 'The engine.', hasMore: true})
     expect(update('The owner has to agree.\n\n## How\nBy magic.')).toMatchObject({changed: 'The owner has to agree.', hasMore: true})
     expect(update('## What changed\nThe engine.')).toMatchObject({changed: 'The engine.', hasMore: false})
-    // Long reasons leave room for the rest.
-    expect(update(body.replace('agree.', 'agree. '.repeat(300)))).toMatchObject({changed: expect.stringMatching(/^The owner has to agree\.[^\n]* …\n\nThe engine\.$/), hasMore: true})
+    const why = 'agree. '.repeat(500).trim()
+    expect(update(body.replace('agree.', why))).toMatchObject({changed: `The owner has to ${why}\n\nThe engine.`, hasMore: false})
+    expect(update(body.replace('agree.', 'agree. '.repeat(900)))).toMatchObject({changed: expect.stringMatching(/^The owner has to agree\.[^\n]{5900,} …\n\nThe engine\.$/), hasMore: true})
   })
 
   it('ends in “…” when it’s cut, and another end is still another text', () => {

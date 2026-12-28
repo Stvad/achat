@@ -7,6 +7,8 @@ import {ENGINE_BRANCH, REPOSITORY} from './settings'
 import {whyNoButton} from './touched'
 
 const MAX_SECTION = 1200
+/** Why the owner has to agree. Those about packages come last, and must not be what's cut. */
+const MAX_REASONS = 6000
 
 /** `running`: the owner can approve it already, and `approved`: they have. */
 export type Outcome = 'passed' | 'failed' | 'conflict' | 'running' | 'approved'
@@ -51,16 +53,16 @@ export interface Parts {
 export const partsOf = ({title, body, branch}: Pick<Pull, 'title' | 'body' | 'branch'>): Parts => {
   const lines = linesOf(body)
   const textOf = (under: ReturnType<typeof isUnder>) => lines.filter((_, i) => under[i] === 'words').join('\n').trim()
-  const isLong = (text: string) => text.length > MAX_SECTION
-  const short = (text: string) => (isLong(text) ? `${text.slice(0, MAX_SECTION).replace(/[\uD800-\uDBFF]$/, '')} …` : text) // not half a character
+  const short = (text: string, most = MAX_SECTION) => (text.length > most ? `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')} …` : text) // not half a character
   const [named, not] = [isUnder(body, 'what changed'), isUnder(body, 'not tested')]
   const start = isUnder(body)
   const what = textOf(named) ? named : start
-  const first = branch === ENGINE_BRANCH ? start.map((words, i) => !what[i] && !not[i] && words) : []
+  const first = branch === ENGINE_BRANCH && what !== start ? start : []
   const [reasons, changed, untested] = [textOf(first), textOf(what), textOf(not)]
+  const shown = [short(reasons, MAX_REASONS), short(changed), short(untested)]
   return {
-    title, changed: [reasons, changed].filter(Boolean).map(short).join('\n\n') || '(nothing about what changed)', untested: short(untested) || '(it doesn’t say)',
-    hasMore: [reasons, changed, untested].some(isLong) || lines.some((line, i) => line.trim() && !first[i] && !what[i] && !not[i] && !named[i]),
+    title, changed: shown.slice(0, 2).filter(Boolean).join('\n\n') || '(nothing about what changed)', untested: shown[2] || '(it doesn’t say)',
+    hasMore: shown.join() !== [reasons, changed, untested].join() || lines.some((line, i) => line.trim() && !first[i] && !what[i] && !not[i] && !named[i]),
   }
 }
 /** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
