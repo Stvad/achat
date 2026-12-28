@@ -6,13 +6,15 @@ import './notificationNotes.css'
 export interface Note {
   at: number
   agent: string
-  windows: {visible: boolean; focused: boolean; frozen: boolean}[]
+  /** Missing if the browser didn't say. */
+  windows?: {visible: boolean; focused: boolean; frozen: boolean}[]
 }
 
 export const windowsText = (windows: Note['windows']): string =>
-  windows.map(({visible, focused, frozen}) => [visible ? 'visible' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')).join('; ') || 'none'
+  !windows ? 'unknown' : windows.map(({visible, focused, frozen}) => [visible ? 'visible' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')).join('; ') || 'none'
 
-const timeOf = ({at}: Note) => new Date(at).toLocaleString()
+/** To the minute: in what's copied, the second would say more about which message it was. */
+const timeOf = ({at}: Note) => new Date(at).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})
 
 interface Kept<N> {
   /** The newest last. */

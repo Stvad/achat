@@ -15,13 +15,18 @@
   const seenAs = one => ({visible: isVisible(one), focused: one.focused, frozen: one.lifecycleState === 'frozen'})
 
   const read = async (cache, path) => (await (await cache).match(path))?.json()
-  let turn = Promise.resolve()
+  /** By path, the last change. The next one waits for it. */
+  const turns = new Map()
   /** `cache` is where to keep things, opened before anything else: if signing out deletes it meanwhile, nothing comes back. */
-  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => {
-    if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await read(cache, path)))) // or somebody has signed out
-  })))
+  const change = (cache, path, to) => {
+    const turn = within(KEEP_MS, (turns.get(path) ?? Promise.resolve()).then(async () => {
+      if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await read(cache, path)))) // or somebody has signed out
+    }))
+    turns.set(path, turn)
+    return turn
+  }
   /** The last ones with this one, which can take the place of what was noted of the same thing before. */
-  const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].slice(-MOST)
+  const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-MOST)
 
   self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote}
 }

@@ -3,24 +3,25 @@ import {NotificationNotes, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 
 export interface MissingText extends Note {
-  why: 'no key' | 'not sure' | 'slow' | 'left out' | 'not encrypted' | 'no words' | 'error'
+  why: 'no key' | 'not sure' | 'slow' | 'left out' | 'only ids' | 'not encrypted' | 'no words' | 'error'
   /** The name of the error. */
   error?: string
   /** After how long the key was looked for the first time, and after how long the notification was there, in milliseconds. */
   looked?: number
   ms: number
-  /** When the text could have been read after all. Null if it couldn't for as long as somebody looked, and missing if nobody did, or the
-   *  browser ended the service worker first. */
+  /** When the text could have been read after all, if achat was open or reading was slow. Null if it couldn't for ten seconds, and missing
+   *  if that isn't known. */
   later?: number | null
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
 const WHY: Record<MissingText['why'], (text: MissingText) => string> = {
-  'no key': ({windows}) => (windows.length ? 'achat was open, but didn’t have the key in time' : 'the key wasn’t on this device yet'),
-  'not sure': () => 'it isn’t sure that the key is the sender’s',
+  'no key': ({windows}) => (windows?.length ? 'achat was open, but didn’t have the key in time' : 'the key wasn’t on this device yet'),
+  'not sure': () => 'the key was here, but it isn’t sure whose it is. That’s normal for a while after signing in',
   slow: () => 'reading it took more than a second',
   'left out': () => 'the message was too long to send along',
-  'not encrypted': () => 'it wasn’t encrypted, and achat didn’t know that it needn’t be',
+  'only ids': () => 'the server sent only that something came',
+  'not encrypted': () => 'it wasn’t encrypted, and achat shows that only where it’s expected',
   'no words': () => 'achat has no words for this kind of message',
   error: ({error}) => `it couldn’t be read (${error ?? 'unknown error'})`,
 }

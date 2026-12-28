@@ -196,12 +196,21 @@ export interface KnownRoom {
  *  to this one comes back. */
 export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
+/** What the service worker noted about notifications (public/sw/notes.js). */
+const NOTES = ['/taps', '/texts']
+const isSomebodyElses = async (cache: Cache, me: string): Promise<boolean> => {
+  const before = await (await cache.match('/me'))?.json() as {id?: string} | undefined
+  return before !== undefined && before.id !== me
+}
+
 let turn: Promise<unknown> = Promise.resolve()
 /** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
 export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me: string, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
+    // Somebody else can sign in after the server ended a login, which erases nothing. The notes are the last person's.
+    if (await isSomebodyElses(cache, me).catch(() => true)) await Promise.all(NOTES.map(path => cache.delete(path)))
     await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined

@@ -467,35 +467,58 @@ const toldOf = async (type, content) => {
   const mentioned = content?.['m.mentions']?.user_ids
   return {text: self.words.describe(type, content), isForMe: type !== 'm.room.member' && Array.isArray(mentioned) && mentioned.includes(me)}
 }
-/** How long to go on looking for the key after the notification is there, only to note whether a longer wait would have helped. */
-const FOLLOW_MS = 10_000
 /** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
- *  text, `why` (public/sw/texts.js). `later` is there if it was still being read: when it could be after all, in milliseconds, or null. */
-const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
+ *  text, there's also `why` (public/sw/texts.js), and perhaps `later`, for what turns out about that afterwards. `kept` is where the choice is. */
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted, kept) => {
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
-  if (type !== 'm.room.encrypted') return encrypted === false || type === 'm.room.member' ? {told: await toldOf(type, content), why: 'no words'} : {why: type ? 'not encrypted' : 'left out'}
+  if (type !== 'm.room.encrypted') {
+    if (encrypted === false || type === 'm.room.member') return {told: await toldOf(type, content), why: 'no words'}
+    return {why: type ? 'not encrypted' : sender ? 'left out' : 'only ids'}
+  }
   const from = Date.now()
-  let [found, looked] = [{}, undefined]
-  const say = (why, error) => { found = {why, ...(error && {error})} }
+  let [found, looked, isRunning, tooLate] = [{}, undefined, false, false]
+  const look = async (say = () => {}) => {
+    const message = await self.decryptMessage({roomId, sender: sender?.id, content}, say)
+    if (!message) return message
+    say()
+    const told = message.type === 'm.room.member' ? {} : await toldOf(message.type, {...message.content, 'm.relates_to': content['m.relates_to']}) // membership is never encrypted
+    if (!told.text) say('no words')
+    return told
+  }
   const read = async () => {
-    const running = (await openWindows()).length > 0
+    isRunning = (await openWindows()).length > 0
     for (;;) {
-      const message = await self.decryptMessage({roomId, sender: sender?.id, content}, say)
-      const passed = Date.now() - from
-      looked ??= passed
-      if (message) {
-        say('no words')
-        return message.type === 'm.room.member' ? undefined : toldOf(message.type, {...message.content, 'm.relates_to': content['m.relates_to']}) // membership is never encrypted
-      }
-      if (message === null || !running || passed >= FOLLOW_MS) return undefined
-      await pause(passed < READ_MS ? 100 : 500) // an open achat may be getting the key just now
+      const told = await look((why, error) => { found = {...(why && {why}), ...(error && {error})} })
+      looked ??= Date.now() - from
+      if (told || told === null || !isRunning || tooLate) return told ?? undefined
+      await pause(100) // an open achat may be getting the key just now
     }
   }
-  const reading = read()
-  const done = await Promise.race([reading.then(told => ({told})), pause(READ_MS)])
-  if (done) return {...done, ...found, looked}
-  return {why: 'slow', ...found, looked, later: reading.then(told => told ? Date.now() - from : null, () => null)}
+  const reading = read().then(told => ({told}), error => {
+    console.warn('A message couldn’t be read', error)
+    return {why: 'error', error: error?.name}
+  })
+  const done = await Promise.race([reading, pause(READ_MS)])
+  tooLate = true
+  const outcome = {why: 'slow', ...found, ...done, looked}
+  if (outcome.told?.text || outcome.why === 'no words') return outcome
+  // Not for this notification. It's noted, to know whether waiting for longer would help.
+  const later = isRunning ? untilReadable(look, from, kept).then(ms => ({later: ms}))
+    : done ? undefined : reading.then(({told, ...failure}) => told?.text ? {later: Date.now() - from} : {...found, ...failure, looked})
+  return {...outcome, later}
+}
+/** How long to go on looking after the notification is there, and how often. */
+const [FOLLOW_MS, AGAIN_MS] = [10_000, 500]
+/** After how many milliseconds since `from` a message has a text. Null if it has none for all that time, and undefined if nobody may look any more. */
+const untilReadable = async (look, from, kept) => {
+  while (Date.now() - from < FOLLOW_MS) {
+    await pause(AGAIN_MS)
+    if ((await self.notes.read(kept, '/show').catch(() => null))?.show !== 'message') return undefined // signed out, or chose to see less
+    // Also after an error, or while nobody knows yet whose key it is: that can come a moment after the key.
+    if ((await look().catch(() => null))?.text) return Date.now() - from
+  }
+  return null
 }
 
 /** One notification for each thread, and one for what's said in the room itself. The room's id alone is for
@@ -661,8 +684,10 @@ const handleMessage = async push => {
   const {roomId, unread} = push
   const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
-  const noteText = isAboutReaction ? undefined : self.beginText(caches.open(KEPT), push)
-  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted)))
+  const kept = caches.open(KEPT)
+  kept.catch(() => {}) // whoever needs it finds out
+  const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
+  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted, kept)))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
       return {why: 'error', error: error?.name}

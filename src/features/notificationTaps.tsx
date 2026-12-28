@@ -8,7 +8,7 @@ interface Step {
   ended?: string
   ms?: number
 }
-export interface NotedTap extends Note {
+export interface NotedTap extends Required<Note> {
   /** How long the browser took to say which windows there were, in milliseconds. */
   looked: number
   tried: Step[]

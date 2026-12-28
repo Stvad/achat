@@ -37,6 +37,11 @@ it('shows a reason that only another version of achat knows', async () => {
   expect(page.querySelector('li')!.textContent).toContain(': something new')
 })
 
+it('doesn’t say that achat was closed if the browser didn’t tell', async () => {
+  const page = await open({since: 1, shown: 0, notes: [{...CLOSED, windows: undefined}]})
+  expect(page.querySelector('li')!.textContent).toContain('Windows: unknown')
+})
+
 it('copies both', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', {clipboard: {writeText}})

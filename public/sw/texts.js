@@ -10,16 +10,16 @@
   /** Begins when a push comes. What it returns wants what `readMessage` in public/sw.js found out, once the notification is there. */
   self.beginText = (cache, {event}) => {
     const [from, at] = [Date.now(), now()]
-    const looking = within(LOOK_MS, windowsOfAchat(), [])
-    cache.catch(() => {}) // `change` finds out
+    const looking = within(LOOK_MS, windowsOfAchat())
     const write = to => change(cache, '/texts', (before = {since: at, shown: 0, notes: []}) => ({...before, ...to(before)}))
     return async ({told, why, error, looked, later}) => {
       if (told?.text) return event?.type === 'm.room.encrypted' ? write(({shown}) => ({shown: shown + 1})) : undefined
-      const note = {at, agent: self.navigator.userAgent, why, error, looked, ms: Date.now() - from, windows: (await looking).map(seenAs)}
+      if (!why) return // the choice was another one when the message was to be read
+      const note = {at, agent: self.navigator.userAgent, why, error, looked, ms: Date.now() - from, windows: (await looking)?.map(seenAs)}
       const add = more => write(({notes}) => ({notes: withNote(notes, {...note, ...more})}))
       // Not waited for with the push: Safari may count one that takes long as one that showed nothing. If it ends the service worker
       // before that, the note just doesn't say.
-      void later?.then(ms => add({later: ms}))
+      void later?.then(add)
       await add()
     }
   }
