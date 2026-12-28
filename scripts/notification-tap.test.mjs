@@ -59,10 +59,11 @@ it.each([[500, 2000], [1000, 2500], [1900, 2500]])('opens no more than one when 
 })
 
 it.each([[{takes: 3000}, 100], [{takes: 3000}, 1500], [{takes: 3000, opens: 'silently'}, 100], [{takes: 400, windows: [{focus: 'lies'}], isStrict: false}, 100]])('opens one window when somebody taps again while it’s on its way: %j, %i ms apart', async (browser, wait) => {
-  const {tap, opened, told} = tapDevice(browser)
+  const {tap, opened, told, notes} = tapDevice(browser)
   await tap({wait})
   expect(await tap({data: {roomId: '!b:x'}})).toBe(true)
   expect(opened).toHaveLength(1)
+  expect(notes().every(({up}) => up), 'the first did it').toBe(true)
   expect(told.at(-1), 'the second can be about another conversation').toEqual({window: opened.length + (browser.windows?.length ?? 0) - 1, message: expect.objectContaining({openRoom: '!b:x'})})
 })
 
@@ -122,6 +123,36 @@ const tapsOver = async ({tap, there}, every, times) => {
   }
   return missed
 }
+
+it('doesn’t take what a later tap did for its own doing, also where a new window is the one that was there', async () => {
+  const phone = tapDevice({windows: [{focus: 'lies'}], opens: 'reuses'})
+  await phone.tap({wait: 3000})
+  expect(await phone.tap()).toBe(true)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(phone.notes().map(({up}) => up)).toEqual([false, true])
+  phone.there[0].visibilityState = 'hidden'
+  await phone.tap()
+  expect([phone.focused.length, phone.opened.length], 'it still knows that the window didn’t come up').toEqual([1, 2])
+})
+
+it('doesn’t take it for its own doing when somebody opens achat by hand after a tap that did nothing', async () => {
+  const {tap, there, notes, opened} = tapDevice({windows: [{focus: 'lies'}]})
+  await tap({wait: 5000})
+  there[0].visibilityState = 'visible'
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(notes()).toEqual([expect.objectContaining({up: false})])
+  there[0].visibilityState = 'hidden'
+  expect(await tap()).toBe(true)
+  expect(opened).toEqual([ADDRESS])
+})
+
+it('doesn’t think that the window works when it came up by opening one', async () => {
+  const {tap, there, focused, opened} = tapDevice({windows: [{focus: 'lies'}], opens: 'reuses', isStrict: false})
+  expect(await tap()).toBe(true)
+  there[0].visibilityState = 'hidden'
+  expect(await tap()).toBe(true)
+  expect([focused.length, opened.length]).toEqual([1, 2])
+})
 
 it('goes back to the window that’s there after a while, and forgets that it failed once', async () => {
   const phone = tapDevice({windows: [{focus: 'lies'}]})

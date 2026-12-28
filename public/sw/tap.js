@@ -9,6 +9,8 @@
   const OPEN_BY_MS = 1700
   const LOOK_MS = 600
   const UP_MS = 10_000
+  /** A window can come up a little after its time. Later than that, somebody opened achat by hand. */
+  const LATE_MS = 1500
   /** Chrome's permission ends 10 seconds after the tap. */
   const WAIT_MS = 4000
   const AGAIN_MS = 100
@@ -25,8 +27,8 @@
   /** The window that's on the screen, as soon as there is one. */
   const upBy = async end => {
     for (;;) {
-      const up = (await within(end - Date.now(), windowsOfAchat(), [])).find(isVisible)
-      if (up || Date.now() >= end) return up
+      const up = (await within(end() - Date.now(), windowsOfAchat(), [])).find(isVisible)
+      if (up || Date.now() >= end()) return up
       await pause(AGAIN_MS)
     }
   }
@@ -39,7 +41,7 @@
 
   /** Without anything that says which conversation it was. Settings shows them (src/features/notificationTaps.tsx), and a new window goes by
    *  them (src/app/openedByTap.ts). */
-  const write = (cache, note) => change(cache, '/taps', (before = []) => [...before.filter(({at}) => at !== note.at), note].slice(-NOTES))
+  const write = (cache, note) => change(cache, '/taps', (before = []) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-NOTES))
 
   const MINUTE = 60_000
   /** A window that was there didn't come up: in which browser, by version, and until when a tap opens a new one instead. That's `ms` long,
@@ -63,7 +65,7 @@
     const [at, browser] = [Date.now(), self.navigator.userAgent]
     const before = coming
     let settle
-    coming = new Promise(resolve => { settle = resolve })
+    const mine = coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
     const [windows, failed] = await Promise.all([
@@ -88,14 +90,21 @@
     if (toFocus) {
       if (message) toFocus.postMessage(message)
       void attempt('focus', () => toFocus.focus())
-      up = await upBy(from + OPEN_BY_MS)
+      up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))
       else if (failed && !inSight) setFailure(cache, null)
     }
     if (!up) {
-      void attempt('open', () => self.clients.openWindow(address)).then(ended => ended !== 'done' && settle())
-      up = await upBy(Date.now() + UP_MS)
-      if (up && up.id === toFocus?.id) setFailure(cache, null) // it was only slow
+      let [isRefused, end] = [false, Date.now() + UP_MS]
+      void attempt('open', () => self.clients.openWindow(address)).then(ended => {
+        isRefused = ended !== 'done'
+        if (isRefused) end = Date.now() + LATE_MS
+        settle()
+      })
+      up = await upBy(() => end)
+      if (isRefused && coming !== mine) up = undefined // a later tap did that
+      // It was only slow. After opening one nobody can tell, because in Chrome that can be the window that was there.
+      if (isRefused && up) setFailure(cache, null)
       if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
     }
     settle()
