@@ -68,7 +68,7 @@ const Question = ({roomId, extension, offered: {name, source, version}, onDone}:
         <People all={who.verified} />
         <p>They may change what this conversation has, and you’ve verified them. Whoever gets into one of their accounts can do the same.</p>
         {who.others.length > 0 && <><p>Versions by these people go on asking, because you haven’t verified them:</p><People all={who.others} /></>}
-        <p className="quiet">Everybody else’s ask, too, also of people who may change it only later. achat tells you afterwards what came and what changed, unless that code hides it. Turning this extension off ends it.</p>
+        <p className="quiet">Versions by anybody else go on asking, also by people who may change this only later. achat tells you afterwards what came and what changed, unless that code hides it. Turning this extension off ends it.</p>
       </> : known !== version ? <p>{known ? 'The server gives another version for this now than when you turned it on. So achat can’t tell which one it is, and new versions have to ask.' : 'Turn this extension off and on again first. Then achat knows for sure which version you have.'}</p>
         : who === null ? <p>achat couldn’t find out who may change what this conversation has. Try again later.</p>
         : who.others.length ? <><p>That works only for people whom you’ve verified. You haven’t verified those who may change what this conversation has:</p><People all={who.others} /></>
