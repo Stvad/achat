@@ -17,7 +17,7 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
   const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
       showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
         await before(tag)
