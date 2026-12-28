@@ -104,9 +104,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
   const isOwnThere = (roomId: string, {hash}: OwnExtension) =>
     copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
-  /** Those of rooms that are on and have the same code there as one of the person's own. */
-  const waitingFor = (own: OwnExtension | undefined) => copy.extensions.filter(each =>
-    own && each.carried && isOn(each) && each.hash === own.hash && (own.rooms?.includes(each.carried.roomId) ?? true))
+  /** Those of rooms that are on and have the same code there as one of the person's own, which is then for `rooms`. */
+  const waitingFor = (own: OwnExtension | undefined, rooms: readonly string[] | null) => copy.extensions.filter(({carried, hash, offs}) =>
+    own && carried && isOn({offs}) && hash === own.hash && [own.rooms, rooms].every(those => those?.includes(carried.roomId) ?? true))
   const run = () => {
     runner.run('own', wanted(copy.extensions.filter(isOwn), 'person'))
     for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !isOwnThere(roomId, decision)), 'room'))
@@ -354,16 +354,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     console.warn('What was decided about extensions couldn’t be moved', error) // at the next start
   }
 
-  /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one. */
-  const put = async ({name, source, rooms, from = null}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']}, id: string = crypto.randomUUID()) => {
+  /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
+   *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. */
+  const put = async ({name, source, rooms, from = null}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>) => {
     if (!name || !source.trim()) throw new Error('There’s no code, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
     const at = crypto.randomUUID()
     await withCopy(source, (hash, address) => {
       const before = copy.extensions.find(each => each.id === id)
+      if (onto && before?.changes !== onto.changes) throw new Error('This has changed meanwhile. Look at it again.')
       decide(id, now => ({previous: previousFor(now, hash), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address},
-        {offToo: before?.hash === hash ? [] : waitingFor(before)}) // or they'd work there beside the new version
+        {offToo: before?.hash === hash ? [] : waitingFor(before, rooms)}) // or they'd work there beside the new version
     })
   }
   /** What they can go back to in one step. */
@@ -449,10 +451,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const [previous, now] = [previousOf(id), copy.extensions.find(each => each.id === id)]
       const source = previous && await readCode(copy.code[previous.hash])
       if (!now || !source || await hashOf(source) !== previous.hash) throw new Error('The version before isn’t on this device any more.')
-      await put({name: previous.name, source, rooms: now.rooms, from: previous.from}, id)
+      await put({name: previous.name, source, rooms: now.rooms, from: previous.from}, id, now)
     },
-    /** The rooms where one of the room's goes off with the next version of this. */
-    waitingIn: (id: string): readonly string[] => waitingFor(copy.extensions.find(each => each.id === id)).map(({carried}) => carried!.roomId),
+    /** The rooms where one of the room's goes off with the next version of this, if that's for `rooms`. */
+    waitingIn: (id: string, rooms: readonly string[] | null = null): readonly string[] => waitingFor(copy.extensions.find(each => each.id === id), rooms).map(({carried}) => carried!.roomId),
     /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
      *  the person was shown, for one that's `new` here. */
     turnOn: ({id, hash, rooms}: Pick<OwnExtension, 'id' | 'hash' | 'rooms'>, read?: string) => decide(id, now => {

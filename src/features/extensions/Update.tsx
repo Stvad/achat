@@ -9,10 +9,10 @@ import {Claim, DangerAsBefore, Named, OFF, Theirs, Whose} from './Shown'
 import {useCodes} from './useCodes'
 
 /** What another version ends, wherever somebody decides about one. */
-export const EndsThen = ({id}: {id: string}) => {
+export const EndsThen = ({id, rooms = null}: {id: string; rooms?: OwnExtension['rooms']}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
-  const waiting = own.waitingIn(id)
+  const waiting = own.waitingIn(id, rooms)
   return (
     <>
       {own.answers.rooms(id).length > 0 && <p>The one you have may answer messages by itself. Other code may not, until you allow it again.</p>}

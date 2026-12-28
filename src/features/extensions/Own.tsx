@@ -224,7 +224,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     return attempt(async () => {
       if (!name) throw new Error(NO_NAME)
       const id = replacing ?? newId
-      await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id)
+      await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id, before)
       const now = findTwice() // another device can have decided about it meanwhile
       if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
       onDone(id)
@@ -262,7 +262,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       }} />
       {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={from && !from.mine ? whose!.name : null} />}
       {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
-      {before && forWhom !== 'all' && <EndsThen id={before.id} />}
+      {before && forWhom !== 'all' && <EndsThen id={before.id} rooms={rooms} />}
       {had && <WasThere id={had.id} source={source} />}
       {typeof have === 'string' && <Changes before={have} now={source} />}
       <div className="to-read">
