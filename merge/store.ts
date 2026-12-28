@@ -13,8 +13,8 @@ export const TAKEN = MINUTE
 /** How long the page has to show what went wrong before the chat says it. */
 export const HEARING = 20_000
 
-/** How long the chat gets to take what the owner has to hear. */
-export const TELLING = 12 * 60 * MINUTE
+/** How long the chat gets to take what the owner has to hear. For as long as the homeserver knows it if it's said again. */
+export const TELLING = DAY
 
 export interface Device extends Passkey {
   name: string
@@ -91,11 +91,11 @@ export const connectStore = (db: Database) => {
     approval: (once: string) => first<Row>('SELECT * FROM merge_used WHERE once = ? AND approved IS NOT NULL', once),
     /** Whether exactly that was approved and is being worked on. */
     isGoing: async (approved: Approved) => await first(`SELECT 1 FROM merge_used WHERE ${OPEN} AND approved = ?`, noteOf(approved)) !== null,
-    /** What the owner hasn't heard of, the latest first, so that nothing that the chat never takes is in the way. If they've
+    /** What the owner hasn't heard of: removed devices first, and then the latest, so that nothing that the chat never takes is in the way. If they've
      *  approved something newer of the same pull request, only what comes of that counts. */
     untold: async (now: number) => (await db.prepare(`
       SELECT * FROM merge_used AS one WHERE words IS NOT NULL AND heard_at IS NULL AND ended_at <= ?1 - ${HEARING} AND ended_at > ?1 - ${TELLING}
-      AND NOT EXISTS (SELECT 1 FROM merge_used WHERE at > one.at AND ${PULL} = json_extract(one.approved, '$.pull')) ORDER BY ended_at DESC LIMIT 5
+      AND NOT EXISTS (SELECT 1 FROM merge_used WHERE at > one.at AND ${PULL} = json_extract(one.approved, '$.pull')) ORDER BY approved IS NOT NULL, ended_at DESC LIMIT 5
     `).bind(now).all<Row>()).results,
     heard: (once: string, now: number) => run('UPDATE merge_used SET heard_at = ? WHERE once = ? AND words IS NOT NULL', now, once),
   }

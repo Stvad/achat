@@ -295,6 +295,23 @@ it('tells the chat once that a device was removed, though two others did it, and
   expect(main.tell.mock.calls.map(([, words]) => words)).toEqual(['One of your devices can no longer merge: iPhone. Mac removed it.'])
 })
 
+it('tells the chat of a removed device before anything else', async () => {
+  const mac = await join('Mac')
+  main.tell.mockRejectedValueOnce(new Error('away'))
+  await act(mac, await removal(mac))
+  phone = mac
+  main.merge.mockResolvedValue('It has changed.')
+  main.refused.mockRejectedValue(new Error('never'))
+  for (let pull = 10; pull < 16; pull++) {
+    pass(1)
+    main.show.mockResolvedValue({view: {state: 'open', change: null}, approve: {...APPROVED, pull}})
+    await approve()
+  }
+  await nextMinute()
+  expect(main.tell).toHaveBeenCalledTimes(2)
+  expect(main.tell.mock.invocationCallOrder[1]).toBeLessThan(main.refused.mock.invocationCallOrder[0])
+})
+
 it('says nothing of an approval to whoever can’t show what was signed for it', async () => {
   const challenge = await approve()
   const [bytes, unused] = [fromBase64Url(challenge)!, await open({pull: 7})]

@@ -582,7 +582,7 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By | null,
   if (order.isLate && by) await desk.proposals.unsign(approved.pull, approved.sha, by.name)
   const why = outcome === 'changed' ? CHANGED : outcome.why
   // It also counts as changed if the device was removed while this was at work.
-  return why === CHANGED && by && !await desk.proposals.mayMerge(by.id) ? REMOVED : why
+  return why === CHANGED && !(by && await desk.proposals.mayMerge(by.id)) ? REMOVED : why
 }
 
 /** Nobody can object in between when it merges at once. After a minute somebody may have, or it was taken back in the chat. */
