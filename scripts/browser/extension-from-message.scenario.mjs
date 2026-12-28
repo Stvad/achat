@@ -123,9 +123,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await shot(`long-${width}-${height}`)
     const box = await toTheEnd.boundingBox()
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-    await until('the warning to begin in sight', async () => {
-      const {y} = await mine.locator('.danger').first().boundingBox()
-      return y >= 0 && y < height / 2
+    await until('the warnings to be in sight, the one about who sent it too', async () => {
+      const [{y}, danger] = await Promise.all([mine.getByText('You haven’t verified Robin.').boundingBox(), mine.locator('.danger').first().boundingBox()])
+      return y >= 0 && y < danger.y && danger.y < height
     })
     await shot(`long-${width}-${height}-end`)
     await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does
