@@ -108,10 +108,12 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
         <figcaption><WhoReads room={room} isForClaude /></figcaption>
         <pre>{request}</pre>
       </figure>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button type="button" className="chip" onClick={() => setRoomId(null)}>Another conversation</button>
-        <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+      <div className="sheet-end">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          <button type="button" className="chip" onClick={() => setRoomId(null)}>Another conversation</button>
+          <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+        </div>
       </div>
     </form>
   )

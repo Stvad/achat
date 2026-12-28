@@ -36,17 +36,19 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
       <p>Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>
       {!room && <p className="error" role="alert">Nothing can be sent to this conversation any more. Pick another one.</p>}
       {message !== null && room && <figure>
-        <figcaption><WhoReads room={room} /></figcaption>
+        <figcaption><span><WhoReads room={room} /></span></figcaption>
         <pre><Theirs text={message} /></pre>
       </figure>}
       <p className="quiet">It turns nothing on. Whoever gets it can look at the code, and decides for themselves. If you change yours later, they don’t hear of it.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button className="secondary" onClick={onOther}>Another conversation</button>
-        <button className="primary" disabled={busy || message === null || !room} onClick={event => {
-          dropSecondTap(event) // or it would send what waits in the text box there
-          void send()
-        }}>{busy ? 'One moment…' : 'Send'}</button>
+      <div className="sheet-end">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          <button className="secondary" onClick={onOther}>Another conversation</button>
+          <button className="primary" disabled={busy || message === null || !room} onClick={event => {
+            dropSecondTap(event) // or it would send what waits in the text box there
+            void send()
+          }}>{busy ? 'One moment…' : 'Send'}</button>
+        </div>
       </div>
     </>
   )

@@ -1,0 +1,90 @@
+// A sheet with more in it than the window has room for: it ends inside the window, its buttons are always in sight, and the rest scrolls.
+// Everything here goes by where things are, because Playwright scrolls to what it's told to press.
+import assert from 'node:assert/strict'
+import {addExtension, encryption, until} from './fixture.mjs'
+
+const LAST_LINE = '// The end of it'
+const CODE = `/** @name Quiet colours */
+export default ({textLinksFacet}) => textLinksFacet.of({id: 'quiet/none', find: () => []})
+${Array.from({length: 100}, (_, i) => `// ${i + 1}: something to read`).join('\n')}
+${LAST_LINE}`
+const SIZES = [[1700, 1400], [1200, 760], [1000, 420], [701, 500], [390, 844], [390, 500]]
+
+const boxOf = async locator => {
+  const {x, y, width, height} = await locator.boundingBox()
+  return {top: y, bottom: y + height, middle: [x + width / 2, y + height / 2]}
+}
+
+/** Presses the place where it is, once it's what lies there: right after scrolling, the browser hasn't drawn it yet. */
+const clickThere = async (page, locator) => {
+  await until('it to be what lies in its place', () => locator.evaluate(element => {
+    const {x, y, width, height} = element.getBoundingClientRect()
+    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }))
+  await page.mouse.click(...(await boxOf(locator)).middle)
+}
+
+export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) => {
+  await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await addExtension(page, app, CODE)
+  const sheet = page.getByRole('dialog', {name: 'Offer it to a conversation'})
+  const offerButton = sheet.getByRole('button', {name: 'Offer it'})
+  const assertInside = async (what, height, when) => {
+    const {top, bottom} = await boxOf(what)
+    assert.ok(top >= 0 && bottom <= height, `${when}: from ${top} to ${bottom} in a window of ${height}`)
+  }
+  /** Picks a conversation from the end of the list, as with a mouse. */
+  const pickLast = async () => {
+    await sheet.getByRole('button', {name: /Room/}).last().waitFor()
+    await sheet.locator('[data-settling]').waitFor({state: 'detached'})
+    await sheet.evaluate(element => element.scrollTo(0, element.scrollHeight))
+    await clickThere(page, sheet.getByRole('button', {name: /Room/}).last())
+    await sheet.locator('pre').waitFor()
+  }
+
+  for (const [width, height] of SIZES) {
+    const size = `${width} × ${height}`
+    await page.setViewportSize({width, height})
+    await page.goto(`${app}/#/screen/extensions`)
+    await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Offer it to a conversation'}).click()
+    await sheet.getByRole('button', {name: /Room/}).last().waitFor()
+    await assertInside(sheet, height, `the list, ${size}`)
+    await pickLast()
+    await shot(`begins-${width}-${height}`)
+    await assertInside(sheet, height, `the sheet, ${size}`)
+    await assertInside(offerButton, height, `the button, ${size}`)
+    assert.equal(await sheet.evaluate(element => element.scrollTop), 0, `it begins at its beginning, ${size}`)
+    await sheet.evaluate(element => element.scrollTo(0, element.scrollHeight))
+    await shot(`ends-${width}-${height}`)
+    await assertInside(offerButton, height, `the button at the end, ${size}`)
+    const [code, button] = [await boxOf(sheet.locator('pre')), await boxOf(offerButton)]
+    assert.ok(code.bottom <= button.top, `the last line isn’t under the button, ${size}`)
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({state: 'detached'})
+  }
+  step('whatever the window, a long sheet is inside it, and so are its buttons')
+
+  const [width, height] = SIZES[0]
+  await page.setViewportSize({width, height})
+  await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Offer it to a conversation'}).click()
+  await pickLast()
+  await sheet.locator('[data-settling]').waitFor({state: 'detached'})
+  gate.sendsToForbid = 1
+  await clickThere(page, offerButton)
+  await sheet.getByRole('alert').waitFor()
+  await assertInside(sheet.getByRole('alert'), height, 'what went wrong')
+  assert.equal(await sheet.evaluate(element => element.scrollTop), 0)
+  await shot('refused')
+  step('what goes wrong is said where the button is')
+  await clickThere(page, sheet.getByRole('button', {name: 'Another conversation'}))
+  await pickLast()
+  await sheet.locator('[data-settling]').waitFor({state: 'detached'})
+  await clickThere(page, offerButton)
+  await sheet.waitFor({state: 'detached'})
+  await until('the extension’s page of that conversation', async () => /\/extensions$/.test(page.url()))
+  await page.getByRole('region', {name: 'Extensions', exact: true}).getByRole('heading', {name: 'Quiet colours'}).waitFor()
+  step('and a click where the button is offers it')
+}
