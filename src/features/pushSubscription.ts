@@ -1,9 +1,9 @@
 // This device's Web Push subscription. A browser gives an app only one, so everything that sends
-// notifications shares it. Imports nothing, so it works under any interface.
+// notifications shares it. Imports only what goes with it, so it works under any interface.
+import {blocked, isApple, noPushService, noServer, PushTrouble} from './pushTrouble'
 
 export type PushSupport = 'ok' | 'unsupported' | 'needs-home-screen'
 
-const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 export const isInstalled = (): boolean => (navigator as {standalone?: boolean}).standalone === true || matchMedia('(display-mode: standalone)').matches
 
 export const pushSupport = (): PushSupport => {
@@ -15,8 +15,9 @@ export const pushSupport = (): PushSupport => {
 /** Call this directly from a tap, with nothing awaited before it: iOS only shows the
  *  permission question then. */
 export const askPermission = async (): Promise<void> => {
-  if (await Notification.requestPermission() !== 'granted')
-    throw new Error('Notifications are blocked for achat. Allow them in the phone’s settings, then try again.')
+  const answer = await Notification.requestPermission()
+  if (answer === 'default') throw new PushTrouble({words: 'achat may not notify you yet. Try again, and when your browser asks, choose “Allow”.'})
+  if (answer !== 'granted') throw blocked()
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -29,7 +30,7 @@ export const exclusively = <T>(change: () => Promise<T>): Promise<T> => {
 
 /** Without this check, `serviceWorker.ready` waits forever in a development build. */
 export const pushManager = async (): Promise<PushManager> => {
-  if (!(await navigator.serviceWorker.getRegistration())) throw new Error('The app isn’t fully installed yet. Reload and try again.')
+  if (!(await navigator.serviceWorker.getRegistration())) throw new PushTrouble({words: 'The app isn’t fully installed yet. Reload and try again.'})
   return (await navigator.serviceWorker.ready).pushManager
 }
 
@@ -40,13 +41,49 @@ export const onSubscriptionReplaced = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener)
 }
 
+const serverKey = async (): Promise<string> => {
+  try {
+    const response = await fetch('/push/key', {signal: AbortSignal.timeout(15_000)}) // others are waiting in `exclusively`
+    if (!response.ok) throw new Error(`The server answered ${response.status}`)
+    return (await response.json() as {publicKey: string}).publicKey
+  } catch (error) {
+    throw noServer(error)
+  }
+}
+
+/** Rejects with `message` if that takes longer. The work itself isn't stopped. */
+export const inTime = <T>(ms: number, work: Promise<T>, message: string): Promise<T> => new Promise((resolve, reject) => {
+  const limit = setTimeout(() => reject(new Error(message)), ms)
+  work.then(resolve, reject).finally(() => clearTimeout(limit))
+})
+
+/** Google Play services answer within 30 seconds, and some browsers never do. Others are waiting in `exclusively`. */
+const LONGEST_MS = 40_000
+/** What fails sooner may only be passing. */
+const SOON_MS = 5000
+const AGAIN_AFTER_MS = 2000
+
+const subscribe = (manager: PushManager, applicationServerKey: string): Promise<PushSubscription> => {
+  const subscribed = manager.subscribe({userVisibleOnly: true, applicationServerKey})
+  // Also of one that comes too late: it's the one that notifications have to go to from then on.
+  subscribed.then(() => listeners.forEach(listener => listener()), () => {})
+  return inTime(LONGEST_MS, subscribed, 'The browser didn’t answer')
+}
+
+const isRefusal = (error: unknown) => error instanceof DOMException && error.name === 'NotAllowedError'
+
 export const newSubscription = async (manager: PushManager): Promise<PushSubscription> => {
-  const response = await fetch('/push/key', {signal: AbortSignal.timeout(15_000)}) // others are waiting in `exclusively`
-  if (!response.ok) throw new Error(`The server answered ${response.status}. Try again later.`)
-  const {publicKey} = await response.json() as {publicKey: string}
-  const subscription = await manager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey})
-  listeners.forEach(listener => listener())
-  return subscription
+  const key = await serverKey()
+  const from = Date.now()
+  try {
+    return await subscribe(manager, key).catch(async error => {
+      if (isRefusal(error) || Date.now() - from > SOON_MS) throw error
+      await new Promise(resolve => setTimeout(resolve, AGAIN_AFTER_MS))
+      return subscribe(manager, key)
+    })
+  } catch (error) {
+    throw isRefusal(error) ? blocked(String(error)) : noPushService(`${error} (after ${Math.round((Date.now() - from) / 1000)} s)`)
+  }
 }
 
 type User = 'messages' | 'test'

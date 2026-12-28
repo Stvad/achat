@@ -1,22 +1,28 @@
 import {useState} from 'react'
 
+/** Anything can be thrown, also nothing. */
+export interface Failure {
+  thrown: unknown
+}
+
 /** Runs something that can fail, one at a time as far as `busy` is heeded, and keeps the reason. */
 export const useAttempt = () => {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<Failure | null>(null)
   /** Resolves to whether it worked. */
   const attempt = async (act: () => Promise<void>): Promise<boolean> => {
     setBusy(true)
-    setError('')
+    setFailure(null)
     try {
       await act()
       return true
-    } catch (e) {
-      setError((e as Error).message || 'It didn’t work.')
+    } catch (thrown) {
+      setFailure({thrown})
       return false
     } finally {
       setBusy(false)
     }
   }
-  return {busy, error, attempt}
+  const error = failure ? (failure.thrown as Error | null | undefined)?.message || 'It didn’t work.' : ''
+  return {busy, error, failure, attempt}
 }

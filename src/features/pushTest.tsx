@@ -3,6 +3,7 @@ import {useKept} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
 import {settingsHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
+import {PushFailure} from './PushFailure'
 import {checkOnStart, currentState, turnOff, turnOn, type PushTestState} from './pushTestDevice'
 import {useAttempt} from './useAttempt'
 import './pushTest.css'
@@ -44,7 +45,7 @@ const PushTest = () => {
   const now = usePushTest()
   const [typed, keep] = useKept<Named>('push-test', 'device', isNamed)
   const [label, setLabel] = useState(typed?.label ?? (now.kind === 'on' ? now.label : ''))
-  const {busy, error, attempt} = useAttempt()
+  const {busy, failure, attempt} = useAttempt()
   const run = (change: () => Promise<PushTestState>) => void attempt(async () => {
     adopt(await change())
     keep(null)
@@ -73,7 +74,7 @@ const PushTest = () => {
           </form>
         )}
         {now.kind === 'on' && <button className="secondary" disabled={busy} onClick={() => run(turnOff)}>Turn off</button>}
-        {error && <p className="error" role="alert">{error}</p>}
+        <PushFailure failure={failure} />
       </details>
     </SettingsSection>
   )
