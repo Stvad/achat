@@ -168,6 +168,19 @@ describe('approving', () => {
     expect([asked(), await shownOnPage()]).toEqual([[], null])
   })
 
+  it('isn’t asked for because words from before the finding were passed on once more', async () => {
+    const words = {said: {id: 'x', text: 'It’s ready.'}}
+    await world.session(words)
+    pass(1)
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    await world.session({seen: 1})
+    pass(1)
+    await world.session({seen: 1, ...words})
+    await look()
+    expect([asked(), await shownOnPage()]).toEqual([[], null])
+  })
+
   it('that was asked for already is taken back, and asked for anew', async () => {
     await world.finishChecks('success')
     expect(asked()).toHaveLength(1)

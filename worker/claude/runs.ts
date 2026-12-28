@@ -122,7 +122,7 @@ export const connectRuns = (db: Database) => {
     /** Who wrote what the session has got since it last ended a turn with words for them. It has all up to `seen`. */
     writers: async ({id}: Run, seen: number): Promise<string[]> => (await all<{sender: string}>(`
       SELECT DISTINCT sender FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
-      AND CASE WHEN settled_at IS NULL THEN id <= ?2 ELSE settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing) END
+      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing))
     `, id, seen)).map(({sender}) => sender),
 
     // From here on: talking with its session.
@@ -153,9 +153,10 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at, fromAchat) !== null,
-    /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. */
-    keepWords: ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number) => run(
-      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, inPassing ? 1 : 0, now),
+    /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. Returns
+     *  when they were first said: again, because our answer got lost, they're no word on what came in between. */
+    keepWords: async ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number): Promise<number> => (await first<{said_at: number}>(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, now))!.said_at,
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
       SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' ELSE 'somebody else' END AS who, text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, written_at AS at,

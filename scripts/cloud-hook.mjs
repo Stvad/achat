@@ -61,8 +61,8 @@ const post = (path, body, seconds, ...options) => {
 const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
  *  `midway`: they're an answer, and Claude goes on. */
-const answer = (text, more = {}) => {
-  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text, ...more}))
+const answer = (text, midway) => {
+  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text, midway}))
   rmSync(file('owes-an-answer'), {force: true})
 }
 /** Throws `Unwelcome` if the key is no longer good. */
@@ -102,14 +102,15 @@ const callBetweenSteps = (key, report) => {
   }
 }
 
+const refuse = why => {
+  console.log(why)
+  process.exitCode = 1
+}
+
 const answerNow = key => {
   const words = readFileSync(0, 'utf8').trim().slice(0, MAX_WORDS)
-  if (!words) {
-    console.log(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
-    process.exitCode = 1
-    return
-  }
-  answer(words, {midway: true})
+  if (!words) return refuse(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
+  answer(words, true)
   try {
     callBetweenSteps(key, {state: 'busy'})
   } catch {
@@ -135,7 +136,7 @@ const waitFor = async (key, seconds, command) => {
       const {stop, follow_ups: followUps} = call(key, {state: 'listening'}, atMost(HURRY_S))
       if (!stop && followUps.every(({id}) => existsSync(file(`told-${id}`)))) continue
       for (const name of ['asked', 'away']) rmSync(file(name), {force: true}) // or the hook may not ask yet
-      return console.log('Something was written in the thread, so this ended early. The hook brings it now. After that, wait again.')
+      return console.log('Something was written in the thread, so this ended early. The hook brings it now. After that, wait again if there’s still something to wait for.')
     } catch (error) {
       isWelcome = !(error instanceof Unwelcome)
     }
@@ -166,7 +167,7 @@ const takeNews = (key, {follow_ups: followUps}) => {
   }
   const messages = JSON.stringify(fresh.map(({text, refers_to: others, pictures, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others}), ...(pictures && {pictures})}))).replaceAll('<', '\\u003c')
   const hint = fresh.some(({pictures}) => pictures) ? ` \`pictures\` came with it: for each number, run \`node ${process.argv[1]} picture <number>\`, which saves it and prints where, and look at it.` : ''
-  const question = isFromPerson ? ` If it asks something, answer that first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
+  const question = isFromPerson ? ` If it’s a question, answer that first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
   const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
     'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.' + question]
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
@@ -230,14 +231,12 @@ const main = async () => {
       if (!key) throw new Error('this session has no key for the chat')
       console.log(savePicture(key, Number(words[0])))
     } catch (error) {
-      console.log(`Couldn’t get picture ${words[0]}: ${error.status ? NOBODY : error.message}. Say so in your last words.`)
-      process.exitCode = 1
+      refuse(`Couldn’t get picture ${words[0]}: ${error.status ? NOBODY : error.message}. Say so in your last words.`)
     }
   }
   if (command === 'wait') {
     if (words[0] > 0) return waitFor(key, Number(words[0]), words[1])
-    console.log('Say how many seconds to wait at most, and then, in quotation marks, the command whose result you’re waiting for, if there’s one.')
-    process.exitCode = 1
+    refuse('Say how many seconds to wait at most, and then, in quotation marks, the command whose result you’re waiting for, if there’s one.')
   }
   if (!key) return
   if (command === 'answer') answerNow(key)

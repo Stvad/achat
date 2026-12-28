@@ -136,6 +136,31 @@ describe('an answer that a session gives while it goes on', () => {
     expect(notified()).toEqual([FRIEND])
   })
 
+  it('notifies nobody whose message the session doesn’t have, or was said not to have got', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(FRIEND, 'on phones, too?')
+    await world.session({seen: 1})
+    await add(OWNER, 'and on tablets?')
+    await answer('one', 'Yes.', 1)
+    expect(notified()).toEqual([FRIEND])
+    pass(60)
+    await world.checkUp()
+    expect(world.bodies().join()).toContain('“and on tablets?” didn’t reach')
+    await answer('two', 'Yes.')
+    expect(notified()).toEqual([FRIEND])
+  })
+
+  it('notifies whoever wrote also if older last words were passed on only with the news that the session has it', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 9, said: {id: 'one', text: 'Done.'}})
+    pass(1)
+    await answer('two')
+    expect(notified()).toEqual([OWNER])
+  })
+
   it('goes to who made the request if nobody has written since', async () => {
     await answer('one')
     expect(notified()).toEqual([OWNER])

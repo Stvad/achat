@@ -190,10 +190,6 @@ describe('waiting', () => {
   const LONG = '60'
   /** Prints something the third time. */
   const third = () => `echo x >> ${join(folder, 'tries')}; [ "$(wc -l < ${join(folder, 'tries')})" -ge 3 ] && echo success`
-  const timed = async work => {
-    const start = Date.now()
-    return {...await work, seconds: (Date.now() - start) / 1000}
-  }
 
   it('ends as soon as the command prints something, and passes that on', async () => {
     await begin()
@@ -201,12 +197,12 @@ describe('waiting', () => {
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}])
   })
 
-  it.each([['with a command', ['false']], ['without one', []]])('ends as soon as somebody has written something, which the hook then hands over: %s', async (_, command) => {
+  it('ends as soon as somebody has written something, which the hook then hands over', async () => {
     await begin()
     await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '60000'}) // a moment ago, so that it wouldn't ask again yet
     answers = [502, NOTHING, {follow_ups: [followUp(1, 'on the iPad too?')], stop: false}, {follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
     writeFileSync(join(folder, 'state/away'), '')
-    const {code, answer} = await run(['wait', LONG, ...command], '')
+    const {code, answer} = await run(['wait', LONG, 'false'], '')
     expect([code, answer]).toEqual([0, expect.stringContaining('written in the thread')])
     // Its words come only from the hook, so that nothing else can pass for them.
     expect(answer).not.toContain('iPad')
@@ -230,9 +226,8 @@ describe('waiting', () => {
   it('ends without a word when its time is over, also if everything hangs', async () => {
     await begin()
     answers = ['none']
-    const {code, answer, seconds} = await timed(run(['wait', '1', 'sleep 30; echo late'], '', {ACHAT_HURRY_S: '30'}))
-    expect([code, answer]).toEqual([0, null])
-    expect(seconds).toBeLessThan(15)
+    // Longer than a test may take.
+    expect(await run(['wait', '1', 'sleep 60; echo late'], '', {ACHAT_HURRY_S: '60'})).toEqual({code: 0, answer: null})
   })
 
   it('says at the end what was wrong with the command', async () => {

@@ -444,6 +444,27 @@ it('has an answer to a person notify them, though it’s being repaired since', 
   expect(world.last()).toMatchObject({body: expect.stringContaining('On phones'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
 })
 
+it('has its last words notify a person whose question came right before what it had to repair', async () => {
+  await world.session()
+  await write('on phones, too?')
+  await conflict()
+  await world.session({seen: 9})
+  pass(1)
+  await world.session({seen: 9, said: {id: 'one', text: 'Yes. And it fits again.'}})
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+})
+
+it('has the first words of the next session notify a person whose question the one before never got', async () => {
+  await world.session()
+  await write('on phones, too?')
+  pass(60)
+  await conflict()
+  expect(world.briefs).toHaveLength(2)
+  const {follow_ups: [{id}]} = await world.session() as {follow_ups: {id: number}[]}
+  await world.session({seen: id, said: {id: 'one', text: 'Yes. And it fits again.'}})
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+})
+
 it('says nothing about hanging checks because the pull request is old, but does when they hang', async () => {
   pass(4 * 60)
   Object.assign(world.pull!, {head: {...world.pull!.head, sha: 'bbb'}})
