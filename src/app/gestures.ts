@@ -90,11 +90,13 @@ addEventListener('wheel', event => {
   const {right, down, is} = wheeling
   // Pinching comes with Ctrl, and Shift turns the wheel of a mouse sideways.
   if (ctrlKey || shiftKey || deltaMode !== WheelEvent.DOM_DELTA_PIXEL) wheeling.is = 'over'
-  else if (is === 'new' && Math.hypot(right, down) > MOVED_PX) wheeling.is = isSideways(right, down) ? 'swiping' : 'over'
-  // It was the beginning of scrolling after all.
-  else if (is === 'swiping' && Math.abs(down) > Math.max(MOVED_PX, Math.abs(right))) wheeling.is = 'over'
-  // Not with the first event: a mouse whose wheel tilts sends this much at once.
-  else if (is === 'swiping' && right >= TOUCHPAD_PX) wheeling.is = 'far'
+  else if (is === 'new') {
+    // Never far with the first event: a mouse whose wheel tilts sends this much at once.
+    if (Math.hypot(right, down) > MOVED_PX) wheeling.is = isSideways(right, down) ? 'swiping' : 'over'
+  } else if (is !== 'over') {
+    const isScrolling = Math.abs(down) > Math.max(MOVED_PX, Math.abs(right))
+    wheeling.is = isScrolling ? 'over' : right >= TOUCHPAD_PX ? 'far' : 'swiping'
+  }
 }, {capture: true, passive: true})
 
 /** The same swipe with two fingers on a touchpad. */
@@ -115,7 +117,7 @@ const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
       if (!on.includes(element)) return
       // Or Safari may go back a page. It has to be the first one already, which can be a little slanted, and what still rolls on afterwards.
       const mayBeginSwipe = is === 'new' && -event.deltaX > 0 && -event.deltaX >= Math.abs(event.deltaY)
-      if (is === 'swiping' || mayBeginSwipe || isSideways(-event.deltaX, event.deltaY)) event.preventDefault()
+      if (is === 'swiping' || is === 'far' || mayBeginSwipe || isSideways(-event.deltaX, event.deltaY)) event.preventDefault()
       if (is === 'far') {
         wheeling.is = 'over'
         swiped()

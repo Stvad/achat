@@ -97,6 +97,19 @@ describe('on a touchpad', () => {
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
+  it('keeps the browser from going back also when the last bit is slanted', () => {
+    wheel(50)
+    expect(wheel(58, {down: -50}).defaultPrevented).toBe(true)
+    expect(onSwipe).toHaveBeenCalledOnce()
+  })
+
+  it('isn’t remembered as far enough when it got there over another message and was taken back', () => {
+    wheel(90)
+    wheel(20, {on: document.querySelectorAll('p')[1]!})
+    wheel(-60)
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
   it('stays pulled while fingers move slowly', () => {
     wheel(40)
     for (let i = 0; i < 4; i++) {
