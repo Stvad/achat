@@ -13,7 +13,7 @@
 {
   const [ENGINE, LOGIN] = ['achat-engine', 'achat-login']
   const [DATABASE, STORE, KEY, BEFORE] = ['achat-session', 'session', 'current', 'before']
-  /** For all of it together. Less than an engine waits. */
+  /** For all of it together. */
   const WITHIN_MS = 8000
 
   const answer = request => new Promise((resolve, reject) => {

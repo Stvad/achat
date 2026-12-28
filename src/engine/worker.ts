@@ -40,12 +40,15 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
-const session = replaceWorker(() => self.close()).then(async isMine => {
+const place = replaceWorker(() => self.close())
+const loading = place.then(loadEngine)
+loading.catch(() => {}) // `engine` says so, once it needs it
+const session = place.then(async isMine => {
   await untilLoginIsFree()
   return createSavedSession(isMine)
 })
 const engine = session.then(async saved => {
-  await loadEngine()
+  await loading
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,

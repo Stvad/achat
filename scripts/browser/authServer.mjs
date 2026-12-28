@@ -14,7 +14,7 @@ export const startAuthServer = ({gate, token: real}) => {
   const access = new Map()
   const refresh = new Map()
   const log = []
-  const server = {lastsMs: 300_000, log, hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
+  const server = {lastsMs: 300_000, log, hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
     /** As after five minutes. */
     expireAll: () => access.forEach(one => { one.until = 0 })}
   const issue = () => {
@@ -57,6 +57,10 @@ export const startAuthServer = ({gate, token: real}) => {
     if (path === '/oauth2/token') {
       const given = new URLSearchParams(body)
       if (given.get('grant_type') === 'authorization_code') return {status: 200, json: issue()}
+      if (server.busyFor?.(given.get('refresh_token'))) {
+        server.busy++
+        return {status: 502, json: {}}
+      }
       if (server.renewHeld) {
         server.renewAsked++
         server.waitingRenewals++
@@ -64,6 +68,7 @@ export const startAuthServer = ({gate, token: real}) => {
         server.waitingRenewals--
       }
       const fresh = await renew(given)
+      if (fresh) server.newest = fresh.refresh_token
       server[fresh ? 'renewals' : 'refusals']++
       log.push(fresh ? 'renewed' : 'REFUSED')
       await server.hold

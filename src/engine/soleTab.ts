@@ -12,8 +12,8 @@ const ASK_AGAIN_MS = 1000
 const UNANSWERED = 7
 /** Ending an engine or finishing an erasing takes less. After that the tab must be stuck. */
 const ENDS_WITHIN_MS = 30_000
-/** The service worker needs less, unless the browser held it up. It copes with an engine that doesn't wait, so waiting for longer isn't worth it. */
-const RENEWS_WITHIN_MS = 10_000
+/** Usually it takes much less. Somebody waits for achat meanwhile, and both sides cope with an engine that doesn't wait (renewals.ts). */
+const RENEWS_WITHIN_MS = 3000
 /** Much less than it takes to be thought frozen. */
 const FRESH_MS = 2000
 /** After that long the browser doesn't say. */

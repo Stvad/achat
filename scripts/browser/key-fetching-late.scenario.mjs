@@ -74,7 +74,8 @@ export const run = async world => {
     await withALateOne(three, async (comeLate, before) => {
       const letFirstUseGo = hold(auth, 'anyHeld')
       void read(three).catch(() => {})
-      await until('the second renewal to be on this device', () => beside.evaluate(async () => {
+      await until('the second renewal', () => auth.renewals === before + 1)
+      await until('it to be on this device', () => beside.evaluate(async () => {
         const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
         const database = await answer(indexedDB.open('achat-session'))
         const before = await answer(database.transaction('session').objectStore('session').get('before'))
@@ -82,7 +83,6 @@ export const run = async world => {
         database.close()
         return before && before.of === now.accounts[0].session.credentials.user.refresh_token
       }))
-      assert.equal(auth.renewals, before + 1)
       await endWorker()
       await comeLate()
       letFirstUseGo()
@@ -105,5 +105,51 @@ export const run = async world => {
     letAnswerGo()
     await opening
     step('and when it was ended in the middle, and its renewal ends achat’s own')
+
+    // The same, and the server is busy just when achat tries the login from before.
+    const five = await say('five')
+    auth.expireAll()
+    const letLateOneGo = hold(auth, 'renewHeld')
+    void read(five).catch(() => {})
+    await until('it to be on its way', () => auth.waitingRenewals > 0)
+    auth.renewHeld = null
+    await endWorker()
+    const [letAnswerCome, sofar] = [hold(auth, 'hold'), auth.renewals]
+    const again = opens(five)
+    await until('achat’s renewal', () => auth.renewals === sofar + 1)
+    const newest = auth.newest
+    letLateOneGo()
+    await until('the late one', () => auth.renewals === sofar + 2)
+    auth.busyFor = token => token !== newest && !auth.busy
+    letAnswerCome()
+    await again
+    assert.equal(auth.busy, 1)
+    auth.busyFor = null
+    step('and when the server is busy just then')
+
+    // achat renews the login itself, saves it, and is closed before it uses it.
+    const six = await say('six')
+    auth.expireAll()
+    const letSixGo = hold(auth, 'renewHeld')
+    void read(six).catch(() => {})
+    await until('it to be on its way', () => auth.waitingRenewals > 0)
+    auth.renewHeld = null
+    await endWorker()
+    const [letUseGo, until6] = [hold(auth, 'anyHeld'), auth.renewals]
+    await page.goto(app)
+    await until('achat’s renewal', () => auth.renewals === until6 + 1)
+    await until('it to be on this device', () => beside.evaluate(async newest => {
+      const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
+      const database = await answer(indexedDB.open('achat-session'))
+      const now = new TextDecoder().decode(await answer(database.transaction('session').objectStore('session').get('current')))
+      database.close()
+      return now.includes(newest)
+    }, auth.newest))
+    await page.goto('about:blank')
+    letSixGo()
+    await until('the late one', () => auth.renewals === until6 + 2)
+    letUseGo()
+    await opens(six)
+    step('and when achat was closed before it used its own')
   }
 }
