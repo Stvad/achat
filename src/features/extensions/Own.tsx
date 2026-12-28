@@ -24,7 +24,7 @@ import {useOrder} from './useOrder'
 import {isFromSame} from './versions'
 
 export const SCREEN = 'extensions'
-const MOST_OF_NAME = 60
+export const MOST_OF_NAME = 60
 /** Where code waits that isn't added yet. */
 const [PART, PLACE] = ['extension', 'own']
 
@@ -206,16 +206,18 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const {isUnverified, isLooking} = useIsUnverified(from)
   const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified, ...(from.sentAt !== undefined && {sentAt: from.sentAt})} : null
   const before = own.list().find(({id}) => id === replacing)
-  const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   /** Only as long as it goes there. */
   const updating = !before && forWhom === 'all' && rooms?.[0] === unsent.updating?.roomId ? unsent.updating : undefined
-  const have = useAgreed(before ?? updating)
+  /** The one that they have, which this takes the place of: their own, or that of a conversation. */
+  const had = before ?? own.whole().find(({id}) => id === updating?.id)
+  const isFromAnother = !!had && !!whose && !from?.mine && had.from?.id !== whose.id
+  const have = useAgreed(had)
   /** One step, with only what changed, is for a new version as it was sent, surely from whom the one before is. */
   const mayBeOneStep = !!before && isSent && unsent.from?.original === source && !from?.isMessageChanged && sameName.length === 1
   const isOneStep = mayBeOneStep && isFromSame(before.from, whose)
   const isWaiting = mayBeOneStep && (have === undefined || (isLooking && isFromSame(before.from, whose && {...whose, isSure: true})))
-  const changes = (before ?? updating) && typeof have === 'string' ? compare(have, source) : null
+  const changes = had && typeof have === 'string' ? compare(have, source) : null
   const offered = looking && forWhom === 'all' && name !== null ? {name, source, insteadOf: before ? {id: before.id, hash: before.hash} : null, from: whose} : null
   const offering = useOffer(rooms?.[0] ?? null, offered, nth)
   /** What's being done goes by what was chosen before. */
@@ -268,7 +270,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         ))}
       </fieldset>}
       {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices.</p>}
-      {before && isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {before.from ? <>The one you have is from <Theirs text={before.from.name} /> <small><Theirs text={before.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
+      {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
       <AskForWhom answer={forWhom} rooms={rooms} here={here} disabled={isBusy} onAnswer={(next, chosen) => {
         setNth(nth + 1)
         onChange({...unsent, forWhom: next, rooms: chosen})

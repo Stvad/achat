@@ -311,7 +311,8 @@ describe('a new version', () => {
     await show(block(NEWER), {...ANN, sentAt: 11})
     await press('Update')
     expect(await draw(NEWER, {sentAt: 11})).toBe('You have this version.Your extensionsBack to the one you had before')
-    await press('Back to the one you had before')
+    await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
+    await press('Back to the one you had before, and turn on')
     expect(words()).toBe('Update “Quiet”')
     expect(await draw(CODE)).toBe('You have this version.Your extensionsBack to the one you had before')
   })
@@ -335,6 +336,15 @@ describe('a new version', () => {
       expect(await draw(NEWER, {sentAt: 11}), 'only who may change it can update it').toBe('Look at this extension')
       await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null}))
       expect(await draw(NEWER, {sentAt: 11}), 'their own comes first').toBe('Update “Quiet”')
+    })
+
+    it('says so if nobody knows that the one there is from the same person', async () => {
+      const says = async () => (await show(block(NEWER), {...ANN, sentAt: 11}))!.textContent!.includes('This new version is from somebody else.')
+      expect(await says()).toBe(false)
+      const next = {...there, eventId: '$2'}
+      extensions.follow(GARDEN.id, [next])
+      await extensions.own.ofRooms.turnOn(GARDEN.id, next, CODE)
+      expect(await says()).toBe(true)
     })
 
     it('leads to what will happen there, with what changed and all of the code', async () => {

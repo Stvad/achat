@@ -148,15 +148,15 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     current,
     load: async (roomId, {eventId, addedBy}) => {
       const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-      const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
-      const source = content?.[FIELD]?.source
+      const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown; after?: unknown} | undefined>}
+      const {source, after} = content?.[FIELD] ?? {}
       if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
       const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
       const find = (id: string) => there.find(person => person.id === id)
       const nameOf = (id: string) => find(id)?.name ?? id
       const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
       return {
-        source, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+        source, after: isText(after) ? after : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
         mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
         encrypted: isEncrypted === true,
         trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
@@ -165,9 +165,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     put: async (roomId, {name, source}, replacing, seen) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
-      const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
+      const before = known.get(roomId)?.list.find(extension => extension.id === id)
+      const isNew = !before
       const content = {
-        msgtype: 'm.notice', [FIELD]: {source},
+        msgtype: 'm.notice', [FIELD]: {source, ...(before && {after: before.eventId})},
         body: `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`,
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length

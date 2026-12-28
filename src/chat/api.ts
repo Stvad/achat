@@ -351,6 +351,9 @@ export interface ExtensionCode {
   /** Whether both may still add extensions to the room. */
   mayStillChange: boolean
   trustIssue: TrustIssue | null
+  /** The message with the version that this one took the place of, as its writer's achat said in the message itself. The server
+   *  can change which version a room names, but not that. Null for the first, and for those from before achat said so. */
+  after: string | null
 }
 
 /** Something from someone else that has just been sent: nearly always a message. */

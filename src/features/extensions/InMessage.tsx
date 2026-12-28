@@ -63,7 +63,7 @@ export const InMessage = ({message}: {message: Message}) => {
     <p className="extension-version">
       <span>{WORDS[standing]}{there}{standing === 'same' && OFF.includes(state) ? '. It’s off' : standing === 'same' && NOT_WORKING.includes(state) ? ', but it doesn’t work' : ''}.</span>
       {standing !== 'same' ? button('Look at this one') : <a className="chip" href={carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN)}>{carried ? 'Its extensions' : 'Your extensions'}</a>}
-      {standing === 'same' && !carried && own.canGoBack(id) && <button className="chip" disabled={busy} onClick={() => void attempt(() => own.goBack(id))}>{BACK}</button>}
+      {standing === 'same' && !carried && own.canGoBack(id) && <button className="chip" disabled={busy} onClick={() => void attempt(() => own.goBack(id))}>{BACK}{OFF.includes(state) && ', and turn on'}</button>}
       {error && <span className="error" role="alert">{error}</span>}
     </p>
   )

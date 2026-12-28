@@ -4,7 +4,7 @@ import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBan
 import {panelHref} from '@/app/route'
 import {useSettled} from '@/app/settled'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
-import {readClaims} from '../../../shared/extension'
+import {beginningOf, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {Changes, WhatChanged} from './Changes'
 import {compare} from './compare'
@@ -14,7 +14,7 @@ import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
-import {fillIn, Named, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {fillIn, MOST_OF_NAME, Named, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
@@ -30,6 +30,8 @@ interface Shown {
   before: {source: string; isOwn: boolean; isFromSame: boolean} | null
 }
 const isSure = ({encrypted, trustIssue}: ExtensionCode) => encrypted && !trustIssue
+/** How many versions somebody may have missed for the short way. */
+const MOST_MISSED = 5
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
@@ -46,8 +48,19 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     try {
       const code = await chat.roomExtensions.load(roomId, extension)
       const had = await extensions.own.ofRooms.agreedBefore(roomId, extension)
-      const old = had && await chat.roomExtensions.load(roomId, {...extension, eventId: had.eventId}).catch(() => null)
-      const isFromSame = !!old && old.source === had.source && isSure(old) && isSure(code) && old.writer.id === code.writer.id && code.addedBy === null && code.mayStillChange
+      const isByWriter = (one: ExtensionCode | null): one is ExtensionCode => !!one && isSure(one) && one.writer.id === code.writer.id
+      const read = (eventId: string) => chat.roomExtensions.load(roomId, {...extension, eventId}).catch(() => null)
+      /** Whether it comes after what they had, by what its writer said in each message. The server could name an older one again. */
+      const comesAfter = async (eventId: string): Promise<boolean> => {
+        let one: ExtensionCode | null = code
+        for (let missed = 0; missed <= MOST_MISSED && isByWriter(one) && one.after !== null; missed++) {
+          if (one.after === eventId) return true
+          one = await read(one.after)
+        }
+        return false
+      }
+      const old = had && await read(had.eventId)
+      const isFromSame = !!had && isByWriter(old) && old.source === had.source && code.addedBy === null && code.mayStillChange && await comesAfter(had.eventId)
       setShown({extension, code, before: had && {...had, isFromSame}, approved: await extensions.approved(roomId, extension), swapped: await extensions.isSwapped(roomId, extension, code.source)})
     } catch (e) {
       setProblem((e as Error).message)
@@ -70,7 +83,9 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const isOneStep = !!before?.isFromSame && !isUnverified && encrypted === true
   const changes = before && !isOneStep && source !== null ? compare(before.source, source) : null
   const turnOn = () => attempt(async () => {
-    await extensions.turnOn(roomId, extension, source!)
+    const {writer, writtenBy} = shown!.code
+    // One's own message says nothing about whose code it is: it can be pasted.
+    await extensions.turnOn(roomId, extension, source!, {from: writer.mine ? null : {id: writer.id, name: beginningOf(writtenBy, MOST_OF_NAME), isChanged: false, isSure: isSure(shown!.code) && !isUnverified}})
     setShown(now => now && {...now, approved: source, swapped: false})
   })
   const turnOff = () => attempt(async () => {

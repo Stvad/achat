@@ -104,14 +104,14 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   const LONG = `/** @name Long one\n * @description Has a hundred lines. */\nexport default () => [\n${Array.from({length: 100}, (_, i) => `  // line ${i + 1}`).join('\n')}\n]\n// End`
   await bob.sendTextMessage(garden, `\`\`\`\n${LONG}\n\`\`\``)
-  await look.nth(1).waitFor()
+  await look.waitFor()
   const isInSight = where => where.evaluate(element => {
     const {top, bottom, left, right} = element.getBoundingClientRect()
     return top >= 0 && bottom <= innerHeight && element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
   })
   for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]]) {
     await page.setViewportSize(viewport)
-    await look.nth(1).click()
+    await look.click()
     await mine.getByRole('heading', {name: 'Long one'}).waitFor()
     await isUsable()
     const toTheEnd = mine.getByRole('button', {name: 'To the end'})
@@ -123,7 +123,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await until('the decision to be in sight', async () => await isInSight(turnOn.first()) && await isInSight(mine.locator('.danger').first()))
     await shot(`long-${size}-end`)
     await mine.getByRole('button', {name: 'Cancel'}).click()
-    await look.nth(1).waitFor()
+    await look.waitFor()
   }
   step('with long code, what there is to decide stays in sight, and one press leads there')
 

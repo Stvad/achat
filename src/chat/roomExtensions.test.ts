@@ -230,7 +230,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, after: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -275,6 +275,20 @@ it('sends the code as a message, lets the room point to it, and is done once tha
   await extensions.remove(ROOM, 'a')
   expect(sendEvent).toHaveBeenLastCalledWith({room_id: ROOM, event_type: TYPE, state_key: 'a', content: {}})
   expect(events()).toEqual([])
+})
+
+it('says in the message itself which version it comes after, and takes only text for that', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  takesWhatIsSent({sendEvent, fullState})
+  const sent = () => (sendRawEvent.mock.lastCall as unknown as [{content: Record<string, unknown>}])[0].content['dev.achat.extension']
+  fullState.mockResolvedValueOnce([pointer('a', '$first')])
+  await extensions.current(ROOM)
+  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a')
+  expect(sent()).toEqual({source: 'x', after: '$first'})
+  await extensions.put(ROOM, {name: 'Other', source: 'y'})
+  expect(sent()).toEqual({source: 'y'})
+  const loaded = (after: unknown) => start({event: {content: {'dev.achat.extension': {source: 'x', after}}}}).extensions.load(ROOM, code)
+  expect([(await loaded('$first')).after, (await loaded(7)).after]).toEqual(['$first', null])
 })
 
 it('says so when it was added but can’t be read back', async () => {
