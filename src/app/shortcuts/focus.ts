@@ -36,7 +36,7 @@ export const useKeyboardFocus = (isCovered = false) => {
 }
 
 const CONVERSATION = '.conversation, .thread'
-const ROW = '.message[data-id]'
+export const ROW = '.message[data-id]'
 const PANEL = '.room > .panel:not(.thread)'
 const BESIDE = '.room > .panel.beside'
 

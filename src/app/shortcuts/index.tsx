@@ -8,6 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
+import {entryOf} from './menu'
 import {Missed} from './Missed'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
@@ -100,11 +101,20 @@ export const Shortcuts = () => {
       const route = routeNow()
       // A new recovery key is only on that screen.
       if (route.screen === RECOVERY && !mayInterrupt()) return
-      const here = hereAt({target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current})
-      const action = pick(having, here)?.action
-      if (!action) return typeAnywhere(event)
+      const hereFrom = (target: Element | null) => hereAt({target, route, viewIn, wholeChat, rooms: shownRooms.current})
       // The one it was pressed in may have closed over it, and that press was for it.
       const dialog = (event.target instanceof Element && event.target.closest('dialog')) || document.querySelector<HTMLDialogElement>('dialog[open]')
+      const entry = dialog?.open && entryOf(dialog, having, event)
+      if (entry) {
+        event.preventDefault()
+        if (event.repeat) return
+        dialog.close() // first, because nothing under it can take the focus while it's open
+        wakeTextBox()
+        return run(entry.bound.action, {...hereFrom(entry.row), messageId: entry.row.dataset.id ?? null})
+      }
+      const here = hereFrom(document.activeElement)
+      const action = pick(having, here)?.action
+      if (!action) return typeAnywhere(event)
       if (dialog) {
         if (keyOf(action) !== sheets.shown()?.by?.id) return
         event.preventDefault()

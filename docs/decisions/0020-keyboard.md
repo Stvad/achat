@@ -40,7 +40,7 @@ Not measured: Safari with ⌥ and an arrow, or with F6, because the machine's ke
 
 ## A letter alone works only on a message that has the focus
 
-Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (⌘↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
+Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (⌘↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. An open menu of a message is: it says which message it's for and shows the keys, so those work there, however it was opened. They don't while there's a field in it, such as the search for an emoji. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
 
 A screen reader hears a message's row as one thing that can have the focus, with who wrote it and what.
 
