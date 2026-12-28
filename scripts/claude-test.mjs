@@ -35,7 +35,7 @@ const serve = async handle => {
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
-    const [status, body] = handle(request, Buffer.concat(chunks).toString())
+    const [status, body] = await handle(request, Buffer.concat(chunks).toString())
     response.writeHead(status).end(status === 204 ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body))
   }).listen(port, '127.0.0.1')
   cleanups.push(() => server.close())
@@ -43,9 +43,11 @@ const serve = async handle => {
 }
 
 const startGitHub = async () => {
-  const github = {number: 7, touches: 'src/app/TrustNote.tsx', pull: null, checks: 'in_progress', merges: [], reviews: [], odd: []}
+  /** `held`: what every answer waits for. */
+  const github = {held: null, number: 7, touches: 'src/app/TrustNote.tsx', pull: null, checks: 'in_progress', merges: [], reviews: [], odd: []}
   const repository = '/repos/Stvad/achat/'
-  github.url = await serve((request, body) => {
+  github.url = await serve(async (request, body) => {
+    await github.held
     const path = request.url.startsWith(repository) ? request.url.slice(repository.length) : request.url
     if (path === '/app-manifests/the-code/conversions') return [201, {id: 5, slug: 'achat-claude', pem: APP_KEY.privateKey, webhook_secret: SECRET}]
     if (path === 'installation' || path === '/app/installations/7/access_tokens') {
@@ -410,7 +412,20 @@ const run = async () => {
   await tab.getByRole('heading', {level: 1, name: 'Remind later'}).waitFor()
   const merges = github.merges.length
   await tab.getByRole('button', {name: 'Merge #10'}).scrollIntoViewIfNeeded()
+  // The owner leaves right after the fingerprint, and GitHub is slow. No minute passes here by itself.
+  const {promise, resolve: goOn} = Promise.withResolvers()
+  github.held = promise
+  const isSent = tab.waitForRequest('**/act')
   await tab.getByRole('button', {name: 'Merge #10'}).click()
+  await isSent
+  await tab.goto('about:blank')
+  await tab.goto(`${page}10`)
+  await tab.getByText('You approved this, and it’s being merged.').waitFor()
+  await tab.goto('about:blank')
+  assert.equal(github.merges.length, merges)
+  goOn()
+  await until('the merge without the page', () => github.merges.length > merges)
+  await tab.goto(`${page}10`)
   await tab.getByText('This is merged.').waitFor()
   assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])
   await shows('🔀', asking.event_id)

@@ -195,6 +195,20 @@ it('tries it ever more rarely where it never works', async () => {
   expect(missed.length).toBeLessThanOrEqual(5)
 })
 
+it('has forgotten it also once the service worker was ended', async () => {
+  const phone = tapDevice({windows: [{focus: 'lies'}]})
+  await phone.tap()
+  phone.there[0].focus = 'works'
+  await vi.advanceTimersByTimeAsync(10 * MINUTE)
+  await phone.tap()
+  const later = tapDevice({windows: [{focus: 'lies'}], kept: phone.kept})
+  await later.tap()
+  later.there[0].focus = 'works'
+  await vi.advanceTimersByTimeAsync(10 * MINUTE)
+  expect(await later.tap()).toBe(true)
+  expect(later.opened, 'the wait begins at ten minutes again').toEqual([])
+})
+
 it('begins anew with another version of the browser', async () => {
   const windows = [{focus: 'lies'}]
   const old = tapDevice({windows})

@@ -18,7 +18,9 @@ let database: ReturnType<typeof createTestDatabase>
 let main: {[Key in keyof Main]: ReturnType<typeof vi.fn<Main[Key]>>}
 const call = async (path: string, body: unknown, {method = 'POST', origin = PLACE.origin as string | null, agent = IPHONE} = {}) => {
   const request = new Request(`https://somewhere.example/${path}`, {method, ...(method === 'POST' && {body: typeof body === 'string' ? body : JSON.stringify(body)}), headers: {...(origin && {origin}), 'user-agent': agent}})
-  const {status, body: answer} = await knock({page: PAGE, db: database.db, main, now}, path, request)
+  const work: Promise<unknown>[] = []
+  const {status, body: answer} = await knock({page: PAGE, db: database.db, main, now, later: one => void work.push(one)}, path, request)
+  await Promise.all(work)
   return {status, body: answer as Body | undefined}
 }
 const challengeFor = async (body: Body) => fromBase64Url((await call('open', body)).body!.challenge)!
@@ -41,7 +43,7 @@ beforeEach(() => {
   database = createTestDatabase()
   main = {
     show: vi.fn(async pull => (pull === 7 ? {view: {state: 'open' as const, change: CHANGE}, approve: APPROVED} : pull === 8 ? {view: {state: 'merged' as const, change: null}, approve: null} : null)),
-    merge: vi.fn(async () => null), tell: vi.fn(async () => {}),
+    merge: vi.fn(async () => null), tell: vi.fn(async () => {}), refused: vi.fn(async () => {}),
   }
 })
 
@@ -49,19 +51,22 @@ describe('merging', () => {
   it('happens for one of the owner’s passkeys, and exactly as it was shown', async () => {
     const device = await join()
     const {status, body} = await call('open', {pull: 7})
-    expect([status, body]).toEqual([200, {state: 'open', change: CHANGE, challenge: expect.any(String)}])
-    expect(await sign(device, body!.challenge)).toEqual({status: 200, body: {}})
-    expect(main.merge.mock.calls).toEqual([[APPROVED, {id: expect.any(String), name: 'iPhone'}]])
+    expect([status, body]).toEqual([200, {state: 'open', change: CHANGE, isGoing: false, challenge: expect.any(String)}])
+    expect(await sign(device, body!.challenge)).toEqual({status: 202, body: {}})
+    expect(main.merge.mock.calls).toEqual([[APPROVED, {id: device.id, name: 'iPhone'}, expect.objectContaining({isLate: false, noted: null})]])
   })
 
   it('says why it didn’t', async () => {
     const device = await join()
     main.merge.mockResolvedValue('It has changed.')
-    expect(await sign(device, await challengeFor({pull: 7}))).toEqual({status: 409, body: {problem: 'It has changed.'}})
+    const {challenge} = (await call('open', {pull: 7})).body!
+    expect(await call('how', {challenge})).toEqual({status: 404, body: undefined})
+    await sign(device, challenge)
+    expect(await call('how', {challenge})).toEqual({status: 200, body: {isOver: true, problem: 'It has changed.'}})
   })
 
   it('has nothing to sign for what isn’t ready, or isn’t there', async () => {
-    expect(await call('open', {pull: 8})).toEqual({status: 200, body: {state: 'merged', change: null, challenge: null}})
+    expect(await call('open', {pull: 8})).toEqual({status: 200, body: {state: 'merged', change: null, isGoing: false, challenge: null}})
     for (const pull of [9, '7', null, 7.5, {}, undefined]) expect((await call('open', {pull})).status).toBe(404)
   })
 
@@ -69,7 +74,7 @@ describe('merging', () => {
     const device = await join()
     const challenge = await challengeFor({pull: 7})
     const answer = await device.sign(challenge)
-    expect((await call('act', answer)).status).toBe(200)
+    expect((await call('act', answer)).status).toBe(202)
     expect(await call('act', answer)).toMatchObject({status: 403, body: {problem: expect.stringContaining('no longer counts')}})
     const late = await challengeFor({pull: 7})
     now += LASTS
@@ -80,14 +85,14 @@ describe('merging', () => {
     now -= LASTS
     expect((await call('act', answer)).status).toBe(403)
     expect(main.merge).toHaveBeenCalledTimes(2)
-    now += 60 * 60_000 + 2 * LASTS
+    now += 24 * 60 * 60_000 + 2 * LASTS
     await sign(device, await challengeFor({pull: 7}))
     expect(database.rows('SELECT once FROM merge_used')).toHaveLength(1)
   })
 
   it('counts once also when it’s sent twice at the same time', async () => {
     const answer = await (await join()).sign(await challengeFor({pull: 7}))
-    expect((await Promise.all([1, 2, 3].map(() => call('act', answer)))).map(({status}) => status).sort()).toEqual([200, 403, 403])
+    expect((await Promise.all([1, 2, 3].map(() => call('act', answer)))).map(({status}) => status).sort()).toEqual([202, 403, 403])
     expect(main.merge).toHaveBeenCalledTimes(1)
   })
 

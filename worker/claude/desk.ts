@@ -31,11 +31,11 @@ export const threadOf = ({id, content}: MatrixEvent): string => {
   return relation === 'm.thread' && typeof root === 'string' ? root : id
 }
 
-/** Says something in a thread. `txn` names the occasion, so doing it again after a failure or a
+/** Says something in a thread, or in the room if that's null. `txn` names the occasion, so doing it again after a failure or a
  *  repeated call doesn't say it twice. */
-export const say = ({matrix}: Desk, thread: string, txn: string, body: string, notify: string[] = [], more: Fields = {}): Promise<string> =>
+export const say = ({matrix}: Desk, thread: string | null, txn: string, body: string, notify: string[] = [], more: Fields = {}): Promise<string> =>
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
-  matrix.send(`claude-${txn}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
+  matrix.send(`claude-${txn}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, ...(thread !== null && inThread(thread)), ...more})
 
 /** Says something in passing, in a notice, which notifies nobody. That's never worth failing anything else for. */
 export const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {

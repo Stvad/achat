@@ -187,7 +187,16 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
         {...tap, at: 1, tried: [{did: 'focus', ended: 'done', ms: 31}, {did: 'open', ended: 'InvalidAccessError', ms: 1}], up: false, ms: 11_300},
         {...tap, at: 2, tried: [{did: 'open'}], up: true, ms: 640},
       ]))
+      const text = {agent: 'Browser/1', windows: [], why: 'no key', looked: 21, ms: 48}
+      await (await caches.open('achat-room-names-v1')).put('/texts', Response.json({since: 1, shown: 41, notes: [
+        {...text, at: 1}, {...text, at: 2, windows: [{visible: false, focused: false, frozen: true}], ms: 1012, later: null},
+      ]}))
     })
+    const texts = page.locator('details', {hasText: 'Notifications without the text'})
+    await texts.locator('summary').click()
+    await texts.getByText('the key wasn’t on this device yet').waitFor()
+    await texts.scrollIntoViewIfNeeded()
+    await shot('missing-texts')
     const taps = page.locator('details', {hasText: 'Last taps on notifications'})
     await taps.locator('summary').click()
     await taps.getByText('achat didn’t come up').waitFor()

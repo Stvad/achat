@@ -89,8 +89,8 @@ export const connectProposals = (db: Database) => {
     sign: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged' AND ${NOT_MERGED}`).bind(device, sha, number).run(),
     /** GitHub has merged it by this signature, so from now on no other counts. */
     signMerged: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ?, ${NOTE_MERGED} WHERE number = ?`).bind(device, sha, number).run(),
-    /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
-    unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
+    /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it, and of whichever has merged it. */
+    unsign: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ? AND state != 'merged' AND ${NOT_MERGED}`).bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
     // Several looks come at once, so each of these is one statement that says whether it did something.
     /** False if somebody else has asked in the meantime. */
@@ -118,12 +118,22 @@ export const connectProposals = (db: Database) => {
     forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
     /** Of earlier pull requests for the same request, but not one that's merged: that can't be ended. */
     replacedOffers: (run: string, number: number) => all<Proposal>(`SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL AND ${NOT_MERGED}`, run, number),
-    /** In place of an earlier one. False if the message that asked no longer counts, or the device was removed. */
-    keepSignature: async ({pull, message_id: message, passkey, about, after_id: after}: Omit<Signature, 'device'>): Promise<boolean> => (await db.prepare(`
-      INSERT INTO claude_signed (pull, message_id, passkey, about, after_id) SELECT ?1, ?2, ?3, ?4, ?5
-      WHERE EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id = ?2 AND ended_because IS NULL) AND EXISTS (SELECT 1 FROM merge_passkeys WHERE id = ?3)
-      ON CONFLICT (pull) DO UPDATE SET message_id = ?2, passkey = ?3, about = ?4, after_id = ?5 RETURNING pull
-    `).bind(pull, message, passkey, about, after).first()) !== null,
+    /** In place of an earlier one. False if the message that asked no longer counts, or the device was removed. Ends the order
+     *  that it comes from (merge/orders.ts) in the same step: once the chat has taken this back, that mustn't bring it up again. */
+    keepSignature: async ({pull, message_id: message, passkey, about, after_id: after}: Omit<Signature, 'device'>, once: string, now: number): Promise<boolean> => {
+      await db.batch([
+        db.prepare(`
+          UPDATE merge_used SET ended_at = ?1 WHERE once = ?2 AND ended_at IS NULL AND passkey = ?3 AND passkey IN (SELECT id FROM merge_passkeys)
+          AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?4 AND offer_id = ?5 AND ended_because IS NULL)
+        `).bind(now, once, passkey, pull, message),
+        db.prepare(`
+          INSERT INTO claude_signed (pull, message_id, passkey, about, after_id) SELECT ?1, ?2, ?3, ?4, ?5
+          WHERE EXISTS (SELECT 1 FROM merge_used WHERE once = ?6 AND ended_at = ?7 AND words IS NULL)
+          ON CONFLICT (pull) DO UPDATE SET message_id = ?2, passkey = ?3, about = ?4, after_id = ?5
+        `).bind(pull, message, passkey, about, after, once, now),
+      ])
+      return await db.prepare('SELECT 1 FROM merge_used WHERE once = ? AND ended_at = ? AND words IS NULL').bind(once, now).first() !== null
+    },
     mayMerge: async (passkey: string) => await db.prepare('SELECT 1 FROM merge_passkeys WHERE id = ?').bind(passkey).first() !== null,
     /** Null also if the device has been removed since. */
     signature: (number: number) => db.prepare('SELECT s.*, p.name AS device FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?').bind(number).first<Signature>(),

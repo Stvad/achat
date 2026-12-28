@@ -27,10 +27,21 @@ export const createChallenge = async (secret: string, action: Action, now: numbe
   return Uint8Array.of(...new Uint8Array(await crypto.subtle.sign('HMAC', await keyOf(secret), text)), ...text)
 }
 
-/** The action, if the challenge is ours and still counts. `until`: when `once` can be forgotten. */
-export const readChallenge = async (secret: string, challenge: Bytes, now: number): Promise<{action: Action; once: string; until: number} | null> => {
+interface Asked {
+  action: Action
+  once: string
+  /** When `once` can be forgotten. */
+  until: number
+}
+/** What a challenge is for, if it's ours. It may be too old to count. */
+export const readOurs = async (secret: string, challenge: Bytes): Promise<Asked | null> => {
   const [mark, text] = [challenge.slice(0, MARK), challenge.slice(MARK)]
   if (!await crypto.subtle.verify('HMAC', await keyOf(secret), mark, text)) return null
   const {once, until, ...action} = JSON.parse(new TextDecoder().decode(text)) as Action & {once: string; until: number}
-  return now < until ? {action, once, until} : null
+  return {action, once, until}
+}
+/** The action, if the challenge is ours and still counts. */
+export const readChallenge = async (secret: string, challenge: Bytes, now: number): Promise<Asked | null> => {
+  const asked = await readOurs(secret, challenge)
+  return asked && now < asked.until ? asked : null
 }

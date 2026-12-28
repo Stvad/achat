@@ -15,6 +15,9 @@
     request.onerror = () => reject(request.error)
   })
 
+  /** Only the name of an error is noted (public/sw/texts.js): the browser's own texts can quote what they're about. */
+  const named = (name, message) => Object.assign(new Error(message), {name})
+
   const openExisting = async name => {
     const request = indexedDB.open(name)
     // It was deleted since it was listed. Without this, an empty one would take its place.
@@ -51,7 +54,7 @@
   /** The ratchet at a message's `index`. Its four parts turn like the digits of a counter in base 256. */
   const turnTo = async ({inner, counter}, index) => {
     if (!(index < 2 ** 32)) throw new Error('Not a Megolm message') // it would take forever
-    if (index < counter) throw new Error('This device has the key only from a later message on')
+    if (index < counter) throw named('KeyFromLaterOn', 'This device has the key only from a later message on')
     const parts = [0, 1, 2, 3].map(part => Uint8Array.from(inner).slice(part * 32, part * 32 + 32))
     for (let part = 0; part < 4; part++) {
       const size = 256 ** (3 - part)
@@ -93,7 +96,7 @@
     // The signature covers the MAC too, so checking that as well would show nothing more.
     const signed = message.slice(0, -SIGNATURE)
     const key = await crypto.subtle.importKey('raw', typeof signer === 'string' ? bytes(signer) : Uint8Array.from(signer), 'Ed25519', false, ['verify'])
-    if (!await crypto.subtle.verify('Ed25519', key, message.slice(-SIGNATURE), signed)) throw new Error('Wrong signature')
+    if (!await crypto.subtle.verify('Ed25519', key, message.slice(-SIGNATURE), signed)) throw named('WrongSignature', 'Wrong signature')
 
     const {index, ciphertext} = readFields(signed.slice(1, -MAC))
     const secret = await crypto.subtle.importKey('raw', await turnTo(ratchet, index), 'HKDF', false, ['deriveBits'])
@@ -110,14 +113,19 @@
     return room_id === roomId && user_id !== undefined && user_id === sender
   }
 
-  /** Undefined if its key isn't here, and null if it's here but the text can't be shown. Rejects if anything is wrong with it. */
-  self.decryptMessage = async ({roomId, sender, content: {algorithm, session_id: sessionId, ciphertext}}) => {
-    if (algorithm !== 'm.megolm.v1.aes-sha2') return null
+  /** Undefined if its key isn't here, and null if it's here but the text can't be shown. Rejects if anything is wrong with it. `say` hears
+   *  why there's none, for public/sw/texts.js: never anything from the message itself. */
+  self.decryptMessage = async ({roomId, sender, content: {algorithm, session_id: sessionId, ciphertext}}, say = () => {}) => {
+    const refuse = (...why) => {
+      say(...why)
+      return null
+    }
+    if (algorithm !== 'm.megolm.v1.aes-sha2') return refuse('error', 'AnotherEncryption')
     const session = await findSession(roomId, sessionId)
-    if (!session) return undefined
-    if (!isSure(session, roomId, sender)) return null
+    if (!session) return void say('no key')
+    if (!isSure(session, roomId, sender)) return refuse('not sure')
     const {type, content, room_id} = await open(session, bytes(ciphertext))
-    return room_id === roomId ? {type, content} : null
+    return room_id === roomId ? {type, content} : refuse('error', 'AnotherRoom')
   }
   /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
    *  found out about its key: anything else, also what's new there, isn't sure. */

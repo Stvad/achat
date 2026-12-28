@@ -3,8 +3,8 @@ import {expect, it, vi} from 'vitest'
 import {createTestDatabase} from '../worker/database.testing'
 import {HEADERS, serve} from './serve'
 
-const main = {show: vi.fn(async () => null), merge: vi.fn(async () => null), tell: vi.fn(async () => {})}
-const door = {page: 'https://merge.example/', db: createTestDatabase().db, main, now: 0}
+const main = {show: vi.fn(async () => null), merge: vi.fn(async () => null), tell: vi.fn(async () => {}), refused: vi.fn(async () => {})}
+const door = {page: 'https://merge.example/', db: createTestDatabase().db, main, now: 0, later: () => {}}
 const files: Record<string, [string, string]> = {'page.txt': ['the page', 'text/plain'], 'page.js': ['the code', 'text/javascript'], 'page.css': ['the looks', 'text/css']}
 const ask = async (path: string, {built = files, method = 'GET'} = {}) => {
   const fetched = vi.fn(async (url: string) => {

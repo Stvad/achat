@@ -39,6 +39,13 @@ export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id
   return signature?.about === keyOf(now) && signature.message_id === offer ? signature : null
 }
 
+/** Stands for the message that asks the owner to approve it, and what it asks. Another one once that was taken back and asked
+ *  anew. Null while nothing asks, or while it's being changed: it may say already that it no longer counts. */
+export const askedIn = ({state, run_id: run, offer_id: offer, ended_because: ended, result_id: result, message_id: message, announced_at: at, reported}: Proposal): string | null => {
+  if (state !== 'open' || ended !== null || reported === null || reported.includes('-unshown')) return null
+  return run === null ? message && `${message} ${at}` : offer ?? result
+}
+
 /** Only the checks can still change what becomes of it. A draft is still being reviewed. */
 export const onlyWaitsForChecks = (pull: Pull, checks: Checks): boolean => pull.isOurs && !pull.draft && checks.state === 'running'
 
