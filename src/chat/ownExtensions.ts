@@ -32,8 +32,8 @@ const parseOffs = (value: unknown): OwnExtension['offs'] | undefined => {
 }
 /** Only to be shown, so what makes no sense is left out, and the extension stays. */
 const parseFrom = (value: unknown): OwnExtension['from'] => {
-  const {id, name, isChanged, isSure} = (value ?? {}) as Record<string, unknown>
-  return isText(id) && typeof name === 'string' && typeof isChanged === 'boolean' && typeof isSure === 'boolean' ? {id, name, isChanged, isSure} : null
+  const {id, name, isChanged, isSure, sentAt} = (value ?? {}) as Record<string, unknown>
+  return isText(id) && typeof name === 'string' && typeof isChanged === 'boolean' && typeof isSure === 'boolean' ? {id, name, isChanged, isSure, ...(isCount(sentAt) && {sentAt})} : null
 }
 const parseItem = (value: unknown): OwnExtension | null => {
   const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>

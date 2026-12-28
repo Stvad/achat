@@ -1,7 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {AppProvider, type Extensions} from '@/app/context'
+import {createLayers} from '@/app/extensions/layers'
 import {startTapping} from '@/app/settled.testing'
 import type {RoomExtension, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -14,7 +15,9 @@ let root: Root
 let clock: ReturnType<typeof startTapping>
 /** What the server says the conversation has, once it answers. */
 let answer: (all: readonly RoomExtension[]) => void
-const put = vi.fn(async () => {})
+const put = vi.fn(async (roomId: string) => ({id: 'q', eventId: `$new in ${roomId}`, addedBy: '@me:x'}))
+const turnOn = vi.fn(async () => {})
+const runtime = resolveFacetRuntimeSync([])
 const closed = vi.fn()
 const rooms = [{id: '!a:x', name: 'Lunch', encrypted: true, lastActivity: 1, unread: 0, preview: '', picture: null}] as unknown as RoomSummary[]
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent?.includes(name))!
@@ -39,7 +42,8 @@ beforeEach(async () => {
   })
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Offer name="Quiet" load={async () => CODE} onClose={closed} /></AppProvider>))
+  const extensions = {own: {ofRooms: {turnOn}}, subscribe: () => () => {}, version: () => 0, layers: createLayers(runtime)} as unknown as Extensions
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" insteadOf={{id: 'mine', hash: 'hash'}} load={async () => CODE} onClose={closed} /></AppProvider>))
   await press('Lunch')
 })
 afterEach(async () => {
@@ -57,11 +61,13 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await act(async () => answer(all))
   expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
+  expect(page.textContent).toContain('They see that you added it, and not that it’s from a message of Ann.')
   expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')
   expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all]])
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined})
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')
 })

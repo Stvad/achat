@@ -6,7 +6,7 @@ import {isOn, isSame, merge, switchedOff, switchedOn} from './merge'
 
 const count = fc.nat(2)
 const state: fc.Arbitrary<OwnExtension> = fc.record({
-  id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), from: fc.constantFrom(null, {id: '@a:x', name: 'A', isChanged: false, isSure: true}, {id: '@a:x', name: 'A', isChanged: true, isSure: false}), hash: fc.constantFrom('x', 'y'), at: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs: fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, count).map(([a, b]) => [Math.max(a, b), Math.min(a, b)] as const)),
+  id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), from: fc.constantFrom(null, {id: '@a:x', name: 'A', isChanged: false, isSure: true}, {id: '@a:x', name: 'A', isChanged: false, isSure: true, sentAt: 7}, {id: '@a:x', name: 'A', isChanged: true, isSure: false}), hash: fc.constantFrom('x', 'y'), at: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs: fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, count).map(([a, b]) => [Math.max(a, b), Math.min(a, b)] as const)),
 })
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {
@@ -15,11 +15,13 @@ fuzz('gives all devices the same, whatever they hear first and how often', 300, 
   expect(isSame(merge(merge(a, b), b), merge(a, b))).toBe(true)
 }))
 
-it('keeps whose it was if another achat, which doesn’t know of that, says the same without it', () => {
-  const mine: OwnExtension = {id: 'one', carried: null, name: 'a', from: {id: '@a:x', name: 'A', isChanged: false, isSure: true}, hash: 'x', at: 'x', rooms: null, removed: false, changes: 1, offs: {}}
-  const theirs = {...mine, from: null, offs: switchedOff(mine, 'tablet')}
+it.each([
+  ['whose it was', null], ['when it was sent', {id: '@a:x', name: 'A', isChanged: false, isSure: true}],
+])('keeps %s if another achat, which doesn’t know of that, says the same without it', (_, without) => {
+  const mine: OwnExtension = {id: 'one', carried: null, name: 'a', from: {id: '@a:x', name: 'A', isChanged: false, isSure: true, sentAt: 7}, hash: 'x', at: 'x', rooms: null, removed: false, changes: 1, offs: {}}
+  const theirs = {...mine, from: without, offs: switchedOff(mine, 'tablet')}
   for (const both of [merge(mine, theirs), merge(theirs, mine)]) expect(both).toEqual({...theirs, from: mine.from})
-  expect(isSame(mine, {...mine, from: null}), 'and the account hears of it').toBe(false)
+  expect(isSame(mine, {...mine, from: without}), 'and the account hears of it').toBe(false)
 })
 
 fuzz('an off holds until someone who knew of it switches it on, however often it went on and off elsewhere', 200, fc.property(state, state, fc.nat(4), (a, b, times) => {

@@ -48,6 +48,12 @@ export const messageWith = (source: string): string | null => {
   return `An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 
+/** Whether two are the same code. One that was sent may have got its last line only then (`messageWith`). */
+export const isSameCode = (one: string, other: string): boolean => {
+  const [a, b] = [one, other].map(source => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd())
+  return a === b
+}
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 

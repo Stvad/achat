@@ -1,14 +1,15 @@
-import type {ReactNode} from 'react'
+import {useEffect, useRef, type ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
+import type {OwnExtension} from '@/chat/api'
 import {countLines, seen} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
 
-export const Code = ({source}: {source: string}) => (
+export const Code = ({source, title = 'All of its code'}: {source: string; title?: string}) => (
   <figure>
-    <figcaption>All of its code, {countLines(source)} lines</figcaption>
+    <figcaption>{title}, {countLines(source)} lines</figcaption>
     <pre><Theirs text={source} /></pre>
   </figure>
 )
@@ -25,6 +26,7 @@ export const WORDS = {
   starting: 'Starting…',
   missing: 'On, but its code hasn’t arrived on this device yet.',
   on: 'On.',
+  own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
 }
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (
@@ -34,6 +36,8 @@ export const Danger = () => (
     <p><b>Only turn on code by someone you’d trust with all of your chats, and with your name.</b></p>
   </div>
 )
+/** For somebody who said yes to the version before, from the same person. */
+export const DangerAsBefore = () => <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
 export const OFF = ['new', 'changed', 'off', 'stuck']
@@ -41,7 +45,24 @@ export const OFF = ['new', 'changed', 'off', 'stuck']
 /** Words that aren't achat's. */
 export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>
 
-export const StillRuns = () => <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
+/** With `isNext` it takes the focus: what had it is gone, and keys and screen readers go on from here. */
+export const Heading = ({isNext = false, children}: {isNext?: boolean; children: ReactNode}) => {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (isNext) heading.current!.focus() }, [isNext])
+  return <h3 ref={heading} tabIndex={isNext ? -1 : undefined}>{children}</h3>
+}
+export const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Heading isNext={isNext}>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</Heading>
+
+/** Its id is on a line of its own, where no name can pass for it. */
+export const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
+  <>
+    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
+    {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
+  </>
+)
+
+/** `isNewer` if it's on, but the version before it ran here, too. */
+export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
 
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'

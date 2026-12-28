@@ -105,8 +105,8 @@ export const run = async ({page, alice, bob, app, roomId, signIn, unlock, step, 
 
   await offer('never')
   await page.getByRole('link', {name: 'An extension of this conversation has changed'}).click()
-  await extensions.getByText('This is a new version').waitFor()
-  await extensions.getByRole('button', {name: 'Turn on'}).click()
+  await extensions.getByText('This is another version').waitFor()
+  await extensions.getByRole('button', {name: /^(Update|Use this one)$/}).click()
   await extensions.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await extensions.getByRole('button', {name: 'Let it answer by itself…'}).waitFor()
   await bob.sendTextMessage(roomId, 'still there?')
