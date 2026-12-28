@@ -5,7 +5,7 @@
 .jump-to .badge, .jump-to kbd { margin-left: auto; }
 button.jump-to { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .jump-results h3 { padding: .9rem 1rem .3rem; color: var(--quiet); font-size: .85rem; }
-.jump-results a:focus-visible, .jump-to:focus-visible { background: var(--mine); }
+.jump-results a:focus-visible, .jump-to:focus-visible { outline-offset: -2px; background: var(--mine); }
 /* What Enter takes while the focus is still in the text box: the first that isn't one of those it leaves out (`asks`). */
 .jump:has(> .search:focus) .jump-results > ul:first-child > li:first-child > .jump-to,
 .jump:has(> .search:focus) .jump-results > ul:first-child:empty + section li:first-child > .jump-to,
