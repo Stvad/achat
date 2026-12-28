@@ -21,6 +21,18 @@ export const foundIn = ({state, found: json, offer_id: offer, ended_because: end
   return found?.change.isRunning && (offer === null || ended !== null) ? null : found
 }
 
+/** Whether that's the commit and the words of `pull`, so that the page may go on showing it once that's merged. */
+export const isFoundOf = ({found: json}: Proposal, pull: Pull, description: string): boolean => {
+  const {approve} = json === null ? {} as Partial<Found> : JSON.parse(json) as Found
+  return approve?.sha === pull.sha && approve.words.startsWith(description)
+}
+
+/** What was merged, to read later. Null if the last look saw another commit. */
+export const mergedIn = ({state, found: json, seen_sha: sha}: Proposal): Change | null => {
+  const change = state === 'merged' && json !== null ? (JSON.parse(json) as Found).change : null
+  return change?.commit === sha ? {...change!, problem: null, isRunning: false, isApproved: false} : null
+}
+
 /** `words`: the hash of what it says about itself, and a mark of what a review found and nobody has looked into. `review`: the same for people. `since`: when we first saw its commit. `isRunning`: its checks are. */
 export const foundOf = (pull: Pull, changes: Changes, words: string, since: number, isRunning: boolean, review: string[] = []): Found => {
   const {title, changed, untested, hasMore} = partsOf(pull)

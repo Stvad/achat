@@ -8,7 +8,7 @@ import type {Approved, By} from '../../merge/door'
 import {inThread, mention, quotedBy, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import {approvalOf, askedOf, end, hasObjection, isUnsettled, keyOf, onlyWaitsForChecks, showOffer, whyOver, type State} from './early'
 import type {Changes, Checks, Merge, Pull} from './github'
-import {foundIn, foundOf} from './found'
+import {foundIn, foundOf, isFoundOf} from './found'
 import {sha256} from './hash'
 import type {Fields, MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
@@ -141,8 +141,9 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   if (!run && proposal.message_id && state === 'merged') await showAround(desk, proposal.message_id, `${pull.number}-merged`, brief(pull, 'It’s merged.')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
+  const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(found.proposal, {state, ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
+  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
   if (run) await desk.proposals.forgetSignature(pull.number)
 }
 

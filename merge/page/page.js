@@ -7,6 +7,7 @@
 const MINUTE = 60_000
 const GITHUB = 'https://github.com/Stvad/achat/pull/'
 const [main, said] = [document.querySelector('main'), document.querySelector('#said')]
+const MERGED = 'This is merged.'
 const CHANGED = 'It has changed since you opened this. Please read it again.'
 const NO_ANSWER = 'achat doesn’t answer. Please try again in a minute.'
 
@@ -131,11 +132,13 @@ const showPull = async number => {
   /** All that there is to read. How far its checks are isn't. */
   const readable = ({state, change}) => JSON.stringify([state, change && {...change, isRunning: null, isApproved: null}])
   const isShown = view => seen !== null && readable(view) === readable(seen.view)
+  /** Once it's merged or closed, the page says that, and there's nothing left to decide. */
+  const changed = () => (seen.view.state === 'open' ? CHANGED : '')
   const load = async () => {
     const {challenge, ...view} = await call('open', {pull: number})
     openedAt = Date.now()
     const isNew = JSON.stringify(view) !== JSON.stringify(seen?.view)
-    if (!seen && isNews(view.change?.version)) say(CHANGED)
+    if (!seen && view.state === 'open' && isNews(view.change?.version)) say(CHANGED)
     seen = {view, challenge}
     if (view.change) localStorage.setItem(note, view.change.version)
     if (isNew) draw(view)
@@ -145,26 +148,28 @@ const showPull = async number => {
     const {view: read} = seen
     // What there is to sign lasts five minutes. If the change is still the same, there's nothing new to read.
     if (Date.now() - openedAt > 4 * MINUTE) await load()
-    if (!isShown(read)) return say(CHANGED)
+    if (!isShown(read)) return say(changed())
     const problem = await sign(seen.challenge).then(() => null, error => error.message)
     await load().catch(() => {})
-    say(problem === null ? done(seen.view) : isShown(read) ? problem : `${problem} ${CHANGED}`)
+    say(problem === null ? done(seen.view) : isShown(read) ? problem : `${problem} ${changed()}`.trim())
   }
   const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat says when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
   const draw = ({state, change}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
     const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
-      merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
+      merged: MERGED, closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
     const {title, what, notTested, hasMore, files, parts, workflows = [], review, problem, since, isRunning, isApproved} = change
+    const isOpen = state === 'open'
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
+      isOpen ? null : make('p', {}, make('strong', {}, MERGED)),
       make('p', {}, `Its code last changed on ${new Date(since).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.`),
-      workflows.length ? make('section', {className: 'warning'}, make('h2', {}, 'Careful: this changes what GitHub runs'), ...workflows.map(path => make('p', {}, path)),
-        make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub. If that’s hard on a phone, leave it for the computer.`)) : null,
-      parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
+      workflows.length ? make('section', {className: 'warning'}, make('h2', {}, isOpen ? 'Careful: this changes what GitHub runs' : 'It changed what GitHub runs'), ...workflows.map(path => make('p', {}, path)),
+        isOpen ? make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub. If that’s hard on a phone, leave it for the computer.`) : null) : null,
+      parts.length ? make('section', {className: 'warning'}, make('h2', {}, isOpen ? 'Look closely: it changes' : 'It changed'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
       hasMore ? make('p', {}, make('a', {href: `${GITHUB}${number}`, rel: 'noreferrer', target: '_blank'}, 'Its description says more than this')) : null,
@@ -173,7 +178,7 @@ const showPull = async number => {
       link,
       review ? make('p', {}, `Note that ${review}.`) : null,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
-      problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
+      problem ? make('p', {}, problem) : isApproved || !isOpen ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.
         make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
         warningsFor(parts, workflows)),
@@ -183,7 +188,7 @@ const showPull = async number => {
   // It may have been in the background for a day.
   document.addEventListener('visibilitychange', () => {
     const {view: read} = seen
-    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(() => isShown(read) || say(CHANGED), () => {})
+    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(() => isShown(read) || say(changed()), () => {})
   })
 }
 

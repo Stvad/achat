@@ -30,7 +30,7 @@ const {createTestDatabase} = await vite.ssrLoadModule('/worker/database.testing.
 const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: null, late: 0}
 const {db} = createTestDatabase()
 const main = {
-  show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
+  show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.state === 'open' && world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
   merge: async (approved, {name}) => {
     if (world.problem) return world.problem
     if (world.change?.isRunning) {
@@ -38,7 +38,7 @@ const main = {
       return null
     }
     world.merged.push([approved, name])
-    Object.assign(world, {state: 'merged', change: null})
+    world.state = 'merged'
     return null
   },
   tell: async (_, words) => void world.told.push(words),
@@ -176,6 +176,16 @@ const run = async () => {
   await phone.press('Merge #7')
   await phone.reads('Merged. The chat says')
   await phone.reads('This is merged.')
+  await phone.reads('Dates in a chat say which day')
+  await phone.reads('A real iPhone.')
+  await phone.reads('src/app/dates.ts')
+  assert.equal(await phone.tab.getByRole('button', {name: /^Merge/}).count(), 0)
+  await shoot(phone, 'merged')
+  // Opened again later, also where something else was read last: there's nothing left to decide.
+  await phone.tab.evaluate(() => localStorage.setItem('read-7', 'one'))
+  await phone.tab.reload()
+  await phone.reads('This is merged.')
+  assert.equal(await phone.tab.locator('#said').textContent(), '')
   assert.deepEqual(world.merged, [[{...APPROVED, sha: 'bbb'}, 'iPhone']])
   step('a page that was open for long shows what changed before it merges, and merges what it shows')
 
