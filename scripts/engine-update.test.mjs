@@ -134,7 +134,7 @@ describe('what somebody has to know', () => {
   it('tells what may take in files from elsewhere', () => {
     const diff = (path, line, about = '--- x') => `diff --git a/${path} b/${path}\n${about}\n+++ b/${path}\n@@ -1,0 +2 @@\n${line}\n`
     const odd = 'diff --git "a/\\303\\274.rs" "b/\\303\\274.rs"'
-    expect(findReaching(`${odd}\n+#[path = "../x.rs"]\n`)).toEqual([odd])
+    expect(findReaching(`${odd}\n@@ -1 +1 @@\n+#[path = "../x.rs"]\n`)).toEqual([odd])
     const those = [['a.rs', '+#[path = "../../node/src/x.rs"]'], ['b.rs', '+    "../x.rs"'], ['c/Cargo.toml', '+path = "../node/src/root.txt"'], ['c2/Cargo.toml', '+lib.path = "/x/y.rs"'], ['c3/Cargo.toml', String.raw`+lib."p\u0061th" = "../x.rs"`],
       ['b2.rs', String.raw`+#[path = "\x2e./x.rs"]`], ['b3.rs', '+include!(concat!("..", "/x"))'], ['b4.rs', '+include!("x.rs"); include!(X);'], ['b5.rs', '+#[path ='], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000'], ['e2.txt', '', 'old mode 100644\nnew mode 120000']]
     const others = [['f.rs', '+#[path = "x_tests.rs"]'], ['f2.rs', '+let x = include_str!("golden/x-1.json");'], ['f3/Cargo.toml', '+path = "examples/x.rs"'], ['g.rs', '-#[path = "../x.rs"]'], ['h/Cargo.toml', '+core = { version = "1" }'], ['i.rs', '+for _ in 0..9 {} // ../x', 'index 1234567..89abcde 100644'], ['j.md', '+"../x.rs"']]

@@ -108,7 +108,7 @@ export const comparePackages = (before, after, library) => after.flatMap(each =>
   return [{name: each.name, version: each.version, place: place ?? 'Sable itself', how, ...(how === 'commit' && {from: commitOf(known[0].source), to: commitOf(each.source)})}]
 })
 
-const pathIn = line => /^diff --git a\/.* b\/(.*)$/.exec(line)?.[1] ?? line
+const pathIn = line => /^diff --git a\/(.*) b\/\1$/.exec(line)?.[1] ?? line
 const byFile = diff => diff.split(/^(?=diff --git )/m).map(text => ({path: pathIn(text.split('\n', 1)[0]), text}))
 const IS_MANIFEST = /(?:^|\/)Cargo\.toml"?$/i // Git puts odd names in quotes
 const IS_CODE = /\.rs"?$/i
@@ -141,7 +141,7 @@ const REACHES = {code: /\binclude(?:_str|_bytes)?\s*!|\bpath\s*=\s*(?:r?#*"|$)|"
 /** Files that may take in others from elsewhere since this change, or are links. It finds the usual ways, not every one. */
 export const findReaching = diff => byFile(diff).filter(({path, text}) => {
   const reaches = IS_CODE.test(path) ? REACHES.code : IS_MANIFEST.test(path) ? REACHES.manifest : null
-  return /^(?:new file mode|new mode|index \S+) 120000$/m.test(text) || (reaches && text.split('\n').some(line => /^\+(?!\+\+ )/.test(line) && reaches.test(line.replace(PLAIN, ''))))
+  return /^(?:new file mode|new mode|index \S+) 120000$/m.test(text) || (reaches && text.slice(text.search(/^@@ /m)).split('\n').some(line => line.startsWith('+') && reaches.test(line.replace(PLAIN, ''))))
 }).map(({path}) => path)
 
 /** The files that decide what's stored on a device and how, in Sable's core and in the library. Without the search
