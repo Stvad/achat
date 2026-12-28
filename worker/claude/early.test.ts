@@ -43,7 +43,8 @@ const approved = async () => {
   return id
 }
 /** What the owner hears once an approval has ended and it can be approved again. */
-const over = (why: string) => expect.stringMatching(new RegExp(`^The owner’s approval no longer counts, because ${why}\\. It takes another one now\\.`))
+const over = (why: string, again = '') => expect.stringMatching(new RegExp(`^The owner’s approval no longer counts, because ${why}\\. ${again}It takes another one now\\.`))
+const AGAIN = 'Please read it again\\. '
 const lost = () => world.sent.filter(({body}) => body.startsWith('The owner’s approval no longer counts'))
 const kept = () => world.rows('SELECT * FROM claude_signed')
 /** What the page says of it. */
@@ -312,7 +313,7 @@ describe('an early approval no longer counts', () => {
     const id = await approved()
     const old = {pull: 12, sha: 'aaa', changes: '', words: ''}
     const said = await since(push)
-    expect(said.map(({body}) => body)).toEqual([over('it has changed since')])
+    expect(said.map(({body}) => body)).toEqual([over('it has changed since', AGAIN)])
     expect(said[0].content['m.mentions']).toEqual({user_ids: [OWNER]})
     expect(world.shown(id)).toContain('still running')
     await world.finishChecks('success')
@@ -328,7 +329,7 @@ describe('an early approval no longer counts', () => {
   ])('when %s changes', async (_, act) => {
     await approved()
     const said = await since(() => change(act))
-    expect(said.map(({body}) => body)).toEqual([over('its description or what merging it does has changed')])
+    expect(said.map(({body}) => body)).toEqual([over('its description or what merging it does has changed', AGAIN)])
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
   })

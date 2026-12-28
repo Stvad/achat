@@ -43,6 +43,8 @@ export interface Proposal {
   asks: number
   /** Why the owner's approval no longer counts, until they've heard that it takes another one (owed.ts). Finishes "because …". */
   owed_because: string | null
+  /** What they had approved, by `keyOf` in early.ts. */
+  owed_about: string | null
   owed_at: number | null
   /** When they heard that it can't be approved again yet. */
   owed_told_at: number | null
@@ -67,6 +69,8 @@ export interface Repair {
 
 /** In `reported`, before a time: what the message about it says may be something else. */
 export const UNSHOWN = '-unshown-'
+/** SQL: the owner has heard of an approval that no longer counts. */
+const SETTLED = 'owed_because = NULL, owed_about = NULL, owed_at = NULL, owed_told_at = NULL'
 /** SQL: whether it's noted that GitHub has merged it, before all that follows from that is done. */
 const NOT_MERGED = "coalesce(reported, '') NOT LIKE '%-merged'"
 /** The same for one that was read. */
@@ -123,26 +127,26 @@ export const connectProposals = (db: Database) => {
     /** Has what the message about it says be said again at the next look, and any look that's changing it notice: an edit of a
      *  slower one may have come after the last. Not once the thread was told that it can't go in: what's noted of that has to stay. */
     unshow: (number: number, now: number) => db.prepare(`UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open' AND ${NOT_MERGED} AND coalesce(reported, '') NOT LIKE '%-gave-up'`).bind(`${UNSHOWN}${now}`, number).run(),
-    endOffer: async ({number, offer_id: offer, asks}: Proposal, why: string): Promise<boolean> => await first(
-      'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NULL RETURNING *', why, number, offer, asks) !== null,
+    /** Notes in the same step that the owner had approved it, so that nothing that fails after that can hide it. The first reason stays. */
+    endOffer: async ({number, offer_id: offer, asks}: Proposal, why: string, now: number): Promise<boolean> => {
+      const signed = 'FROM claude_signed WHERE pull = ?2 AND message_id IS ?3'
+      return await first(`
+        UPDATE claude_proposals SET ended_because = ?1, owed_because = CASE WHEN EXISTS (SELECT 1 ${signed}) THEN coalesce(owed_because, ?1) ELSE owed_because END,
+        owed_at = CASE WHEN EXISTS (SELECT 1 ${signed}) THEN coalesce(owed_at, ?5) ELSE owed_at END, owed_about = coalesce((SELECT about ${signed}), owed_about)
+        WHERE number = ?2 AND offer_id IS ?3 AND asks = ?4 AND ended_because IS NULL RETURNING *
+      `, why, number, offer, asks, now) !== null
+    },
     /** Null if another look has done it, and perhaps asked anew since, or if it's merged. */
-    closeOffer: async ({number, offer_id: offer, asks}: Proposal, now: number): Promise<Proposal | null> => {
-      // In one step, so that no approval goes without a note of it.
-      await db.batch([
-        db.prepare(`
-          UPDATE claude_proposals SET owed_because = coalesce(owed_because, ended_because), owed_at = coalesce(owed_at, ?1) WHERE number = ?2 AND offer_id IS ?3 AND asks = ?4 AND ended_because IS NOT NULL
-          AND EXISTS (SELECT 1 FROM claude_signed WHERE pull = ?2 AND message_id IS ?3)
-        `).bind(now, number, offer, asks),
-        // The same message may ask anew by now, and have another approval.
-        db.prepare('DELETE FROM claude_signed WHERE pull = ?1 AND message_id IS ?2 AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id IS ?2 AND asks = ?3 AND ended_because IS NOT NULL)').bind(number, offer, asks),
-      ])
+    closeOffer: async ({number, offer_id: offer, asks}: Proposal): Promise<Proposal | null> => {
+      // The same message may ask anew by now, and have another approval.
+      await db.prepare('DELETE FROM claude_signed WHERE pull = ?1 AND message_id IS ?2 AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id IS ?2 AND asks = ?3 AND ended_because IS NOT NULL)').bind(number, offer, asks).run()
       // The mark of a slow edit stays (`unshow`).
       return first(`UPDATE claude_proposals SET result_id = coalesce(offer_id, result_id), offer_id = NULL, ended_because = NULL, reported = CASE WHEN reported LIKE '%${UNSHOWN}%' THEN substr(reported, instr(reported, '${UNSHOWN}')) END WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NOT NULL AND ${NOT_MERGED} RETURNING *`, number, offer, asks)
     },
     /** Takes back an approval whose device was removed, and notes that for the owner. */
     dropRemoved: (number: number, now: number) => db.batch([
       db.prepare(`
-        UPDATE claude_proposals SET owed_because = coalesce(owed_because, 'the device that approved it was removed'), owed_at = coalesce(owed_at, ?1)
+        UPDATE claude_proposals SET owed_because = coalesce(owed_because, 'the device that approved it was removed'), owed_at = coalesce(owed_at, ?1), owed_about = (SELECT about FROM claude_signed WHERE pull = ?2)
         WHERE number = ?2 AND ${NOT_MERGED} AND EXISTS (SELECT 1 FROM claude_signed WHERE pull = ?2 AND passkey NOT IN (SELECT id FROM merge_passkeys))
       `).bind(now, number),
       db.prepare('DELETE FROM claude_signed WHERE pull = ? AND passkey NOT IN (SELECT id FROM merge_passkeys)').bind(number),
@@ -154,12 +158,12 @@ export const connectProposals = (db: Database) => {
     /** Has what the owner is to hear about one said about the one that replaces it. */
     passOn: (from: number, to: number) => db.batch([
       db.prepare('UPDATE claude_proposals SET (owed_because, owed_at) = (SELECT coalesce(claude_proposals.owed_because, old.owed_because), coalesce(claude_proposals.owed_at, old.owed_at) FROM claude_proposals old WHERE old.number = ?1) WHERE number = ?2').bind(from, to),
-      db.prepare('UPDATE claude_proposals SET owed_because = NULL, owed_at = NULL, owed_told_at = NULL WHERE number = ?').bind(from),
+      db.prepare(`UPDATE claude_proposals SET ${SETTLED} WHERE number = ?`).bind(from),
     ]),
     /** Notes that the owner had approved it, and that this no longer counts. The first reason stays. The next look sees when to say it. */
-    owe: (number: number, because: string, now: number) => db.prepare(`UPDATE claude_proposals SET owed_because = coalesce(owed_because, ?1), owed_at = coalesce(owed_at, ?2), look_at = min(coalesce(look_at, ?2 + ${MINUTE}), ?2 + ${MINUTE}) WHERE number = ?3 AND state != 'merged' AND ${NOT_MERGED}`).bind(because, now, number).run(),
+    owe: (number: number, about: string, because: string, now: number) => db.prepare(`UPDATE claude_proposals SET owed_because = coalesce(owed_because, ?1), owed_about = ?4, owed_at = coalesce(owed_at, ?2), look_at = min(coalesce(look_at, ?2 + ${MINUTE}), ?2 + ${MINUTE}) WHERE number = ?3 AND state != 'merged' AND ${NOT_MERGED}`).bind(because, now, number, about).run(),
     /** They've heard of that, but not of what has ended since. */
-    settle: (number: number, since: number) => db.prepare('UPDATE claude_proposals SET owed_because = NULL, owed_at = NULL, owed_told_at = NULL WHERE number = ? AND owed_at = ?').bind(number, since).run(),
+    settle: (number: number, since: number) => db.prepare(`UPDATE claude_proposals SET ${SETTLED} WHERE number = ? AND owed_at = ?`).bind(number, since).run(),
     noteWaiting: (number: number, now: number) => db.prepare('UPDATE claude_proposals SET owed_told_at = ? WHERE number = ? AND owed_at IS NOT NULL').bind(now, number).run(),
     /** Whether an approval of it is being worked on, or has come to nothing and the owner is about to hear why (merge/orders.ts). */
     isBeingMerged: async (number: number, now: number) => await db.prepare(`
@@ -180,7 +184,7 @@ export const connectProposals = (db: Database) => {
           ON CONFLICT (pull) DO UPDATE SET message_id = ?2, passkey = ?3, about = ?4, after_id = ?5
         `).bind(pull, message, passkey, about, after, once, now),
         // So the last one no longer matters.
-        db.prepare('UPDATE claude_proposals SET owed_because = NULL, owed_at = NULL, owed_told_at = NULL WHERE number = ? AND EXISTS (SELECT 1 FROM merge_used WHERE once = ? AND ended_at = ? AND words IS NULL)').bind(pull, once, now),
+        db.prepare(`UPDATE claude_proposals SET ${SETTLED} WHERE number = ? AND EXISTS (SELECT 1 FROM merge_used WHERE once = ? AND ended_at = ? AND words IS NULL)`).bind(pull, once, now),
       ])
       return await db.prepare('SELECT 1 FROM merge_used WHERE once = ? AND ended_at = ? AND words IS NULL').bind(once, now).first() !== null
     },

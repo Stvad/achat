@@ -13,7 +13,7 @@ import {sha256} from './hash'
 import {Refusal, type Fields, type MatrixEvent} from './matrix'
 import {isMerged, UNSHOWN, type Proposal} from './proposals'
 import {LIVE, mark, MERGED} from './marks'
-import {lostApproval, readyIn, sayOwed, threadAbout, whoWaits} from './owed'
+import {lostApproval, readyIn, sayOwed, threadAbout, whoWaits, withOwed} from './owed'
 import {repair, type Remark} from './repair'
 import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
 import {around, brief, describe, linkTo, notReady, readAndMerge, whatIsMissing, wordsOf, type Outcome} from './report'
@@ -258,9 +258,6 @@ const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, devi
 const toAskAgain = async (desk: Desk, {result_id: id, reported}: Proposal): Promise<string | null> =>
   (!reported?.endsWith(GAVE_UP) && await isThere(desk, id) ? id : null)
 
-/** For a message that's new and asks the owner, so that they needn't get another one about their last approval (owed.ts). */
-const withOwed = ({owed_because: because}: Proposal, reasons: string[]): string[] => (because === null ? reasons : [`the last approval no longer counts, since ${because}`, ...reasons])
-
 /** Asks the owner about a request's pull request while its checks still run, and says when they have approved
  *  it, on `device`. All in one message, which goes on to say that they passed. */
 const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes: Changes, now: Approved, device: string | null): Promise<void> => {
@@ -291,7 +288,7 @@ const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, change
     return
   }
   // With when we last asked, because the same words can be right again after a message that no longer counts.
-  const id = await tellAsker(desk, run, `${pull.number}-${proposal.announced_at}-${reported}`, describe(pull, run, changes, outcome, withOwed(proposal, reasons), {button, device}), [desk.settings.owner], result)
+  const id = await tellAsker(desk, run, `${pull.number}-${proposal.announced_at}-${reported}`, describe(pull, run, changes, outcome, withOwed(proposal, reasons, now), {button, device}), [desk.settings.owner], result)
   if (await desk.proposals.beginOffer(proposal, id, reported, desk.now)) {
     if (proposal.owed_at !== null) await desk.proposals.settle(pull.number, proposal.owed_at)
     found.proposal = (await desk.proposals.byNumber(pull.number))!
@@ -530,7 +527,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.reported === reported) return lateReview()
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
   const button = buttonFor(desk, number, changes)
-  const [body, newBody] = [reasons, withOwed(found.proposal, reasons)].map(all => describe(pull, run, changes, state, all, {button}))
+  const [body, newBody] = [reasons, withOwed(found.proposal, reasons, now)].map(all => describe(pull, run, changes, state, all, {button}))
   if (!run) return post(desk, found.proposal, pull, changes, body, reported, result, newBody)
   await answer(desk, {...found, run}, pull, changes, reasons, reasons.length ? newBody : body, body, reported, result, isLastTry, description)
   found.proposal = (await proposals.byNumber(number))!
@@ -544,6 +541,8 @@ export const look = async (desk: Desk, number: number): Promise<void> => {
     await lookAt(desk, number)
     await sayOwed(desk, number)
   } catch (error) {
+    // Then the message about it can't say it.
+    if (error instanceof Refusal) await sayOwed(desk, number).catch(again => console.error('Couldn’t tell the owner of their approval', again))
     await desk.proposals.lookAgain(number, desk.now)
     throw error
   }
@@ -637,7 +636,7 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By | null,
   if (outcome === null) return null
   // An earlier try may have noted it right before it was cut off.
   if (order.isLate && by) await desk.proposals.unsign(approved.pull, approved.sha, by.name)
-  await noteRefused(desk, approved.pull)
+  await noteRefused(desk, approved)
   const why = outcome === 'changed' ? CHANGED : outcome.why
   // It also counts as changed if the device was removed while this was at work.
   return why === CHANGED && !(by && await desk.proposals.mayMerge(by.id)) ? REMOVED : why
@@ -645,12 +644,13 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By | null,
 
 /** Has the owner hear when they can approve it again, unless they can already: whatever tells them that this one came to nothing
  *  tells them that, too. Returns what they can approve now. */
-const noteRefused = async ({proposals, runs, now}: Desk, number: number): Promise<Found | null> => {
+const noteRefused = async ({proposals, runs, now}: Desk, approved: Approved): Promise<Found | null> => {
+  const {pull: number} = approved
   const proposal = await proposals.byNumber(number)
   const ready = proposal && readyIn(proposal)
   const run = proposal?.run_id ? await runs.byId(proposal.run_id) : null
   if ((run?.pull_number ?? 0) > number) return null // it's about the newer one now
-  if (!ready) await proposals.owe(number, 'I couldn’t merge it then', now)
+  if (!ready) await proposals.owe(number, keyOf(approved), 'I couldn’t merge it then', now)
   else if (proposal.owed_at !== null) await proposals.settle(number, proposal.owed_at)
   return ready
 }
@@ -702,12 +702,13 @@ const mergeOnce = async (desk: Desk, approved: Approved, by: By | null, order: O
 }
 
 /** Tells the owner in the thread about a pull request, or in the room if it has none, why their approval came to nothing. */
-export const sayRefused = async (desk: Desk, {pull: number, sha}: Approved, once: string, why: string): Promise<void> => {
+export const sayRefused = async (desk: Desk, approved: Approved, once: string, why: string): Promise<void> => {
+  const {pull: number, sha} = approved
   const {settings: {owner}, github, proposals, mergePage} = desk
   // It may have been merged since, or GitHub had only not answered in time.
   const pull = await github.pull(number).catch(() => null)
   if (pull?.state === 'merged' && pull.isOurs && pull.sha === sha) return
-  const ready = await noteRefused(desk, number)
+  const ready = await noteRefused(desk, approved)
   const proposal = await proposals.byNumber(number)
   const whatNow = ready ? `${mergePage}${number}` : proposal?.state === 'open' && proposal.owed_at !== null ? `I’ll say so here when it can be approved again.\n${linkTo(number)}` : linkTo(number)
   await say(desk, proposal && await threadAbout(desk, proposal), `refused-${once}`, `You approved this on the page for merging, but that didn’t go through. ${why}\n${whatNow}`, [owner])
