@@ -157,7 +157,7 @@ const run = async () => {
     let answer = ''
     child.stdout.on('data', chunk => (answer += chunk))
     child.on('close', () => done(answer))
-    child.stdin.end(JSON.stringify(input))
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
   })
   const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
@@ -168,11 +168,18 @@ const run = async () => {
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
     .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
+  // It waits for GitHub, and somebody asks something.
+  const wait = inSession(['wait', '60', 'false'])
+  await write(owner, 'on tablets, too?', inThread)
+  assert.match(await wait, /written in the thread/)
+  assert.match(await inSession([], {hook_event_name: 'PostToolUse'}), /on tablets, too\?/)
+  await inSession(['answer'], 'Yes, `there` too.')
+  const {event_id: reply} = await hears('│ Yes, `there` too.', asked)
   const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
   const {event_id: question} = await hears('Short or long names?', asked)
-  const notified = await until('the question to notify who asked', async () => {
+  const notified = await until('the answer and the question to notify who asked', async () => {
     const events = (await matrix(owner, 'GET', 'notifications?limit=100')).notifications.map(({event}) => event.event_id)
-    return events.includes(question) && events
+    return events.includes(question) && events.includes(reply) && events
   })
   assert.ok(!notified.includes(quiet), 'a step must notify nobody')
   await write(owner, 'short', inThread)

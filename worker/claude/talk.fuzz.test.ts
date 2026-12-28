@@ -11,7 +11,7 @@ const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
 const isPicture = (text: string) => /[02468]\.$/.test(text)
 const step = fc.record({
-  act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'leave', 'asks', 'asks', 'says', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
+  act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'leave', 'asks', 'asks', 'says', 'answers', 'answers', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
   minutes: fc.nat(40), pick: fc.nat(10),
 })
 
@@ -92,6 +92,10 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const before = world.sent.length
         if (!isGone) await call({state: 'busy', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})
         if (world.sent.length > before) question = act === 'asks' && !isStopped ? i : null
+      }
+      else if (act === 'answers') {
+        // It asks nothing, whatever it says, and closes no question.
+        if (!isGone) await call({state: 'busy', said: {id: `said-${i}`, text: 'Which one?', midway: true}})
       }
       else if (!isGone) await call({state: act === 'leave' ? 'leaving' : 'listening'}, act !== 'answerLost')
     }

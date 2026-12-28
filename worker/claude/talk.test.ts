@@ -109,6 +109,85 @@ describe('what a session says', () => {
   })
 })
 
+describe('an answer that a session gives while it goes on', () => {
+  const answer = (id: string, text = 'Both. Which one is shown depends on the phone.', seen = 9) => world.session({seen, state: 'busy', said: {id, text, midway: true}})
+  const notified = () => (world.last().content['m.mentions'] as {user_ids?: string[]}).user_ids ?? []
+
+  it('notifies whoever wrote, also if somebody else made the request', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 9})
+    pass(1)
+    await answer('one')
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/^│ Both/), content: {msgtype: 'm.text', 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+    expect(notified()).toEqual([OWNER])
+    // Each of two questions can have an answer of its own.
+    await answer('two')
+    expect(notified()).toEqual([OWNER])
+    // At the end they hear of it who asked for it, and who wrote since. After that it's over.
+    pass(1)
+    await world.session({seen: 9, said: {id: 'three', text: 'Done.'}})
+    expect(notified()).toEqual([FRIEND, OWNER])
+    pass(1)
+    await add(FRIEND, 'on tablets, too?')
+    await world.session({seen: 9})
+    await answer('four')
+    expect(notified()).toEqual([FRIEND])
+  })
+
+  it('goes to who made the request if nobody has written since', async () => {
+    await answer('one')
+    expect(notified()).toEqual([OWNER])
+  })
+
+  it('comes once, also when it’s passed on again, and nobody has heard yet that the session has the question', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    const before = world.sent.length
+    world.refusesMessages = 1
+    expect(await answer('one')).toBe(502)
+    for (let attempt = 0; attempt < 2; attempt++) expect(await answer('one')).toEqual(NOTHING)
+    expect(world.sent).toHaveLength(before + 1)
+    expect(notified()).toEqual([OWNER])
+  })
+
+  it('isn’t the session’s last question, and leaves the one that is', async () => {
+    await answer('one', 'Do you mean the tablet?')
+    await world.session({state: 'leaving', seen: 9})
+    expect(world.last().body).not.toContain('answer its question')
+    await add(OWNER, 'yes')
+    expect(world.briefs).toHaveLength(1)
+    await add(OWNER, '@Claude in green')
+    await world.session({said: {id: 'two', text: 'Light or dark?'}})
+    await answer('three', 'Green it is.')
+    await world.session({state: 'leaving'})
+    expect(world.last().body).toContain('answer its question')
+    pass(1)
+    await add(OWNER, 'dark')
+    expect(world.briefs[2]).toMatchObject({request: 'dark', answers_question: 'Light or dark?'})
+  })
+
+  it('is known to the session after that', async () => {
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 1})
+    pass(1)
+    await answer('one', 'Yes.')
+    await world.session({state: 'leaving', seen: 9})
+    await add(OWNER, '@Claude in green')
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'on phones, too?'}, {who: 'session', text: 'Yes.'}]}]})
+  })
+
+  it('doesn’t pass for the last words of a session that left without any', async () => {
+    await answer('one')
+    await world.session({state: 'leaving', seen: 9})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.last().body).toContain('No pull request')
+  })
+})
+
 describe('a message in the thread', () => {
   it('reaches the session that is working there, with or without @Claude, and starts no other', async () => {
     await add(OWNER, 'in bold')

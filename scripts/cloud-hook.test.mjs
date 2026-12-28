@@ -40,7 +40,7 @@ const run = (args, input, env = {}) => new Promise(done => {
   const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}})
   let said = ''
   child.stdout.on('data', text => (said += text))
-  child.on('close', code => done({code, answer: said ? args[0] === 'picture' ? said : JSON.parse(said) : null}))
+  child.on('close', code => done({code, answer: said ? args.length ? said : JSON.parse(said) : null}))
   child.stdin.end(input)
 })
 const hook = (name, more = {}, env) => run([], JSON.stringify({hook_event_name: name, ...more}), env)
@@ -136,6 +136,123 @@ it('passes on what Claude says it’s doing', async () => {
   await begin()
   expect(await run(['step', 'Reading how', 'dates are shown'], '')).toEqual({code: 0, answer: null})
   expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy', doing: 'Reading how dates are shown'}])
+})
+
+describe('an answer to somebody while Claude goes on', () => {
+  const WORDS = 'Both, `$(date)` says "so".\n\nIt’s in the menu.'
+  const said = {id: expect.stringMatching(/^[\w-]+$/), text: WORDS, midway: true}
+
+  it('is posted at once, as it is', async () => {
+    await begin()
+    const {code, answer} = await run(['answer'], `${WORDS}\n`)
+    expect([code, answer]).toEqual([0, expect.stringContaining('in the thread')])
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy', said}])
+  })
+
+  it('is posted with a later step if nobody took it, as the same one', async () => {
+    await begin()
+    answers = [502]
+    expect(await run(['answer'], WORDS)).toEqual({code: 0, answer: expect.stringContaining('next steps')})
+    rmSync(join(folder, 'state/away')) // a minute later
+    await hook('PostToolUse')
+    await hook('PostToolUse')
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy', said}, {key: KEY, seen: 0, state: 'listening', said: reports[0].said}, {key: KEY, seen: 0, state: 'listening'}])
+  })
+
+  it('is asked for where a message is handed over, but not if that’s from achat', async () => {
+    await begin()
+    const newsOf = async more => {
+      answers = [{follow_ups: [{...followUp(reports.length + 1, 'on the iPad too?'), ...more}], stop: false}]
+      return (await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext
+    }
+    expect(await newsOf()).toContain(`node ${resolve('scripts/cloud-hook.mjs')} answer`)
+    expect(await newsOf({from: 'achat'})).not.toContain('cloud-hook.mjs')
+  })
+
+  it('is no longer owed after that', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+    await hook('PostToolUse')
+    await run(['answer'], WORDS)
+    reports = []
+    await stop({background_tasks: [{id: 'x', type: 'subagent'}]})
+    expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
+  })
+
+  it('needs words, and says how to give them', async () => {
+    await begin()
+    const {code, answer} = await run(['answer', 'It', 'does.'], ' \n')
+    expect([code, answer, reports]).toEqual([1, expect.stringContaining('<<'), []])
+  })
+})
+
+describe('waiting', () => {
+  const LONG = '60'
+  /** Prints something the third time. */
+  const third = () => `echo x >> ${join(folder, 'tries')}; [ "$(wc -l < ${join(folder, 'tries')})" -ge 3 ] && echo success`
+  const timed = async work => {
+    const start = Date.now()
+    return {...await work, seconds: (Date.now() - start) / 1000}
+  }
+
+  it('ends as soon as the command prints something, and passes that on', async () => {
+    await begin()
+    expect(await run(['wait', LONG, third()], '')).toEqual({code: 0, answer: 'success\n'})
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}])
+  })
+
+  it.each([['with a command', ['false']], ['without one', []]])('ends as soon as somebody has written something, which the hook then hands over: %s', async (_, command) => {
+    await begin()
+    await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '60000'}) // a moment ago, so that it wouldn't ask again yet
+    answers = [502, NOTHING, {follow_ups: [followUp(1, 'on the iPad too?')], stop: false}, {follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+    writeFileSync(join(folder, 'state/away'), '')
+    const {code, answer} = await run(['wait', LONG, ...command], '')
+    expect([code, answer]).toEqual([0, expect.stringContaining('written in the thread')])
+    // Its words come only from the hook, so that nothing else can pass for them.
+    expect(answer).not.toContain('iPad')
+    expect((await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '60000'})).answer.hookSpecificOutput.additionalContext).toContain('on the iPad too?')
+  })
+
+  it('ends when it’s told to stop, which the hook then does', async () => {
+    await begin()
+    answers = [{follow_ups: [], stop: true}, {follow_ups: [], stop: true}]
+    expect((await run(['wait', LONG], '')).answer).toContain('written in the thread')
+    expect((await hook('PostToolUse')).answer).toMatchObject({continue: false})
+  })
+
+  it('goes on after what Claude has already', async () => {
+    await begin()
+    writeFileSync(join(folder, 'state/told-1'), '')
+    answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+    expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
+  })
+
+  it('ends without a word when its time is over, also if everything hangs', async () => {
+    await begin()
+    answers = ['none']
+    const {code, answer, seconds} = await timed(run(['wait', '1', 'sleep 30; echo late'], '', {ACHAT_HURRY_S: '30'}))
+    expect([code, answer]).toEqual([0, null])
+    expect(seconds).toBeLessThan(15)
+  })
+
+  it('says at the end what was wrong with the command', async () => {
+    await begin()
+    expect(await run(['wait', '1', 'echo success; echo no such thing >&2; false'], '')).toEqual({code: 0, answer: expect.stringMatching(/no such thing\n$/)})
+  })
+
+  it('works without the chat', async () => {
+    expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
+    rmSync(join(folder, 'tries'))
+    await begin()
+    answers = [401]
+    expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
+    expect(reports).toHaveLength(1)
+  })
+
+  it('needs to know how long', async () => {
+    const {code, answer} = await run(['wait', 'gh api x'], '')
+    expect([code, answer]).toEqual([1, expect.stringContaining('seconds')])
+  })
 })
 
 describe('when Claude is done', () => {

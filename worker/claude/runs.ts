@@ -119,6 +119,12 @@ export const connectRuns = (db: Database) => {
       return last ? last.from_achat === 1 || (restartedAt ?? 0) > last.written_at : restartedAt !== null
     },
 
+    /** Who wrote what the session has got since it last ended a turn with words for them. It has all up to `seen`. */
+    writers: async ({id}: Run, seen: number): Promise<string[]> => (await all<{sender: string}>(`
+      SELECT DISTINCT sender FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
+      AND CASE WHEN settled_at IS NULL THEN id <= ?2 ELSE settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing) END
+    `, id, seen)).map(({sender}) => sender),
+
     // From here on: talking with its session.
 
     /** The session called. If it had ended, it's back, unless it was told to stop. */
@@ -147,7 +153,7 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at, fromAchat) !== null,
-    /** `inPassing`: nobody was notified of them, and they ask nothing. */
+    /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. */
     keepWords: ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number) => run(
       'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, inPassing ? 1 : 0, now),
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */

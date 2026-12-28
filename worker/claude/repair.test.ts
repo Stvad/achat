@@ -427,6 +427,23 @@ it('has what a session says about a repair notify nobody, unless a person wrote 
   expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
 })
 
+it('has an answer to a person notify them, though it’s being repaired since', async () => {
+  await world.session()
+  const answer = (id: string) => world.session({seen: 9, state: 'busy', said: {id, text: 'On phones, too.', midway: true}})
+  await write('on phones, too?')
+  await conflict()
+  await answer('one')
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+  pass(1)
+  await world.session({seen: 9})
+  pass(1)
+  await world.session({seen: 9, said: {id: 'two', text: 'Is that all?'}})
+  // Nobody has asked anything since.
+  pass(1)
+  await answer('three')
+  expect(world.last()).toMatchObject({body: expect.stringContaining('On phones'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+})
+
 it('says nothing about hanging checks because the pull request is old, but does when they hang', async () => {
   pass(4 * 60)
   Object.assign(world.pull!, {head: {...world.pull!.head, sha: 'bbb'}})
