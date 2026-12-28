@@ -10,6 +10,7 @@ import {isByProgram, isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
+import {createTyping} from './typing'
 import {unreadFromIn} from './unreadFrom'
 
 const SHARING_KEY = 'achat.sharing'
@@ -102,9 +103,9 @@ const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(r
  *  known to come before another. */
 export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined,
   {threadsSince, onThreadRead, isBefore, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; isBefore: (eventId: string, other: string) => boolean; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
-  const {timeline, messages, account} = core.engine.rpc
+  const {timeline, account} = core.engine.rpc
   let sharing = readSharing()
-  const typing = new Map<string, readonly string[]>()
+  const typing = createTyping(core, () => sharing.typing)
   // The engine keeps receipts to yourself until told otherwise, so nothing leaks if this fails.
   let told: Promise<unknown>
   let isRefused = false
@@ -119,12 +120,6 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     if (isRefused) tellEngine()
     for (let last: typeof told | undefined; last !== told;) await (last = told)
   }
-
-  const stopListening = core.engine.onEvent(event => {
-    if (event.type !== 'typing') return
-    typing.set(event.room_id, event.user_ids)
-    void core.changed()
-  })
 
   /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
   const kept = createKeptMarks(core.userId)
@@ -242,10 +237,6 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   /** The same in a thread as in its room. */
   const shared = {
-    typing: roomId => typing.get(roomId) ?? NOBODY,
-    setTyping: async (roomId, on) => {
-      if (sharing.typing) await messages.setTyping({room_id: roomId, typing: on})
-    },
     sharing: () => sharing,
     share: async change => {
       sharing = {...sharing, ...change}
@@ -264,6 +255,8 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   const inside = (threadIn: ThreadIn): ChatApi['reading'] => ({
     ...shared,
+    typing: roomId => typing.in(roomId, threadIn(roomId)),
+    setTyping: (roomId, on) => typing.tell(roomId, threadIn(roomId), on),
     firstUnread: async roomId => {
       const threadId = threadIn(roomId)
       const since = await firstSinceRead(roomId, threadId)
@@ -315,9 +308,6 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       mine.told = 'yes'
       setDone(place, mine)
     },
-    stop: stopListening,
+    stop: typing.stop,
   }
 }
-
-/** The same list each time, so nothing is drawn again for it. */
-const NOBODY: readonly string[] = []
