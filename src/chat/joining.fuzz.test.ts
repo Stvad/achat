@@ -20,6 +20,8 @@ const press = fc.record({
   hears: fc.integer({min: 0, max: 4}).map(n => n > 0),
   /** Somebody says no to the invitation meanwhile. */
   leaves: fc.option(fc.constantFrom(...PEOPLE)),
+  /** Somebody writes there. */
+  writes: fc.integer({min: 0, max: 5}).map(n => n === 0),
   /** They change whom they want in it. */
   people: fc.option(people),
   /** How long the server takes, and how long it is until the next try, in minutes. */
@@ -29,7 +31,7 @@ const press = fc.record({
   elsewhere: fc.integer({min: 0, max: 3}).map(n => n === 0),
 })
 
-interface Room {id: string; madeAt: number; name: string; state: string; creator: string; encrypted: boolean; members: Map<string, string>}
+interface Room {id: string; madeAt: number; name: string; state: string; creator: string; encrypted: boolean; members: Map<string, string>; isUsed: boolean}
 
 fuzz('makes one group with everybody in it who was picked, however often it fails on the way', 300, fc.asyncProperty(people, fc.boolean(), fc.boolean(), fc.array(press, {maxLength: 6}), async (first, encrypted, hasLoaded, presses) => {
   localStorage.clear()
@@ -39,7 +41,7 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
   const NAME = 'Holiday'
   const all: Room[] = []
   const add = (creator: string, {isEncrypted = encrypted, name = NAME, state = 'joined'} = {}) => {
-    const room = {id: `!${all.length}`, madeAt: time, name, state, creator, encrypted: isEncrypted, members: new Map([[creator, 'join'], [ME, 'join']])}
+    const room = {id: `!${all.length}`, madeAt: time, name, state, creator, encrypted: isEncrypted, members: new Map([[creator, 'join'], [ME, 'join']]), isUsed: false}
     all.push(room)
     return room
   }
@@ -63,7 +65,7 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
     rooms: {
       create: async ({name, invite: invited, encrypted}: {name: string; invite: string[]; encrypted: boolean}) => {
         if (now.steps === 0) throw lost()
-        needless.push(...made.filter(room => heard.includes(room) && unwantedIn(room).length === 0))
+        needless.push(...made.filter(room => heard.includes(room) && !room.isUsed && unwantedIn(room).length === 0))
         pass(now.takes / 2)
         const room = add(ME, {isEncrypted: encrypted, name})
         pass(now.takes / 2)
@@ -84,16 +86,20 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
         const room = all.find(({id}) => id === room_id)!
         return [
           {type: 'm.room.create', state_key: '', sender: room.creator, origin_server_ts: room.madeAt}, ...(room.encrypted ? [{type: 'm.room.encryption', state_key: ''}] : []),
-          ...[...room.members].map(([state_key, membership]) => ({type: 'm.room.member', state_key, content: {membership}})),
+          ...[...room.members].map(([state_key, membership]) => ({type: 'm.room.member', state_key, event_id: '$member', content: {membership}})),
         ]
       },
     },
+    timeline: {timestampToEvent: async ({room_id}: {room_id: string}) => {
+      if (!now.state) throw lost()
+      return all.find(({id}) => id === room_id)!.isUsed ? '$message' : '$member'
+    }},
   }
   const rooms = () => heard.map(({id, name, state}) => ({room_id: id, name, state}))
   const joining = joiningIn({engine: {rpc}, userId: ME, rooms})
 
   let opened: string | null = null
-  for (const each of [...presses, {steps: 99, answer: true, state: true, hears: true, leaves: null, people: null, takes: 0, pause: 0, elsewhere: false}]) {
+  for (const each of [...presses, {steps: 99, answer: true, state: true, hears: true, leaves: null, writes: false, people: null, takes: 0, pause: 0, elsewhere: false}]) {
     now = {...each}
     opened = await joining.group({name: NAME, people: wanted, encrypted}).catch(() => null)
     if (opened !== null) break
@@ -113,11 +119,13 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
     if (each.hears) heard = [...all]
     const last = made.at(-1)
     if (each.leaves && last?.members.has(each.leaves)) last.members.set(each.leaves, 'leave')
+    if (each.writes && last) last.isUsed = true
     wanted = each.people ?? wanted
   }
-  expect(needless, 'a second one only if the device hasn’t heard of the first, or somebody in it isn’t wanted any more').toEqual([])
+  expect(needless, 'a second one only if the device hasn’t heard of the first, it was used, or somebody in it isn’t wanted any more').toEqual([])
   const group = made.find(({id}) => id === opened)
   expect(group, 'it leads to one of them').toBeDefined()
+  expect(group!.isUsed, 'nobody comes to what was written before').toBe(false)
   expect(unwantedIn(group!), 'nobody is in it who was left out').toEqual([])
   expect(wanted.filter(id => (group!.members.get(id) ?? 'leave') === 'leave'), 'nobody is left out').toEqual([])
   clock.mockRestore()

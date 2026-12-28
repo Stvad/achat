@@ -67,8 +67,8 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
     await page.getByRole('button', {name: /^Create group/}).click()
     await refused()
   }
-  await startGroup()
   const [chatId] = await newRooms()
+  await startGroup()
   const groupId = await until('the group to be there', async () => (await newRooms()).find(id => id !== chatId))
   await toList()
   await until('achat to have looked at it', () => lookedAt.has(groupId))
@@ -85,15 +85,15 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await until('achat to leave the chat', async () => !(await newRooms()).includes(chatId))
   await page.locator('.room-name').getByText('Film night').waitFor()
   assert.deepEqual(await newRooms(), [groupId], 'nothing else')
-  assert.equal(await isInList('Empty Room'), false)
+  await until('it to be out of the list', async () => !await isInList('Empty Room'))
   await alice.leave(groupId)
   await until('the group to be gone', async () => !await isInList('Film night'))
   step('achat leaves the chat after a while, but not the group with a message in it')
 
   // The room gets made, but he can't be invited just then.
   gate.meddle = async ({path, body, token}) => {
-    if (!/\/createRoom/.test(path)) return
-    gate.meddle = null
+    if (!/\/createRoom/.test(path)) return watch({path})
+    gate.meddle = watch
     assert.ok((await fetch(`${homeserver}${path}`, {method: 'POST', headers: {Authorization: `Bearer ${token}`}, body: JSON.stringify({...JSON.parse(body), invite: []})})).ok)
     return {status: 504}
   }
@@ -101,7 +101,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await page.getByRole('alert').or(page.locator('.error')).first().waitFor()
   await toList()
   const [withBob] = await newRooms()
-  gate.meddle = watch
   await until('achat to have looked at it', () => lookedAt.has(withBob))
   await write(bobId)
   const box = page.getByLabel('Message', {exact: true})

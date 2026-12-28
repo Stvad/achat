@@ -6,7 +6,9 @@ const BEA = '@b:x'
 beforeEach(() => localStorage.clear())
 /** As from a server that knows of no direct chats. */
 const data = async () => null
-const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, content: {membership: is}})
+const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, event_id: '$membership', content: {membership: is}})
+/** Nothing was written there. */
+const timeline = {timestampToEvent: async () => '$membership'}
 
 const write = async ({server, memory}: {server: () => Promise<unknown[]>; memory: string}) => {
   const invite = vi.fn(async () => null)
@@ -251,7 +253,7 @@ describe('after writing to somebody for the first time failed', () => {
       Object.assign(known.find(room => room.room_id === room_id)!, {is_direct: true, direct_targets: [user_id]})
     })
     const fullState = vi.fn(async ({room_id}: {room_id: string}) => states.get(room_id))
-    const rpc = {rooms: {createDm}, account: {data, setDirect}, room_state: {fullState, sendEvent}}
+    const rpc = {rooms: {createDm}, account: {data, setDirect}, room_state: {fullState, sendEvent}, timeline}
     const {direct} = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => known})
     return {direct, createDm, sendEvent, setDirect, fullState, known, add, states}
   }
@@ -322,7 +324,7 @@ it('makes no second group after one of them couldn’t be invited, and invites w
   })
   const invite = vi.fn(async () => null)
   const stateOf = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
-  const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}}}, userId: '@me:x', rooms: () => known})
+  const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}, timeline}}, userId: '@me:x', rooms: () => known})
   const holiday = {name: 'Holiday', people: [BEA, '@c:x'], encrypted: true}
   await expect(group(holiday)).rejects.toThrow('doesn’t answer')
   expect(await group(holiday)).toBe('!new:x')
@@ -344,7 +346,7 @@ describe('after making a group failed', () => {
     const create = vi.fn(async () => { throw new Error('no connection') })
     const invite = vi.fn(async () => null)
     const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
-    const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}}}, userId: '@me:x', rooms: () => known})
+    const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}, timeline}}, userId: '@me:x', rooms: () => known})
     return {add, invite, press: () => group({name: 'Holiday', people: [BEA], encrypted: false})}
   }
   afterEach(() => void vi.useRealTimers())

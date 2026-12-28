@@ -1,6 +1,7 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {inTime} from './people'
+import {isNameless} from './rooms'
 
 export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
 export const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
@@ -29,7 +30,7 @@ const CLOCKS_MS = 60_000
 const LEAVE_AFTER_MS = 10 * 60_000
 const FORGET_AFTER_MS = 30 * 24 * 3_600_000
 const PATIENCE_MS = 30_000
-/** If the server didn't say. */
+/** If the server didn't say, or a chat is being started. */
 const AGAIN_MS = 60_000
 /** Later than any clock says. */
 const TOMORROW_MS = 24 * 3_600_000
@@ -61,28 +62,34 @@ const createNotes = (userId: string) => {
       localStorage.removeItem(key)
     }
   }
-  const set = (key: string, now: Try) => {
-    tries.set(key, now)
+  const keep = (key: string, now: Try) => {
     try {
       localStorage.setItem(key, JSON.stringify(now))
     } catch (error) {
       console.warn('A chat that may not get started isn’t noted', error)
     }
   }
+  const change = (key: string, what: Partial<Try>) => {
+    const now = {...tries.get(key)!, ...what}
+    tries.set(key, now)
+    // Signing out may have taken it away while the server was asked.
+    if (localStorage.getItem(key) !== null) keep(key, now)
+  }
   return {
     all: () => [...tries.values()],
     add: (one: Try) => {
       const key = mine + crypto.randomUUID()
-      set(key, one)
+      tries.set(key, one)
+      keep(key, one)
       return {
-        change: (change: Partial<Try>) => set(key, {...tries.get(key)!, ...change}),
+        change: (what: Partial<Try>) => change(key, what),
         forget: () => {
           tries.delete(key)
           localStorage.removeItem(key)
         },
       }
     },
-    changeAll: (which: (one: Try) => boolean, change: (one: Try) => Partial<Try>) => tries.forEach((one, key) => which(one) && set(key, {...one, ...change(one)})),
+    changeAll: (which: (one: Try) => boolean, what: (one: Try) => Partial<Try>) => tries.forEach((one, key) => which(one) && change(key, what(one))),
   }
 }
 
@@ -123,7 +130,15 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
       && (!('person' in wanted) || isBegunFor(wanted.person, userId, state))
   }
 
-  /** Unless there's somebody in it who isn't wanted any more. */
+  /** Nothing was written there, nor changed. */
+  const isUnused = async ({room_id, latest_event: latest}: RoomListItemView, state: readonly StateEvent[]) => {
+    if (!state.every(({type}) => FROM_THE_START.has(type as string))) return false
+    const last = await rpc.timeline.timestampToEvent({room_id, ts: Date.now() + TOMORROW_MS, direction: 'backward'})
+    // What waits to be sent has no id yet.
+    return [last, ...(latest ? [latest.event_id] : [])].every(id => id !== null && state.some(({event_id}) => event_id === id))
+  }
+
+  /** Unless there's somebody in it who isn't wanted any more, or it has been used since: whoever is invited can read what's there. */
   const findHalfMade = async (wanted: Wanted, people: readonly string[]) => {
     const tries = notes.all().filter(one => one.state === 'failed' && isSame(one.wanted, wanted))
     for (const room of rooms()) {
@@ -131,29 +146,26 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
       if (!its.length || left.has(room.room_id)) continue
       const state = await rpc.room_state.fullState({room_id: room.room_id}) as StateEvent[]
       const isForThem = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || id === userId || content?.membership === 'leave' || people.includes(id as string))
-      if (isForThem && membershipIn(state, userId) === 'join' && its.some(one => isMadeIn(one, state))) return {room_id: room.room_id, state}
+      if (isForThem && membershipIn(state, userId) === 'join' && its.some(one => isMadeIn(one, state)) && await isUnused(room, state)) return {room_id: room.room_id, state}
     }
     return null
   }
 
   /** The tries that could have left this room behind. */
-  const triesFor = (room: RoomListItemView) => notes.all().filter(one => isFrom(one, room))
+  const triesFor = (room: RoomListItemView) => notes.all().filter(one => isFrom(one, room) && ('group' in one.wanted || isNameless(room)))
   const isUntouched = async (room: RoomListItemView): Promise<boolean> => {
-    const {room_id} = room
-    const state = await rpc.room_state.fullState({room_id}) as StateEvent[]
+    const state = await rpc.room_state.fullState({room_id: room.room_id}) as StateEvent[]
     const isAlone = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || (id === userId && content?.membership === 'join'))
-    if (!isAlone || !state.every(({type}) => FROM_THE_START.has(type as string))) return false
     const its = triesFor(room).filter(one => isMadeIn(one, state))
     // With nobody else in it, a group that was meant to be like that is just right.
-    if (!its.length || its.some(({wanted}) => isForOne(wanted))) return false
-    if (!its.some(({to}) => state.every(({origin_server_ts: at}) => (at as number) < to + CLOCKS_MS))) return false
-    const last = await rpc.timeline.timestampToEvent({room_id, ts: Date.now() + TOMORROW_MS, direction: 'backward'})
-    // What waits to be sent has no id yet.
-    return [last, ...(room.latest_event ? [room.latest_event.event_id] : [])].every(id => id !== null && state.some(({event_id}) => event_id === id))
+    if (!isAlone || its.some(({wanted}) => isForOne(wanted))) return false
+    return its.some(({to}) => state.every(({origin_server_ts: at}) => (at as number) < to + CLOCKS_MS)) && isUnused(room, state)
   }
 
   /** What was found out last. The engine gives a new `room` whenever it hears anything of it. */
   const looked = new Map<string, {room: RoomListItemView; is: boolean}>()
+  /** Rooms in which something has happened, or that were never one. That stays so. */
+  const kept = new Set<string>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   onDispose(() => {
     timers.forEach(clearTimeout)
@@ -179,6 +191,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     now.is = found ?? (before?.room === room && before.is)
     if (now.is !== (before?.is ?? false)) changed()
     if (found === null) return lookLater(roomId, AGAIN_MS)
+    if (!found && !running) kept.add(roomId) // while one is being made, it isn't known yet until when
     if (!found || !triesFor(room).length) return
     const ms = dueIn(room)
     if (ms > 0) return lookLater(roomId, ms)
@@ -194,7 +207,8 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
 
   return {
     isUnstarted: (room: RoomListItemView): boolean => {
-      if (!triesFor(room).length) return false
+      if (left.has(room.room_id)) return true
+      if (kept.has(room.room_id) || !triesFor(room).length) return false
       if (looked.get(room.room_id)?.room !== room) void look(room)
       return looked.get(room.room_id)!.is
     },

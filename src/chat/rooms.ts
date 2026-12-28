@@ -25,6 +25,8 @@ export const personIn = ({is_direct, direct_targets: [id, ...others]}: RoomListI
 
 /** Right after signing in the engine lists rooms before it knows their names, and then calls them this or by their id. */
 const STAND_IN = /^(Empty Room$|!)/
+/** After that, only a room without a name in which nobody else is or was. */
+export const isNameless = ({name}: RoomListItemView): boolean => name === 'Empty Room'
 const nameOf = ({display_name: name, encrypted, state}: RoomListItemView): string => (state === 'joined' && encrypted === null && STAND_IN.test(name) ? 'Loading…' : name)
 
 const NONE: readonly never[] = []
