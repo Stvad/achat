@@ -45,6 +45,8 @@ export interface Staging {
   /** Not while they go out, which is when `sending` but not `checking`. */
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
+  /** Remembers whom these words in the caption stand for. */
+  mention(roomId: string, mention: Mention): void
   /** The answer about the files that are there now and whose place is `unclear`. */
   setEvenWithPlace(roomId: string, send: boolean): void
   clear(roomId: string): void
@@ -109,7 +111,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** Only on the screen. The whole chat has the files of threads too, and their words aren't its own to save. */
   const show = (roomId: string, by: Partial<Stage>) => {
     const {items, caption, ...stage} = {...of(roomId), ...by}
-    const mentions = caption ? stage.mentions : []
+    const mentions = caption || items.length ? stage.mentions : [] // undo can bring an emptied caption back
     stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
     listeners.forEach(listener => listener())
   }
@@ -207,6 +209,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
+    mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
     setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {
@@ -230,7 +233,10 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
-          if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
+          if (i === captioned) {
+            const more = of(roomId).caption.slice(caption.length).trim() // added meanwhile
+            change(roomId, {caption: more, mentions: more ? of(roomId).mentions : []})
+          }
           remove(roomId, [id])
         }
       } catch (error) {

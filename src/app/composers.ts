@@ -78,7 +78,9 @@ const EMPTY: Entry = {...NOTHING, mode: null, aside: NOTHING, waiting: [], leavi
 
 /** Of two people for the same words, the one picked last. */
 const both = (before: readonly Mention[], more: readonly Mention[]) => [...before.filter(({text}) => !more.some(mention => mention.text === text)), ...more]
-const join = (first: Text, second: Text): Text => ({text: [first.text, second.text].filter(Boolean).join('\n'), mentions: both(first.mentions, second.mentions)})
+/** Whom words mentioned that were deleted since says nothing about the same name in the others. */
+const mentionedIn = ({text, mentions}: Text) => (text.trim() ? mentions : [])
+const join = (first: Text, second: Text): Text => ({text: [first.text, second.text].filter(Boolean).join('\n'), mentions: both(mentionedIn(first), mentionedIn(second))})
 
 const hasOwnText = (mode: ComposerMode | null) => mode?.text !== undefined
 const isSame = (one: ComposerMode, other: ComposerMode) => one.id === other.id && one.message.eventId === other.message.eventId
