@@ -87,6 +87,27 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
 
+  // Two fingers on a touchpad. A phone's WebKit has no real ones to send.
+  const asked = row('are you coming tonight?').locator('.bubble')
+  const {x, y, width, height} = await asked.boundingBox()
+  const roll = dx => browserName === 'chromium' ? page.mouse.wheel(-dx, 0) : asked.dispatchEvent('wheel', {deltaX: -dx, bubbles: true, cancelable: true})
+  await page.mouse.move(x + width / 2, y + height / 2)
+  // The way it looks on the way there lasts only while fingers move, so the page itself remembers it.
+  await asked.evaluate(bubble => new MutationObserver(() => { document.body.dataset.pulled ??= bubble.parentElement.dataset.swipe }).observe(bubble.parentElement, {attributeFilter: ['data-swipe']}))
+  const {hash} = new URL(page.url())
+  await until('the message to follow', async () => {
+    await roll(30)
+    return page.evaluate(() => document.body.dataset.pulled === 'pulling')
+  })
+  await until('the reply', async () => {
+    await roll(30)
+    return page.getByText(/^Replying to bob/).isVisible()
+  })
+  await shot('swiped-on-touchpad')
+  assert.equal(new URL(page.url()).hash, hash, 'and the browser must not go back')
+  await page.getByRole('button', {name: 'Cancel'}).click()
+  step('so do two fingers on a touchpad')
+
   const {content_uri: url} = await bob.uploadContent(readFileSync('public/icon-192.png'), {type: 'image/png'})
   const {event_id: photoId} = await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'IMG_2041.png', url, info: {mimetype: 'image/png', w: 192, h: 192}})
   await (await pressLong(page, page.locator(`[data-event="${photoId}"] .bubble`))).getByRole('button', {name: 'Reply', exact: true}).click()
