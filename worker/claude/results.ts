@@ -11,7 +11,7 @@ import type {Changes, Checks, Merge, Pull} from './github'
 import {foundIn, foundOf, isFoundOf} from './found'
 import {sha256} from './hash'
 import {Refusal, type Fields, type MatrixEvent} from './matrix'
-import type {Proposal} from './proposals'
+import {isMerged, type Proposal} from './proposals'
 import {LIVE, mark, MERGED} from './marks'
 import {repair} from './repair'
 import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
@@ -431,7 +431,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
     const proposal = found.proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
-    if (proposal.state === 'merged') return
+    if (isMerged(proposal)) return
     const signature = await approvalOf(proposals, proposal, now)
     const why = proposal.offer_id && (whyOver(proposal, pull, state, changes, now)
       ?? ((await desk.matrix.event(proposal.offer_id))?.original[RESULT] ? null : 'my message was deleted'))

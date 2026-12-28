@@ -114,6 +114,7 @@ describe('the message about a request’s change', () => {
     slow = look()
     await isHeld.promise
     await sign()
+    expect(said().filter(text => text.includes('needs the owner’s approval')), 'nor before that').toEqual([])
     await goLive()
     expectNamed()
   })
@@ -172,6 +173,34 @@ describe('the message about a request’s change', () => {
     expect(world.shown(world.last().id)).toMatch(/│ Dates show the month\.[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
   })
 
+  it('isn’t followed by another one that asks, if a look had seen it before the merge', async () => {
+    await world.openPull({draft: true})
+    world.pull!.draft = false
+    await look() // posted only now, with the checks passed
+    const {length} = world.sent
+    const [isHeld, mayGoOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let step: 'looks' | 'signs' | 'over' = 'looks'
+    let slow: Promise<unknown> | null = null
+    vi.stubGlobal('fetch', async (...request: Parameters<Fetch>) => {
+      if (step === 'looks' && request[0].includes('/git/refs/heads/')) { // the last thing it asks GitHub
+        step = 'signs'
+        isHeld.resolve()
+        await mayGoOn.promise
+      } else if (step === 'signs' && request[0].includes('-12-merged-')) { // noted as merged, but not done yet
+        step = 'over'
+        mayGoOn.resolve()
+        await slow
+      }
+      return world.fakeFetch(...request)
+    })
+    slow = look()
+    await isHeld.promise
+    await sign()
+    expect(step).toBe('over')
+    expect(world.sent).toHaveLength(length)
+    expectNamed()
+  })
+
   it('names the device that merged it, if another one signed at the same moment', async () => {
     await look()
     const page = (await world.openPage())!
@@ -197,6 +226,36 @@ describe('the message about a request’s change', () => {
     await isHeld.promise
     await world.sign(page, 'iPhone')
     expect(world.rows('SELECT state FROM claude_proposals')).toEqual([{state: 'merged'}])
+    await goLive()
+    expectNamed()
+  })
+
+  it('names the device that merged it, if another one notes itself right after that', async () => {
+    await look()
+    const page = (await world.openPage())!
+    const [isHeld, mayGoOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let [pulls, isMac] = [0, true]
+    let mac: Promise<string | null> | null = null
+    vi.stubGlobal('fetch', async (...request: Parameters<Fetch>) => {
+      const [url] = request
+      const response = await world.fakeFetch(...request)
+      if (isMac && url.endsWith('/pulls/12')) pulls++
+      if (isMac && pulls === 2 && url.endsWith('/commits/main')) { // the last thing it asks before it notes its name
+        isMac = false
+        isHeld.resolve()
+        await mayGoOn.promise
+      } else if (mac && world.merges.length && url.endsWith('/pulls/12')) { // GitHub has merged the other’s, and that’s noted
+        const its = mac
+        mac = null
+        mayGoOn.resolve()
+        await its
+      }
+      return response
+    })
+    mac = world.sign(page, 'Mac')
+    await isHeld.promise
+    await world.sign(page, 'iPhone')
+    expect(world.rows('SELECT signed_by FROM claude_proposals')).toEqual([{signed_by: 'iPhone'}])
     await goLive()
     expectNamed()
   })
