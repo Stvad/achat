@@ -936,6 +936,19 @@ describe('while somebody was away', () => {
     await next(true)
     expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
   })
+  it('isn’t over when the server refuses to say where the first one is', async () => {
+    await open()
+    atBottom.current = false
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => search.reject(new Error('refused')))
+    await leave()
+    await comeBack()
+    await pass(WAKE_MS) // nothing more comes
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
   it('goes by the first time when the view hasn’t gone there yet', async () => {
     await open()
     await leave()

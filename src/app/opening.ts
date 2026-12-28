@@ -26,9 +26,9 @@ interface Opening {
   sure: boolean
   /** It was marked as unread while it was open, by another device or in the list. Being in sight here doesn't undo that. */
   marked: boolean
-  /** Somebody was away, and it isn't over yet. It is once all that they missed is here and the view has gone where it should.
-   *  What they had on the screen before is where they were reading, and `since` is the newest message of others then: null if
-   *  there was none, undefined if nobody knows, and missing until something has come. */
+  /** Somebody was away, and it isn't over yet. It is once all that they missed is here, the first of it was found, and the
+   *  view has gone where it should. What they had on the screen before is where they were reading, and `since` is the newest
+   *  message of others then: null if there was none, undefined if nobody knows, and missing until something has come. */
   absence: {since?: string | null} | null
   /** Whether the view is still to go to the first unread message (`onward`: from the line it had), is where it
    *  should be, or stays because the person has done something. */
@@ -234,7 +234,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     return afterTaps(() => LANDING_MS, () => arrive({showing: true})) // It was deleted just then.
   }, [unreadFrom, view, isOnItsWay, arrive])
 
-  const isOver = !isAway && !behind && !isBehind && !searching && !isOnItsWay
+  const isOver = !isAway && !behind && !isBehind && isCurrent && !isOnItsWay
   // The only place where it ends. Before that, more can come: the line would go above that part, or above what they're reading.
   useEffect(() => { if (isOver && absence) change({absence: null}) }, [isOver, absence, change])
 
