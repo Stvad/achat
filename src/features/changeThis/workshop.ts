@@ -6,6 +6,8 @@ import {markOfRoom} from '../../../shared/workshop'
 export type Whereabouts = 'in' | 'out' | 'off' | 'looking' | 'unreachable'
 
 const KEY = 'achat.asks-claude-in'
+/** Before 28 December 2026, the conversation that somebody had picked by hand was kept for each person. */
+const dropPicked = () => Object.keys(localStorage).filter(key => key.startsWith(`${KEY} `)).forEach(key => localStorage.removeItem(key))
 const PATIENCE_MS = 15_000
 const isMark = (mark: unknown): mark is string => typeof mark === 'string' && /^[0-9a-f]{64}$/.test(mark)
 /** Where something can be sent now. Being invited isn't enough: anybody can do that. */
@@ -61,6 +63,7 @@ const ask = async () => {
 export const workshop = {
   /** For as long as somebody is signed in. */
   start: (whole: ChatApi) => {
+    dropPicked()
     const kept = localStorage.getItem(KEY)
     ;[chat, marks, seen, hasLooked, mark] = [whole, new Map(), new Set(), false, isMark(kept) ? kept : undefined]
     const [mine, known] = [marks, seen] // hashes can come after whoever is next has signed in
@@ -70,9 +73,8 @@ export const workshop = {
         known.add(id)
         void markOfRoom(id).then(of => {
           mine.set(of, id)
-          if (mine.size < known.size) return
-          if (mine === marks) hasLooked = true
-          tell()
+          if (mine === marks && mine.size === known.size) hasLooked = true
+          if (of === mark || mine.size === known.size) tell()
         })
       }
       if (whole.ready() && !known.size) hasLooked = true
@@ -103,5 +105,8 @@ export const workshop = {
     return () => void listeners.delete(listener)
   },
 }
-/** For signing out. Before 28 December 2026, there was a key for each person, with the conversation that they had picked. */
-export const forgetWorkshop = async () => Object.keys(localStorage).filter(key => key.startsWith(KEY)).forEach(key => localStorage.removeItem(key))
+/** For signing out. */
+export const forgetWorkshop = async () => {
+  dropPicked()
+  localStorage.removeItem(KEY)
+}

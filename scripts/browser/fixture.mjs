@@ -496,7 +496,7 @@ export const pressLong = async (page, element) => {
 export const menuOf = (page, text) => pressLong(page, page.locator('.message', {hasText: text}).locator('.bubble'))
 
 /** Until a tap says what somebody wants to change, and isn't still taken for the one that began the pointing. */
-export const untilPointing = page => page.locator('.change-this:not([data-settling])', {hasText: /Now tap it|Click what/}).waitFor()
+export const untilPointing = page => page.locator('.change-this:not([data-settling])', {hasText: /^(Now|Tap|Click) /}).waitFor()
 
 /** For a scenario's `prepare`. Chromium alone, because the others offer no push here. No real push service is reachable from
  *  a test. */
