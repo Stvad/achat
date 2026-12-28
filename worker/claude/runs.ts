@@ -56,6 +56,8 @@ const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
 export const A_LINK = 'the request has a link or a mention in it, which can say more than apps show'
 export const A_PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
+/** This one doesn't spread. */
+export const NOT_ALL = 'something came with it that its session couldn’t get'
 
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
@@ -86,7 +88,7 @@ export const connectRuns = (db: Database) => {
     /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
     othersWordsAbout: async (id: string | null, now: number, withReviews: boolean) => await first(
-      "SELECT 1 AS found FROM claude_requests c WHERE (look_because IS NOT NULL OR (? AND " + REVIEWED + ")) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", withReviews ? 1 : 0, id, now - DAY) !== null,
+      "SELECT 1 AS found FROM claude_requests c WHERE (look_because != '" + NOT_ALL + "' OR (? AND " + REVIEWED + ")) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", withReviews ? 1 : 0, id, now - DAY) !== null,
     /** Whether a session of one of these may have read what an automatic review found. */
     wereReviewed: async (ids: string[]) => await first(`SELECT 1 AS found FROM claude_requests c WHERE id IN (SELECT value FROM json_each(?)) AND ${REVIEWED}`, JSON.stringify(ids)) !== null,
 

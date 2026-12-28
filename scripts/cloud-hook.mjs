@@ -143,7 +143,8 @@ const waitFor = async (key, seconds, command) => {
       isWelcome = !(error instanceof Unwelcome)
     }
   }
-  if (complaint) console.log(`The command’s last try said: ${complaint}`)
+  // Always something: a copy from before this prints nothing, and at once.
+  console.log(`Nothing yet.${complaint && ` The command’s last try said: ${complaint}`}`)
 }
 
 /** False if another hook, for something that finished at the same time, has it already. */

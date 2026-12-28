@@ -197,6 +197,13 @@ describe('files', () => {
     expect(world.last().body).toContain('can’t open the video')
   })
 
+  it('are said to be missing once, and not again with each request after that in the thread', async () => {
+    const {id} = await world.write(OWNER, '@Claude like this', file({msgtype: 'm.video'}))
+    await world.session({state: 'leaving'})
+    await world.write(OWNER, '@Claude in blue', inThread(id))
+    expect(world.briefs[1]).toMatchObject({request: '@Claude in blue', earlier_requests_in_this_thread: [{request: '@Claude like this\n(a video that achat couldn’t pass on)'}]})
+  })
+
   it('are counted when some of several can’t be opened', async () => {
     show('one')
     show('two', {msgtype: 'm.video'})

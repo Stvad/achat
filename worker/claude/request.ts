@@ -116,8 +116,6 @@ export const seenText = (content: Fields, claude: string): string | null => {
 }
 
 const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
-/** Goes along with a message that brings pictures. Its session gets their numbers too, but not from an old hook. */
-export const picturesIn = (count: number): string => (!count ? '' : count === 1 ? '(a picture)' : `(${count} pictures)`)
 /** What a session can look at. */
 const VIEWABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** Where a message's picture is, or null if it has none that we can get. */

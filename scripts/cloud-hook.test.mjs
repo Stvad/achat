@@ -235,11 +235,11 @@ describe('waiting', () => {
     expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
   })
 
-  it('ends without a word when its time is over, also if everything hangs', async () => {
+  it('ends when its time is over, also if everything hangs', async () => {
     await begin()
     answers = ['none']
     // Longer than a test may take.
-    expect(await run(['wait', '1', 'sleep 60; echo late'], '', {ACHAT_HURRY_S: '60'})).toEqual({code: 0, answer: null})
+    expect(await run(['wait', '1', 'sleep 60; echo late'], '', {ACHAT_HURRY_S: '60'})).toEqual({code: 0, answer: 'Nothing yet.\n'})
   })
 
   it('says at the end what was wrong with the command', async () => {
@@ -504,7 +504,7 @@ describe('the newest one, which a session gets at its start', () => {
   })
 
   it('is the one that the instructions run', () => {
-    const run = readFileSync('worker/claude/task-prompt.md', 'utf8').match(/node \S*hook\S*/g)
+    const run = readFileSync('worker/claude/task-prompt.md', 'utf8').match(/node \S*hook\.mjs/g)
     expect([...new Set(run)]).toEqual(['node /opt/achat/hook.mjs'])
   })
 })

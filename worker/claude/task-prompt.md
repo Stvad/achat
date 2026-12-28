@@ -33,11 +33,13 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## The chat
 
-- **First of all, renew what connects you with the chat.** This machine can have an old copy of it, which loses messages or pictures. If this fails, go on with the old one:
+- **First of all, renew what connects you with the chat.** This machine can have an old copy of it, which loses messages or pictures:
 
 ```
 git show origin/main:scripts/cloud-hook.mjs > /opt/achat/hook.new && mv /opt/achat/hook.new /opt/achat/hook.mjs
 ```
+
+  If that fails, go on with the old one. Should one of the commands below that begin with `node /opt/achat/hook.mjs` print nothing, it's an old copy and has done nothing: try to renew it again, or run `scripts/cloud-hook.mjs` from your branch instead.
 
 - **Begin with what you understood.** Then run `tell-chat` with one short sentence on what you take the request to mean, beginning with “Understood”, such as `tell-chat "Understood: you want the weekday beside each date"`. If there are earlier requests, say what you go on from. With `go_on`, say what you're going to put right. It's the first reply under the request, so a misunderstanding shows before the work does.
 - **Say what you're doing.** Before each larger step, run `tell-chat "Reading how dates are shown"`: one short sentence for someone who doesn't program. Five to ten in all: each is a message in the thread, which notifies nobody. Subagents don't do this.
@@ -50,7 +52,7 @@ Yes, on tablets too.
 END
 ```
 
-  That notifies whoever wrote to you, so it's only for that. A remark or a wish needs no answer of its own, and a question of yours still goes to the end of your turn. If nothing is left to do, your final words are the answer. They are, too, if the command prints nothing: then it posted nothing.
+  That notifies whoever wrote to you, so it's only for that. A remark or a wish needs no answer of its own, and a question of yours still goes to the end of your turn. If nothing is left to do, your final words are the answer.
 - **Your final words are posted in the thread**, each time you end your turn. So write them for that: a few plain sentences, about the app and not about files. Begin with what matters most to them, such as the result or the question, and leave technicalities for the end. Basic Markdown is shown: use a list for several points, and `**bold**` or `code` where it helps on a phone. Write addresses out, without other words for them. Before you end your turn, stop whatever still runs in the background, because otherwise they aren't posted as an answer. Don't end it while subagents still work: then your words are posted only if they answer something from the thread.
 - **Ask only if it matters**, when the answers would lead to clearly different changes and you can't tell which one they want. Then end your turn with the question, as the last sentence, with a question mark. You go on when they answer, and if your session has ended by then, their answer starts another one. So end with a question only if you need the answer, and never with one like “Anything else?”: a “thanks” would start a session for nothing. Everything else, decide yourself and say what you decided.
 - When you've ended your turn, the session waits for 20 minutes. If they want something changed when the pull request is ready already, during your turn or after it, first make it a draft again: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/convert_to_draft`. Otherwise somebody could approve it as it was. Then go on from where you are: the same branch and the same pull request, with its description brought up to date. If that pull request is merged or closed by then, start again from `origin/main`, on the same branch name, and open a new one. The old branch is still on GitHub, so tell git that `main` has it all, or it refuses your push: `git fetch origin main && git checkout -B claude/ask-<request_id> origin/main && git fetch origin claude/ask-<request_id> && git merge -s ours --no-edit FETCH_HEAD`. The files are those of `main` after that.
@@ -160,7 +162,7 @@ Now the review, then ready, then GitHub's check:
   node /opt/achat/hook.mjs wait 570 'gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq "[.check_runs[] | select(.name == \"check\" and .conclusion != \"skipped\")] | max_by(.id) | .conclusion // empty"'
   ```
 
-  - Nothing after that time: ask for the pull request's `mergeable`. If it's false, GitHub checks nothing until you've merged `main` again. Otherwise wait again, as often as needed: jobs that are `pending` or `queued` wait for others to finish.
+  - Nothing yet after that time: ask for the pull request's `mergeable`. If it's false, GitHub checks nothing until you've merged `main` again. Otherwise wait again, as often as needed: jobs that are `pending` or `queued` wait for others to finish.
   - It failed: find the job in the same list, and read `gh api repos/Stvad/achat/actions/jobs/<its id>/logs`, with `--allow-escape-sequences` if it asks for that.
   - It failed, and your change can't be the cause: merge the newest `main`, or push an empty commit, so that it runs again. Say in the description what failed.
 

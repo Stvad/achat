@@ -1,9 +1,9 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasFile, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, parseRequest, picturesIn, seenText, textOf, type Request} from './request'
-import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
+import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
+import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
+import {A_LINK, A_PICTURE, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
 
@@ -84,8 +84,10 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const own = messages.filter(({sender}) => sender === settings.claude)
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
-  const {pictures, note, missing} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
+  const files = [...others, event, ...messages].filter(hasFile)
+  const {pictures, note} = readFiles(files, others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
+  const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
     || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
@@ -93,7 +95,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
     texts, isClear: texts.length === messages.length, pictures, note, missing,
-    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : missing ? NOT_ALL : null,
   }
 }
 
@@ -239,7 +241,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     const latest = question && await runs.latest(thread)
     // Or another answer, whose session gets this one too if it may.
     if (latest && latest.id !== question!.run_id) {
-      if ((owner || latest.asker === event.sender) && await passOn(desk, latest, event, request, others)) return
+      if ((owner || latest.asker === event.sender) && await passOn(desk, latest, event, together.request, together.others)) return
       return refuse('Another answer came a moment before this one, and a new session works with that. It hasn’t read this one. If you want something else, ask for it with “@Claude …” in the room.')
     }
     if (latest?.stop_at) return // whoever said so has heard

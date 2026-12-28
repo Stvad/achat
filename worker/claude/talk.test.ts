@@ -724,6 +724,20 @@ describe('a change that could merge by itself', () => {
     expect(world.last().body).toContain(why)
   })
 
+  it('waits when a file came that its session couldn’t get, and others don’t', async () => {
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.session({seen: 1})
+    pass(1)
+    await world.openPull()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('something came with it that its session couldn’t get')
+    await world.write(OWNER, '@Claude show the year')
+    await world.openPull({number: 13})
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('waits when the session opened it without having got what was written before', async () => {
     await add(OWNER, 'in bold')
     pass(1)
