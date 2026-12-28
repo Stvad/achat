@@ -116,7 +116,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <h3>Use your extensions on this device too?</h3>
-      <p><b>{own.hasFollowed() ? 'The list of your extensions is a new one, so this device asks again.' : 'Each device asks this once.'}</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. Until then it runs none that you haven’t said yes to here.</p>
+      <p><b>{own.hasFollowed() ? 'The list of your extensions is a new one, so this device asks again.' : 'Each device asks this once.'}</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. {own.hasFollowed() ? 'Until then, what’s on here stays on.' : 'Until then it runs none that you haven’t said yes to here.'}</p>
       <p>It can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
       {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
@@ -399,12 +399,12 @@ export const OwnSetting = () => {
 /** Under one that's on in a conversation, on a device that doesn't follow the person's list. Their yes was for that one only: they haven't
  *  seen the code of the others. Below the buttons, because the list can arrive late. Said to screen readers, who hear nothing else of it. */
 export const OnlyHere = () => {
-  const {asking} = useOwn()
+  const {asking, isPutOff} = useOwn()
   return (
     <div aria-live="polite">
-      {asking && <Settled>
+      {asking && !isPutOff && <Settled>
         <div className="asked">
-          <p><b>Your yes counts only on this device for now.</b> It doesn’t follow your extensions yet. Look at them once, and from then on it does.</p>
+          <p><b>Your yes counts only on this device for now.</b> It doesn’t follow your extensions yet. Once you’ve looked at them and said yes there, it does.</p>
           <a className="chip" href={screenHref(SCREEN)}>Look at your extensions</a>
         </div>
       </Settled>}

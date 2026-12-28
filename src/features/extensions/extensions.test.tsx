@@ -135,8 +135,26 @@ it('says that a yes counts only here while the device doesn’t follow the perso
   expect(page.textContent).toContain('Your yes counts only on this device for now.')
   expect(page.textContent).not.toContain('counts on all of your devices')
   expect([...page.querySelectorAll('a')].find(({textContent}) => textContent === 'Look at your extensions')!.getAttribute('href')).toBe('#/screen/extensions')
+  const isPutOff = vi.spyOn(extensions.own, 'isPutOff').mockReturnValue(true)
+  await roomHas(...list)
+  expect(page.textContent, 'they’ve said “Not on this device”').not.toContain('Your yes counts only')
+  isPutOff.mockReturnValue(false)
   await press('Turn off')
   expect(page.textContent).not.toContain('Your yes counts only')
+})
+
+it('says of what runs before the question is answered only what’s so', async () => {
+  vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'elsewhere', revision: 1, items: []})
+  const hasFollowed = vi.spyOn(extensions.own, 'hasFollowed').mockReturnValue(false)
+  await goToOwn()
+  expect(page.textContent).toContain('Each device asks this once.')
+  expect(page.textContent).toContain('Until then it runs none that you haven’t said yes to here.')
+  hasFollowed.mockReturnValue(true)
+  await act(async () => root.render(null))
+  await goToOwn()
+  expect(page.textContent).toContain('so this device asks again.')
+  expect(page.textContent).toContain('Until then, what’s on here stays on.')
+  expect(page.textContent).not.toContain('it runs none')
 })
 
 it('puts another one below, whatever its id', async () => {

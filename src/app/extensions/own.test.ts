@@ -88,6 +88,23 @@ it('gets a list well that couldn’t be saved, because a kept name has half of a
   expect(account.server.lists.at(-1)!.items.map(({name, offs}) => [name, isOn({offs})])).toEqual([['Thumbs \ufffd…', false], ['second', true]])
 })
 
+it('has followed no list before if its own first one never got to the account', async () => {
+  const update = vi.spyOn(account.chat.ownExtensions, 'update').mockImplementation(async make => {
+    make(null)
+    throw new Error('no connection')
+  })
+  const [phone, tablet] = [account.createDevice(), account.createDevice()]
+  await (await phone.open()).own.put(put('mine'), 'one')
+  await settle()
+  update.mockRestore()
+  await (await tablet.open()).own.put(put('code'), 'two')
+  await settle()
+  const page = await phone.open()
+  expect([page.own.asking() !== null, page.own.hasFollowed()]).toEqual([true, false])
+  await agree(page)
+  expect([page.own.asking(), page.own.hasFollowed()]).toEqual([null, true])
+})
+
 it('keeps them in their order, whichever is changed', async () => {
   const {own} = await account.createDevice().open()
   await own.put(put('first'), 'one')

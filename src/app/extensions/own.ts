@@ -433,8 +433,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     settled: async () => { while (going || fetching.size) await Promise.all([going, ...fetching.values()]) },
     /** Null when there's nothing to agree to. */
     asking,
-    /** Whether this device followed a list before. The account can get another one, and then it asks again. */
-    hasFollowed: () => copy.follows !== null,
+    /** Whether this device followed a list of the account before. That can get another one, and then it asks again. */
+    hasFollowed: () => (copy.follows?.revision ?? 0) > 0,
     isPutOff: () => copy.notNow === account()?.id,
     putOff: ({id}: OwnExtensionList) => set({notNow: id}),
     /** The code of one that's asked about. */
