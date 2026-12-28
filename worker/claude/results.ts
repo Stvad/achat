@@ -303,7 +303,9 @@ const post = async (desk: Desk, proposal: Proposal, pull: Pull, body: string, re
   }
   // There's none, or it was deleted.
   const sent = await desk.matrix.send(`claude-pull-${number}-${reported}-${id ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': {user_ids: [owner]}, [RESULT]: result})
-  await desk.proposals.update(proposal, {message_id: sent, reported})
+  if (await desk.proposals.beginMessage(proposal, sent, reported)) return
+  await showAround(desk, sent, `${number}-overtaken`, brief(pull, 'This doesn’t count, because something else happened with it meanwhile.'))
+  throw new Error('Another look was faster')
 }
 
 /** Says a request's result in its thread, and merges it if it needn't wait for the owner. */

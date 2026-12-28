@@ -83,9 +83,12 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ? WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
     moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
-    /** For the message about one without a request. False if another look has changed something in the meantime. */
-    moveReported: async ({number, message_id: message, reported: old}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
-      "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state != 'merged' RETURNING *", reported, announcedAt, number, message, old) !== null,
+    /** For the message about one without a request. False if another look has changed something in the meantime, or has seen another state. */
+    moveReported: async ({number, message_id: message, reported: old, state, seen_sha: sha, is_draft: isDraft}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
+      "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state = ? AND seen_sha IS ? AND is_draft IS ? RETURNING *", reported, announcedAt, number, message, old, state, sha, isDraft) !== null,
+    /** Makes `message` the one about it, in place of the one in `old`. False if there's another by now, or it's over. */
+    beginMessage: async ({number, message_id: old}: Proposal, message: string, reported: string): Promise<boolean> => await first(
+      "UPDATE claude_proposals SET message_id = ?1, reported = CASE WHEN message_id IS ?1 THEN reported ELSE ?2 END WHERE number = ?3 AND (message_id IS ?4 OR message_id = ?1) AND state = 'open' RETURNING *", message, reported, number, old) !== null,
     /** Has what the message about it says be said again at the next look, and any look that's changing it notice. */
     unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(

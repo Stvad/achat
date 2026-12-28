@@ -120,6 +120,25 @@ describe('a pull request that didn’t start in the chat', () => {
   })
 })
 
+it.each([['closed', {state: 'closed'}, 1], ['changed', {title: 'Show the month'}, 2]])('a first message says that it doesn’t count if the pull request was %s before it arrived', async (_, over, messages) => {
+  await open()
+  let isFirst = true
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (isFirst && url.includes('/send/')) {
+      isFirst = false
+      Object.assign(world.pull!, over)
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    return world.fakeFetch(url, init)
+  })
+  await world.finishChecks('success')
+  for (let minute = 0; minute < 3; minute++) await world.nextMinute()
+  const shown = inRoom().map(({id}) => world.shown(id))
+  expect(shown).toHaveLength(messages)
+  expect(shown.at(-1)).toMatch(/^This doesn’t count/)
+  expect(shown.filter(text => text.startsWith('The pull request is ready'))).toHaveLength(messages - 1)
+})
+
 describe('after a new push', () => {
   const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.'
   const LINK = 'https://github.com/Stvad/achat/pull/12'
@@ -312,6 +331,27 @@ describe('after a new push', () => {
     await settle()
     expect(world.shown(id)).toMatch(says)
     expect(notes().join()).not.toContain('look again')
+  })
+
+  it.each([['closed', {state: 'closed'}, {state: 'open'}, /closed without merging/], ['a draft', {draft: true}, {draft: false}, /^Not ready/]])('a slow look doesn’t ask when it’s %s again as before', async (_, over, back, says) => {
+    const [{id}] = world.sent
+    const change = (to: object) => {
+      Object.assign(world.pull!, to)
+      return world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    await change(over)
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && url.includes('/event/')) {
+        isFirst = false
+        await change(over)
+      }
+      return world.fakeFetch(url, init)
+    })
+    await change(back)
+    await settle()
+    expect(world.shown(id)).toMatch(says)
+    expect(notes()).toEqual([])
   })
 
   it('the owner hears of it again, though the answer to the last note was lost', async () => {
