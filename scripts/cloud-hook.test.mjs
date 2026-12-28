@@ -380,7 +380,7 @@ describe('when Claude is done', () => {
     answers = [NOTHING, NOTHING, {follow_ups: [followUp(1, 'the short one')], stop: false}]
     const {answer} = await stop()
     expect(answer).toMatchObject({decision: 'block', reason: expect.stringContaining('"the short one"')})
-    expect(reports[0]).toEqual({key: KEY, seen: 0, state: 'listening', said: {id: expect.stringMatching(/^[\w-]+$/), text: 'Which one?'}})
+    expect(reports[0]).toEqual({key: KEY, seen: 0, state: 'listening', said: {id: expect.stringMatching(/^[\w-]+$/), text: 'Which one?', asked: true}})
     expect(reports.slice(1)).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 1, state: 'listening'}])
   })
 
@@ -440,7 +440,7 @@ describe('when Claude is done', () => {
     expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
     expect(reports).toEqual([])
     expect((await stop({background_tasks, stop_hook_active: true})).answer).toBeNull()
-    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?', asked: true}])
   })
 
   it('posts no more than our Worker takes', async () => {
@@ -524,6 +524,65 @@ describe('when Claude is done', () => {
       await stop({background_tasks})
       expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
     })
+  })
+})
+
+it('has all that Claude said before get through first, when something was written', async () => {
+  await begin()
+  answers = [503]
+  await run(['answer'], 'On phones, too.')
+  answers = [{follow_ups: [followUp(5, 'on the iPad too?')], stop: false}]
+  const {answer} = await stop()
+  expect(answer.reason).toContain('on the iPad too?')
+  // Or our Worker takes the words for those that come after the message.
+  expect(reports.slice(1).map(({seen, said}) => [seen, said?.text])).toEqual([[0, 'On phones, too.'], [0, 'Which one?'], [5, undefined]])
+})
+
+describe('whether somebody asked for a turn', () => {
+  // As Claude Code gives them to hooks. GitHub’s is by its own description (2.1.352), tried with one like it. The note is from its program.
+  const NOTICE = '<wake reason="external-event" current-time="2026-12-28T00:00:00Z">\n<event source="github" kind="pull_request.closed" untrusted-keys="title">{"pr":"Stvad/achat#1"}</event>\n</wake>'
+  const DONE = '<task-notification>\n<task-id>x</task-id>\n</task-notification>'
+  const QUEUED = 'Notifications are queued for this session (more may arrive before you read them). Call ReadNotifications now, before other work, and keep calling it until it reports 0 remaining.'
+  const OVER = {follow_ups: [], stop: true}
+  const wordsAfter = async (...prompts) => {
+    for (const prompt of prompts) await hook('UserPromptSubmit', {prompt})
+    reports = []
+    answers = [OVER]
+    await stop()
+    return reports[0].said
+  }
+  const words = {id: expect.any(String), text: 'Which one?', asked: false}
+
+  it.each([['GitHub', NOTICE], ['something in the background', DONE], ['a note that there are notices', QUEUED], ['the same as a reminder', `<system-reminder>\n${QUEUED}\n</system-reminder>`]])('isn’t claimed when %s started it', async (_, prompt) => {
+    await begin()
+    await wordsAfter()
+    expect(await wordsAfter(prompt)).toEqual(words)
+  })
+
+  it.each([['on Anthropic’s page', 'in bold, please'], ['who quotes one', `What is this? ${NOTICE}`], ['who names what reads them', 'What does ReadNotifications do?']])('is said when it was somebody %s, and only of that turn', async (_, prompt) => {
+    await begin()
+    await wordsAfter()
+    expect(await wordsAfter(prompt)).toEqual({...words, asked: true})
+    expect(await wordsAfter(NOTICE)).toEqual(words)
+  })
+
+  it('is said when somebody writes on Anthropic’s page and the machine has lost what was noted on it', async () => {
+    const transcript = join(folder, 'transcript.jsonl')
+    writeFileSync(transcript, `${JSON.stringify({type: 'user', message: {content: PROMPT}})}\n`)
+    answers = [OVER]
+    await hook('UserPromptSubmit', {prompt: 'in bold, please', transcript_path: transcript})
+    await stop()
+    expect(reports[0].said).toEqual({...words, asked: true})
+  })
+
+  it('is said of what comes after an answer that was given while reviewers were at work', async () => {
+    await begin()
+    await wordsAfter()
+    answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+    await hook('PostToolUse')
+    await stop({background_tasks: [{id: 'x', type: 'subagent'}]})
+    expect(await wordsAfter(DONE)).toEqual({...words, asked: true})
+    expect(await wordsAfter(NOTICE)).toEqual(words)
   })
 })
 

@@ -49,6 +49,101 @@ describe('what a session is doing', () => {
   })
 })
 
+describe('a turn that nobody started', () => {
+  /** As a hook says it that knows of nobody who asked. */
+  const said = (id: string, text: string, more: object = {}) => ({said: {id, text, asked: false, ...more}})
+  const last = () => world.bodies().filter(body => body.startsWith('│ ')).at(-1)
+  beforeEach(async () => {
+    await world.session(said('first', 'It’s ready.'))
+    pass(25)
+  })
+
+  it('has its words posted nowhere, and leaves the session’s question open', async () => {
+    await add(OWNER, 'in bold')
+    await world.session({seen: 1, ...said('second', 'Which bold?')})
+    pass(25)
+    const {length} = world.sent
+    await world.session({seen: 1, ...said('third', 'It was merged.')})
+    await world.session({seen: 1, ...said('fourth', 'Nothing is left to do.')})
+    expect(world.sent).toHaveLength(length)
+    await world.session({seen: 1, state: 'leaving'})
+    await add(OWNER, 'the second one')
+    expect(world.briefs.at(-1)).toMatchObject({answers_question: 'Which bold?'})
+  })
+
+  it('can say deliberately what matters, which notifies whoever asked, also when the session has put something right before', async () => {
+    await world.openPull()
+    await world.finishChecks('failure')
+    await world.session({seen: 1, ...said('repaired', 'Put right.')})
+    pass(25)
+    await world.session({seen: 1, state: 'busy', ...said('news', 'It has a gap.', {midway: true})})
+    expect(world.last()).toMatchObject({body: '│ It has a gap.', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+    await world.session({seen: 1, ...said('end', 'I told them.')})
+    expect(last()).toBe('│ It has a gap.')
+  })
+
+  it.each([
+    ['between two steps', async () => { await world.session({seen: 1}) }],
+    ['with its last step', async () => {}],
+    // The hook had it, but we never heard so.
+    ['long before we heard that it did', async () => { pass(25); await world.checkUp() }],
+  ])('is over when something from the thread reaches the session %s', async (_, happens) => {
+    await add(OWNER, 'in bold')
+    await happens()
+    await world.session({seen: 1, ...said('second', 'It’s bold.')})
+    expect(last()).toBe('│ It’s bold.')
+  })
+
+  it('is over when what was written came with the answer to words that weren’t posted', async () => {
+    await add(OWNER, 'in bold')
+    expect(texts(await world.session(said('second', 'It was merged.')))).toEqual(['in bold'])
+    expect(last()).toBe('│ It’s ready.')
+    await world.session({seen: 1})
+    await world.session({seen: 1, ...said('third', 'It’s bold.')})
+    expect(last()).toBe('│ It’s bold.')
+  })
+
+  it('is over when achat tells the session something', async () => {
+    await world.openPull()
+    await world.finishChecks('failure')
+    await world.session({seen: 1, ...said('second', 'Put right.')})
+    expect(last()).toBe('│ Put right.')
+  })
+
+  it('has a new question posted, which can be answered, but not one that’s open already', async () => {
+    await world.session(said('second', 'It can’t work like that. Do you want A or B?'))
+    await world.session(said('third', 'I still wait for your answer: A or B?'))
+    expect(last()).toBe('│ It can’t work like that. Do you want A or B?')
+    await world.session({state: 'leaving'})
+    await add(OWNER, 'A')
+    expect(world.briefs.at(-1)).toMatchObject({answers_question: 'It can’t work like that. Do you want A or B?'})
+  })
+
+  it('doesn’t show what it says while something forgotten still runs', async () => {
+    const {length} = world.sent
+    await world.session({doing: 'It was merged.', asked: false})
+    expect(world.sent).toHaveLength(length)
+    await add(OWNER, 'in bold')
+    await world.session({seen: 1, doing: 'I wait for the tests.', asked: false})
+    expect(last()).toBe('│ I wait for the tests.')
+  })
+
+  // `undefined`: a hook from before this.
+  it.each([true, undefined])('isn’t one that the hook doesn’t call so (%s)', async asked => {
+    await world.session(said('second', 'The reviewers found nothing.', {asked}))
+    expect(last()).toBe('│ The reviewers found nothing.')
+  })
+
+  it('isn’t the first one of a session that goes on for another', async () => {
+    await world.openPull()
+    await world.session({state: 'leaving'})
+    await world.finishChecks('failure')
+    expect(world.briefs).toHaveLength(2)
+    await world.session(said('second', 'Put right.'))
+    expect(last()).toBe('│ Put right.')
+  })
+})
+
 describe('what a session says', () => {
   it('goes to the thread, once, and notifies who asked', async () => {
     for (let attempt = 0; attempt < 2; attempt++) await world.session({said: {id: 'first', text: 'Short or long names?'}})
@@ -1067,7 +1162,7 @@ describe('a change that could merge by itself', () => {
     world.live = 'a'.repeat(40)
     world.contained = ['merge-commit']
     await world.finishDeploy('success')
-    expect(world.last().body).toContain('live')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 })
 

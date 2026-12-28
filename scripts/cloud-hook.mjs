@@ -4,9 +4,10 @@
 // replaces it with the newest at its start (worker/claude/task-prompt.md), while hooks may be running.
 //
 //   as a hook of Claude Code   hands Claude what was written in the thread, between two things it
-//                              does. When Claude is done, posts its words there and waits for more.
+//                              does. When Claude is done, hands its words to our Worker, which
+//                              posts them if somebody asked for the turn, and waits for more.
 //   … step "Reading …"         shows in the chat what Claude is doing
-//   … answer                   posts what it reads as an answer to somebody there, while Claude goes on
+//   … answer                   posts what it reads as an answer to somebody there, or as news
 //   … show 1-before.png …      has these pictures posted there, unless they are already
 //   … wait 240 ["command"]     waits that many seconds, or until the command prints something, somebody
 //                              writes in the thread, or all reviewers are done
@@ -63,11 +64,21 @@ const post = (path, body, seconds, ...options) => {
 }
 const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
- *  `midway`: they're an answer, and Claude goes on. */
-const answer = (text, midway) => {
+ *  `midway`: they're an answer, and Claude goes on. `asked`: whether we know that somebody asked for the turn that they end. */
+const answer = (text, {midway, asked} = {}) => {
   const id = randomUUID()
-  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway}))
+  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked}))
   rmSync(file('owes-an-answer'), {force: true})
+}
+
+/** How a turn begins that nobody started: GitHub's notices about the pull request, and what ends in the background. */
+const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<github-webhook-activity\b/, /^\s*<task-notification>/,
+  /^\s*(<[\w-]+>\s*)?Notifications are queued for this session \(more may arrive before you read them\)\./]
+/** Our Worker posts what ends a turn only if somebody in the thread or achat itself said something before it. Of anybody
+ *  else who may have asked, only we can know. */
+const wasAskedFor = () => existsSync(file('turn-was-asked-for'))
+const noteWhoAsked = ({hook_event_name: name, prompt = ''}) => {
+  if (name === 'UserPromptSubmit' && !NOTICES.some(notice => notice.test(prompt))) writeFileSync(file('turn-was-asked-for'), '')
 }
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
@@ -114,7 +125,7 @@ const refuse = why => {
 const answerNow = key => {
   const words = readFileSync(0, 'utf8').trim().slice(0, MAX_WORDS)
   if (!words) return refuse(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
-  answer(words, true)
+  answer(words, {midway: true})
   try {
     callBetweenSteps(key, {state: 'busy'})
   } catch {
@@ -221,6 +232,9 @@ const claim = id => {
 
 /** Takes what's new in a reply, tells our Worker, and returns what Claude should hear, or null. */
 const takeNews = (key, {follow_ups: followUps}) => {
+  if (followUps.every(({id}) => existsSync(file(`told-${id}`)))) return null
+  // What Claude said before it had these, or it would count as said after them.
+  while (unsaid().length) call(key, {state: 'busy'}, HURRY_S)
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
   const isFromPerson = fresh.some(({from}) => from !== 'achat')
@@ -264,13 +278,19 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     if (!isAgain && !willGoOn)
       return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
     const owesAnswer = existsSync(file('owes-an-answer'))
-    if (words && owesAnswer) answer(words)
-    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words})})
+    if (words && owesAnswer) {
+      answer(words)
+      writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
+    }
+    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
   }
-  if (words) answer(words)
+  if (words) {
+    answer(words, {asked: wasAskedFor()})
+    rmSync(file('turn-was-asked-for'), {force: true})
+  }
   const deadline = Date.now() + WAIT
   for (;;) {
     const isLast = Date.now() > deadline
@@ -308,6 +328,7 @@ const main = async () => {
   if (command === 'show') await show(key, words)
   if (command === 'step') callBetweenSteps(key, {state: 'busy', doing: words.join(' ')})
   if (!command) noteParts(input)
+  noteWhoAsked(input)
   if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) betweenSteps(key, input)
   if (input.hook_event_name === 'Stop') await whenDone(key, input)
 }

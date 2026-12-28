@@ -1,9 +1,9 @@
 import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import {REACTS_TO} from '../../shared/reactions'
 import type {Message} from './api'
 import {eventIdOf, isClosed, remembered, type ChatCore} from './core'
 import type {LateReactions} from './lateReactions'
-import {REACTS_TO} from './reactionRule'
 
 /** How long after a click another on the same reaction can meet what's still on its way. */
 const REMEMBERED_MS = 60_000

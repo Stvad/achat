@@ -16,6 +16,9 @@ export interface MatrixEvent {
   original: Fields
 }
 
+/** Trying again won't help. */
+export class Refusal extends Error {}
+
 export interface Matrix {
   /** Has the homeserver push what we need from the room, if it doesn't yet. */
   keepRules(): Promise<void>
@@ -31,7 +34,12 @@ export interface Matrix {
   before(id: string): Promise<MatrixEvent[]>
   /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
   send(txn: string, content: Fields): Promise<string>
-  react(txn: string, id: string, key: string): Promise<void>
+  /** Does nothing if we have put it there already. */
+  react(txn: string, id: string, key: string, more?: Fields): Promise<void>
+  /** The newest 500 reactions to a message, without those taken back. */
+  reactions(id: string): Promise<MatrixEvent[]>
+  /** Deletes something that we sent. */
+  takeBack(id: string): Promise<void>
   upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
   /** The file at an `mxc://` address, as it arrives. Null if it's gone. Throws if it says that it has more than `most` bytes. */
   download(url: string, most?: number): Promise<ReadableStream | null>
@@ -40,6 +48,8 @@ export interface Matrix {
 const TIMEOUT = 20_000
 const DOWNLOAD_TIMEOUT = 60_000
 const PAGE = '100'
+/** Each is one of the requests that Cloudflare lets us make. */
+const REACTION_PAGES = 5
 
 const parseEvent = ({event_id: id, sender, type, origin_server_ts: sentAt, content, unsigned}: Fields): MatrixEvent | null => {
   if (typeof id !== 'string' || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
@@ -57,7 +67,7 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
     })
     return {response, answer: fields(await response.json().catch(() => null))}
   }
-  const failure = (what: string, status: number, {errcode}: Fields) => new Error(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
+  const failure = (what: string, status: number, {errcode}: Fields) => new (status >= 400 && status < 500 && status !== 429 ? Refusal : Error)(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
   const inRoom = `client/v3/rooms/${encodeURIComponent(room)}`
 
   const put = async (type: string, txn: string, content: Fields) => {
@@ -121,7 +131,26 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       return answer.events_before.map(event => parseEvent(fields(event))).filter(event => event !== null)
     },
     send: (txn, content) => put('m.room.message', txn, content),
-    react: async (txn, id, key) => void await put('m.reaction', txn, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key}}),
+    react: async (txn, id, key, more = {}) => {
+      const {response, answer} = await call('PUT', `${inRoom}/send/m.reaction/${encodeURIComponent(txn)}`, JSON.stringify({...more, 'm.relates_to': {rel_type: 'm.annotation', event_id: id, key}}))
+      // It forgets each `txn` after a day.
+      if (!response.ok && answer.errcode !== 'M_DUPLICATE_ANNOTATION') throw failure('take a reaction', response.status, answer)
+    },
+    reactions: async id => {
+      const all: unknown[] = []
+      for (let page = 0, from: unknown = ''; page < REACTION_PAGES && typeof from === 'string'; page++) {
+        const query = new URLSearchParams({limit: PAGE, ...(from && {from})})
+        const {response, answer} = await call('GET', `client/v1/rooms/${encodeURIComponent(room)}/relations/${encodeURIComponent(id)}/m.annotation/m.reaction?${query}`)
+        if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the reactions to a message', response.status, answer)
+        all.push(...answer.chunk as unknown[])
+        from = answer.next_batch
+      }
+      return all.map(event => parseEvent(fields(event))).filter(event => event?.type === 'm.reaction' && fields(event.content['m.relates_to']).event_id === id) as MatrixEvent[]
+    },
+    takeBack: async id => {
+      const {response, answer} = await call('PUT', `${inRoom}/redact/${encodeURIComponent(id)}/${encodeURIComponent(`claude-back-${id}`)}`, '{}')
+      if (!response.ok) throw failure('delete a reaction', response.status, answer)
+    },
     upload: async (file, type) => {
       const {response, answer} = await call('POST', 'media/v3/upload', file, type)
       if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)
