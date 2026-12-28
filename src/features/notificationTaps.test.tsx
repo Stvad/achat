@@ -32,6 +32,11 @@ it('says of each tap whether achat came up, the newest first, and what was tried
   ])
 })
 
+it('doesn’t claim that achat was there when only the browser says so', async () => {
+  const page = await open([{...DEAD, windows: [{visible: true, focused: false, frozen: false}], up: true, ms: 3}])
+  expect(page.querySelector('li')!.textContent).toMatch(/the browser said that achat was already on the screenWindows after 12 ms: visible\./)
+})
+
 it('copies them with the browser’s version', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', {clipboard: {writeText}})

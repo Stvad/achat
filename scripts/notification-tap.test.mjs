@@ -50,6 +50,14 @@ it.each([[50, 100], [50, 400], [250, 400], [100, 1500]])('doesn’t open one whe
   expect(opened).toEqual([])
 })
 
+it.each([[500, 2000], [1000, 2500], [1900, 2500]])('opens no more than one when somebody taps twice and the window is slow: %i ms apart, up after %i ms', async (wait, takes) => {
+  const {tap, opened} = tapDevice({windows: [{}], takes})
+  await tap({wait})
+  expect(await tap()).toBe(true)
+  expect(await tap()).toBe(true)
+  expect(opened.length).toBeLessThanOrEqual(1)
+})
+
 it.each([[{takes: 3000}, 100], [{takes: 3000}, 1500], [{takes: 3000, opens: 'silently'}, 100], [{takes: 400, windows: [{focus: 'lies'}], isStrict: false}, 100]])('opens one window when somebody taps again while it’s on its way: %j, %i ms apart', async (browser, wait) => {
   const {tap, opened, told} = tapDevice(browser)
   await tap({wait})
@@ -100,6 +108,59 @@ it('remembers that it doesn’t work here, also once the service worker was ende
   const updated = tapDevice({windows: [{}], kept, agent: 'Browser/2'})
   await updated.tap()
   expect([updated.focused, updated.opened]).toEqual([[0], []])
+})
+
+const MINUTE = 60_000
+/** Taps every so often, each time after achat went to the background and the new window took the place of nothing. Which of them did nothing. */
+const tapsOver = async ({tap, there}, every, times) => {
+  const missed = []
+  for (let i = 0; i < times; i++) {
+    if (!(await tap())) missed.push(i)
+    there.splice(1)
+    there[0].visibilityState = 'hidden'
+    await vi.advanceTimersByTimeAsync(every)
+  }
+  return missed
+}
+
+it('goes back to the window that’s there after a while, and forgets that it failed once', async () => {
+  const phone = tapDevice({windows: [{focus: 'lies'}]})
+  await tapsOver(phone, MINUTE, 2)
+  expect(phone.opened).toHaveLength(1)
+  phone.there[0].focus = 'works'
+  await vi.advanceTimersByTimeAsync(10 * MINUTE)
+  await tapsOver(phone, MINUTE, 5)
+  expect(phone.opened, 'none since').toHaveLength(1)
+  phone.there[0].focus = 'lies'
+  await tapsOver(phone, MINUTE, 2)
+  phone.there[0].focus = 'works'
+  await vi.advanceTimersByTimeAsync(10 * MINUTE)
+  await tapsOver(phone, MINUTE, 1)
+  expect(phone.opened, 'as after the first time').toHaveLength(2)
+})
+
+it('tries it ever more rarely where it never works', async () => {
+  const missed = await tapsOver(tapDevice({windows: [{focus: 'lies'}]}), 60 * MINUTE, 30 * 24)
+  expect(missed.length).toBeLessThanOrEqual(5)
+})
+
+it('begins anew with another version of the browser', async () => {
+  const windows = [{focus: 'lies'}]
+  const old = tapDevice({windows})
+  await tapsOver(old, 60 * MINUTE, 24)
+  const updated = tapDevice({windows, kept: old.kept, agent: 'Browser/2'})
+  await updated.tap()
+  updated.there[0].focus = 'works'
+  await vi.advanceTimersByTimeAsync(10 * MINUTE)
+  expect(await updated.tap()).toBe(true)
+  expect(updated.opened).toEqual([])
+})
+
+it('keeps nothing once somebody has signed out', async () => {
+  const {tap, kept} = tapDevice({windows: [{focus: 'lies'}], kept: new Map()})
+  await tap()
+  expect(await tap()).toBe(true)
+  expect([...kept]).toEqual([])
 })
 
 it('tries the window again if opening a new one did nothing either', async () => {

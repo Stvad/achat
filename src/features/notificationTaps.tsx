@@ -29,11 +29,11 @@ const readTaps = async (): Promise<NotedTap[]> => {
 }
 
 const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)}\u00A0s`
-const outcomeOf = ({up, ms}: Pick<NotedTap, 'up' | 'ms'>): string =>
-  (up === null ? 'the browser stopped before it was clear' : up ? `achat came up after ${seconds(ms)}` : 'achat didn’t come up')
+const outcomeOf = ({up, ms, windows}: NotedTap): string =>
+  (up === null ? 'the browser stopped before it was clear' : windows.some(({visible}) => visible) ? 'the browser said that achat was already on the screen' : up ? `achat came up after ${seconds(ms)}` : 'achat didn’t come up')
 
 const TRIED = {focus: 'Bringing up the window', open: 'Opening a window'}
-const windowText = ({visible, focused, frozen}: NotedTap['windows'][number]) => [visible ? 'on the screen' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')
+const windowText = ({visible, focused, frozen}: NotedTap['windows'][number]) => [visible ? 'visible' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')
 const detailsOf = ({windows, looked, tried}: NotedTap): string => [
   `Windows after ${looked} ms: ${windows.map(windowText).join('; ') || 'none'}`,
   ...tried.map(({did, ended, ms}) => `${TRIED[did]}: ${ended === undefined ? 'no answer' : `${ended} after ${ms} ms`}`),

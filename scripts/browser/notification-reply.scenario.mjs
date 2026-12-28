@@ -52,6 +52,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
     self.dispatchEvent(Object.assign(new Event('notificationclick'), {action: given.action, notification: {close: () => {}, data: given.data}, waitUntil: promise => { done = promise }}))
     await done.catch(() => {}) // only a real tap may bring the window to the front
   }, {action, data: {roomId: id, ...data}})
+  await worker.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/show', Response.json({show: 'message'}))) // as with notifications on
   await tap('reply', {threadId: null, arrived: root})
   await hasCursor(inRoom)
   await isAt()

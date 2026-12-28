@@ -33,17 +33,25 @@
 
   const readKept = async (cache, path) => (await (await cache).match(path))?.json()
   let turn = Promise.resolve()
-  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => (await cache).put(path, Response.json(to(await readKept(cache, path)))))))
+  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => {
+    if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await readKept(cache, path)))) // or somebody has signed out
+  })))
 
   /** Without anything that says which conversation it was. Settings shows them (src/features/notificationTaps.tsx), and a new window goes by
    *  them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => [...before.filter(({at}) => at !== note.at), note].slice(-NOTES))
 
-  /** The browser, by version, in which a window that was there didn't come up last. An update can repair that. */
-  let stuckIn
-  const setStuck = (cache, browser) => {
-    stuckIn = browser
-    void change(cache, '/stuck', () => browser)
+  const MINUTE = 60_000
+  /** A window that was there didn't come up: in which browser, by version, and until when a tap opens a new one instead. That's `ms` long,
+   *  and longer each time it still doesn't come up, because a tap is lost with each try. Null once it did. */
+  let failure
+  const setFailure = (cache, to) => {
+    failure = to
+    void change(cache, '/stuck', () => to)
+  }
+  const nextFailure = (browser, before) => {
+    const ms = before?.browser === browser ? before.ms * 8 : 10 * MINUTE
+    return {browser, ms, until: Date.now() + ms}
   }
 
   /** Until the tap before this one has brought achat up, or can't any more. Somebody who taps again doesn't want two windows. */
@@ -58,9 +66,9 @@
     coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
-    const [windows, stuck] = await Promise.all([
+    const [windows, failed] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
-      stuckIn ?? within(LOOK_MS, readKept(cache, '/stuck')),
+      failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
     ])
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
@@ -75,19 +83,20 @@
     }
 
     const inSight = windows.find(isVisible)
-    const toFocus = inSight ?? (stuck === browser ? undefined : windows[0])
+    const toFocus = inSight ?? (failed?.browser === browser && Date.now() < failed.until ? undefined : windows[0])
     let up
     if (toFocus) {
       if (message) toFocus.postMessage(message)
       void attempt('focus', () => toFocus.focus())
       up = await upBy(from + OPEN_BY_MS)
-      if (!up) setStuck(cache, browser)
+      if (!up) setFailure(cache, nextFailure(browser, failed))
+      else if (failed && !inSight) setFailure(cache, null)
     }
     if (!up) {
       void attempt('open', () => self.clients.openWindow(address)).then(ended => ended !== 'done' && settle())
       up = await upBy(Date.now() + UP_MS)
-      // It was only slow, or neither works and the next tap tries the other one again.
-      if (toFocus ? up?.id === toFocus.id : !up) setStuck(cache, '')
+      if (up && up.id === toFocus?.id) setFailure(cache, null) // it was only slow
+      if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
     }
     settle()
     if (up) onUp()
