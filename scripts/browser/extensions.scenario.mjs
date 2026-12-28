@@ -41,8 +41,8 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   const links = () => message.locator('.bubble').getByRole('link').evaluateAll(all => all.map(({textContent, href}) => `${textContent} ${href}`))
   await message.waitFor()
   const ask = text => page.getByRole('link', {name: text})
-  const turnOn = async () => {
-    await panelOf(page).getByRole('button', {name: 'Turn on'}).click()
+  const turnOn = async (label = 'Turn on') => {
+    await panelOf(page).getByRole('button', {name: label, exact: true}).click()
     await panelOf(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
   }
 
@@ -102,7 +102,8 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await until('the old version to stop', async () => (await links()).length === 0)
   await ask('An extension of this conversation has changed').click()
   await panelOf(page).getByText('This is a new version').waitFor()
-  await turnOn()
+  await panelOf(page).getByText('What changed since the version you have').waitFor()
+  await turnOn('Update')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await until('the new version', async () => (await links())[0] === '#12 https://github.com/octocat/Hello-World/issues/12')
   step('a changed version asks again, and the old one stops meanwhile')

@@ -174,9 +174,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
-      if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen))
-        throw new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
+      const isOvertaken = () => new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
+      if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen)) throw isOvertaken()
       await point(roomId, id, sent)
+      if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()
       if (!replacing) unfinished.delete(adding)
       return {id, eventId: sent, addedBy: core.userId}
     },

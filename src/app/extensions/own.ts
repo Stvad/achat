@@ -46,7 +46,7 @@ const read = (key: string): Copy => {
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
     // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: each.name.toWellFormed(), from: each.from ?? null, previous: each.previous ?? null}))} : none
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: each.previous ?? null}))} : none
   } catch {
     return none
   }
@@ -355,6 +355,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one. */
   const put = async ({name, source, rooms, from = null}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']}, id: string = crypto.randomUUID()) => {
+    if (!name || !source.trim()) throw new Error('There’s no code, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
     const at = crypto.randomUUID()

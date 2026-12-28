@@ -25,8 +25,8 @@ const setUp = (sources: Record<string, string | null>, {change = true, mine = fa
 
 /** What the person has and decides. */
 const makeMine = () => {
-  const [turnOn, turnOff, remove] = [vi.fn(async () => {}), vi.fn(), vi.fn()]
-  return {turnOn, turnOff, remove, extensions: {own: {remove, ofRooms: {turnOn, turnOff}}} as unknown as Pick<Extensions, 'own'>}
+  const turnOn = vi.fn(async () => {})
+  return {turnOn, extensions: {own: {ofRooms: {turnOn}}} as unknown as Pick<Extensions, 'own'>}
 }
 const MINE = {id: 'mine', hash: 'hash'}
 
@@ -45,7 +45,7 @@ it('takes the one that’s there if it’s exactly this one, also for somebody w
   const there = await look(code('Links'))
   expect(there).toMatchObject({same: {source: `${code('Links')}\n`}, before: null, isAnother: false})
   const {extensions, turnOn} = makeMine()
-  await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), isOn: true, insteadOf: MINE}, there)
+  await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), insteadOf: MINE}, there)
   expect(put).not.toHaveBeenCalled()
   expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined})
 })
@@ -64,7 +64,7 @@ it('says why if they may not, or if nobody answers', async () => {
 it('puts it in the place of that one, unless the conversation has something else by now', async () => {
   const {put, chat, sources, look} = setUp({y: code('Links')})
   const code2 = {name: 'Links', source: code('Links', 'better')}
-  const offered = {...code2, isOn: true, insteadOf: MINE}
+  const offered = {...code2, insteadOf: MINE}
   const {extensions, turnOn} = makeMine()
   const there = await look(offered.source)
   await offer(chat, extensions, ROOM, offered, there)
@@ -73,11 +73,4 @@ it('puts it in the place of that one, unless the conversation has something else
   sources.z = code('Links', 'another')
   await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('changed meanwhile')
   expect(put).toHaveBeenCalledOnce()
-})
-
-it('leaves one off that was off, and asks nobody about their own', async () => {
-  const {chat, look} = setUp({})
-  const {extensions, turnOn, turnOff, remove} = makeMine()
-  await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), isOn: false, insteadOf: MINE}, await look(code('Links')))
-  expect([turnOn, turnOff, remove].map(({mock}) => mock.calls)).toEqual([[], [[ROOM.id, expect.objectContaining({eventId: '$sent'})]], [['mine']]])
 })

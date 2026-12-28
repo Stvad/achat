@@ -13,7 +13,7 @@ const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified
   level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object; verified?: unknown
 } = {}) => {
   const [eventsRaw, fullState] = [vi.fn(async (): Promise<unknown[]> => []), vi.fn(async (): Promise<unknown[]> => [])]
-  const sendEvent = vi.fn(async () => {})
+  const sendEvent = vi.fn<(params: object) => Promise<void>>(async () => {})
   const sendRawEvent = vi.fn<(params: object) => Promise<string>>(async () => '$sent')
   const source = {sender: '@ann:x', content: {body: 'Added', 'dev.achat.extension': {source: 'export default 1'}}, ...event}
   const {engine, emit} = fakeEngine({
@@ -39,6 +39,11 @@ const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified
   }
 }
 const settle = () => new Promise(resolve => setTimeout(resolve))
+/** The server has from then on what was sent there. */
+const takesWhatIsSent = ({sendEvent, fullState}: Pick<ReturnType<typeof start>, 'sendEvent' | 'fullState'>) => sendEvent.mockImplementation(async params => {
+  const {state_key: id, content} = params as {state_key: string; content: {event: string}}
+  fullState.mockResolvedValue([pointer(id, content.event)])
+})
 /** Answers that come when the test says so. */
 const later = (call: Mock<() => Promise<unknown[]>>) => {
   const answers: ((state: unknown[]) => void)[] = []
@@ -280,6 +285,7 @@ it('says so when it was added but can’t be read back', async () => {
 
 it('adds one extension, not two, when someone tries again after an error', async () => {
   const {extensions, fullState, sendEvent} = start()
+  takesWhatIsSent({sendEvent, fullState})
   fullState.mockRejectedValueOnce(new Error('offline'))
   await expect(extensions.put(ROOM, {name: 'Links', source: 'x'})).rejects.toThrow('That’s done, but')
   await extensions.put('!other:x', {name: 'Links', source: 'x'})
@@ -307,12 +313,16 @@ it('leaves somebody else’s version that came while the code was being sent', a
   })
   await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
   expect(sendEvent).not.toHaveBeenCalled()
+  sendEvent.mockImplementationOnce(async () => {})
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a'), 'theirs came right after ours').rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
+  takesWhatIsSent({sendEvent, fullState})
   expect(await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))).toMatchObject({id: 'a', eventId: '$sent'})
-  expect(sendEvent).toHaveBeenCalledOnce()
+  expect(sendEvent).toHaveBeenCalledTimes(2)
 })
 
 it('refuses code that’s too long before sending anything', async () => {
-  const {extensions, sendRawEvent} = start()
+  const {extensions, sendRawEvent, sendEvent, fullState} = start()
+  takesWhatIsSent({sendEvent, fullState})
   await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')
   expect(sendRawEvent).not.toHaveBeenCalled()
   await extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(22_000)})
