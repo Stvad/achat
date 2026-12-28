@@ -5,6 +5,7 @@ import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
+import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
 import {replaceWorker, untilLoginIsFree} from './soleTab'
 import {brakeSyncs} from './syncBrake'
@@ -17,7 +18,7 @@ const STORE_ID = 'achat'
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(self.fetch.bind(self))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
-self.fetch = brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
+self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {

@@ -8,7 +8,7 @@ const later = (ms, then) => new Promise(resolve => setTimeout(() => resolve(then
 
 /** Each window has `visibilityState`, `url` and what `focus` does there: `works`, `lies` (says so, and nothing comes up), `hangs` (and
  *  nothing comes up) or `gone`. `opens` is the same for a new window, and `silently` that one comes up and the promise stays open, as in
- *  Chrome with an installed app. With `isStrict`, a tap allows one call, as in Chrome, and otherwise any number.
+ *  Chrome with an installed app. With `reuses`, that one is the window that's there, if there is one, as Chrome 113 did on Android 14, and with `early` the promise comes before the window. With `isStrict`, a tap allows one call, as in Chrome, and otherwise any number.
  *  Either way only for so long: 10 seconds in Chrome, 2 in Safari, 5 in Firefox on Android and 1 elsewhere. */
 export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allowsFor = isStrict ? 10_000 : 2000, looks = 0, takes = 100, kept = new Map([['/show', '{}']]), agent = 'Browser/1', opensCache = true, hangs = false} = {}) => {
   const [listeners, opened, told, focused] = [{}, [], [], []]
@@ -20,14 +20,13 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
     if (isStrict) permits.shift()
     return true
   }
-  let ids = 0
-  const there = windows.map(one => ({id: ids++, url: 'https://achat.example/', frameType: 'top-level', visibilityState: 'hidden', focus: 'works', ...one}))
+  const there = windows.map(one => ({url: 'https://achat.example/', frameType: 'top-level', visibilityState: 'hidden', focus: 'works', ...one}))
   const show = one => {
     there.forEach(other => { other.visibilityState = 'hidden' })
     one.visibilityState = 'visible'
   }
   const clientOf = one => ({
-    id: one.id, url: one.url, frameType: one.frameType, visibilityState: one.visibilityState, focused: one.visibilityState === 'visible',
+    url: one.url, frameType: one.frameType, visibilityState: one.visibilityState, focused: one.visibilityState === 'visible',
     postMessage: message => told.push({window: there.indexOf(one), message}),
     focus: () => {
       if (!allowed()) return refused()
@@ -49,10 +48,10 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
       openWindow: address => {
         if (!allowed()) return refused()
         opened.push(address)
-        if (opens === 'works' || opens === 'silently') {
-          const one = {id: ids++, url: `https://achat.example${address}`, frameType: 'top-level', visibilityState: 'hidden', focus: 'works'}
-          const up = later(takes, () => { there.push(one); show(one) })
-          return opens === 'silently' ? never() : up.then(() => clientOf(one))
+        if (['works', 'silently', 'reuses', 'early'].includes(opens)) {
+          const one = (opens === 'reuses' && there.find(({url}) => new URL(url).pathname === '/')) || {url: `https://achat.example${address}`, frameType: 'top-level', visibilityState: 'hidden', focus: 'works'}
+          const up = later(takes, () => { if (!there.includes(one)) there.push(one); show(one) })
+          return opens === 'early' ? Promise.resolve(clientOf(one)) : opens !== 'works' ? never() : up.then(() => clientOf(one))
         }
         return opens === 'hangs' ? never() : Promise.resolve(null)
       },

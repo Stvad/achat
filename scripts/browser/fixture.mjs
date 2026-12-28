@@ -342,6 +342,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const isTooLate = message => [...tooLate].some(url => message.text().includes(url) || message.location().url === url)
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
     && !message.text().includes('/localhost/.well-known/') && !isTooLate(message) && problems.push(message.text()))
+  page.on('console', message => message.text().startsWith('achat refused a sync') && problems.push(message.text())) // src/engine/onlineAsks.ts
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
