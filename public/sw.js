@@ -515,7 +515,7 @@ const lateText = async ({read, why, look, from, roomId, sender, content}) => {
   if (told?.text) return {told, later: Date.now() - from}
   // Only for a key that isn't here. Of one whose sender isn't sure, the server has nothing better.
   if (failure.why || why() !== 'no key') return failure
-  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id})
+  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly()})
   const message = session && await self.openMessage(session, {roomId, ciphertext: content.ciphertext}).catch(() => undefined)
   // Without a key: achat may have opened meanwhile, and has it.
   const late = message ? await toldOfEncrypted(message, content) : session ? {} : await look().catch(() => undefined)
@@ -550,7 +550,7 @@ const reactionTag = (roomId, about) => [roomId, 'reactions', ...(about ? [about]
 let turn = Promise.resolve()
 /** One at a time and in the order they came, because each adds to what the last one shows. One that
  *  gets stuck or fails doesn't hold up the next. */
-const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + Math.max(0, patient.until - Date.now()))]).then(show, show))
+const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChangeQuietly() ? 0 : PATIENCE_MS))]).then(show, show))
 
 /** How many notifications the browser was given, and what the last of each tag says until it shows. */
 let given = 0
@@ -705,11 +705,14 @@ const canChangeQuietly = () => 'renotify' in (self.Notification?.prototype ?? {}
 /** Where it can't, how long a notification waits for a key that's being fetched. All that come within a minute share that, because the
  *  browser delivers the next push only when this one is over. Safari gives each 10 seconds. */
 const [PATIENCE_MS, RESTS_MS] = [2000, 60_000]
-let patient = {from: -Infinity, until: 0}
-const outOfPatience = () => {
-  const now = Date.now()
-  if (now - patient.from > RESTS_MS) patient = {from: now, until: now + PATIENCE_MS}
-  return pause(Math.max(0, patient.until - now))
+let patience = {from: -Infinity, left: 0}
+const waitPatiently = async work => {
+  const from = Date.now()
+  if (from - patience.from > RESTS_MS) patience = {from, left: PATIENCE_MS}
+  const mine = patience
+  const done = await Promise.race([work, pause(mine.left)])
+  mine.left = Math.max(0, mine.left - (Date.now() - from))
+  return done
 }
 
 /** What goes on after a push is over. The browser doesn't deliver the next one before that, so nobody else's message may wait for it. A
@@ -738,7 +741,8 @@ const fillIn = async (push, {text, isForMe}) => {
   }
   const {texts, filled} = gathered.get(tag)
   texts.set(push.eventId, {text, isForMe: isForMe && push.sender?.id})
-  return (await filled).has(push.eventId)
+  const done = await Promise.race([filled, pause(GIVE_UP_MS)]).catch(error => console.warn('A text couldn’t be put in', error))
+  return !!done?.has(push.eventId)
 }
 /** Resolves to the messages whose text is there now. */
 const fillAll = async (tag, {roomId}, texts) => {
@@ -780,7 +784,7 @@ const handleMessage = async push => {
   /** What's shown at once. */
   const first = canChangeQuietly() ? reading : reading.then(async read => {
     if (!read.isFetching) return read
-    const {told, ...more} = await Promise.race([read.soon, outOfPatience()]) ?? {}
+    const {told, ...more} = await waitPatiently(read.soon) ?? {}
     return told ? {...read, told, ...more, soon: undefined} : read
   })
   /** Whether it's the first notification for this message, and the person wants to see texts. */

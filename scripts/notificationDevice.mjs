@@ -8,9 +8,9 @@ export const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
-/** Runs the real files, except for what reads and gets keys. With `isQuiet` a notification can change without being shown to everyone again,
- *  as in Chromium and not in Safari. */
-export const device = ({isQuiet = false, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
+/** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
+ *  as in Safari and not in Chromium. */
+export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })})}
   const shown = new Map()

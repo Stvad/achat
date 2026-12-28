@@ -3,7 +3,7 @@
 // apps send, and the engine's real store, is for the browser scenarios `key-fetching*`.
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
 
 const {subtle} = crypto
@@ -37,6 +37,8 @@ const roomKey = async (over = {}) => {
   return {id: base64(signer.open), ratchet, counter, sessionKey: base64([...start, ...signature])}
 }
 
+/** Instead of ten seconds. */
+const REST_MS = 300
 /** A phone with a session with Bob's device, and what waits for it on the server. */
 const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}} = {}) => {
   const [mine, theirs, sealing, signing, master, myKey] = [await pair('X25519', ['deriveBits']), await pair('X25519', ['deriveBits']), await pair('Ed25519', ['sign', 'verify']), await pair('Ed25519', ['sign', 'verify']), base64(random(32)), base64(random(32))]
@@ -86,14 +88,16 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
     return {objectStore}
   }})}
   const asked = []
+  const server = {failures: 0}
   const fetch = async (url, {body} = {}) => {
     if (url === '/sw/fetching.json') return Response.json({on: true})
     asked.push(JSON.parse(body))
+    if (server.failures-- > 0) throw new TypeError('Failed to fetch')
     return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
   }
   const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
-  new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8'))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
-  return {wanted, asked, modes, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+  new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
+  return {wanted, asked, modes, server, stores, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
 
 /** Looks like one of Bob's, and nobody can read it. */
@@ -157,4 +161,48 @@ it('takes a key from somebody who is still verified', async () => {
 it('gives up on somebody who has sent too much that takes long', async () => {
   const {read} = await phone({before: Array.from({length: 99}, () => forged(1999))})
   expect((await read()).why).toBe('too slow')
+})
+
+describe('several messages', () => {
+  it('asks once for all with the same key, and needs no connection for the later ones', async () => {
+    const {read, asked, server} = await phone()
+    for (let i = 0; i < 3; i++) {
+      expect((await read()).session).toBeDefined()
+      server.failures = 9
+    }
+    expect(asked).toHaveLength(1)
+  })
+
+  it('asks again for another key, and once the engine has gone on or its keys are gone', async () => {
+    const {read, asked, stores} = await phone()
+    await read()
+    const at = Date.now()
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(at)) // what’s asked for in the same millisecond has it all
+    expect((await read({sessionId: 'another'})).why).toBe('not there')
+    expect(asked).toHaveLength(2)
+    stores.core.next_batch_token = packed('18')
+    await read()
+    expect(asked.at(-1).extensions.to_device.since).toBe('18')
+    expect(asked).toHaveLength(3)
+    stores.core.account = packed({user_id: ME, device_id: 'ANOTHER'})
+    expect(await read()).toMatchObject({session: undefined, why: 'not these keys'})
+  })
+
+  it('tries again after a failure, where there’s time for that, and everything that came meanwhile has its key then', async () => {
+    const {read, asked, server} = await phone()
+    server.failures = 1
+    const from = Date.now()
+    const all = await Promise.all([read({canWait: true}), read({canWait: true}), read({canWait: true})])
+    expect(all.map(({why}) => why)).toEqual([undefined, undefined, undefined])
+    expect(Date.now() - from).toBeGreaterThanOrEqual(REST_MS - 5)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('doesn’t wait for that otherwise, nor ask at once again', async () => {
+    const {read, asked, server} = await phone()
+    server.failures = 1
+    expect((await read()).why).toBe('no connection')
+    expect((await read()).why).toBe('no connection')
+    expect(asked).toHaveLength(1)
+  })
 })

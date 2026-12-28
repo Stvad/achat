@@ -58,7 +58,7 @@ it('holds nothing that says who wrote what, or where', async () => {
 })
 
 it('says whether achat was open, and when the text could have been read after all', async () => {
-  const phone = device({windows: [{...background, lifecycleState: 'frozen'}], decryptMessage: after(12)})
+  const phone = device({isQuiet: false, windows: [{...background, lifecycleState: 'frozen'}], decryptMessage: after(12)})
   await phone.push(encrypted, 1000)
   expect(phone.now(SECRET)[1]).toBe('New message from Bob')
   const {later, ...note} = last(phone)
@@ -87,7 +87,7 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
     expect(phone.history[1].actions).toEqual(phone.history[0].actions)
-    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x'})
+    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true})
     expect(last(phone)).toMatchObject({why: 'no key', later: 900, isFilled: true, fetched: {ms: 900, isRenewed: true}})
     expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
@@ -172,6 +172,47 @@ describe('a key that achat gets itself while it’s closed', () => {
     const [asleep] = [closed({windows: [background]})]
     expect(await asleep.pushInSeries(all, 60_000), 'as long as an open achat may get the key').toEqual([1000, 2000, 3000, 3000])
     expect(await closed({isQuiet: false, fetchKey: hangs}).pushInSeries(all, 60_000), 'where it can’t change, all share one wait').toEqual([2000, 2000, 2000, 2000])
+  })
+
+  it('counts only what it has waited, where a notification can’t change', async () => {
+    let [ms, why] = [0, 'not there']
+    const phone = closed({isQuiet: false, fetchKey: vi.fn(() => new Promise(resolve => setTimeout(resolve, ms, why ? {why, ms, isRenewed: false} : opened)))})
+    await phone.push(encrypted, 100)
+    expect(phone.now(SECRET)[1]).toBe(NEW)
+    ;[ms, why] = [700, undefined]
+    for (let i = 0; i < 2; i++) {
+      await phone.push(encrypted, 5000)
+      expect(phone.history.at(-1).body).toMatch(/Dinner at 7\?$/)
+    }
+    await phone.push(encrypted, 5000)
+    expect(phone.history.at(-1).body, 'only 600 ms are left').toMatch(/New message$/)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await phone.push(encrypted, 5000)
+    expect(phone.history.at(-1).body, 'a minute later').toMatch(/Dinner at 7\?$/)
+  })
+
+  it('keeps the order of what comes together while the first waits', async () => {
+    for (const reads of [0, 20, 900]) {
+      const decryptMessage = async (_, say) => {
+        await new Promise(resolve => setTimeout(resolve, reads))
+        say('no key')
+      }
+      const phone = closed({isQuiet: false, decryptMessage, fetchKey: () => new Promise(() => {})})
+      const first = phone.push({...encrypted, sender: {id: '@ann:x', name: 'Ann'}})
+      await phone.push(event({msgtype: 'm.text', body: 'Hi'}), 10_000)
+      await first
+      expect(phone.history.map(({data}) => data.roomId), `${reads} ms`).toEqual([SECRET, GROUP])
+    }
+  })
+
+  it('says why, also if the browser refuses the changed notification or never answers', async () => {
+    for (const fails of [async () => { throw new Error('no') }, () => new Promise(() => {})]) {
+      let shows = 0
+      const phone = closed({before: async () => (++shows === 2 ? fails() : undefined)})
+      await phone.push(encrypted)
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(last(phone)).toMatchObject({why: 'no key', isFilled: false, fetched: {ms: 900}})
+    }
   })
 
   it('puts several texts in at once, not one change after the other', async () => {
