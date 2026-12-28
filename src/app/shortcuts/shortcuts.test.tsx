@@ -205,7 +205,12 @@ it('leaves the arrow up to the browser where there’s something in the text box
   await act(async () => composers.start(ROOM, {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}))
   expect(await isLeftAlone(), 'an answer that’s begun').toBe(true)
   await act(async () => composers.finish(ROOM))
-  const rows = document.querySelector('.timeline ol')!
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  timeline.dataset.opening = ''
+  expect(await isLeftAlone(), 'messages that nobody sees yet').toBe(true)
+  expect(timeline.querySelector('[tabindex]')).toBeNull()
+  delete timeline.dataset.opening
+  const rows = timeline.querySelector('ol')!
   const messages = [...rows.children]
   rows.replaceChildren()
   expect(await isLeftAlone(), 'it would lead to the list of conversations').toBe(true)

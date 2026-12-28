@@ -51,9 +51,10 @@ const isInFilledField = () => {
 }
 /** Not by its button, which extensions can take away. */
 const timelineHere = () => conversationAt(document.activeElement)?.querySelector('.timeline')
+/** None while the conversation is opening: what's hidden can't take the focus. */
 const lastMessageHere = () => {
   const timeline = timelineHere()
-  return timeline && lastRowInSight(timeline)
+  return timeline && !timeline.hasAttribute('data-opening') ? lastRowInSight(timeline) : undefined
 }
 const showNewest = () => timelineHere()?.dispatchEvent(new Event(GO_TO_NEWEST))
 const isInTextBox = () => {
