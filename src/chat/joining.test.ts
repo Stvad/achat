@@ -6,9 +6,9 @@ const BEA = '@b:x'
 beforeEach(() => localStorage.clear())
 /** As from a server that knows of no direct chats. */
 const data = async () => null
-const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, event_id: '$membership', content: {membership: is}})
-/** Nothing was written there. */
-const timeline = {timestampToEvent: async () => '$membership'}
+const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, content: {membership: is}})
+/** Nothing has happened there since it was made. */
+const timeline = {timestampToEvent: async () => '$made'}
 
 const write = async ({server, memory}: {server: () => Promise<unknown[]>; memory: string}) => {
   const invite = vi.fn(async () => null)
@@ -227,7 +227,7 @@ describe('with more than one chat with this person', () => {
 describe('after writing to somebody for the first time failed', () => {
   const [ANN, CLEO] = ['@a:x', '@c:x']
   type State = Record<string, unknown>[]
-  const begun = (content: object, sender = '@me:x') => ({type: 'm.room.create', state_key: '', sender, origin_server_ts: Date.now(), content})
+  const begun = (content: object, sender = '@me:x') => ({type: 'm.room.create', event_id: '$made', state_key: '', sender, origin_server_ts: Date.now(), content})
   const byCreator = (...ids: string[]) => [begun({additional_creators: ids})]
   /** As rooms were before version 12. */
   const byPower = (id: string) => [begun({}), {type: 'm.room.power_levels', state_key: '', content: {users: {'@me:x': 100, [id]: 100}}}]
@@ -323,7 +323,7 @@ it('makes no second group after one of them couldn’t be invited, and invites w
     throw new Error('their server doesn’t answer')
   })
   const invite = vi.fn(async () => null)
-  const stateOf = (id: string) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const stateOf = (id: string) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
   const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}, timeline}}, userId: '@me:x', rooms: () => known})
   const holiday = {name: 'Holiday', people: [BEA, '@c:x'], encrypted: true}
   await expect(group(holiday)).rejects.toThrow('doesn’t answer')
@@ -345,7 +345,7 @@ describe('after making a group failed', () => {
     }
     const create = vi.fn(async () => { throw new Error('no connection') })
     const invite = vi.fn(async () => null)
-    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
+    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
     const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}, timeline}}, userId: '@me:x', rooms: () => known})
     return {add, invite, press: () => group({name: 'Holiday', people: [BEA], encrypted: false})}
   }
@@ -397,7 +397,7 @@ it('makes another group when somebody was left out after the first try, because 
     if (create.mock.calls.length === 1) throw new Error('their server doesn’t answer')
     return '!2:x'
   })
-  const state = [{type: 'm.room.create', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const state = [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
   const {group} = joiningIn({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known})
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')

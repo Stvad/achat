@@ -30,7 +30,7 @@ const isGone = async (rpc: Rpc, stateOf: StateOf, member: {room_id: string; user
 }
 
 const createGroups = (rpc: Rpc, userId: string, {attempt}: Unstarted): ChatApi['joining']['group'] => {
-  const create: ChatApi['joining']['group'] = ({name, people, encrypted}) => attempt({group: name, encrypted, alone: people.length === 0}, people, {
+  const create: ChatApi['joining']['group'] = ({name, people, encrypted}) => attempt({group: name, encrypted}, people, {
     goOn: async ({room_id, state}) => {
       for (const user_id of people) if (membershipIn(state, user_id) === 'leave') await rpc.rooms.invite({room_id, user_id})
     },

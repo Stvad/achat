@@ -55,6 +55,8 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
   /** Made although the device knew of one that would do. */
   const needless: Room[] = []
   let wanted = first
+  /** The server may still be inviting any of them. */
+  const tried = new Set<string>()
   const unwantedIn = ({members}: Room) => [...members].filter(([id, membership]) => id !== ME && membership !== 'leave' && !wanted.includes(id))
   const lost = () => new Error('no connection')
   const invite = (room: Room, id: string) => {
@@ -65,7 +67,8 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
     rooms: {
       create: async ({name, invite: invited, encrypted}: {name: string; invite: string[]; encrypted: boolean}) => {
         if (now.steps === 0) throw lost()
-        needless.push(...made.filter(room => heard.includes(room) && !room.isUsed && unwantedIn(room).length === 0))
+        needless.push(...made.filter(room => heard.includes(room) && !room.isUsed && unwantedIn(room).length === 0 && [...tried].every(id => wanted.includes(id))))
+        invited.forEach(id => tried.add(id))
         pass(now.takes / 2)
         const room = add(ME, {isEncrypted: encrypted, name})
         pass(now.takes / 2)
@@ -85,14 +88,14 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
         if (!now.state) throw lost()
         const room = all.find(({id}) => id === room_id)!
         return [
-          {type: 'm.room.create', state_key: '', sender: room.creator, origin_server_ts: room.madeAt}, ...(room.encrypted ? [{type: 'm.room.encryption', state_key: ''}] : []),
-          ...[...room.members].map(([state_key, membership]) => ({type: 'm.room.member', state_key, event_id: '$member', content: {membership}})),
+          {type: 'm.room.create', event_id: '$made', state_key: '', sender: room.creator, origin_server_ts: room.madeAt}, ...(room.encrypted ? [{type: 'm.room.encryption', state_key: ''}] : []),
+          ...[...room.members].map(([state_key, membership]) => ({type: 'm.room.member', state_key, content: {membership}})),
         ]
       },
     },
     timeline: {timestampToEvent: async ({room_id}: {room_id: string}) => {
       if (!now.state) throw lost()
-      return all.find(({id}) => id === room_id)!.isUsed ? '$message' : '$member'
+      return all.find(({id}) => id === room_id)!.isUsed ? '$message' : '$made'
     }},
   }
   const rooms = () => heard.map(({id, name, state}) => ({room_id: id, name, state}))
@@ -120,9 +123,10 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
     const last = made.at(-1)
     if (each.leaves && last?.members.has(each.leaves)) last.members.set(each.leaves, 'leave')
     if (each.writes && last) last.isUsed = true
+    wanted.forEach(id => tried.add(id))
     wanted = each.people ?? wanted
   }
-  expect(needless, 'a second one only if the device hasn’t heard of the first, it was used, or somebody in it isn’t wanted any more').toEqual([])
+  expect(needless, 'a second one only if the device hasn’t heard of the first, it was used, or somebody who was tried isn’t wanted any more').toEqual([])
   const group = made.find(({id}) => id === opened)
   expect(group, 'it leads to one of them').toBeDefined()
   expect(group!.isUsed, 'nobody comes to what was written before').toBe(false)

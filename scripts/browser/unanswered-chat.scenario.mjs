@@ -77,6 +77,21 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await page.locator('.room-name').getByText('Film night').waitFor()
   step('neither is a group, until something is written there')
 
+  await write('@somebody:nowhere.invalid')
+  await refused()
+  const openedId = (await newRooms()).find(id => id !== chatId && id !== groupId)
+  await toList()
+  await until('achat to have looked at it', () => lookedAt.has(openedId))
+  await until('it to be out of the list', async () => !await isInList('Empty Room'))
+  gate.sendsToForbid = 1
+  await page.goto(`${app}/#/room/${encodeURIComponent(openedId)}`)
+  await page.getByLabel('Message', {exact: true}).fill('Are you there?')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.locator('.message[data-status=failed]').waitFor()
+  await toList()
+  await page.locator('.room-name').getByText('Empty Room').waitFor()
+  step('one that was opened here is a chat like any other')
+
   /** As if the last tries had been long ago. */
   await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('achat.unstarted ')).forEach(key =>
     localStorage.setItem(key, JSON.stringify({...JSON.parse(localStorage.getItem(key)), lastAt: Date.now() - 3_600_000}))))
@@ -84,11 +99,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await page.reload()
   await until('achat to leave the chat', async () => !(await newRooms()).includes(chatId))
   await page.locator('.room-name').getByText('Film night').waitFor()
-  assert.deepEqual(await newRooms(), [groupId], 'nothing else')
-  await until('it to be out of the list', async () => !await isInList('Empty Room'))
-  await alice.leave(groupId)
-  await until('the group to be gone', async () => !await isInList('Film night'))
-  step('achat leaves the chat after a while, but not the group with a message in it')
+  assert.deepEqual((await newRooms()).sort(), [groupId, openedId].sort(), 'nothing else')
+  await until('it to be out of the list', async () => await page.locator('.room-name').getByText('Empty Room').count() === 1)
+  for (const id of [groupId, openedId]) await alice.leave(id)
+  await until('both to be gone', async () => !await isInList('Film night') && !await isInList('Empty Room'))
+  step('achat leaves the chat after a while, but neither the group with a message in it nor the one that was opened')
 
   // The room gets made, but he can't be invited just then.
   gate.meddle = async ({path, body, token}) => {

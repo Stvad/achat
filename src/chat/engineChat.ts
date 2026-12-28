@@ -152,6 +152,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return () => void lookedAt.delete(place)
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
+    unstarted.opened(roomId)
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)
     const known = open.get(place)
     if (known) {

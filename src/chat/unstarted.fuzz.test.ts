@@ -1,12 +1,12 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createCatcher, fuzz, mostly} from '@/fuzz.testing'
-import {BEA, CLEO, close, createServer, ME, open, wait, type Room} from './unstarted.testing'
+import {BEA, CLEO, close, createServer, ME, open, UNREADABLE, wait, type Room} from './unstarted.testing'
 
 // A chat that couldn't be started leaves a room behind, which achat takes out of the list and leaves later. Whatever happens
 // meanwhile, here or in other apps, and whenever achat is closed: it never does that to a room that somebody else was ever in
-// or invited to, that something was written in, that another app made, or that this person got when starting a chat. And in
-// the end nothing is left over.
+// or invited to, that something was written in, that was opened here, that another app made, or that this person got when
+// starting a chat. And in the end nothing is left over.
 
 const act = fc.oneof(
   {weight: 4, arbitrary: fc.record({
@@ -24,7 +24,8 @@ const act = fc.oneof(
   {weight: 1, arbitrary: fc.record({kind: fc.constant('hear' as const)})},
   {weight: 1, arbitrary: fc.record({kind: fc.constant('answers' as const), are: fc.boolean()})},
   // On another device, in the newest room or an older one.
-  {weight: 2, arbitrary: fc.record({kind: fc.constant('elsewhere' as const), what: fc.constantFrom('message', 'invite', 'decline', 'topic'), back: fc.nat(2)})},
+  {weight: 2, arbitrary: fc.record({kind: fc.constant('elsewhere' as const), what: fc.constantFrom('message', 'invite', 'decline', 'topic', 'visibility', 'rename'), back: fc.nat(2)})},
+  {weight: 1, arbitrary: fc.record({kind: fc.constant('open' as const), back: fc.nat(2)})},
   {weight: 1, arbitrary: fc.record({kind: fc.constant('made elsewhere' as const), name: fc.constantFrom('Holiday', 'Work')})},
 )
 
@@ -38,7 +39,10 @@ fuzz('leaves and hides only what’s left of a chat that wasn’t started, and a
     /** Got by starting a chat, or made in another app. */
     const wanted = new Set<string>()
     let unheard = new Set<string>()
-    const isLeftOver = ({id, events}: Room) => !wanted.has(id) && events.every(({type, state_key}) => state_key !== null && type !== 'm.room.topic' && (type !== 'm.room.member' || state_key === ME))
+    const opened = new Set<string>()
+    const isLeftOver = ({id, events}: Room) => !wanted.has(id) && !opened.has(id) && events.every(({type, state_key}) => state_key !== null && type !== 'm.room.topic' && (type !== 'm.room.member' || state_key === ME))
+    /** What this person changed there may also be a reason to keep it. */
+    const isAsMade = ({events}: Room) => ['m.room.history_visibility', 'm.room.member'].every(type => events.filter(event => event.type === type).length === 1)
     const {kick} = rpc.members
     const leave = kick.getMockImplementation()!
     kick.mockImplementation(async given => {
@@ -87,7 +91,14 @@ fuzz('leaves and hides only what’s left of a chat that wasn’t started, and a
       else {
         const room = server.rooms.at(-1 - now.back)
         if (room?.membership !== 'joined') continue
-        if (now.what === 'message') server.add(room, 'm.room.encrypted', {}, null)
+        await wait(0.1)
+        if (now.kind === 'open') {
+          if (unheard.has(room.id)) continue
+          chat.opened(room.id)
+          opened.add(room.id)
+        } else if (now.what === 'message') server.add(room, UNREADABLE, {}, null)
+        else if (now.what === 'visibility') server.add(room, 'm.room.history_visibility')
+        else if (now.what === 'rename') server.member(room, ME, 'join')
         else if (now.what === 'topic') server.add(room, 'm.room.topic')
         else server.member(room, CLEO, now.what === 'invite' ? 'invite' : 'leave')
       }
@@ -103,7 +114,7 @@ fuzz('leaves and hides only what’s left of a chat that wasn’t started, and a
     }
     // Then groups can't be told apart for sure, and stay.
     const hasGroupForOne = acts.some(one => one.kind === 'start' && one.group && !one.people.length)
-    expect(server.rooms.filter(room => room.membership === 'joined' && isLeftOver(room) && !(hasGroupForOne && room.name === 'Holiday')).map(({id}) => id), 'left over').toEqual([])
+    expect(server.rooms.filter(room => room.membership === 'joined' && isLeftOver(room) && isAsMade(room) && !(hasGroupForOne && room.name === 'Holiday')).map(({id}) => id), 'left over').toEqual([])
     rethrow()
   } finally {
     close()

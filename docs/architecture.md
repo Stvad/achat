@@ -224,9 +224,10 @@ It says nothing either when the server wouldn't delete a message: that just show
 
 A server makes a room first and invites last. If somebody's server doesn't answer then, the room stays, with nobody else in it. `src/chat/unstarted.ts` deals with it, for chats and groups:
 
-- **Trying again goes on in that room**, also after achat was closed, unless something was written there. Each try is noted on the device before the request is sent, and signing out deletes the notes.
+- **Trying again goes on in that room**, also after achat was closed, unless something was written there, or somebody who was tried isn't wanted any more: the server may still be inviting them. Each try is noted on the device before the request is sent, and signing out deletes the notes.
 - **It isn't in the list, and achat leaves it 10 minutes after the last try**, or when it's next opened after that. Not sooner: Synapse goes on inviting for some minutes when nobody waits for its answer any more.
-- **Only if the server confirms that it's a leftover**: this account made it at the time of a noted try, for the same person or with the same name, nobody else was ever in it or invited, and its last event is one that it was made with. Anything else, or no answer, keeps the room. A group that was meant for one person alone looks the same, so then both stay.
+- **Only if the server confirms that it's a leftover**: this account made it at the time of a noted try, for the same person or with the same name, nobody else was ever in it or invited, and there's no message in it. Anything else, or no answer, keeps the room.
+- **Never one that was opened on this device**, for good: there may be a draft in it, or a message that wasn't sent. After some restarts the engine doesn't say that one waits.
 - Other apps, and achat on another device, show the room until it's left.
 
 ## Rooms that were replaced
