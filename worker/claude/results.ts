@@ -177,8 +177,8 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   const sayIt = () => tell(desk, found, `${pull.number}-merged`, itsMerged(signed), signed ? [desk.settings.owner] : [])
-  const id = run ? proposal.offer_id ?? proposal.result_id : proposal.message_id
   if (state === 'merged') {
+    const id = run ? proposal.offer_id ?? proposal.result_id : proposal.message_id
     const say = async () => signed && !(id && (await desk.matrix.event(id))?.original.body) ? sayIt()
       : id && (run ? sayMerged(desk, run, proposal, id, pull, signed) : showAround(desk, id, `${pull.number}-merged`, brief(pull, itsMerged(signed))))
     await desk.proposals.noteMerged(pull.number) // first, or a slower look could write over what it says then
@@ -190,8 +190,10 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
     })
   }
   const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
+  // Another look may have asked anew since `proposal` was read. That one is still to be changed, by `keepDevice`.
+  const last = run && state === 'merged' && (await desk.proposals.byNumber(pull.number))!
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null, ...(state === 'merged' && {result_id: id})})})
+  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now, seen_sha: pull.sha}), ...(run && {offer_id: null, ended_because: null, ...(last && {result_id: last.offer_id ?? last.result_id})})})
   if (run) await desk.proposals.forgetSignature(pull.number)
   // Only once it's noted when it was merged, or an earlier change that goes live just now takes this back.
   const shown = state === 'merged' && await shownOn(desk, found)
@@ -231,7 +233,7 @@ const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, devi
   if (outcome === 'not allowed' && isApproved && !touches) outcome = await tryIt(true)
   // Again, because another signature for the same commit can have replaced the note, or taken it back. If the rest
   // fails, whoever looks next has to know.
-  if (outcome === 'merged' && device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
+  if (outcome === 'merged' && device !== null) await desk.proposals.signMerged(pull.number, pull.sha, device)
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, found, after, outcome === 'merged' ? device : null)

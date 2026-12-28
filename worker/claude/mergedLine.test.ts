@@ -118,6 +118,101 @@ describe('the message about a request’s change', () => {
     expectNamed()
   })
 
+  it('names the device also if a look that read an older commit has noted that', async () => {
+    world.checks = 'running'
+    const old = JSON.stringify(world.pull)
+    let page: Awaited<ReturnType<World['openPage']>> = null
+    let step: 'reads' | 'others' | 'ends' | 'over' = 'reads'
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (step === 'reads' && url.endsWith('/pulls/12')) {
+        step = 'others'
+        world.pull!.head.sha = 'bbb'
+        await look()
+        page = await world.openPage()
+        step = 'ends'
+        return new Response(old)
+      }
+      if (step === 'ends' && url.includes('-12-over-')) {
+        step = 'over'
+        world.checks = 'success'
+        expect(await world.sign(page!)).toBeNull()
+      }
+      return world.fakeFetch(step === 'ends' && url.includes('/compare/') ? url.replace('aaa', 'bbb') : url, init) // the stand-in knows only the newest commit
+    })
+    await look()
+    expect(step).toBe('over')
+    await goLive()
+    expectNamed()
+  })
+
+  it('doesn’t go on asking if it was posted while an older one was approved and merged', async () => {
+    world.pull!.body = OTHER_WORDS
+    const [isEnding, mayEnd, isMerging, mayMerge] = Array.from({length: 4}, () => Promise.withResolvers<void>())
+    vi.stubGlobal('fetch', async (...request: Parameters<Fetch>) => {
+      if (request[0].includes('-12-over-')) {
+        isEnding.resolve()
+        await mayEnd.promise
+      }
+      if (request[0].endsWith('/pulls/12/merge')) {
+        isMerging.resolve()
+        await mayMerge.promise
+      }
+      return world.fakeFetch(...request)
+    })
+    const slow = look()
+    await isEnding.promise
+    const signed = world.sign()
+    await isMerging.promise
+    mayEnd.resolve()
+    await slow
+    mayMerge.resolve()
+    expect(await signed).toBeNull()
+    await goLive()
+    expect(said().filter(text => text.includes('needs the owner’s approval'))).toEqual([])
+    expect(world.shown(world.last().id)).toMatch(/│ Dates show the month\.[^]*\n\nIt’s merged\. The owner approved it with their passkey on iPhone\.$/)
+  })
+
+  it('names the device that merged it, if another one signed at the same moment', async () => {
+    await look()
+    const page = (await world.openPage())!
+    const [isHeld, mayGoOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let [pulls, isMac, isMerged] = [0, true, false]
+    let mac: Promise<string | null> | null = null
+    vi.stubGlobal('fetch', async (...request: Parameters<Fetch>) => {
+      const response = await world.fakeFetch(...request)
+      if (isMac && request[0].endsWith('/pulls/12')) pulls++
+      if (isMac && pulls === 2 && request[0].endsWith('/commits/main')) { // the last thing it asks before it notes its name
+        isMac = false
+        isHeld.resolve()
+        await mayGoOn.promise
+      }
+      if (!isMerged && request[0].endsWith('/pulls/12/merge')) {
+        isMerged = true
+        mayGoOn.resolve()
+        await mac
+      }
+      return response
+    })
+    mac = world.sign(page, 'Mac')
+    await isHeld.promise
+    await world.sign(page, 'iPhone')
+    expect(world.rows('SELECT state FROM claude_proposals')).toEqual([{state: 'merged'}])
+    await goLive()
+    expectNamed()
+  })
+
+  it('doesn’t keep the next pull request of the request from being asked about, if it couldn’t be changed', async () => {
+    await look()
+    world.refusesEdits = 502
+    await expect(world.sign()).rejects.toThrow()
+    world.refusesEdits = null
+    world.others = [{...world.pull, number: 12}]
+    world.files = [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}]
+    await world.openPull({number: 13, title: 'The second'})
+    await world.nextMinute()
+    expect(world.shown(world.last().id)).toMatch(/│ The second\n[^]*needs the owner’s approval/)
+  })
+
   it('is tried again the next minute if that fails, and left alone if it’s refused for good', async () => {
     holdUp('-12-offer-', sign, unanswered)
     await look()

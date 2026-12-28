@@ -79,8 +79,10 @@ export const connectProposals = (db: Database) => {
       await db.prepare("UPDATE claude_proposals SET found = ? WHERE number = ? AND message_id IS ? AND state = 'open'").bind(found, old.number, old.message_id).run()
       return {...old, found}
     },
-    /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
+    /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged, unless it's by that
+     *  very signature: see `signMerged`. */
     sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged'").bind(device, sha, number).run(),
+    signMerged: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
     unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
@@ -108,8 +110,8 @@ export const connectProposals = (db: Database) => {
       return first("UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL AND coalesce(reported, '') NOT LIKE '%-merged' RETURNING *", number, offer)
     },
     forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
-    /** Of earlier pull requests for the same request. */
-    replacedOffers: (run: string, number: number) => all<Proposal>('SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL', run, number),
+    /** Of earlier pull requests for the same request, but not one that's merged: that can't be ended. */
+    replacedOffers: (run: string, number: number) => all<Proposal>("SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL AND coalesce(reported, '') NOT LIKE '%-merged'", run, number),
     /** In place of an earlier one. False if the message that asked no longer counts, or the device was removed. */
     keepSignature: async ({pull, message_id: message, passkey, about, after_id: after}: Omit<Signature, 'device'>): Promise<boolean> => (await db.prepare(`
       INSERT INTO claude_signed (pull, message_id, passkey, about, after_id) SELECT ?1, ?2, ?3, ?4, ?5
