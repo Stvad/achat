@@ -8,6 +8,14 @@ const chat = standIn({reactions: {recent: () => null, frequent: async () => [], 
 const message = {roomId: '!r', reactions: []} as unknown as Message
 const loaded = vi.fn()
 
+let place = 0
+/** Somewhere else each time, or achat takes it for the second half of a double tap. */
+const click = (target: Element | null, {clientX = place += 100, timeStamp = performance.now()} = {}) => {
+  const event = new MouseEvent('click', {bubbles: true, clientX})
+  Object.defineProperty(event, 'timeStamp', {value: timeStamp})
+  target!.dispatchEvent(event)
+}
+
 /** With fresh modules, because what was loaded once stays. */
 const open = async () => {
   const [{AppProvider}, points, {resolveFacetRuntimeSync}, {reactionsFeature}] =
@@ -20,11 +28,12 @@ const openMenu = async () => {
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={message} close={() => {}} /></AppProvider>))
-  return {page, root, more: (clientX = 0) => void page.querySelector('[aria-label="More emoji"]')!.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX}))}
+  return {page, root, plus: () => page.querySelector('[aria-label="More emoji"]')}
 }
 const askForMore = async () => {
-  const {page, root, more} = await openMenu()
-  await act(async () => more())
+  const {page, root, plus} = await openMenu()
+  await act(async () => click(plus()))
+  expect(plus()).toBeNull()
   await vi.waitFor(async () => {
     await act(async () => {})
     expect(page.textContent).not.toContain('Loading')
@@ -64,13 +73,14 @@ it('shows the list at once when it’s there, and doesn’t send what the second
   const picked = vi.fn()
   vi.doMock('./EmojiPicker', () => ({default: () => <button className="new" onClick={picked}>🎉</button>}))
   await askForMore()
-  const {page, root, more} = await openMenu()
-  act(() => more(500)) // not awaited, so this is what's drawn first
+  const {page, root, plus} = await openMenu()
+  const at = {clientX: -500, timeStamp: performance.now()}
+  act(() => click(plus(), at)) // not awaited, so this is what's drawn first
   expect(page.textContent).toBe('🎉')
-  const tap = (clientX: number) => act(() => void page.querySelector('.new')!.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX})))
-  tap(501)
+  const tap = (clientX: number) => act(() => click(page.querySelector('.new'), {clientX, timeStamp: at.timeStamp + 100}))
+  tap(at.clientX + 1)
   expect(picked).not.toHaveBeenCalled()
-  tap(200) // farther off, it's meant
+  tap(at.clientX + 200) // farther off, it's meant
   expect(picked).toHaveBeenCalledOnce()
   await act(async () => root.unmount())
 })
