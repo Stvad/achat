@@ -3,7 +3,7 @@
 import type {Main} from '../../merge/door'
 import type {Desk} from './desk'
 import {approvalOf} from './early'
-import {foundIn} from './found'
+import {foundIn, mergedIn} from './found'
 import {mergeSigned} from './results'
 
 export const connectButton = (desk: Desk): Main => ({
@@ -12,7 +12,7 @@ export const connectButton = (desk: Desk): Main => ({
     if (!proposal) return null
     const {state} = proposal
     const found = foundIn(proposal)
-    if (!found) return {view: {state, change: null}, approve: null}
+    if (!found) return {view: {state, change: mergedIn(proposal)}, approve: null}
     return {view: {state, change: {...found.change, isApproved: found.change.isRunning && await approvalOf(desk.proposals, proposal, found.approve) !== null}}, approve: found.change.problem === null ? found.approve : null}
   },
   merge: (approved, by) => mergeSigned(desk, approved, by),
