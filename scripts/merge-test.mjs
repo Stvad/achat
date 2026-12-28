@@ -9,6 +9,7 @@ import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {chromium} from 'playwright'
 import {createServer as createVite} from 'vite'
+import {until} from './local-worker.mjs'
 
 const {shots} = parseArgs({options: {shots: {type: 'string'}}}).values
 const step = text => console.log(`merge-test: ${text}`)
@@ -23,15 +24,17 @@ const CHANGE = {
 }
 
 const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})
-const {hashOf, INVITED} = await vite.ssrLoadModule('/merge/door.ts')
+const {hashOf, INVITED, workOnLeft} = await vite.ssrLoadModule('/merge/door.ts')
 const {serve} = await vite.ssrLoadModule('/merge/serve.ts')
 const {createTestDatabase} = await vite.ssrLoadModule('/worker/database.testing.ts')
 
-const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: null, late: 0}
+/** `merging`: what merging waits for. */
+const world = {merged: [], told: [], refused: [], change: CHANGE, state: 'open', problem: null, late: 0, merging: null}
 const {db} = createTestDatabase()
 const main = {
   show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.state === 'open' && world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
   merge: async (approved, {name}) => {
+    await world.merging
     if (world.problem) return world.problem
     if (world.change?.isRunning) {
       world.change = {...world.change, isApproved: true}
@@ -42,6 +45,12 @@ const main = {
     return null
   },
   tell: async (_, words) => void world.told.push(words),
+  refused: async (pull, _, why) => void world.refused.push([pull, why]),
+}
+const door = () => ({page, db, main, now: Date.now() + world.late, later: () => {}})
+const everyMinute = async () => {
+  world.late += 60_000
+  return workOnLeft(door())
 }
 const assets = {fetch: async url => {
   const [file, type] = ASSETS[url.split('/').at(-1)]
@@ -53,7 +62,7 @@ const server = createServer(async (request, response) => {
   if (`http://${request.headers.host}` !== origin) return response.writeHead(200, {...APP_HEADERS, 'content-type': 'text/html'})
     .end(`<!doctype html><title>achat</title><a href="${page}7" target="_blank" rel="noreferrer noopener">the link</a>`)
   const {method, headers} = request
-  const answer = await serve({page, db, main, now: Date.now() + world.late}, request.url.slice(1), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
+  const answer = await serve(door(), request.url.slice(1), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
   response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()))
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -219,8 +228,75 @@ const run = async () => {
   await phone.press('Merge #7')
   await says('This is merged.')
   await phone.tab.unroute('**/act')
+  // Or it goes on, and only the answer that it does gets lost.
+  Object.assign(world, {state: 'open', change})
+  await phone.tab.goto(`${page}7`)
+  await phone.tab.route('**/act', async route => {
+    await route.fetch()
+    await route.abort()
+  })
+  await phone.press('Merge #7')
+  await says('Merged. The chat shows when it’s live.')
+  await phone.tab.unroute('**/act')
+  world.merged.pop() // counted below
   Object.assign(world, {state: 'merged', change})
   step('what was merged can still be read, and the page says so where the button was')
+
+  const address = `${page}7`
+  const ON_ITS_WAY = 'It’s on its way. You can close this page. If it doesn’t work out, the chat says so.'
+  /** The owner opens the page in a tab of its own and approves it, and merging takes until `go`. */
+  const begin = async problem => {
+    const {promise, resolve: go} = Promise.withResolvers()
+    Object.assign(world, {state: 'open', change, problem, merging: promise, refused: []})
+    await phone.tab.goto(address)
+    await phone.tab.evaluate(() => {
+      const {fetch} = window
+      window.fetch = (path, init) => fetch(path, {...init, signal: path === 'act' && !init.keepalive ? AbortSignal.abort() : null}) // as if the page were closed right then
+    })
+    await phone.press('Merge #7')
+    return go
+  }
+  const count = world.merged.length
+  const stay = await begin(null)
+  await says(ON_ITS_WAY)
+  assert.equal(await phone.tab.getByRole('button', {name: 'Merge #7'}).isDisabled(), true)
+  await shoot(phone, 'on-its-way')
+  // Opened once more, beside it: there's nothing to press, and it notices when it's done.
+  const beside = await phone.tab.context().newPage()
+  await beside.goto(address)
+  await beside.getByText('You approved this, and it’s being merged.').waitFor()
+  assert.equal(await beside.getByRole('button', {name: 'Merge #7'}).count(), 0)
+  assert.equal(world.merged.length, count)
+  stay()
+  await says('Merged. The chat shows when it’s live.')
+  await beside.getByText('Merged. The chat shows when it’s live.').waitFor()
+  await beside.close()
+  step('the page says at once that it’s on its way, and how it ended to whoever stays')
+
+  const leave = await begin(null)
+  await says(ON_ITS_WAY)
+  await phone.tab.goto('about:blank')
+  leave()
+  await until('the merge without the page', () => world.merged.length === count + 2)
+  step('it goes on when the page is closed')
+
+  const fail = await begin('It has changed.')
+  fail()
+  await says('It has changed.')
+  await until('the note that it was read', async () => (await db.prepare('SELECT 1 FROM merge_used WHERE words IS NOT NULL AND heard_at IS NULL').first()) === null)
+  await everyMinute()
+  assert.deepEqual(world.refused, [])
+  const failLater = await begin('It has changed.')
+  await says(ON_ITS_WAY)
+  await phone.tab.goto('about:blank')
+  failLater()
+  await until('the end of that', async () => (await db.prepare('SELECT 1 FROM merge_used WHERE approved IS NOT NULL AND ended_at IS NULL').first()) === null)
+  await everyMinute()
+  await everyMinute()
+  assert.deepEqual(world.refused, [[7, 'It has changed.']])
+  world.merged.length = count
+  Object.assign(world, {state: 'merged', change, problem: null, merging: null})
+  step('why it wasn’t merged is on the page for whoever stays, and else in the chat, once')
 
   const mac = await openPhone({viewport: {width: 900, height: 700}, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', colorScheme: 'dark'})
   await phone.tab.goto(`${page}devices`)
