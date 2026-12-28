@@ -491,6 +491,22 @@ describe('a new version in a conversation', () => {
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
   })
 
+  it('shows all of theirs if a comparison can’t, and takes the second half of a double tap for nothing', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    sources.$3 = `/** @name Links */ ${'x'.repeat(500)}`
+    list = [one('b', '$3')]
+    await press('Update')
+    expect([...page.querySelectorAll('pre')].map(({textContent}) => textContent)).toEqual([sources.$3, lines('mine')])
+    await act(async () => button('Update')!.click())
+    await settle()
+    expect(put).not.toHaveBeenCalled()
+    await press('Update')
+    expect(put).toHaveBeenCalledOnce()
+  })
+
   it('says so if it was removed while the next one was written, and keeps what was written', async () => {
     mayChange = true
     await changed()

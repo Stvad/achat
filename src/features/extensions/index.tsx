@@ -172,11 +172,11 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {looking ? (
-        <section key="look">
+        <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
           {theirs ? <>
             <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
-            <Changes before={theirs.source} now={source} since="that version" />
+            <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}
           <Code source={source} />
           <Danger />
