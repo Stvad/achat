@@ -251,7 +251,7 @@ describe('an approval that was given while the checks ran, and no longer counts'
   it('is said with the pull request that takes the place of that one', async () => {
     world.others = [{...world.pull!, number: 12}]
     const words = await said(() => world.openPull({number: 14, head: {...world.pull!.head, sha: 'bbb'}}))
-    expect(words).toEqual([expect.stringMatching(/pull\/14[^]*because the last approval no longer counts, since there’s a newer pull request for this/)])
+    expect(words).toEqual([expect.stringMatching(/pull\/14[^]*because the last approval no longer counts, since there’s a newer pull request for this \(it has also changed since you approved it, so please read it again\), and because/)])
     expect(world.shown(about())).toMatch(/^This no longer counts, because there’s a newer pull request for this\.\n/)
   })
 

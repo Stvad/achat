@@ -98,12 +98,12 @@ describe('an answer to the last question', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(await world.session()).toMatchObject({follow_ups: [{from: 'achat'}]})
     await world.session({seen: 1, said: {id: 'y', text: words}})
-    expect(world.last().content.msgtype).toBe('m.notice')
+    expect(world.bodies().some(body => body.includes(words)), 'only a question is posted').toBe(words.endsWith('?'))
     pass(20)
     await leave()
   }
 
-  it('counts also after the session has put something right, and said so in passing', async () => {
+  it('counts also after the session has put something right', async () => {
     await putRight('It fits with the app again.')
     expect(world.last().body).toContain('If you answer its question here')
     await add(OWNER, 'short')
@@ -258,7 +258,7 @@ describe('nothing starts', () => {
 
   it.each(['It’s ready.', 'Which one? I took the short ones.', 'You wrote:\n\n> Short or long?'])('after last words that ask nothing: %s', async words => {
     await endWith(words)
-    expect(world.last().body).toContain('To go on, write “@Claude …” here')
+    expect(world.bodies().join()).not.toContain('This session has ended') // nobody waits for it
     await nothing(() => add(OWNER, 'thanks'))
     expect(world.last().body).toContain(HINT)
   })
@@ -356,7 +356,7 @@ describe('nothing starts', () => {
     pass(1)
     await world.session({key: old, said: {id: 'old', text: QUESTION}})
     await world.session({key: old, state: 'leaving'})
-    expect(world.last().body).toContain('To go on, write “@Claude …” here')
+    expect(world.bodies().join(), 'the open question isn’t its own').not.toContain('This session has ended')
     pass(1)
     await nothing(() => add(OWNER, 'bold'))
     expect(await world.session()).toMatchObject({follow_ups: [{text: 'bold'}]})

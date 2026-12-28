@@ -434,11 +434,11 @@ it('gives an old session its key back when no other could be started', async () 
   expect(await world.session({key: world.briefs[0].chat_key})).toEqual({follow_ups: [], stop: false})
 })
 
-it('has what a session says about a repair notify nobody, unless a person wrote since', async () => {
+it('has what a session says about a repair posted only if a person wrote since', async () => {
   await conflict()
   await world.session()
-  await world.session({seen: 1, said: {id: 'one', text: 'It fits again.'}})
-  expect(world.last()).toMatchObject({body: expect.stringContaining('It fits again.'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+  expect(await world.session({seen: 1, said: {id: 'one', text: 'It fits again.'}})).toMatchObject({withheld: true})
+  expect(world.bodies().join()).not.toContain('It fits again.')
   pass(1)
   await write('why did it not fit?')
   await world.session({seen: 1})

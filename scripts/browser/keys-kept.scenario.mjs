@@ -50,11 +50,11 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     const {sender, content} = await (await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()
     return {roomId, sender, content}
   }
-  /** How many messages for this device wait on the server that the engine hasn't stored. Those that it has may still be there, and can go
+  /** The messages for this device that wait on the server and that the engine hasn't stored. Those that it has may still be there, and can go
    *  at any time. Asking from where it is deletes only them. */
   const waiting = async () => (await (await fetch(`${homeserver}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0`, {
     method: 'POST', headers: {Authorization: `Bearer ${gate.token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({conn_id: 'test', extensions: {to_device: {enabled: true, since: String(await beside.evaluate(storedPosition))}}}),
-  })).json()).extensions.to_device.events.length
+  })).json()).extensions.to_device.events.map(event => JSON.stringify(event))
 
   await page.goto(app)
   await signIn()
@@ -64,7 +64,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await page.goto('about:blank')
   const message = await say('while achat was closed')
   const before = await waiting()
-  assert.ok(before > 0)
+  assert.ok(before.length > 0)
   // achat is opened for a moment, twice, and its sync never gets through.
   isBroken = true
   for (let opened = 0; opened < 2; opened++) {
@@ -73,8 +73,11 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     await until('it to have tried for a while', () => tries >= 8, 20_000)
     await page.goto('about:blank')
+    if (!opened) await say('more comes meanwhile')
   }
-  assert.equal(await waiting(), before, 'the server still has the key')
+  const after = await waiting()
+  assert.deepEqual(before.filter(one => !after.includes(one)), [], 'the server still has them all, whatever else has come')
+  assert.ok(after.length > before.length)
   isBroken = false
   await page.goto(app)
   await until('the key', () => beside.evaluate(hasKey, message))

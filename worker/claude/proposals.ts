@@ -157,7 +157,7 @@ export const connectProposals = (db: Database) => {
     replaced: (run: string, number: number) => all<Proposal>(`SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND (offer_id IS NOT NULL OR owed_at IS NOT NULL) AND ${NOT_MERGED}`, run, number),
     /** Has what the owner is to hear about one said about the one that replaces it. */
     passOn: (from: number, to: number) => db.batch([
-      db.prepare('UPDATE claude_proposals SET (owed_because, owed_at) = (SELECT coalesce(claude_proposals.owed_because, old.owed_because), coalesce(claude_proposals.owed_at, old.owed_at) FROM claude_proposals old WHERE old.number = ?1) WHERE number = ?2').bind(from, to),
+      db.prepare('UPDATE claude_proposals SET (owed_because, owed_about, owed_at) = (SELECT coalesce(claude_proposals.owed_because, old.owed_because), coalesce(claude_proposals.owed_about, old.owed_about), coalesce(claude_proposals.owed_at, old.owed_at) FROM claude_proposals old WHERE old.number = ?1) WHERE number = ?2').bind(from, to),
       db.prepare(`UPDATE claude_proposals SET ${SETTLED} WHERE number = ?`).bind(from),
     ]),
     /** Notes that the owner had approved it, and that this no longer counts. The first reason stays. The next look sees when to say it. */

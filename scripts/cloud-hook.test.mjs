@@ -393,6 +393,135 @@ describe('when Claude is done', () => {
     expect(new Set(ids).size).toBe(1)
   })
 
+  describe('whose words weren’t posted, because the thread has the message about its pull request', () => {
+    const WITHHELD = {...NOTHING, withheld: true}
+    const TOLD = {decision: 'block', reason: expect.stringMatching(/weren’t posted[^]*cloud-hook\.mjs answer <<[^]*end your turn again/)}
+    const news = (id, text) => ({follow_ups: [followUp(id, text)], stop: false})
+    const again = {stop_hook_active: true}
+
+    it('hears that once, and how to say what’s new in them', async () => {
+      await begin()
+      answers = [WITHHELD]
+      expect((await stop()).answer).toEqual(TOLD)
+      expect(reports).toHaveLength(1)
+      // It has nothing to add, and waits like any other.
+      answers = [WITHHELD, NOTHING, news(1, 'short')]
+      const {answer} = await stop(again)
+      expect(answer.reason).toContain('"short"')
+      expect(answer.reason).not.toContain('weren’t posted')
+    })
+
+    it('hears it again about what it says after somebody or achat has written, though its turn never ended in between', async () => {
+      await begin()
+      answers = [news(1, 'short')]
+      await stop()
+      answers = [WITHHELD]
+      expect((await stop(again)).answer).toEqual(TOLD)
+      answers = [WITHHELD, news(2, 'and bold')]
+      await stop(again)
+      answers = [WITHHELD]
+      expect((await stop(again)).answer).toEqual(TOLD)
+    })
+
+    it('hears it again after somebody has written to it elsewhere, but not after one of GitHub’s notices', async () => {
+      await begin()
+      answers = [WITHHELD]
+      await stop()
+      await hook('UserPromptSubmit', {prompt: '<event source="github">Merged</event>'})
+      answers = [WITHHELD, {...NOTHING, stop: true}]
+      expect((await stop()).answer).toMatchObject({continue: false}) // and until then it waited
+      await hook('UserPromptSubmit', {prompt: 'Is it done?'})
+      answers = [WITHHELD]
+      expect((await stop()).answer).toEqual(TOLD)
+    })
+
+    it('hears it again if it goes on by itself after somebody had asked for it', async () => {
+      await begin()
+      const waits = {background_tasks: [{id: 'x', type: 'subagent'}]}
+      answers = [news(1, 'short')]
+      await hook('PostToolUse')
+      answers = [WITHHELD]
+      expect((await stop(waits)).answer).toEqual(TOLD)
+      await hook('UserPromptSubmit', {prompt: '<task-notification>done</task-notification>'})
+      answers = [WITHHELD]
+      expect((await stop()).answer).toEqual(TOLD)
+    })
+
+    it('still hears it if an answer from before that gets through after it', async () => {
+      await begin()
+      const forgotten = {background_tasks: [{id: 'x', type: 'shell'}]}
+      await stop(forgotten)
+      answers = [502]
+      for (const words of ['On tablets, too.', 'And on phones.']) await run(['answer'], words)
+      rmSync(join(folder, 'state/away'))
+      answers = [{...news(1, 'short'), withheld: true}]
+      expect((await stop({...forgotten, ...again})).answer.reason).toMatch(/"short"[^]*weren’t posted/)
+    })
+
+    it('has its words tried again while something forgotten still runs', async () => {
+      await begin()
+      const forgotten = {background_tasks: [{id: 'x', type: 'shell'}]}
+      await stop(forgotten)
+      reports = []
+      answers = [502, WITHHELD]
+      expect((await stop({...forgotten, ...again})).answer).toEqual(TOLD)
+      expect(reports.map(({doing}) => doing)).toEqual(['Which one?', 'Which one?'])
+    })
+
+    it('hears nothing of older words if later ones were posted', async () => {
+      await begin()
+      answers = [502, 401]
+      await stop() // nobody took them
+      answers = [WITHHELD]
+      await hook('PostToolUse')
+      answers = [NOTHING, {...NOTHING, stop: true}]
+      expect((await stop()).answer).toMatchObject({continue: false})
+    })
+
+    it('hears it also after the hook had it look after something forgotten', async () => {
+      await begin()
+      const forgotten = {background_tasks: [{id: 'x', type: 'shell'}]}
+      expect((await stop(forgotten)).answer.reason).toContain('still runs')
+      answers = [WITHHELD]
+      expect((await stop({...forgotten, ...again})).answer).toEqual(TOLD)
+    })
+
+    it('hears it with what somebody has written by then, and isn’t told to leave it at that', async () => {
+      await begin()
+      answers = [{...news(1, 'short'), withheld: true}]
+      const {reason} = (await stop()).answer
+      expect(reason).toMatch(/"short"[^]*weren’t posted/)
+      expect(reason).not.toContain('end your turn')
+      answers = [WITHHELD]
+      expect((await stop(again)).answer, 'what it says to that').toEqual(TOLD)
+    })
+
+    it('hears it whichever call the words went with', async () => {
+      await begin()
+      answers = [502]
+      await run(['answer'], 'On tablets, too.')
+      rmSync(join(folder, 'state/away'))
+      answers = [news(1, 'short'), WITHHELD] // the answer goes first, and then the last words
+      const {reason} = (await stop()).answer
+      expect(reports.slice(1, 3).map(({said}) => said.text)).toEqual(['On tablets, too.', 'Which one?'])
+      expect(reason).toMatch(/"short"[^]*weren’t posted/)
+    })
+
+    it('hears it also while a part of its work goes on', async () => {
+      await begin()
+      answers = [news(1, 'on the iPad too?')]
+      await hook('PostToolUse')
+      answers = [WITHHELD]
+      expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toEqual(TOLD)
+    })
+
+    it('stops all the same when told to', async () => {
+      await begin()
+      answers = [{...WITHHELD, stop: true}]
+      expect((await stop()).answer).toMatchObject({continue: false})
+    })
+  })
+
   it('leaves after a while, unless something came in the last moment', async () => {
     await begin()
     expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toBeNull()

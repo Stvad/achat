@@ -1,5 +1,5 @@
 // From a message to a running session.
-import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
+import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
@@ -241,7 +241,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     const answered = answers === null ? null : await matrix.event(answers)
     if (answered && ![event.sender, settings.claude].includes(answered.sender)) return listenIn()
     // Then it's for a session that's there, or about its change or its question.
-    if (!isOpen) return
+    if (!isOpen) {
+      // It may be a “thanks”, so nobody is notified. But a wish mustn't be lost without a word.
+      if (latest.stop_at === null) await mention(desk, latest, `left-${latest.heard_at ?? latest.created_at}-${event.sender}`, 'My session here has ended, so nobody reads this any more. If you want something else, write “@Claude …” here, which starts a new one.')
+      return
+    }
     // An answer to something else that we said isn't one to the question.
     if (question && answered?.sender === settings.claude && ![quote(question.text), ANSWER_IT].some(words => textOf(answered.content).includes(words))) question = null
   }
