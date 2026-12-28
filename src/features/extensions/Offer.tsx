@@ -1,6 +1,6 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
-import {panelHref} from '@/app/route'
+import {hrefNow, panelHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import {plainName} from '@/app/TrustSign'
 import {useAttempt} from '../useAttempt'
@@ -19,11 +19,6 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const [found, setFound] = useState<{asked: string; there: There} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)
-  const isHere = useRef(true)
-  useEffect(() => {
-    isHere.current = true
-    return () => { isHere.current = false }
-  }, [])
   useEffect(() => {
     if (asked === null) return
     let left = false
@@ -42,12 +37,12 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   return {
     room, there, isSending, error: asked === null ? '' : error,
     send: async (onSent: () => void) => {
+      const from = hrefNow()
       setSending(true)
       await attempt(async () => {
         await offer(chat, extensions, about, offered!, there!)
-        const hasStayed = isHere.current
         onSent()
-        if (hasStayed) location.hash = panelHref(about.id, PANEL)
+        if (hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })
       setSending(false)
     },

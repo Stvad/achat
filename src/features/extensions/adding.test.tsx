@@ -308,3 +308,29 @@ it('lets nobody call off or change what’s being done, and forgets no other cod
   await act(async () => done())
   expect(drafts.saved('extension').get('own')).toMatchObject({source: EDITED})
 })
+
+it('moves one that’s there into a conversation and leads there, unless the person went elsewhere meanwhile', async () => {
+  const move = async () => {
+    await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}))
+    await open()
+    await press('Change for whom')
+    await press('For everybody in a conversation')
+    await press('Lunch')
+    const offer = () => [...page.querySelectorAll<HTMLButtonElement>('dialog button')].find(({textContent}) => textContent === 'Offer it')!
+    await until(() => expect(offer().disabled).toBe(false))
+    await clock.pass(1000)
+    await clock.tap(offer())
+  }
+  location.hash = '#/screen/extensions'
+  await move()
+  await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
+  expect(extensions.own.list()).toEqual([])
+  put.mockImplementationOnce(async () => {
+    location.hash = '#/room/!b:x'
+    return {id: 'another', eventId: '$another', addedBy: '@me:x'}
+  })
+  location.hash = '#/screen/extensions'
+  await move()
+  await until(() => expect(extensions.own.list()).toEqual([]))
+  expect(location.hash).toBe('#/room/!b:x')
+})
