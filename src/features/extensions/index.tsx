@@ -7,7 +7,7 @@ import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useOrder} from './useOrder'
 import {Answering, SentBy} from './Answering'
-import {fillIn, InMessage, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {fillIn, InMessage, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
@@ -88,6 +88,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         </div>
       ) : <>
         {source !== null && !isOn && <><Danger /><p>It runs only as you see it here. A new version asks again.</p></>}
+        {isOn && <OnlyHere />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
           {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off on all devices' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}

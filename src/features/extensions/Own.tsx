@@ -3,7 +3,7 @@ import {useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app
 import {leaveScreen} from '@/app/leave'
 import {panelHref, routeBefore, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import {dropSecondTap, useSettled} from '@/app/settled'
+import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
@@ -35,9 +35,9 @@ const UNTOLD_MS = 3000
 
 /** Below all else, because it can come and go while somebody is about to tap something. */
 export const Untold = () => {
-  const {readable, isUntold} = useOwn()
+  const {readable, isUntold, asking} = useOwn()
   const isLate = useStill(useLasting(isUntold, UNTOLD_MS))
-  return isUntold && isLate && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
+  return isUntold && isLate && <p className="quiet untold">{asking ? 'This device doesn’t follow your extensions yet, so what you change here counts only here.' : readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
     : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>
 }
 
@@ -121,7 +121,9 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   useEffect(() => void look(), [])
   return (
     <div className="asked">
-      <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
+      <h3>Use your extensions on this device too?</h3>
+      <p><b>Each device asks this once.</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. Until then it runs only what you’ve turned on here.</p>
+      <p>It can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
       {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
@@ -388,7 +390,21 @@ export const OwnSetting = () => {
   )
 }
 
+/** Under one that was just turned on in a conversation, on a device that doesn't follow the person's list. Their yes was for that one only: they
+ *  haven't seen the code of the others. */
+export const OnlyHere = () => {
+  const {asking} = useOwn()
+  return asking && (
+    <Settled>
+      <div className="asked">
+        <p><b>It’s on only on this device.</b> This one doesn’t follow your extensions yet. Look at them once, and from then on all of your devices have the same.</p>
+        <a className="chip" href={screenHref(SCREEN)}>Look at your extensions</a>
+      </div>
+    </Settled>
+  )
+}
+
 export const OwnNotice = () => {
   const {asking, isPutOff} = useOwn()
-  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>You have extensions on another device<b>Look at them</b></a>
+  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>This device doesn’t have your extensions yet<b>Look at them once</b></a>
 }

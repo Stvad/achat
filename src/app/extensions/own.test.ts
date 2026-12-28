@@ -571,6 +571,28 @@ it('asks in the conversation on a device that follows no list yet, and shows it 
   expect([fresh.runs(ROOM), fresh.extensions.state(ROOM, one()).kind], 'one that couldn’t be shown').toEqual([['code'], 'new'])
 })
 
+it('takes a yes in a conversation for that one only on a device that follows no list yet, and tells the others once the person has seen the list', async () => {
+  account.server.inRoom.set('$1', 'first')
+  const {phone} = await sharing()
+  const device = account.createDevice()
+  let fresh = await device.open()
+  await enter(fresh)
+  await fresh.extensions.turnOn(ROOM, one(), 'first')
+  await settle()
+  expect([fresh.runs(ROOM), fresh.own.asking()?.items.map(({id}) => id), fresh.own.isUntold()], 'the rest of the list still waits').toEqual([['first'], ['one'], true])
+  const heard = async () => {
+    const other = await phone.open()
+    await enter(other)
+    return other.runs(ROOM)
+  }
+  expect(await heard(), 'nobody else heard of it').toEqual(['code'])
+  fresh = await device.open()
+  await agree(fresh)
+  await enter(fresh)
+  expect([fresh.runs(ROOM), fresh.own.asking(), fresh.own.isUntold()]).toEqual([['code', 'first'], null, false])
+  expect(await heard()).toEqual(['code', 'first'])
+})
+
 it('doesn’t take a no to new code for a yes because the old one was switched on once more elsewhere', async () => {
   const {phone, tablet, page} = await turnedOn()
   account.server.online = false
