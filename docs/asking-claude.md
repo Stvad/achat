@@ -219,8 +219,8 @@ When a pull request from a branch of this repository, opened with the owner's ac
 
 | If | Then |
 |---|---|
-| Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. The next result is a new message, which the old one then links to, because somebody has to look again |
-| Its title or description changes | The same, because that's what was approved. This holds for requests too |
+| Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. When it's ready again, the same message says how it is now. Changing a message notifies nobody, so Claude also says in its thread why the owner has to look again. Only if the message was deleted is there a new one |
+| Its title or description changes | The same message then shows the new words, and Claude says so in its thread, because an approval of the old words doesn't count for the new ones. The latter holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | The button can't merge it | Claude says why, and what to do: use the owner's computer, or bring the branch up to date |
 | It's merged or closed | The message says so |
