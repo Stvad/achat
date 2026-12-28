@@ -4,6 +4,7 @@
 import {extensionsIn} from '../../shared/extension'
 import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
+import {messageAbout} from './early'
 import {withoutInvisible} from './request'
 import {showSoFar} from './screenshots'
 import type {Run} from './runs'
@@ -64,6 +65,8 @@ export interface Reply {
   stop: boolean
   /** How many pictures were posted, if the session wanted that. */
   shown?: number
+  /** Its last words weren't posted, because the thread has all of that already. The hook tells it, and how to say what's new in them. */
+  withheld?: true
 }
 
 const line = (value: unknown, max: number) => {
@@ -80,35 +83,53 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
   'Nobody has checked its code: read it before you turn it on.',
 ].filter(Boolean).join(' ')
 
-/** Nobody would hear that a session needs an answer. But it often says again that it waits for one. */
-const isNewQuestion = async ({runs, now}: Desk, run: Run, words: string) => endsInQuestion(words) && await runs.openQuestion(run.thread_id, now) === null
+/** Nobody would hear that a session needs an answer. But in a turn that nobody started it often says again that it waits for one. */
+const asksNow = async ({runs, now}: Desk, run: Run, words: string, asked: unknown) => endsInQuestion(words) && (asked !== false || await runs.openQuestion(run.thread_id, now) === null)
+
+/** Whether the thread has the message about the session's pull request, or will get it, and nobody who has written to the session waits for its words. That
+ *  message goes on saying how it is, so what the session says about its change is there already. Not with a draft: with one, a turn ends
+ *  only if it can't go on by itself. */
+const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean> => {
+  const proposal = run.pull_number === null || run.is_draft === 1 ? null : await desk.proposals.byNumber(run.pull_number)
+  const id = proposal && messageAbout(proposal)
+  const message = id && await desk.matrix.event(id)
+  const isComing = async () => proposal && (proposal.announced_at ?? (await desk.runs.isRepairing(run, seen) ? 0 : null))
+  const since = message ? message.original.body ? message.sentAt : null : await isComing()
+  return since !== null && !await desk.runs.hasWritten(run, seen, since)
+}
 
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
  *  checks passed, too. `midway`: an answer to somebody while it goes on, or news. It ends nothing, asks nothing, and says nothing
  *  about the pull request. All other words end a turn. GitHub's notices start some, too, and nobody waits for the end of
  *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. `goes_on`: something that
- *  it started still runs, and wakes it. */
-const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
+ *  it started still runs, and wakes it. Returns whether they were withheld, by `isInMessage`. */
+const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
   const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
-  if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
+  if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   const isMidway = midway === true
-  if (!words || (!isMidway && asked === false && !await desk.runs.hasHeard(run, seen) && !await isNewQuestion(desk, run, words))) return
+  // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
+  const kept = await desk.runs.keptAs(run, id)
+  // No other message has a question of its, nor the code of an extension.
+  const isNew = !isMidway && (await asksNow(desk, run, words, asked) || extensionsIn(quote(words)).length > 0)
+  if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
+  const isWithheld = !isMidway && (kept ? kept === 'withheld' : !isNew && await isInMessage(desk, run, seen))
+  if (!isWithheld) await post(desk, run, id, words, isMidway, seen)
+  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
+  if (isMidway) return false // or it would count as done with what a review found
+  await desk.proposals.lookAfterReview(run.id, desk.now)
+  await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
+  return isWithheld
+}
+
+const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number): Promise<void> => {
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
   const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
   const writers = await desk.runs.writers(run, seen)
-  // About repairs nobody has to hear, unless they wrote something. If they lead nowhere, we say so. But with a draft it
-  // ends only if it can't go on by itself.
-  const isQuiet = !isMidway && !writers.length && run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
-  if (isQuiet) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
-  else if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
+  if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
   else await tellAsker(desk, run, `said-${id}`, body, writers)
-  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway || (isQuiet && !endsInQuestion(words)), goesOn: goesOn === true}, desk.now)
-  if (isMidway) return // or it would count as done with what a review found
-  await desk.proposals.lookAfterReview(run.id, desk.now)
-  await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
 }
 
 /** The numbers of the pictures that a message brought, as a session gets them: nothing at all if there are none. */
@@ -129,15 +150,23 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
   return url ? desk.matrix.download(url) : null
 }
 
-/** A session called. `report` can be anything. Null if its key is wrong or too old. */
-export const hear = async (desk: Desk, {key, seen: given, doing, asked, said, state, show}: Record<string, unknown>): Promise<Reply | null> => {
-  const {runs, matrix, now} = desk
-  const run = await runOf(desk, key)
-  if (!run) return null
-  const seen = Number.isSafeInteger(given) ? given as number : 0
-  await postWords(desk, run, said, seen)
+/** Whether somebody would go on waiting for a session that leaves: it hasn't said its last words on what it had to do. What came of a change that's
+ *  merged or closed is known, so then only on what a person has written. */
+const leavesSomethingOpen = async ({runs}: Desk, run: Run, seen: number): Promise<boolean> =>
+  (run.state === 'merged' || run.state === 'closed' ? runs.hasWritten(run, seen, 0) : await runs.hasHeard(run, seen) || runs.wentOn(run))
 
-  const nothing = {follow_ups: [], stop: false}
+/** A session called. `report` can be anything. Null if its key is wrong or too old. */
+export const hear = async (desk: Desk, report: Record<string, unknown>): Promise<Reply | null> => {
+  const run = await runOf(desk, report.key)
+  if (!run) return null
+  const seen = Number.isSafeInteger(report.seen) ? report.seen as number : 0
+  const isWithheld = await postWords(desk, run, report.said, seen)
+  return {...await reply(desk, run, report, seen), ...(isWithheld && {withheld: true})}
+}
+
+/** `asked` comes only with last words that are said as what it's doing, because something in the background still runs. */
+const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<string, unknown>, seen: number): Promise<Reply> => {
+  const {runs, matrix, now} = desk
   const canAct = state === 'listening' || state === 'leaving' // or it's a part of the session, or a command in it
   if (run.stop_at !== null) {
     await runs.heard(run, now)
@@ -145,25 +174,33 @@ export const hear = async (desk: Desk, {key, seen: given, doing, asked, said, st
     if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
-  const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(doing, MAX_STEP)
-  await runs.heard(run, now) // before saying that it's back, so that an answer to that reaches it
-  // Somebody can wake it on Anthropic's page after it ended.
-  if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')
-  if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
+  const isQuestion = typeof doing === 'string' && endsInQuestion(doing)
+  // Of long words, a question stands at the end, where they'd be cut off.
+  const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(isQuestion && doing.length > MAX_STEP ? doing.trim().split(/\n\s*\n/).at(-1) : doing, MAX_STEP)
+  await runs.heard(run, now)
+  // As with last words. That's never worth failing for, or losing what somebody wrote.
+  const isWithheld = !!step && !isQuestion && await isInMessage(desk, run, seen).catch(() => false)
+  if (step && !isWithheld) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
+  const nothing: Reply = {follow_ups: [], stop: false, ...(isWithheld && asked !== undefined && {withheld: true})}
   if (show === true) return {...nothing, shown: await showSoFar(desk, run, seen)}
   if (!canAct) return nothing
 
+  const isLeaving = state === 'leaving' && run.ended_at === null
+  const isOpen = isLeaving && await leavesSomethingOpen(desk, run, seen) // before it's noted that it has all of it
   for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
   if (state === 'leaving' && await runs.end(run, now)) {
     await desk.proposals.lookAfterReview(run.id, now)
-    // It may say more than once that it's leaving.
-    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, `This session has ended. ${(await runs.openQuestion(run.thread_id, now))?.run_id === run.id
+    const last = await runs.openQuestion(run.thread_id, now)
+    const question = last?.run_id === run.id ? last.text : null
+    // GitHub's notices can wake it many times. That's said once, and again only if there's something new in it: the homeserver
+    // takes the same one no second time.
+    if (question !== null || isOpen) await mention(desk, run, `ended-${run.written_at ?? 0}-${question === null ? '' : await sha256(question)}`, `This session has ended. ${question !== null
       ? `${ANSWER_IT} That works for three days. For anything else, write “@Claude …”.` : 'To go on, write “@Claude …” here, which starts a new one.'}`)
     return nothing
   }
   const waiting = await runs.waiting(run)
   const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
-  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
+  return {...nothing, follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)}))}
 }
 
 /** Says so when a session went away without what was written for it. */

@@ -79,7 +79,10 @@ const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<
  *  else who may have asked, only we can know. */
 const wasAskedFor = () => existsSync(file('turn-was-asked-for'))
 const noteWhoAsked = ({hook_event_name: name, prompt = ''}) => {
-  if (name === 'UserPromptSubmit' && !NOTICES.some(notice => notice.test(prompt))) writeFileSync(file('turn-was-asked-for'), '')
+  if (name !== 'UserPromptSubmit') return
+  if (!NOTICES.some(notice => notice.test(prompt))) writeFileSync(file('turn-was-asked-for'), '')
+  // Also if it only goes on with what somebody asked for. Of any other turn nothing is posted anyway.
+  if (wasAskedFor()) rmSync(file('knows-of-withheld'), {force: true})
 }
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
@@ -89,7 +92,11 @@ const call = (key, report, seconds = 30) => {
   const {status, text} = post('session', {key, seen, ...report, ...said}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
   if (first) rmSync(file(first), {force: true})
-  return JSON.parse(text)
+  const reply = JSON.parse(text)
+  // Whichever call it was: Claude hears of it when it next wants to end its turn. Later words that were posted settle it.
+  if (reply.withheld) writeFileSync(file('was-withheld'), '')
+  else if (first && !said.said.midway) rmSync(file('was-withheld'), {force: true})
+  return reply
 }
 
 /** By how a file begins, because its sender chose everything that's said about it. */
@@ -238,6 +245,7 @@ const takeNews = (key, {follow_ups: followUps}) => {
   while (unsaid().length) call(key, {state: 'busy'}, HURRY_S)
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
+  rmSync(file('knows-of-withheld'), {force: true}) // what it says next is about these
   const isFromPerson = fresh.some(({from}) => from !== 'achat')
   if (isFromPerson) writeFileSync(file('owes-an-answer'), '')
   try {
@@ -256,6 +264,10 @@ const takeNews = (key, {follow_ups: followUps}) => {
   return `${introduction} It’s long, so it’s in a file. Read all of it before anything else: ${long}\n${rules}`
 }
 
+/** Our Worker posts no last words that the thread has already, in the message about the pull request. Only Claude can tell whether there's more in them. */
+const WITHHELD = `Your last words weren’t posted in the chat, because the message about your pull request goes on saying how it is. If there’s something in them that isn’t in that message and that somebody there has to know, such as a gap, what you can’t do, or an answer that you owe, say only that:\n${ANSWER}`
+const LEAVE_IT = '\nIf not, just end your turn again. What you say then isn’t posted either.'
+
 const STOPPED = {continue: false, stopReason: 'Stopped from the chat. To go on, ask there with @Claude, which starts a new session.'}
 
 const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
@@ -267,6 +279,26 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
   if (reply.stop) return print(STOPPED) // and so after every step from now on
   const news = takeNews(key, reply)
   if (news) print({hookSpecificOutput: {hookEventName: name, additionalContext: news}})
+}
+
+/** What Claude hears when it wants to end its turn. Null if it may. That its words were withheld it hears once, until there's something new to talk about. */
+const whatNext = (key, reply) => {
+  const news = takeNews(key, reply) // first, because it can pass on words, too
+  const isWithheld = existsSync(file('was-withheld')) && !existsSync(file('knows-of-withheld'))
+  rmSync(file('was-withheld'), {force: true})
+  if (isWithheld && !news) writeFileSync(file('knows-of-withheld'), '')
+  return isWithheld ? news ? `${news}\n\n${WITHHELD}` : WITHHELD + LEAVE_IT : news
+}
+
+/** Tries it a few times, for what no later call would say again. */
+const persist = async (act, tries) => {
+  try {
+    return act()
+  } catch (error) {
+    if (tries <= 1) throw error
+  }
+  await pause()
+  return persist(act, tries - 1)
 }
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
@@ -283,10 +315,11 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       answer(words, {goesOn: true})
       writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
     }
-    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})
+    const doing = words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()}
+    const reply = await persist(() => call(key, {state: 'listening', ...doing}), doing ? 3 : 1)
     if (reply.stop) return print(STOPPED)
-    const news = takeNews(key, reply)
-    return news ? print({decision: 'block', reason: news}) : undefined
+    const next = whatNext(key, reply)
+    return next ? print({decision: 'block', reason: next}) : undefined
   }
   if (words) {
     answer(words, {asked: wasAskedFor()})
@@ -298,8 +331,8 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     try {
       const reply = call(key, {state: isLast ? 'leaving' : 'listening'})
       if (reply.stop) return print(STOPPED)
-      const news = takeNews(key, reply)
-      if (news) return print({decision: 'block', reason: news})
+      const next = whatNext(key, reply)
+      if (next) return print({decision: 'block', reason: next})
       if (isLast) return
     } catch (error) {
       if (error instanceof Unwelcome || Date.now() > deadline + LEAVE) return
