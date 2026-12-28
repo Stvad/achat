@@ -9,30 +9,50 @@ import {createAccount, createRecord} from './own.testing'
 // brings back an older list. A device runs only what was agreed to there. In the end no decision is lost.
 
 const step = fc.record({
-  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'lost answer', 'lost answer', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version'),
+  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'lost answer', 'lost answer', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version', 'new version', 'take', 'take', 'ask again', 'told'),
   device: fc.nat(2), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), which: fc.nat(20),
 })
 
 const ROOM = '!a:x'
 /** Of the extension that the room carries. */
-const VERSIONS = [['$1', 'v1'], ['$2', 'v2'], ['$3', 'v3']] as const
+const VERSIONS = [['$1', '/** @name v1 */'], ['$2', '/** @name v2 */'], ['$3', '/** @name v3 */']] as const
+const SOURCES = new Map<string, string>(VERSIONS)
 
 fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that device', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {server, createDevice, tell, settle, close} = createAccount()
-  for (const [eventId, source] of VERSIONS) server.inRoom.set(eventId, source)
+  VERSIONS.forEach(([eventId, source], i) => {
+    server.inRoom.set(eventId, source)
+    if (i > 0) server.about.set(eventId, {after: `version ${VERSIONS[i - 1][0]}`, afterId: VERSIONS[i - 1][0]})
+  })
   try {
-    const devices = [0, 1, 2].map(() => ({...createDevice(), agreed: false, own: new Set<string>()}))
+    const devices = [0, 1, 2].map(() => ({...createDevice(), agreed: false, own: new Set<string>(), refused: null as Set<string> | null}))
     const record = createRecord()
     /** The code of the room's extension that was agreed to, on any device. */
     const agreed = new Set<string>()
+    /** The room's code that somebody looked at, on any device. */
+    const seen = new Set<string>()
+    const seeAll = () => page.own.whole().forEach(({carried: about}) => { if (about) seen.add(SOURCES.get(about.eventId)!) })
     let newest = 0
+    /** Whether anybody ever said that new versions needn't ask, and whether that was the last word. */
+    let [wasTaking, isTaking] = [false, false]
     /** Which device a list is from, by its id. That one follows it without being asked. */
     const makers = new Map<string, (typeof devices)[number]>()
     const carried = () => ({id: 'poll', eventId: VERSIONS[newest][0], addedBy: '@bob:x'})
     const enter = async () => {
       page.extensions.follow(ROOM, [carried()])
       await settle()
+      noteCome()
+    }
+    /** Code that came without asking, for the record. On another device it runs only if somebody still wants that, or has looked. */
+    const noteCome = () => {
+      const there = page.own.whole().find(each => each.id === `${ROOM} poll`)
+      const source = SOURCES.get(there?.carried?.eventId ?? '')
+      if (!source || !there?.came?.some(({hash, told}) => !told && hash === there.hash) || agreed.has(source)) return
+      expect(wasTaking, 'came without anybody wanting that').toBe(true)
+      agreed.add(source)
+      now.own.add(source)
+      record.say(now, there.id, {hash: there.hash})
     }
     let [now, page] = [devices[0], await devices[0].open()]
     const open = async (device: typeof now) => { [now, page] = [device, await device.open()] }
@@ -40,16 +60,18 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     const agree = async () => {
       const asked = page.own.asking()
       if (asked) await page.own.accept(asked, new Set(asked.items.map(({id}) => id)))
+      if (asked) seeAll()
       now.agreed = true
       await settle()
     }
     /** At what came in an older list and waits for that. */
     const look = async () => {
+      seeAll()
       for (const extension of page.own.whole()) {
         const {carried, hash, removed} = extension
         if (!isOn(extension) || removed || !hash) continue
         if (!carried) page.own.turnOn(extension, hash)
-        else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, new Map<string, string>(VERSIONS).get(carried.eventId)!)
+        else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, SOURCES.get(carried.eventId)!)
       }
       await settle()
     }
@@ -65,13 +87,31 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       } else if (act === 'agree') await agree()
       else if (act === 'enter') await enter()
       else if (act === 'new version') newest = Math.min(newest + 1, VERSIONS.length - 1)
-      else if (act === 'yes' || act === 'no') {
+      else if (act === 'take') {
+        const {taking} = page.own.ofRooms
+        const [eventId, shown] = VERSIONS[newest]
+        await taking.allow(ROOM, carried(), {source: shown, version: `version ${eventId}`, people: ['@bob:x']}).then(() => {
+          ;[wasTaking, isTaking] = [true, true]
+          for (const each of devices) each.refused = null
+        }, () => {})
+      } else if (act === 'told') {
+        const {taking} = page.own.ofRooms
+        const told = taking.news().filter(({isWaiting}) => !isWaiting)
+        told.forEach(each => taking.told(ROOM, each, each.came))
+        if (told.length) seeAll()
+      } else if (act === 'ask again') {
+        if (page.own.ofRooms.taking.people(ROOM, carried())) isTaking = false
+        page.own.ofRooms.taking.stop(ROOM, carried())
+        if (hashHere(`${ROOM} poll`)) now.refused = new Set(now.ran)
+      } else if (act === 'yes' || act === 'no') {
         const [[, source], about] = [VERSIONS[newest], `${ROOM} poll`]
         const before = hashHere(about)
+        if (act === 'no' && page.own.ofRooms.taking.people(ROOM, carried())) isTaking = false
         if (act === 'yes') {
           now.own.add(source)
           agreed.add(source)
-          await page.extensions.turnOn(ROOM, carried(), source)
+          seen.add(source)
+          await page.extensions.turnOn(ROOM, carried(), source, {version: `version ${VERSIONS[newest][0]}`, isNext: true})
         } else page.extensions.turnOff(ROOM, carried())
         const hash = hashHere(about)
         record.say(now, about, act === 'yes' || !hash || hash !== before ? {isOn: act === 'yes', hash} : {isOn: false})
@@ -92,7 +132,9 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         record.say(now, id, act === 'rooms' ? {hash: hashHere(id)} : {isOn: act === 'on', ...(act === 'remove' && {hash: ''})})
       }
       if (act === 'wait') await settle()
-      expect([...now.ran].filter(ran => ran.startsWith('v') && !agreed.has(ran)), 'agreed to nowhere').toEqual([])
+      noteCome()
+      expect([...now.ran].filter(ran => ran.startsWith('/**') && !agreed.has(ran)), 'agreed to nowhere').toEqual([])
+      if (now.refused) expect([...now.ran].filter(ran => ran.startsWith('/**') && !seen.has(ran) && !now.refused!.has(ran)), 'came though they had said here that it has to ask').toEqual([])
       for (const list of server.lists) if (list && !makers.has(list.id)) makers.set(list.id, now)
       const {follows} = JSON.parse(now.stored.get('achat.extension own @me:x') ?? '{"follows": null}') as {follows: {id: string} | null}
       if (now.agreed) continue
@@ -108,6 +150,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         await open(device)
         await agree()
         await look()
+        await enter()
       }
     }
     const {length} = server.lists
@@ -119,6 +162,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       await open(device)
       await enter()
       expect(known(), 'the same on every device').toEqual(everywhere)
+      if (!isTaking) expect(page.own.ofRooms.taking.people(ROOM, carried()), 'has to ask, as was said last').toBeNull()
       const here = page.own.whole()
       for (const id of record.ids()) {
         const one = here.find(each => each.id === id)

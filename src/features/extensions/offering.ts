@@ -17,7 +17,7 @@ export interface Offered {
 /** What a conversation has that matters for offering one there. */
 export interface There {
   /** Exactly this one, if it's there already. Then nothing has to be sent. */
-  same: {extension: RoomExtension; source: string} | null
+  same: {extension: RoomExtension; source: string; version: string} | null
   /** The one that gets a new version. `by` is null for oneself. Null if there's none with this name, or if several leave open which one is meant. */
   before: {id: string; by: string | null} | null
   /** Whether it has several with this name. */
@@ -33,7 +33,7 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
   const all = await chat.roomExtensions.current(room.id)
   const codes = await Promise.all(all.map(async extension => {
     const code = await chat.roomExtensions.load(room.id, extension).catch(() => null)
-    return code && {extension, source: code.source, by: code.writer.mine ? null : code.writtenBy}
+    return code && {extension, source: code.source, version: code.version, by: code.writer.mine ? null : code.writtenBy}
   }))
   const readable = codes.filter(code => code !== null)
   const same = readable.find(code => code.source.trim() === source.trim()) ?? null
@@ -46,6 +46,7 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
 /** `there` is what the person was told. */
 export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf, from}: Offered, there: There): Promise<void> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
-  const extension = there.same?.extension ?? await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
-  await own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, {insteadOf: insteadOf ?? undefined, from})
+  const {same} = there
+  const added = same ? {...same.extension, version: same.version} : await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
+  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {insteadOf: insteadOf ?? undefined, from, version: added.version, isNext: !same})
 }

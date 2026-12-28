@@ -1,5 +1,5 @@
 import {vi} from 'vitest'
-import type {OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {ExtensionCode, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -24,6 +24,8 @@ export const createAccount = () => {
     shows: null as OwnExtensionList | null | undefined,
     /** What a room carries by now, if that's not what the device in use was told when it opened. */
     carried: new Map<string, readonly RoomExtension[]>(),
+    /** What else is said about the code in a message, by the message's id. */
+    about: new Map<string, Partial<ExtensionCode>>(),
     /** Rooms that anyone can join. */
     openToAll: new Set<string>(),
   }
@@ -76,10 +78,11 @@ export const createAccount = () => {
         need()
         const source = inRoom.get(eventId)
         if (source === undefined) throw new Error('not there')
-        return {source}
+        return {source, version: `version ${eventId}`, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
       },
     },
     roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)},
+    identities: {look: async () => ({trust: 'verified', unconfirmed: []})},
   })
 
   let close = () => {}

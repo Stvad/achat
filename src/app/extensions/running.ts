@@ -43,7 +43,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** The person's own, and what they decided about those of rooms. */
     own,
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
-    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe' | 'roomSettings'>) => {
+    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'identities' | 'subscribe' | 'roomSettings'>) => {
       // What a room had goes on after it was left, and may answer messages there. So it has to end there, too.
       const followRooms = () => own.ofRooms.opened().forEach((before, roomId) => {
         const now = chat.roomExtensions.list(roomId)

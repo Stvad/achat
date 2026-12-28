@@ -19,6 +19,7 @@ import {Back} from './Back'
 import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed} from './useCodes'
+import {AllThatCame} from './Taking'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {fromOf, isFromSame} from './versions'
@@ -118,12 +119,13 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
       <h3>Use your extensions on this device too?</h3>
       <p><b>{own.hasFollowed() ? 'The list of your extensions is a new one, so this device asks again.' : 'Each device asks this once.'}</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. {own.hasFollowed() ? 'Until then, what’s on here stays on.' : 'Until then it runs none that you haven’t said yes to here.'}</p>
       <p>It can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
+      {list.items.map(extension => ({...extension, isOn: own.isOn(extension), whose: own.takesFrom(extension)})).map(({id, carried, name, from, rooms, isOn, whose}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} mayBeNoticed />}
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
+          {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
@@ -232,7 +234,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       const id = replacing ?? newId
       await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id, before)
       const now = findTwice() // another device can have decided about it meanwhile
-      if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
+      if (now) own.ofRooms.turnOff(now.roomId, now)
       onDone(id)
       if (goesBack) leaveScreen(isByKey)
     })
@@ -336,7 +338,7 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
       {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
       <p role="status">{WORDS[state.kind === 'starting' ? 'on' : state.kind]}</p>
       <Notes state={state} />
-      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{['on', 'own', 'starting'].includes(state.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}</p>
+      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{['on', 'own', 'starting'].includes(state.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' New versions come without asking.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
         <button className="chip" aria-label={`Turn off the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>Turn off</button>
@@ -371,6 +373,7 @@ export const OwnExtensions = () => {
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
+      <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {!unsent && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
       {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}

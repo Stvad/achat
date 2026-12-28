@@ -64,3 +64,5 @@
 .changes del { background: light-dark(#f8dcd6, #54291f); }
 .changes ins::before { content: '+'; }
 .changes del::before { content: '−'; }
+.taking { display: grid; gap: .3rem; }
+.people-told { margin: 0; padding-left: 1.2rem; }

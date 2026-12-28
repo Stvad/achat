@@ -30,5 +30,5 @@ export const isFromSame = (before: From, now: From): boolean => !!before && !!no
  *  the code that they had on, and `old` the message that it was from. */
 export const isNextOf = (had: string, old: ExtensionCode, now: ExtensionCode): boolean => {
   const [before, next] = [old, now].map(code => fromOf({id: code.writer.id, name: ''}, {...code, isUnverified: false}))
-  return old.source === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange
+  return old.source === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange && now.isAsWritten
 }

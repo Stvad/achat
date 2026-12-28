@@ -330,6 +330,29 @@ export interface OwnExtension {
   /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
    *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
   offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
+  /** Of one of a room, all of the below. Which version it is (`ExtensionCode`), as the person's device read it when they agreed. */
+  version?: string
+  /** If they said that new versions needn't ask: whose, as they were told, and how often it had been switched off, and made to ask
+   *  again, on each device until then. It ends once either is more (`isTaking` in src/app/extensions/merge.ts). */
+  takes?: {people: readonly string[]; offs: Counts; asks: Counts} | null
+  /** By device: how often they said that new versions have to ask again. */
+  asks?: Counts
+  /** What came without asking, the newest last. Those that they've been told of stay with only their version, so that no device tells
+   *  them again. */
+  came?: readonly CameVersion[]
+}
+type Counts = Readonly<Record<string, number>>
+export interface CameVersion {
+  /** `ExtensionCode`. What tells them apart: the server says which message has which id. */
+  version: string
+  eventId: string
+  /** For their order, also when two devices bring theirs together. */
+  nth: number
+  told?: true
+  hash: string
+  /** Who wrote it, and what they were called. */
+  by: string
+  name: string
 }
 export interface OwnExtensionList {
   /** Random, and stays the same. */
@@ -356,6 +379,11 @@ export interface ExtensionCode {
   /** The `version` that this one took the place of, as its message says. Null for the first, where nobody could say, and if the
    *  message is about another extension. */
   after: string | null
+  /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
+  afterId: string | null
+  /** Whether the message is nothing but what achat writes when somebody puts code into a room. In any other, people can have passed on
+   *  the code without knowing that it's there. */
+  isAsWritten: boolean
 }
 
 /** Something from someone else that has just been sent: nearly always a message. */
@@ -848,6 +876,8 @@ export interface ChatApi {
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
     mayChange(roomId: string): Promise<boolean>
+    /** Everybody who is in the room and may. */
+    whoMayChange(roomId: string): Promise<RoomPerson[]>
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
@@ -855,7 +885,7 @@ export interface ChatApi {
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension>
+    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */

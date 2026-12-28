@@ -48,7 +48,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
 
   const adding = await openPanel(bobs)
   const put = async (button, code, last) => {
-    await adding.getByRole('button', {name: button}).click()
+    await adding.getByRole('button', {name: button, exact: true}).click()
     await adding.getByLabel('Its code').fill(code)
     await adding.getByRole('button', {name: 'Next'}).click()
     if (last) await adding.getByRole('button', {name: last, exact: true}).click()
