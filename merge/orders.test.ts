@@ -186,6 +186,7 @@ it('that keeps failing doesn’t keep another one waiting', async () => {
 it('that came to nothing is told of in the chat, once, unless the owner has read it on the page', async () => {
   main.merge.mockResolvedValue('It has changed.')
   const closed = await approve()
+  pass(1)
   main.show.mockResolvedValue({view: {state: 'open', change: null}, approve: {...APPROVED, pull: 8}})
   const read = await approve()
   await Promise.all(work)

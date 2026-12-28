@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectStore} from '../../merge/store'
 import {askedIn} from './early'
-import {connectProposals} from './proposals'
+import {connectProposals, type Proposal} from './proposals'
 import {createWorld, FRIEND, MERGED, OWNER, PAGE, type World} from './world.testing'
 
 // An approval whose call was cut off, and what the look of every minute makes of it. Where exactly it was cut off,
@@ -36,6 +36,14 @@ beforeEach(async () => {
   await world.write(OWNER, '@Claude show the weekday')
 })
 afterEach(() => vi.useRealTimers())
+
+it('knows which message asks for an approval, and that none does once that’s over', () => {
+  const asking = {number: 12, run_id: 'run', state: 'open', offer_id: '$offer', result_id: '$result', message_id: null, announced_at: 5, ended_because: null, reported: 'x'} as Proposal
+  expect(askedIn(asking)).toBe('$offer')
+  expect(askedIn({...asking, offer_id: null})).toBe('$result')
+  expect(askedIn({...asking, run_id: null, message_id: '$message'})).toBe('$message 5')
+  for (const over of [{state: 'closed'}, {ended_because: 'it’s a draft again'}, {reported: null}, {offer_id: null, result_id: null}, {run_id: null}] as Partial<Proposal>[]) expect([over, askedIn({...asking, ...over})]).toEqual([over, null])
+})
 
 describe('an approval that was cut off', () => {
   it('merges a minute later, and the chat shows no more than for any other', async () => {

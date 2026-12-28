@@ -209,9 +209,9 @@ const SOON = 2
 /** How long after a merge to look every minute whether it's live. After that, the hourly check does. */
 const SOON_LIVE = 3 * HOUR
 
-/** Every minute: merges what was approved and got cut off. Says what is live, because GitHub calls only once when a deploy is over, and that can reach
- *  the version before. And looks at pull requests that a push to the main branch may have changed, or that
- *  couldn't be looked at before. */
+/** Every minute: goes on with approvals that were cut off, says what is live (GitHub calls only once when a deploy is over,
+ *  and that can reach the version before), and looks at pull requests that a push to the main branch may have changed, or
+ *  that couldn't be looked at before. */
 export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return

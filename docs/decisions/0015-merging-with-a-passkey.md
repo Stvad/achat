@@ -21,12 +21,11 @@ A ✅ in the group chat can be forged by the homeserver, because the room isn't 
 The owner closed the page right after the fingerprint, and the merge seemed to stop. It could: all of it happened while the page waited for its answer, and Cloudflare may stop that when nobody waits any more.
 
 - **The approval is noted first** (`merge/orders.ts`), in the same step as that its signature is used. Then the page gets its answer, says that it can be closed, and asks each second how it goes on. The same call goes on merging, for which Cloudflare gives it half a minute.
-- **The look of every minute goes on with what was cut off**, for five minutes from when the approval came. The time for the signature itself is still five minutes, and it still counts once. Each try looks everything up again, and only one at a time has an approval. Right before merging it's asked whether it still has it, and whether the device is still in.
-- **A later try merges nothing if something was written in the thread since**, or if nobody noted what was the last message by then. Merging at once leaves no time for a no, but a minute does. So the homeserver can stop a later try, but not the first.
-- **If nothing was merged, the chat says why**, to the owner, once, in the thread about it. Not if they've just read it on the page. If it was merged, the chat shows no more than before.
+- **The look of every minute goes on with what was cut off**, for five minutes from when the approval came. Each try looks everything up again, and only one at a time has an approval. The last question before merging is whether it still has it, and whether the device is still in.
+- **A later try merges nothing if somebody may have objected.** Merging at once leaves no time for a no, but a minute does. So it stops if something was written in the thread since, if the message that asked was taken back or replaced, or if nobody noted how the chat was. The homeserver can stop a later try by that, but not the first.
+- **If nothing was merged, the chat says why**, to the owner, once, in the thread about it. Not if they've just read it on the page, have approved it again, or it's merged by then. If it was merged, the chat shows no more than before.
 - **While its checks run, it's kept as before.** That ends the note in the same step. Otherwise a note that was left could bring back an approval that the chat has taken back meanwhile.
 - **That a device was removed is noted the same way**, so the chat hears of it also if it didn't answer right then.
-- **The Worker at the page's address needs no change.** What it passed on goes on without it.
 
 Not chosen: keeping every approval where those that wait for their checks are (`claude_signed`). Those belong to a message that has asked early, which most pull requests never get.
 
