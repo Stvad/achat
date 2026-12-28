@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {inThread} from './desk'
 import {createWorld, FRIEND, MERGED, OWNER, PNG, type World} from './world.testing'
 
 // What a request's change looks like shows in its thread while it's still being worked on.
@@ -35,16 +36,16 @@ describe('pictures of a change that isn’t done', () => {
     let answer: unknown
     const posted = await since(async () => { answer = await show() })
     expect(answer).toEqual({follow_ups: [], stop: false, shown: 2})
-    expect(posted.map(({body}) => body)).toEqual(['1-before.png', '2-after.png', expect.stringMatching(/so far.*still being worked on and reviewed.*nothing to approve yet/)])
+    expect(posted.map(({body}) => body)).toEqual([expect.stringMatching(/so far.*still being worked on and reviewed.*nothing to approve yet/), '1-before.png', '2-after.png'])
     for (const {content} of posted) expect(content['m.relates_to']).toMatchObject({rel_type: 'm.thread', event_id: thread})
-    expect(posted.map(({content}) => content['m.mentions'])).toEqual([{}, {}, {user_ids: [OWNER]}])
+    expect(posted.map(({content}) => content['m.mentions'])).toEqual([{user_ids: [OWNER]}, {}, {}])
   })
 
   it('tell whoever wrote something about them, too', async () => {
     await enter(FRIEND)
-    await world.write(OWNER, 'a bit less', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
-    await show()
-    expect(world.last().content['m.mentions']).toEqual({user_ids: [FRIEND, OWNER]})
+    await world.write(OWNER, 'a bit less', inThread(thread))
+    const [words] = await since(show)
+    expect(words.content['m.mentions']).toEqual({user_ids: [FRIEND, OWNER]})
   })
 
   it('come again only if they have changed, also days later and when one goes back to what it was', async () => {
@@ -55,20 +56,44 @@ describe('pictures of a change that isn’t done', () => {
       world.screenshots['2-after.png'] = file
       return (await since(show)).map(({body}) => body)
     }
-    for (const file of [drawn(3), drawn(2), drawn(3)]) expect(await after(file)).toEqual(['2-after.png', expect.stringContaining('so far')])
+    for (const file of [drawn(3), drawn(2), drawn(3)]) expect(await after(file)).toEqual([expect.stringContaining('so far'), '2-after.png'])
   })
 
   it('come once when two calls are at it, and completely after a failure', async () => {
     expect(await since(() => Promise.all([show(), show()]))).toHaveLength(3)
     await enter()
-    for (const refused of ['1-before.png', '2-after.png', 'so far']) {
+    for (const refused of ['so far', '1-before.png', '2-after.png']) {
       vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes(refused) ? Promise.resolve(new Response('{}', {status: 429})) : world.fakeFetch(url, init)))
       expect(await show()).toBe(502)
     }
     vi.stubGlobal('fetch', world.fakeFetch)
     await show()
-    expect(world.sent.slice(1).map(({body}) => body)).toEqual(['1-before.png', '2-after.png', expect.stringContaining('so far')])
+    expect(world.sent.slice(1).map(({body}) => body)).toEqual([expect.stringContaining('so far'), '1-before.png', '2-after.png'])
     expect(await since(show)).toEqual([])
+  })
+
+  it('never come without those words: nothing is posted if one can’t be had, whatever they’re called', async () => {
+    world.oddEntries = [{name: '3.png', type: 'file', size: 9, sha: 'gone'}]
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.endsWith('/git/blobs/gone') ? Promise.resolve(new Response('{}', {status: 404})) : world.fakeFetch(url, init)))
+    const before = world.sent.length
+    for (let i = 0; i < 2; i++) expect(await show()).toBe(502)
+    expect(world.sent).toHaveLength(before)
+    world.oddEntries = []
+    for (const name of ['so-far-1.png', 'picture-1.png', '1.png']) {
+      world.screenshots = {[name]: drawn(1)}
+      expect((await since(show)).map(({body}) => body)).toEqual([expect.stringContaining('so far'), name])
+    }
+  })
+
+  it('end at some point, and then come only with the result', async () => {
+    for (let i = 0; i < 24; i++) {
+      world.screenshots = {'after.png': drawn(i)}
+      expect(await since(show)).toHaveLength(2)
+    }
+    world.screenshots = {'after.png': drawn(99)}
+    expect(await since(show)).toEqual([])
+    world.checks = 'success'
+    expect((await since(() => world.openPull())).map(({body}) => body)).toContain('after.png')
   })
 
   it('are at most four, small ones, and nothing that only has the name of a picture', async () => {
@@ -76,7 +101,11 @@ describe('pictures of a change that isn’t done', () => {
       ...Object.fromEntries([1, 2, 3].map(n => [`${n}.png`, drawn(n)])), '4.png': new TextEncoder().encode('<script>alert(1)</script>....'), '5.png': drawn(5),
       'a.svg': drawn(6), 'a b.png': drawn(7), 'big.png': new Uint8Array(3_000_001),
     }
-    expect((await since(show)).map(({body}) => body)).toEqual(['1.png', '2.png', '3.png', expect.stringContaining('so far')])
+    // Listed as GitHub does it: a submodule that names something large in place of a commit.
+    world.oddEntries = [{name: '0.png', type: 'file', size: 0, sha: 'large'}, {name: '00.png', type: 'dir', size: 0, sha: 'x'}]
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.endsWith('/git/blobs/large') ? Promise.resolve(new Response(drawn(8))) : world.fakeFetch(url, init)))
+    expect((await since(show)).map(({body}) => body)).toEqual([expect.stringContaining('so far'), '1.png', '2.png', '3.png'])
+    world.oddEntries = []
     world.screenshots = {'4.png': new TextEncoder().encode('no picture, still. And long enough')}
     expect(await since(show)).toEqual([])
   })
@@ -90,14 +119,31 @@ describe('pictures of a change that isn’t done', () => {
     expect(await since(show)).toHaveLength(2)
   })
 
+  it('aren’t posted if it can be approved by the time they’re there', async () => {
+    let hasCome = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/upload') && !hasCome) {
+        hasCome = true
+        await world.openPull()
+      }
+      return world.fakeFetch(url, init)
+    })
+    expect((await since(show)).map(({body}) => body).join()).not.toContain('nothing to approve yet')
+    expect(hasCome).toBe(true)
+  })
+
   it('aren’t posted for a session that was told to stop', async () => {
-    await world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+    await world.write(OWNER, 'stop', inThread(thread))
     expect(await since(show)).toEqual([])
   })
 
   it('aren’t looked for unless it says so', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => { asked.push(url); return world.fakeFetch(url, init) })
     for (const report of [{}, {show: 'yes'}, {doing: 'Drawing'}]) await world.session({state: 'busy', ...report})
-    expect(world.requested.filter(request => request.includes('contents'))).toEqual([])
+    expect(asked.filter(url => url.includes('/contents/'))).toEqual([])
+    await show()
+    expect(asked.filter(url => url.includes('/contents/'))).toEqual([expect.stringContaining(encodeURIComponent('refs/heads/claude/ask-'))])
   })
 
   it('say nothing about the pull request: a finding that its session looks into stays with it', async () => {

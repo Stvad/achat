@@ -36,7 +36,7 @@ afterEach(() => {
   rmSync(folder, {recursive: true, force: true})
 })
 
-const run = (args, input, env = {}, cwd = undefined) => new Promise(done => {
+const run = (args, input, env = {}, cwd) => new Promise(done => {
   const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}, cwd})
   let said = ''
   child.stdout.on('data', text => (said += text))
@@ -246,6 +246,7 @@ describe('showing pictures', () => {
 
   it.each([
     ['none', () => []], ['five', () => [1, 2, 3, 4, 5].map(n => png(`${n}.png`))], ['what isn’t there', () => ['gone.png']], ['what isn’t one', () => { writeFileSync(join(folder, 'a.png'), '<svg>'); return [join(folder, 'a.png')] }],
+    ['two of the same name', () => { mkdirSync(join(folder, 'b')); return [png('a.png'), png('b/a.png')] }], ['one in the repository', () => [png('session/a.png')]],
     ['a large one', () => [png('a.png', 0, 3_000_000)]], ['one with an odd name', () => [png('a b.png')]],
     ['one from another branch', () => { git('checkout', '-q', '-b', 'main'); return [png('a.png')] }],
   ])('refuses %s, and publishes nothing', async (_, given) => {
@@ -304,6 +305,17 @@ describe('waiting', () => {
       expect((await run(['wait', '1'], '')).answer).toContain('Nothing yet')
       await handIn('a2')
       expect(await run(['wait', LONG], '')).toEqual(DONE)
+    })
+
+    it('doesn’t wait for one that Claude stopped, and hears of each end once', async () => {
+      await begin()
+      for (const id of ['a1', 'a2']) await launch(id)
+      await hook('PostToolUse', {tool_name: 'TaskStop', tool_input: {task_id: 'a1'}})
+      await handIn('a2')
+      expect(await run(['wait', LONG], '')).toEqual(DONE)
+      await hook('PostToolUse', {tool_name: 'Bash'})
+      await hook('SubagentStop', {agent_id: 'a2'}) // a little later than the hand-in
+      expect((await run(['wait', LONG, third()], '')).answer).toBe('success\n')
     })
 
     it('looks only at those that work in the background', async () => {

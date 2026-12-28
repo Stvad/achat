@@ -16,8 +16,8 @@
 // waits for what it asked for.
 import {execFileSync, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
-import {basename, join} from 'node:path'
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {basename, join, relative} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
 const PAUSE = Number(process.env.ACHAT_PAUSE_MS ?? 5000)
@@ -123,20 +123,21 @@ const answerNow = key => {
   console.log(unsaid().length ? 'It didn’t get through yet. It’s tried again with your next steps, so don’t say it again.' : 'It’s in the thread.')
 }
 
-const git = (args, env = {}) => execFileSync('git', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, ...env}}).trim()
+const git = (args, input = '') => execFileSync('git', args, {input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000}).trim()
 /** Puts these pictures on a branch of their own, and nothing else, because everybody can see that. What Claude has checked out,
  *  and what it has staged, stays as it is. */
 const publish = paths => {
   const branch = git(['branch', '--show-current'])
   if (!/^claude\/ask-[0-9a-f]{12}$/.test(branch)) throw new Error('you aren’t on the branch claude/ask-<request_id>')
-  if (!paths.length || paths.length > MAX_SHOWN) throw new Error(`name one to ${MAX_SHOWN} pictures`)
-  const index = {GIT_INDEX_FILE: file(`index-${randomUUID()}`)}
-  for (const path of paths) {
+  if (!paths.length || paths.length > MAX_SHOWN || new Set(paths.map(path => basename(path))).size < paths.length) throw new Error(`name one to ${MAX_SHOWN} pictures, each with a name of its own`)
+  const repository = git(['rev-parse', '--show-toplevel'])
+  const entries = paths.map(path => {
     if (!/^[\w.-]+\.png$/.test(basename(path))) throw new Error(`${path} needs a name of letters, digits and dashes that ends in .png`)
+    if (!relative(repository, realpathSync(path)).startsWith('..')) throw new Error(`${path} has to be outside of the repository, or it gets into the pull request`)
     const picture = readFileSync(path)
     if (!KINDS.png.test(picture.toString('latin1', 0, 12)) || picture.length > MAX_SHOWN_SIZE) throw new Error(`${path} isn’t a PNG of at most 3 MB`)
-    git(['update-index', '--add', '--cacheinfo', `100644,${git(['hash-object', '-w', '--no-filters', '--', path])},${basename(path)}`], index)
-  }
+    return `100644 blob ${git(['hash-object', '-w', '--stdin'], picture)}\t${basename(path)}\n`
+  })
   const [there, here] = [`refs/heads/${branch}-screenshots`, 'refs/achat/screenshots']
   let before = []
   try {
@@ -145,8 +146,7 @@ const publish = paths => {
   } catch {
     // The first ones.
   }
-  git(['push', '--quiet', 'origin', `${git(['commit-tree', git(['write-tree'], index), ...before, '-m', 'Screenshots'])}:${there}`])
-  rmSync(index.GIT_INDEX_FILE, {force: true})
+  git(['push', '--quiet', 'origin', `${git(['commit-tree', git(['mktree'], entries.join('')), ...before, '-m', 'Screenshots'])}:${there}`])
 }
 const show = async (key, paths) => {
   try {
@@ -167,19 +167,14 @@ const show = async (key, paths) => {
   console.log('Nothing was posted now. What’s in the thread already isn’t posted again, nor anything while the pull request is ready. The rest comes with the result.')
 }
 
-/** Notes when a subagent begins and hands in what it found. Claude gets that only between two commands. */
-const noteParts = ({agent_id: part, hook_event_name: name, tool_name: tool, tool_response: response}) => {
-  if (part && (name === 'SubagentStop' || tool === 'SubagentHandback')) writeFileSync(file(`part-${part}-done`), '')
+/** Subagents that Claude started in the background and hasn't heard from yet. */
+const partsAtWork = () => (existsSync(folder) ? readdirSync(folder).filter(name => /^part-\w+$/.test(name)) : [])
+/** Notes when one begins and hands in what it found. Claude gets that only between two commands, such as now if this is its own. */
+const noteParts = ({agent_id: part, hook_event_name: name, tool_name: tool, tool_input: given, tool_response: response}) => {
+  if (part ? name === 'SubagentStop' || tool === 'SubagentHandback' : tool === 'TaskStop') writeFileSync(file(`part-${basename(String(part ?? given?.task_id))}-done`), '')
   if (part) return
-  writeFileSync(file('between'), '')
+  for (const one of partsAtWork()) if (existsSync(file(`${one}-done`))) rmSync(file(one), {force: true})
   if (tool === 'Agent' && response?.status === 'async_launched') writeFileSync(file(`part-${response.agentId}`), '')
-}
-const changedAt = name => (existsSync(file(name)) ? statSync(file(name)).mtimeMs : null)
-/** Of subagents that Claude hasn't heard from yet, now that it waits. Null if there are none. */
-const partsAtWork = () => {
-  const between = changedAt('between') ?? 0
-  const parts = existsSync(folder) ? readdirSync(folder).filter(name => /^part-\w+$/.test(name) && (changedAt(`${name}-done`) ?? Infinity) > between) : []
-  return parts.length ? parts : null
 }
 
 /** Ends early if `command` succeeds and prints something, if all subagents are done, or if something was written in the thread. That
@@ -195,7 +190,8 @@ const waitFor = async (key, seconds, command) => {
       if (status === 0 && stdout.trim()) return console.log(stdout.trim())
       if (status !== null) complaint = stderr.trim() // null if its time was over
     }
-    if (parts?.every(name => existsSync(file(`${name}-done`)))) return console.log('All reviewers are done, so this ended early. What they found comes now.')
+    // Not in the very moment: what it found may still be on its way.
+    if (parts.length && parts.every(name => existsSync(file(`${name}-done`)) && !isYounger(`${name}-done`, 1000))) return console.log('All reviewers are done, so this ended early. What they found comes now.')
     if (!isWelcome) continue
     try {
       const {stop, follow_ups: followUps} = call(key, {state: 'listening'}, atMost(HURRY_S))

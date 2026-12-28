@@ -92,6 +92,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The branch of `pull` has all of the main branch in it. */
     hasNewestMain: false,
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
+    /** What else is on that branch. */
+    oddEntries: [] as {name: string; type: string; size: number; sha: string}[],
     /** What the homeserver keeps, by the address after mxc://. */
     media: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
@@ -268,7 +270,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const [, base] = new RegExp(`^compare/(.+)[.]{3}(preview|${pull?.head.sha})$`).exec(path) ?? []
     const files = changesTo(base)
     if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
-    if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length, sha: blobOf(file)})))
+    if (path.startsWith('contents/?')) return json([...world.oddEntries, ...Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length, sha: blobOf(file)}))])
     if (path.startsWith('git/blobs/')) return new Response(Object.values(world.screenshots).find(file => blobOf(file) === path.slice('git/blobs/'.length)))
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {

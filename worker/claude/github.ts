@@ -290,8 +290,9 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       })).sort((a, b) => a.id - b.id)
     },
     screenshots: async branch => {
-      const files = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
-        .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT).slice(0, MAX_SCREENSHOTS)
+      const files = list(await find(`contents/?ref=${encodeURIComponent(`refs/heads/${branch}`)}`))
+        // A submodule is listed as a file of size 0, and its `sha` is whatever somebody wrote there.
+        .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) > 0 && Number(file.size) <= MAX_SCREENSHOT).slice(0, MAX_SCREENSHOTS)
       return files.map(({name, sha}) => ({name: text(name), blob: text(sha), read: async () => {
         // By that, and not by the branch, which may have changed since.
         const file = await call(`git/blobs/${text(sha)}`, {}, 'application/vnd.github.raw+json')

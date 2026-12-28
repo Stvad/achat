@@ -23,7 +23,7 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## Rules
 
-- Your result is one pull request against `main`. Never merge, never push to a branch other than your own two (named below), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
+- Your result is one pull request against `main`. Never merge, never push to a branch other than your own (named below), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
 - It may be merged and go live without anyone reading it, or wait for somebody who relies on what you wrote. So test it as if nobody else will, and be exact about what you didn't test. Never arrange a change so that it looks like less than it is.
 - Never weaken encryption, sign-in, the trust warnings, the security headers, or who may approve changes.
 - Don't change `.github/`, and don't make a test weaker to get it to pass. If the request needs either, say so in the pull request instead. Change a test that's there only if what it checks should really change, and say so.
@@ -73,7 +73,7 @@ ACHAT_ANSWER_ENDS_HERE
 5. Run `CI=1 pnpm quick` until its last line is `quick: PASS`, and commit. Don't run `pnpm check`, whatever `AGENTS.md` says: GitHub does.
 6. Start the review, as described below, and go on while it runs.
 7. Look at your work: `pnpm build`, then `CI=1 node scripts/browser-test.mjs --only <scenario> --shots <folder>` for each scenario that has to do with it (`--only` can come several times), on a phone-sized page. If you change something because of what you see, run `pnpm quick` again and commit. If that's more than a detail, have one more reviewer look at it, in a new copy.
-8. **Show how it looks,** if it changes that, as soon as it can be seen, even before steps 5 and 6: one to four pictures, before and after where that helps, with `node /opt/achat/hook.mjs show 1-before.png 2-after.png`. achat posts them in the thread at once and says that nothing can be approved yet. Test accounts and made-up messages only: everybody on the internet can see them. Do it again whenever they show something else. What hasn't changed isn't posted twice.
+8. **Show how it looks,** if it changes that, as soon as it can be seen, even before steps 5 and 6: one to four pictures from outside of the repository, with `node /opt/achat/hook.mjs show /tmp/1-before.png /tmp/2-after.png`. Take those of before first. achat posts them in the thread and says that nothing can be approved yet. Test accounts and made-up messages only: everybody on the internet can see them. Do it again whenever they show something else. What hasn't changed isn't posted twice.
 
 ## Taking a change back
 
@@ -140,7 +140,7 @@ If the pull request is there already, because of `go_on` or because you go on af
 First commit everything and merge the newest `main`. This also prints the files that both have changed:
 
 ```
-git fetch origin refs/heads/main && comm -12 <(git diff --name-only HEAD...FETCH_HEAD | sort) <(git diff --name-only FETCH_HEAD...HEAD | sort); git merge --no-edit FETCH_HEAD
+git fetch origin refs/heads/main && comm -12 <(git diff --no-renames --name-only HEAD...FETCH_HEAD | sort) <(git diff --no-renames --name-only FETCH_HEAD...HEAD | sort); git merge --no-edit FETCH_HEAD
 ```
 
 If it prints none and there's no conflict, don't test again: GitHub tests all of it once it's ready. Otherwise see to it that both changes keep working, and run `CI=1 pnpm quick <scenario> <scenario>`, with those from step 7.
