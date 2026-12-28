@@ -546,6 +546,17 @@ describe('new versions that needn’t ask', () => {
     expect(button('Take new versions without asking…')).toBeUndefined()
   })
 
+  it('can be made to ask again also where it can’t be chosen, such as once the server has other code', async () => {
+    await on()
+    await take()
+    ;[encrypted, sources.$1] = [false, 'something else']
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(button('Take new versions without asking…')).toBeUndefined()
+    await press('Ask again')
+    expect(extensions.own.ofRooms.taking.people(ROOM, list[0])).toBeNull()
+  })
+
   it('say that they came, and what changed, until the person has seen it', async () => {
     await on()
     await take()

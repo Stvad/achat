@@ -225,7 +225,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     return attempt(async () => {
       if (!name) throw new Error(NO_NAME)
       const id = replacing ?? newId
-      await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id)
+      await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id, before)
       const now = findTwice() // another device can have decided about it meanwhile
       if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
       onDone(id)
@@ -241,32 +241,32 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   }
   const review = () => (
     <section key="review">
-      <Named name={name!} isNext />
-      <p className="quiet">Nothing of it runs until you turn it on.</p>
-      {description ? <Claim title="What its author says">{description}</Claim> : <p className="quiet">Its author doesn’t say what it does.</p>}
-      <Whose from={whose} />
-      {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
-      {from?.isMessageChanged && <p>This message was changed after it was sent.</p>}
-      {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
-      {sameName.length > 0 && <fieldset disabled={isBusy}>
-        <legend>You have one with this name.</legend>
-        {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
-          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: (forWhom === 'all' ? unsent : sameName.find(each => each.id === id) ?? unsent).rooms})} />{label}</label>
-        ))}
-      </fieldset>}
-      {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices.</p>}
-      {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
-      <AskForWhom answer={forWhom} rooms={rooms} here={here} disabled={isBusy} onAnswer={(next, chosen) => {
-        setNth(nth + 1)
-        onChange({...unsent, forWhom: next, rooms: chosen})
-      }} />
-      {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={from && !from.mine ? whose!.name : null} />}
-      {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
-      {before && forWhom !== 'all' && <EndsThen id={before.id} />}
-      {had && <WasThere id={had.id} source={source} />}
-      {typeof have === 'string' && <Changes before={have} now={source} />}
       <div className="to-read">
+        <Named name={name!} isNext />
+        <p className="quiet">Nothing of it runs until you turn it on.</p>
+        {description ? <Claim title="What its author says">{description}</Claim> : <p className="quiet">Its author doesn’t say what it does.</p>}
+        <Whose from={whose} />
+        {from?.besides && <Claim title="What else that message says"><Theirs text={from.besides} /></Claim>}
+        {from?.isMessageChanged && <p>This message was changed after it was sent.</p>}
+        {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
+        {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
+        {sameName.length > 0 && <fieldset disabled={isBusy}>
+          <legend>You have one with this name.</legend>
+          {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
+            <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: (forWhom === 'all' ? unsent : sameName.find(each => each.id === id) ?? unsent).rooms})} />{label}</label>
+          ))}
+        </fieldset>}
+        {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices.</p>}
+        {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
+        <AskForWhom answer={forWhom} rooms={rooms} here={here} disabled={isBusy} onAnswer={(next, chosen) => {
+          setNth(nth + 1)
+          onChange({...unsent, forWhom: next, rooms: chosen})
+        }} />
+        {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={from && !from.mine ? whose!.name : null} />}
+        {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
+        {before && forWhom !== 'all' && <EndsThen id={before.id} rooms={rooms} />}
+        {had && <WasThere id={had.id} source={source} />}
+        {typeof have === 'string' && <Changes before={have} now={source} />}
         <Code source={source} />
         <div className="then-decide">
           <span>Read it all, then decide.</span>

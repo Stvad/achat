@@ -1,4 +1,5 @@
 import type {ChatApi, ExtensionCode, OwnExtension, RoomExtension} from '@/chat/api'
+import {readClaims} from '../../../shared/extension'
 
 /** What it takes to find out about a new version. */
 export type Asked = Pick<ChatApi, 'roomExtensions' | 'identities'>
@@ -28,8 +29,8 @@ const comesAfter = async (read: (eventId: string) => Promise<ExtensionCode>, now
 export const readTaken = async ({roomExtensions, identities}: Asked, roomId: string, extension: RoomExtension, {people, version}: Takes): Promise<ExtensionCode | null> => {
   const read = (eventId: string) => roomExtensions.load(roomId, {...extension, eventId})
   const code = await read(extension.eventId)
-  const {writer, encrypted, trustIssue, addedBy, mayStillChange} = code
-  if (!encrypted || trustIssue || addedBy !== null || !mayStillChange || writer.mine || !people.includes(writer.id)) return null
+  const {source, writer, encrypted, trustIssue, addedBy, mayStillChange} = code
+  if (readClaims(source).name === null || !encrypted || trustIssue || addedBy !== null || !mayStillChange || writer.mine || !people.includes(writer.id)) return null
   if ((await identities.look(writer.id)).trust !== 'verified') return null
   return await comesAfter(read, code, version) ? code : null
 }

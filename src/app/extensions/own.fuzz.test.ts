@@ -15,7 +15,7 @@ const step = fc.record({
 
 const ROOM = '!a:x'
 /** Of the extension that the room carries. */
-const VERSIONS = [['$1', 'v1'], ['$2', 'v2'], ['$3', 'v3']] as const
+const VERSIONS = [['$1', '/** @name v1 */'], ['$2', '/** @name v2 */'], ['$3', '/** @name v3 */']] as const
 
 fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that device', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -116,7 +116,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       }
       if (act === 'wait') await settle()
       noteCome()
-      expect([...now.ran].filter(ran => ran.startsWith('v') && !agreed.has(ran)), 'agreed to nowhere').toEqual([])
+      expect([...now.ran].filter(ran => ran.startsWith('/**') && !agreed.has(ran)), 'agreed to nowhere').toEqual([])
       for (const list of server.lists) if (list && !makers.has(list.id)) makers.set(list.id, now)
       const {follows} = JSON.parse(now.stored.get('achat.extension own @me:x') ?? '{"follows": null}') as {follows: {id: string} | null}
       if (now.agreed) continue

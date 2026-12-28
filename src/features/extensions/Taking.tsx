@@ -12,8 +12,10 @@ import {useCodes} from './useCodes'
 interface About {
   roomId: string
   extension: RoomExtension
+}
+/** What's on, as the person sees it, and which version that is (`ExtensionCode`). */
+interface Offered {
   name: string
-  /** What's on, as the person sees it, and which version that is (`ExtensionCode`). */
   source: string
   version: string
 }
@@ -43,7 +45,7 @@ const useWhoMay = (roomId: string): {verified: readonly RoomPerson[]; others: re
 }
 
 /** Everything that the person says yes to. */
-const Question = ({roomId, extension, name, source, version, onDone}: About & {onDone: () => void}) => {
+const Question = ({roomId, extension, offered: {name, source, version}, onDone}: About & {offered: Offered; onDone: () => void}) => {
   const {own} = useExtensions()
   const room = useRoomNames().nameOf(roomId)
   const who = useWhoMay(roomId)
@@ -76,8 +78,9 @@ const Question = ({roomId, extension, name, source, version, onDone}: About & {o
   )
 }
 
-/** Whether new versions of a conversation's extension ask, for one that's on. */
-export const Taking = (about: About) => {
+/** Whether new versions of a conversation's extension ask. `offered` is null where the person can't choose that they needn't. Asking again
+ *  is always there. */
+export const Taking = ({offered, ...about}: About & {offered: Offered | null}) => {
   const chat = useChat()
   const {own} = useExtensions()
   const {roomId, extension} = about
@@ -91,7 +94,8 @@ export const Taking = (about: About) => {
     if (isTaking) chat.people.inRoom(roomId).then(all => left || setNames(all), error => console.warn('Who is in the room isn’t known', error))
     return () => { left = true }
   }, [chat, roomId, isTaking])
-  if (isAsking) return <Settled><Question {...about} onDone={() => setAsking(false)} /></Settled>
+  if (!ids && !offered) return null
+  if (isAsking && offered) return <Settled><Question {...about} offered={offered} onDone={() => setAsking(false)} /></Settled>
   if (!ids) return <div className="choices"><button className="chip" onClick={() => setAsking(true)}>Take new versions without asking…</button></div>
   return (
     <div className="taking">
@@ -106,7 +110,7 @@ export const Taking = (about: About) => {
 }
 
 /** A version that came without asking: what changed since the one that the person knows, and the way back. */
-export const Came = ({roomId, extension, name, source}: Omit<About, 'version'>) => {
+export const Came = ({roomId, extension, name, source}: About & Omit<Offered, 'version'>) => {
   const {own: {ofRooms: {taking}}} = useExtensions()
   const news = taking.news(roomId, extension)
   const codes = useCodes(news?.before ? [news.before] : [])

@@ -101,7 +101,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await ask('An extension of this conversation has changed').waitFor()
   await until('the old version to stop', async () => (await links()).length === 0)
   await ask('An extension of this conversation has changed').click()
-  await panelOf(page).getByText('This is a new version').waitFor()
+  await panelOf(page).getByText('This is another version').waitFor()
   await panelOf(page).getByText('What changed since the version you have').waitFor()
   await turnOn('Use this one')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()

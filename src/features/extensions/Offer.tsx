@@ -97,10 +97,12 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
     <>
       {offered && <WhatHappens offering={offering} offered={offered} writer={writer} />}
       {offered && offering.there && <Code source={offered.source} />}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another conversation</button>
-        <OfferButton offering={offering} onSent={onSent} />
+      <div className="sheet-end">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another conversation</button>
+          <OfferButton offering={offering} onSent={onSent} />
+        </div>
       </div>
     </>
   )

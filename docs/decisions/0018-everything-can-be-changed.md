@@ -77,7 +77,7 @@ What it gets and when it may send are rules for honest code, like the closed poi
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. It also says who sent the message that the code is from, and whether you changed it, and the page shows that. Once you've put other code in its place, it says nothing. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
-**Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together.
+**Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together. The one exception is [below](#new-versions-without-asking).
 
 The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. An off holds until someone who knew of it turns the extension on. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
 
@@ -89,17 +89,17 @@ From its copy, a device starts extensions at once and without a connection, and 
 
 **A new version is one step, but still a yes.** The owner had Claude make a theme and wanted to go on improving it in the thread. So an update shows only what changed and has one button. That's enough when it's from the same verified person in an encrypted conversation. From anywhere else it's as much as something new, because the name alone says nothing: anybody can choose it. For one's own, nothing proves that a version is newer, because ordinary messages don't say what they come after. So the page never says that it is. It shows what changes, and says so if it's the version they had before.
 
-### Not decided: new versions without asking
+### New versions without asking
 
-Whether somebody may say once "take new versions from this person without asking". Today nothing runs that the person hasn't agreed to by its hash, and this would be the first exception. To be safe it would need:
+"When you update a room's extension, should others who use it get the new version without being asked?" The owner, 2026-12-28: **"Each person chooses".** So a new version asks as before, unless somebody chose otherwise, for one extension in one conversation that they have on. It's the only way for code to run that nobody looked at first. So:
 
-- **The same as for one step, each time:** an encrypted conversation, a verified sender, no warning on the message, and nobody changed it. As soon as one of these is missing, it asks.
-- **It's for one extension from one person,** by their id, and it ends when their identity changes, when the extension is turned off, or when its code comes from anybody else, the person themselves included.
-- **Whoever is behind the code has to be the sender.** Claude passes on what others in the thread asked for. So "from Claude" would mean "from everybody who may ask Claude there", and that chat isn't encrypted today ([116](https://github.com/Stvad/achat/issues/116)). It can't count until the message says who asked in a way that can be checked.
-- **Only forwards:** the order has to come from the author, inside of what's encrypted, because the server says when a message was sent. Otherwise it could bring back a version with a fault.
-- **It's told afterwards,** with what changed and the way back to the version before.
+- **It's for people, by name and id,** not for whoever may change the conversation at the time. The question lists those who may and whom the person has verified. It says that code by them runs unseen, on all devices, and what code can do. Versions by somebody who may change it only later, or who isn't verified, go on asking.
+- **Whatever isn't certain asks, each time** (`taking.ts`): the message is encrypted and has no warning, not even a small one. The sender is verified at that moment, put it there themselves, and may still do that.
+- **Only forwards.** The new version has to come after the one that the person has, by the hashes in the messages, however many were missed in between. So the server can't bring back an old one, or answer with another message.
+- **Asking again holds,** whatever happens at the same time. It's counted for each device, as switching off is, so neither an older list nor a device that hadn't heard brings the choice back. A version that comes to one device while another says so waits there until somebody has looked. Turning the extension off ends the choice, too.
+- **They're told** by a line in the conversation, with what changed since the last version that they know of, until they say that they've seen it. One press leads back. That makes the older version one of their own, only for there, because the conversation itself has the new one.
 
-One place would decide it: `isFromSame` in `versions.ts` says already whether a version is surely from the same person.
+It isn't there for one's own extensions, which come in ordinary messages. Those don't say what they come after, and Claude passes on what others in a thread asked for, in a chat that isn't encrypted today ([116](https://github.com/Stvad/achat/issues/116)).
 
 ## The owner's answers
 

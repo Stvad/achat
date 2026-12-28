@@ -101,8 +101,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
       {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
-      {isOn && isCopy && name && source !== null && <Settled><Came key={source} roomId={roomId} extension={extension} name={name} source={source} /></Settled>}
-      {isOn && isCopy && name && encrypted && source === shown.code.source && <Taking key={extension.eventId} roomId={roomId} extension={extension} name={name} source={source} version={shown.code.version} />}
+      {isOn && isCopy && source !== null && <Settled><Came key={source} roomId={roomId} extension={extension} name={name ?? ''} source={source} /></Settled>}
+      {!hasNewer && <Taking key={extension.eventId} roomId={roomId} extension={extension} offered={isOn && isCopy && name && encrypted && source === shown.code.source ? {name, source, version: shown.code.version} : null} />}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} />}<Code source={source} /></>}
       {hasNewer ? (

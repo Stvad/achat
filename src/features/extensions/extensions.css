@@ -23,9 +23,10 @@
 .shell > main > .screen > .extensions { align-content: start; max-width: none; padding-inline: max(1rem, 50% - 23rem); }
 .extensions h3:focus, .extensions .decision:focus { outline: none; }
 .extensions .decision { display: grid; gap: .75rem; min-width: 0; }
-/* However long the code is, what says that there's something to decide stays in sight, at the lower edge until it's reached. In a grid of its
+/* However long the page is, what says that there's something to decide stays in sight, at the lower edge until it's reached. In a grid of its
    own it would only have its own row to move in. `--under` is what the page has below its content (`styles.css`). */
-.extensions .to-read { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.extensions .to-read { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+.screen > .extensions:has(.then-decide) { scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } /* or what has the focus could be under it */
 .extensions .then-decide { --under: calc(1.5rem + env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--under)); display: flex; align-items: center; gap: .5rem; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); background: var(--bg); }
 .extensions .then-decide span { flex: 1; font-size: .9rem; }
 .extensions .then-decide .chip { min-height: 40px; }

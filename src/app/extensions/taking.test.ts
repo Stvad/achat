@@ -4,7 +4,7 @@ import {standIn} from '@/chat/chat.testing'
 import {readTaken} from './taking'
 
 const made = (n: number, over: Partial<ExtensionCode> = {}): ExtensionCode => ({
-  source: `v${n}`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
+  source: `/** @name v${n} */`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
   writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...over,
 })
 let messages: Record<string, ExtensionCode>
@@ -23,10 +23,10 @@ const chat = standIn({
 const take = (n: number, had = 1, people = ['@june:x']) => readTaken(chat, '!a:x', {id: 'x', eventId: `$${n}`, addedBy: '@june:x'}, {people, version: `hash ${had}`})
 
 it('takes the next version by somebody the person was told about, also over some that this device missed', async () => {
-  expect((await take(2))?.source).toBe('v2')
-  expect((await take(4))?.source).toBe('v4')
+  expect((await take(2))?.version).toBe('hash 2')
+  expect((await take(4))?.version).toBe('hash 4')
   messages.$3 = made(3, {writer: {id: '@robin:x', mine: false}})
-  expect((await take(4))?.source, 'June went on from what Robin made').toBe('v4')
+  expect((await take(4))?.version, 'June went on from what Robin made').toBe('hash 4')
 })
 
 it.each<[string, () => void]>([
@@ -37,6 +37,7 @@ it.each<[string, () => void]>([
   ['a message with a note', () => { messages.$2 = made(2, {trustIssue: {text: 'Unlocked later', level: 'sign'}}) }],
   ['June, but put there by somebody else', () => { messages.$2 = made(2, {addedBy: 'Robin'}) }],
   ['June, who may not change that any more', () => { messages.$2 = made(2, {mayStillChange: false}) }],
+  ['June, but without a name', () => { messages.$2 = made(2, {source: 'code'}) }],
   ['the person themselves, on a device that asked them', () => { messages.$2 = made(2, {writer: {id: '@june:x', mine: true}}) }],
 ])('asks if it’s from %s', async (_, given) => {
   given()
