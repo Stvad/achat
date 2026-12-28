@@ -1,5 +1,5 @@
 import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
-import type {ChatApi, ExtensionCode, RoomExtension} from './api'
+import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
 import {hashOf} from './hash'
@@ -29,10 +29,7 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
 
 /** The server says what a room carries and which message has which id. So a new version names the one before by this. */
-const chained = async (source: string, before: unknown): Promise<Pick<ExtensionCode, 'version' | 'after'>> => {
-  const after = isText(before) ? before : null
-  return {version: await hashOf(JSON.stringify([source, after])), after}
-}
+const versionOf = (id: string | null, source: string, after: string | null) => hashOf(JSON.stringify([id, source, after]))
 
 interface Carried {
   list: readonly RoomExtension[]
@@ -140,17 +137,18 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   type Levels = Awaited<ReturnType<typeof members.powerLevels>>
   const levelNeeded = ({events, state_default}: Pick<Levels, 'events' | 'state_default'>): number => events[POINTER] ?? state_default
 
-  const load: ChatApi['roomExtensions']['load'] = async (roomId, {eventId, addedBy}) => {
+  const load: ChatApi['roomExtensions']['load'] = async (roomId, {id: asked, eventId, addedBy}) => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown; after?: unknown; afterId?: unknown} | undefined>}
-    const {source, after, afterId} = content?.[FIELD] ?? {}
+    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; after?: unknown; afterId?: unknown} | undefined>}
+    const {id: itsId, source, after: before, afterId} = content?.[FIELD] ?? {}
     if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
+    const [id, after] = [itsId, before].map(value => (isText(value) ? value : null))
     const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
     const find = (id: string) => there.find(person => person.id === id)
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
     return {
-      source, ...await chained(source, after), afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      source, version: await versionOf(id, source, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
@@ -182,7 +180,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const isNew = !before
       const after = before && await load(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
       const content = {
-        msgtype: 'm.notice', [FIELD]: {source, ...(after && {after, afterId: before!.eventId})},
+        msgtype: 'm.notice', [FIELD]: {id, source, ...(after && {after, afterId: before!.eventId})},
         body: `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`,
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length
@@ -194,7 +192,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       await point(roomId, id, sent)
       if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()
       if (!replacing) unfinished.delete(adding)
-      return {id, eventId: sent, addedBy: core.userId, version: (await chained(source, after)).version}
+      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, source, after ?? null)}
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

@@ -285,16 +285,16 @@ it('says in the message itself which version it comes after, by what that one sa
   await extensions.current(ROOM)
   const {version} = await extensions.load(ROOM, code)
   await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a')
-  expect(sent()).toEqual({source: 'x', after: version, afterId: '$first'})
+  expect(sent()).toEqual({id: 'a', source: 'x', after: version, afterId: '$first'})
   await extensions.put(ROOM, {name: 'Other', source: 'y'})
-  expect(sent()).toEqual({source: 'y'})
+  expect(sent()).toEqual({id: expect.any(String), source: 'y'})
 })
 
-it('tells versions apart by their code and what came before, and takes only text for that', async () => {
-  const loaded = (source: string, after?: unknown) => start({event: {content: {'dev.achat.extension': {source, after}}}}).extensions.load(ROOM, code)
-  const [first, second, again, strange] = [await loaded('a'), await loaded('b', 'v'), await loaded('a', 'v'), await loaded('a', 7)]
-  expect([first.after, second.after, strange.after]).toEqual([null, 'v', null])
-  expect(new Set([first.version, second.version, again.version]).size).toBe(3)
+it('tells versions apart by their extension, their code and what came before, and takes only text for that', async () => {
+  const loaded = (source: string, after?: unknown, id: unknown = code.id) => start({event: {content: {'dev.achat.extension': {id, source, after}}}}).extensions.load(ROOM, code)
+  const [first, second, again, strange, other] = [await loaded('a'), await loaded('b', 'v'), await loaded('a', 'v'), await loaded('a', 7), await loaded('b', 'v', 'another')]
+  expect([first.after, second.after, strange.after, other.after]).toEqual([null, 'v', null, null])
+  expect(new Set([first, second, again, other].map(({version}) => version)).size).toBe(4)
   expect(strange.version).toBe(first.version)
 })
 
