@@ -121,6 +121,8 @@ export const run = async ({context, page, app, gate, alice, bob, friendsRecovery
   await panel.getByText('That goes for new versions by:').waitFor()
   await inAll('choosing', robins, () => panel.getByRole('heading', {name: 'Take new versions of'}).scrollIntoViewIfNeeded())
   await isUsable(robins)
+  await inAll('choosing-end', robins, () => panel.getByRole('button', {name: 'Take them'}).scrollIntoViewIfNeeded())
+  await isUsable(robins)
   await panel.getByRole('button', {name: 'Take them'}).click()
   await panel.getByText('New versions come without asking, if they’re by:').scrollIntoViewIfNeeded()
   await shot('chosen', robins)

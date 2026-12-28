@@ -1524,6 +1524,40 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(page.runs(ROOM)).toEqual([code(2)])
   })
 
+  it('don’t run on a device that hasn’t answered the one question yet, and then need no other', async () => {
+    const {page} = await taking()
+    await enter(page, 2)
+    const tablet = account.createDevice()
+    const there = await tablet.open()
+    await enter(there, 2)
+    await enter(there, 3)
+    expect([there.runs(ROOM), [...tablet.ran], people(there, 3), there.own.asking()?.items.length]).toEqual([[], [], null, 1])
+    await agree(there)
+    await enter(there, 3)
+    expect([there.runs(ROOM), there.own.asking(), state(there, 3)], 'as they had chosen').toEqual([[code(3)], null, 'on'])
+    expect(news(there), 'the one that the question showed is known').toMatchObject([{came: await came(3), known: await hashOf(code(2))}])
+  })
+
+  it('ask on a device that turned it on by itself and follows no list', async () => {
+    await taking()
+    const tablet = account.createDevice()
+    const there = await tablet.open()
+    await enter(there, 1)
+    await agreeTo(there, 1)
+    await enter(there, 2)
+    expect([there.own.asking() !== null, there.runs(ROOM), tablet.ran.has(code(2)), state(there, 2)]).toEqual([true, [], false, 'changed'])
+  })
+
+  it('ask on a device that has the choice once the account has another list, until it’s answered', async () => {
+    const {device, page} = await taking()
+    const {items} = account.server.lists.at(-1)!
+    account.server.lists.push({id: 'another', revision: 9, items: items.map(each => ({...each, changes: each.changes + 1}))})
+    account.server.shows = undefined
+    await account.tell()
+    await enter(page, 2)
+    expect([page.own.asking()?.id, page.runs(ROOM), device.ran.has(code(2)), state(page, 2)]).toEqual(['another', [], false, 'changed'])
+  })
+
   it('ask after ten that nobody has looked at', async () => {
     const {page} = await taking()
     for (let n = 2; n <= 13; n++) {
