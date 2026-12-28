@@ -40,13 +40,15 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
         <pre><Theirs text={message} /></pre>
       </figure>}
       <p className="quiet">It turns nothing on. Whoever gets it can look at the code, and decides for themselves. If you change yours later, they don’t hear of it.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button className="secondary" onClick={onOther}>Another conversation</button>
-        <button className="primary" disabled={busy || message === null || !room} onClick={event => {
-          dropSecondTap(event) // or it would send what waits in the text box there
-          void send()
-        }}>{busy ? 'One moment…' : 'Send'}</button>
+      <div className="sheet-end">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          <button className="secondary" onClick={onOther}>Another conversation</button>
+          <button className="primary" disabled={busy || message === null || !room} onClick={event => {
+            dropSecondTap(event) // or it would send what waits in the text box there
+            void send()
+          }}>{busy ? 'One moment…' : 'Send'}</button>
+        </div>
       </div>
     </>
   )

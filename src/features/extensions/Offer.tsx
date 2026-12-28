@@ -41,13 +41,15 @@ const Ready = ({roomId, name, load, onOther, onSent}: {roomId: string; name: str
         <p><WhoReads room={room} /></p>
         <Code source={found.source} />
       </>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        <button className="secondary" onClick={onOther}>Another conversation</button>
-        <button className="primary" disabled={busy || !found || !room} onClick={event => {
-          dropSecondTap(event)
-          void send()
-        }}>{busy && found ? 'One moment…' : 'Offer it'}</button>
+      <div className="sheet-end">
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          <button className="secondary" onClick={onOther}>Another conversation</button>
+          <button className="primary" disabled={busy || !found || !room} onClick={event => {
+            dropSecondTap(event)
+            void send()
+          }}>{busy && found ? 'One moment…' : 'Offer it'}</button>
+        </div>
       </div>
     </>
   )
