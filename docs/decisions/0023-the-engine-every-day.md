@@ -1,6 +1,6 @@
 # 23. The engine follows Sable every day
 
-2026-12-27. **Proposed.** It holds once the owner has approved the pull request that brings this file. Until then, and as long as [AGENTS.md](../../AGENTS.md) says that every new engine waits for the owner, it does.
+2026-12-27. **Approved by the owner on 2026-12-28**, with the test of a stored login in place.
 
 Our engine is Sable's, with a few patches ([engine/README.md](../../engine/README.md)). It was pinned to one commit, and moving on was work that nobody had planned.
 
