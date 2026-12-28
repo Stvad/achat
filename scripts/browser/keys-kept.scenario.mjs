@@ -23,6 +23,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await beside.goto(`${app}/icon-192.png`)
   await beside.addScriptTag({url: `${app}/sw/decrypt.js`})
   const wrong = []
+  /** For each time that the engine asked from a position, what it had stored by then. */
   const checks = []
   let [isBroken, tries] = [false, 0]
   gate.meddle = async ({method, path, body}) => {
@@ -35,9 +36,9 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     const {since} = JSON.parse(body).extensions?.to_device ?? {}
     // Asked of the page before the server hears of it.
     if (since) {
-      const check = beside.evaluate(storedPosition).then(stored => { if (Number(since) > stored) wrong.push(`the engine, from ${since} with ${stored} stored`) }, () => {})
+      const check = beside.evaluate(storedPosition).then(stored => { if (!(Number(since) <= stored)) wrong.push(`the engine, from ${since} with ${stored} stored`) })
       checks.push(check)
-      await check
+      await check.catch(() => {}) // looked at in the end
     }
     if (!isBroken) return undefined
     tries++
@@ -49,9 +50,10 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     const {sender, content} = await (await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()
     return {roomId, sender, content}
   }
-  /** How many messages for this device wait on the server. Asking from the beginning deletes nothing. */
+  /** How many messages for this device wait on the server that the engine hasn't stored. Those that it has may still be there, and can go
+   *  at any time. Asking from where it is deletes only them. */
   const waiting = async () => (await (await fetch(`${homeserver}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0`, {
-    method: 'POST', headers: {Authorization: `Bearer ${gate.token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({conn_id: 'test', extensions: {to_device: {enabled: true, since: '0'}}}),
+    method: 'POST', headers: {Authorization: `Bearer ${gate.token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({conn_id: 'test', extensions: {to_device: {enabled: true, since: String(await beside.evaluate(storedPosition))}}}),
   })).json()).extensions.to_device.events.length
 
   await page.goto(app)
@@ -77,6 +79,8 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await page.goto(app)
   await until('the key', () => beside.evaluate(hasKey, message))
   await Promise.all(checks)
+  assert.ok(checks.length > 5, 'the engine asks from a position')
   assert.deepEqual(wrong, [])
+  assert.ok(await beside.evaluate(storedPosition) > 0, 'what the engine has stored is a position of the server’s')
   step('a key that couldn’t be fetched yet stays on the server')
 }

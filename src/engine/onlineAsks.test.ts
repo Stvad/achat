@@ -15,7 +15,9 @@ it('answers itself when the engine asks who’s online, and gives no position th
     expect(answer.url, 'the engine crashes without an address').toMatch(/^https:\/\/hs\.example\/.*sync\?/)
     expect(await answer.json()).toEqual({next_batch: expect.stringMatching(/^[a-z-]+$/)})
   }
-  expect(await (await ask(`${SERVER}/r0/sync?since=s1`)).json()).toHaveProperty('next_batch')
+  for (const path of ['r0/sync?since=s1', 'v4/sync?since=s1', 'v4/sync?timeout=30000', 'unstable/org.example/sync?since=s1']) {
+    expect(await (await ask(`${SERVER}/${path}`)).json(), path).toHaveProperty('next_batch')
+  }
   expect(send).not.toHaveBeenCalled()
 })
 
