@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {Sheet} from './Sheet'
 
 it('gives no button the focus because the finger that opened the sheet is lifted over it', async () => {
@@ -15,5 +16,24 @@ it('gives no button the focus because the finger that opened the sheet is lifted
   button.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))
   expect(mayFocus()).toBe(true)
   await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+it('closes for a tap outside of it, but not for the second half of the double tap that opened it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  stopClock()
+  await act(async () => root.render(<Sheet label="Options" onClose={() => {}}>{() => <p>…</p>}</Sheet>))
+  const sheet = page.querySelector('dialog')!
+  const tapOutside = () => act(async () => ['pointerdown', 'click'].forEach(type => void sheet.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, detail: 1}), 'timeStamp', {value: performance.now()}))))
+  passTime(HALF_TO_HALF_MS)
+  await tapOutside()
+  expect(sheet.open).toBe(true)
+  passTime(1)
+  await tapOutside()
+  expect(sheet.open).toBe(false)
+  await act(async () => root.unmount())
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })

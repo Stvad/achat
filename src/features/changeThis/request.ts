@@ -1,9 +1,13 @@
 import type {Route} from '@/app/route'
 
+/** A file of achat's, and not what an extension draws, which can have any names. Vite's server for development draws ours, too. */
+const isOwn = ({href}: CSSStyleSheet) => !!href || import.meta.env.DEV
 /** The names in achat's own stylesheets. Each is in only one of them, so they say where something is made. */
-export const ownNames = (sheets: Iterable<CSSStyleSheet> = document.styleSheets): ReadonlySet<string> =>
+export const ownNames = (sheets: Iterable<CSSStyleSheet> = [...document.styleSheets].filter(isOwn)): ReadonlySet<string> =>
   new Set([...sheets].flatMap(sheet => [...sheet.cssRules].flatMap(rule => [...rule.cssText.matchAll(/\.([a-z][a-z0-9-]*)/g)].map(([, name]) => name))))
 const MOST_STEPS = 9
+/** Names with a hyphen aren't HTML's but somebody's own, and can say anything. */
+const kindOf = ({localName}: Element) => (localName.includes('-') ? 'element' : localName)
 
 /** What someone pointed at, by the names of the elements around it, and the ids of achat's own `actions`: in a menu, one looks like the other. Nothing
  *  that's written there, not even in labels. */
@@ -14,7 +18,7 @@ export const placeOf = (element: Element, known: ReadonlySet<string>, actions: R
     const action = at.getAttribute('data-action')
     const id = action !== null && actions.has(action) ? `[data-action=${action}]` : ''
     // Those without a name say little, except for what it is.
-    if (names || id || !steps.length) steps.unshift(`${at.localName}${names}${id}`)
+    if (names || id || !steps.length) steps.unshift(`${kindOf(at)}${names}${id}`)
   }
   return steps.join(' > ')
 }

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import worker from '../index'
+import {markOfRoom} from '../../shared/workshop'
 import type {Page} from './reading'
 import {CLAUDE, createWorld, FRIEND, OWNER, ROOM, STRANGER, type World} from './world.testing'
 
@@ -229,5 +230,21 @@ describe('who may read it', () => {
     const response = await ask('/claude/room')
     expect([response.status, await response.text()]).toEqual([502, ''])
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(KEY)
+  })
+})
+
+describe('which conversation Claude takes requests in', () => {
+  const whichIsIt = async (over = {}) => {
+    const response = await ask('/claude/workshop', {key: null, over})
+    return [response.status, response.headers.get('cache-control'), await response.text()]
+  }
+  it('can be recognized by whoever is in it, and says nothing to anybody else', async () => {
+    const [status, kept, text] = await whichIsIt()
+    expect([status, kept, JSON.parse(String(text))]).toEqual([200, 'no-store', {room: await markOfRoom(ROOM)}])
+    expect(world.requested).toEqual([])
+  })
+
+  it('is none while Claude takes no requests', async () => {
+    expect(await whichIsIt({CLAUDE_MATRIX_TOKEN: undefined})).toEqual([200, 'no-store', '{"room":null}'])
   })
 })
