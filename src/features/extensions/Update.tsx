@@ -23,7 +23,7 @@ export const EndsThen = ({id, rooms = null}: {id: string; rooms?: OwnExtension['
 /** Says so, because nothing else tells an old version from a new one for sure. */
 export const WasThere = ({id, source}: {id: string; source: string}) => {
   const {own} = useExtensions()
-  const hash = own.previousHash(id)
+  const hash = own.previous(id)?.hash ?? null
   const codes = useCodes(hash === null ? [] : [hash])
   return isSameCode(codes?.get(hash ?? '') ?? '', source) && <p><b>This is the version that you had before.</b></p>
 }
