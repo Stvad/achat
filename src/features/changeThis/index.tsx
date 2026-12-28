@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
-import {useChatData, useFacet, useIsOfPerson, useKept, useStill, useWholeChat} from '@/app/context'
-import {actionsFacet, backgroundFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {runAction, useActions, useMeans} from '@/app/actions'
+import {useChatData, useFacet, useIsOfPerson, useKept, useSheets, useStill, useWholeChat} from '@/app/context'
+import {actionsFacet, backgroundFacet, keyOf, listHeaderFacet, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -11,7 +12,7 @@ import {keyboards} from '../keyboards'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {isLooking, pointing, type Picked} from './pointing'
+import {isLooking, isPointing, pointing, type Picked} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
@@ -169,7 +170,7 @@ const ChangeThis = () => {
   const isRefused = isLooking(now) && (where === 'out' || where === 'off')
   // It stays that until somebody closes it, or a tap could pick something once Claude listens to them.
   useEffect(() => { if (isRefused) pointing.set('refused') }, [isRefused])
-  const over = usePick(now === 'pointing' && !isRefused, pointing.pick, stop)
+  const over = usePick(isPointing(now) && !isRefused, pointing.pick, stop)
   if (now === 'off' || isRefused) return null
   if (!isLooking(now)) return (
     <Sheet label="Change this" wide onClose={stop}>{close => (
@@ -179,15 +180,33 @@ const ChangeThis = () => {
   return (
     <OverSheets>
       {over && <div className="change-this-frame" style={{left: over.left, top: over.top, width: over.width, height: over.height}} />}
-      <aside className="change-this" role="status" {...settledBar}>
-        <span>{now === 'ready' ? 'Go to what you’d like to change.' : keyboards.matches ? 'Click what you’d like to change.' : 'Now tap it.'}</span>
-        {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
+      <aside className="change-this" role="status" data-pointing={isPointing(now) || undefined} {...settledBar}>
+        <span>{now === 'ready' ? 'Go to what you’d like to change.' : now === 'there' ? 'Now tap it.' : `${keyboards.matches ? 'Click' : 'Tap'} what to change.`}</span>
+        {now === 'ready' && <button className="primary" onClick={() => pointing.set('there')}>I’m there</button>}
+        {/* With keys they can go there first, and press them there. Once they have been somewhere, it would only be in the way. */}
+        {now === 'pointing' && !keyboards.matches && <button className="chip" onClick={() => pointing.set('ready')}>Go elsewhere</button>}
         <button className="chip" onClick={event => {
           dropSecondTap(event)
           stop()
         }}>Cancel</button>
       </aside>
     </OverSheets>
+  )
+}
+
+/** Beside the settings wheel. It does what the keys do. */
+const Pen = () => {
+  const [chat, sheets, meansNow] = [useWholeChat(), useSheets(), useMeans()]
+  const action = useActions('app').find(({id}) => id === POINT)
+  const keys = useKeysOf()('app', POINT)
+  const canAsk = useStill(useWhere()) === 'in'
+  if (!canAsk || !action) return null
+  const title = keyboards.matches && keys ? `${action.label} (${showCombination(keys)})` : action.label
+  return (
+    <button className="icon-button change-this-pen" aria-label={action.label} title={title}
+      onClick={() => void runAction(action, {chat, roomId: null, threadId: null, rooms: [], ...meansNow()}).catch(sheets.failed)}>
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M4 20l1-4.500L15.500 5a2.100 2.100 0 0 1 3 0l.500.500a2.100 2.100 0 0 1 0 3L8.500 19zM13.500 7l3.500 3.500" /></svg>
+    </button>
   )
 }
 
@@ -199,7 +218,7 @@ const Start = () => {
       <p>Tell Claude what should be different in achat, for you, for one conversation or for everyone.</p>
       {where !== 'in' ? <WhyNot where={where} /> : (
         <>
-          <p>Choose “{LABEL}” in the menu of a message, a conversation or a person. Or point at anything else{keyboards.matches && keys && `, with ${showCombination(keys)} from anywhere`}.</p>
+          <p>Choose “{LABEL}” in the menu of a message, a conversation or a person. Or point at anything else, with the pen above your conversations{keyboards.matches && keys && ` or with ${showCombination(keys)} from anywhere`}.</p>
           <button className="chip" onClick={() => {
             pointing.set('ready')
             location.hash = roomListHref
@@ -218,13 +237,14 @@ const inMenu = {id: 'change-this', label: LABEL, notIn: ['shortcuts', 'jump']} a
 
 export const changeThisFeature = [
   overlaysFacet.of({id: 'change-this', Component: ChangeThis}),
+  listHeaderFacet.of({id: 'change-this', Component: Pen}),
   settingsFacet.of({id: 'change-this', Component: Start}, {precedence: 0.5}),
   backgroundFacet.of({id: 'workshop', start: workshop.start}),
   backgroundFacet.of({id: 'change-this-presses', start: notePresses}),
   actionsFacet.of({
     about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: 'F2', overSheets: true,
     applies: () => pointing.read() === 'off' || isLooking(pointing.read()), // not while they say what should be different
-    run: () => pointing.set(pointing.read() === 'pointing' ? 'off' : 'pointing'),
+    run: () => pointing.set(isPointing(pointing.read()) ? 'off' : 'pointing'),
   }),
   // Last of what's harmless in each menu, because it's for now and then.
   // Fixed, so that no extension of a conversation learns who may ask Claude, or takes the words meant for it. With an id of its own, because

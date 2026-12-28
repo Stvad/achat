@@ -3,8 +3,9 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {menuOf, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
-import {AppProvider} from '@/app/context'
-import {actionsFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
+import {Contributions} from '@/app/Boundary'
+import {AppProvider, useFacet} from '@/app/context'
+import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
 import {roomHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
@@ -17,6 +18,7 @@ import {createLayers} from '@/app/extensions/layers'
 import {bring, type Extension} from '@/app/extensions/offer'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {changeThisFeature} from './index'
+import {keyboards} from '../keyboards'
 import {pointing} from './pointing'
 import {markOfRoom} from '../../../shared/workshop'
 import {notePresses} from './thing'
@@ -363,6 +365,44 @@ it('goes on telling somebody that they can’t ask, until they close it, also wh
   expect(page.querySelector('dialog')).toBe(sheet)
   await tapOn(page.querySelector('#here')!)
   expect(page.querySelector('pre')).toBeNull()
+})
+
+/** What's beside the settings wheel. */
+const Header = () => <Contributions items={useFacet(listHeaderFacet)} props={{}} />
+const pen = () => page.querySelector<HTMLButtonElement>('button[aria-label="Point at something to change it"]')
+it('has a pen that points at once, for those whom Claude listens to, and says which key does the same', async () => {
+  await draw(<><Header /><button id="here" /></>)
+  expect(pen()!.title).toBe('Point at something to change it (F2)')
+  await tapOn(pen()!)
+  expect(pointing.read()).toBe('pointing')
+  await tapOn(page.querySelector('#here')!)
+  expect(pointedAt()).toBe('button')
+  await act(async () => page.querySelector<HTMLDialogElement>('dialog')!.close())
+  expect(pen(), 'it’s still there').not.toBeNull()
+})
+
+it.each(['!not-mine:x', null])('has no pen for others: %s', async others => {
+  where = others
+  await draw(<Header />)
+  expect(pen()).toBeNull()
+})
+
+it('lets somebody without a mouse or keys go elsewhere first, and doesn’t offer it again once they’re there', async () => {
+  const touch = vi.spyOn(keyboards, 'matches', 'get').mockReturnValue(false)
+  await draw(<><Header /><button id="here" /></>)
+  expect(pen()!.title).toBe('Point at something to change it')
+  await tapOn(pen()!)
+  await tapOn(barButton('Go elsewhere'))
+  const used = vi.fn()
+  page.querySelector('#here')!.addEventListener('click', used)
+  await tapOn(page.querySelector('#here')!)
+  expect(used, 'meanwhile achat works as always').toHaveBeenCalledOnce()
+  await tapOn(barButton('I’m there'))
+  expect(barButton('Go elsewhere')).toBeUndefined()
+  await tapOn(page.querySelector('#here')!)
+  expect(used).toHaveBeenCalledOnce()
+  expect(pointedAt()).toBe('button')
+  touch.mockRestore()
 })
 
 /** The menu of something, as the shell draws it. */

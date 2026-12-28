@@ -3,10 +3,11 @@ export interface Picked {
   place: string
   page: string
 }
-/** `ready`: the person goes to what they want to change, and achat works as always. `pointing`: the next tap says what it is. Once
- *  something is picked, they're asked about it. `refused`: they're told why they can't ask. */
-export type Pointing = 'off' | 'ready' | 'pointing' | 'refused' | Picked
-export const isLooking = (now: Pointing) => now === 'ready' || now === 'pointing'
+/** `ready`: the person goes to what they want to change, and achat works as always. `pointing`: the next tap says what it is, and `there`
+ *  is the same after they went somewhere for it. Once something is picked, they're asked about it. `refused`: they're told why they can't ask. */
+export type Pointing = 'off' | 'ready' | 'pointing' | 'there' | 'refused' | Picked
+export const isPointing = (now: Pointing) => now === 'pointing' || now === 'there'
+export const isLooking = (now: Pointing) => now === 'ready' || isPointing(now)
 
 let now: Pointing = 'off'
 let take: ((element: Element) => void) | null = null
