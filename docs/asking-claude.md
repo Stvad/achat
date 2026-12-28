@@ -142,7 +142,7 @@ pnpm chat:read --new-key
 
 It makes a key, keeps it in the Mac's Keychain, hands it to Cloudflare, and never shows it. Any program that runs under your account on this Mac can use it. Run it again for a new key, after which the old one no longer works. To end it for good: `pnpm exec wrangler secret delete CLAUDE_READ_KEY`.
 
-After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. `--pictures <folder>` also saves the pictures of those messages there, as many as arrive within a minute and up to 50 MB each, and prints where. The folder has to be outside of any repository. The key opens two addresses of the Worker, for the messages and for the picture in one of them. They only read, and only this room. Without the right key, the Worker answers as if there were no such address.
+After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. `--pictures <folder>` also saves the pictures of those messages there, as many as arrive within a minute and up to 50 MB each, and prints where. The folder has to be outside of any repository. `pnpm chat:read '<link to a message>'` prints the thread that the message is in and marks it, up to about 5,000 messages, edits and reactions back. A link to any other room is refused. The key opens two addresses of the Worker, for the messages and for the picture in one of them. They only read, and only this room, and say which one it is. Without the right key, the Worker answers as if there were no such address.
 
 ## How it works
 

@@ -26,7 +26,7 @@ describe('reading the room', () => {
     const reply = world.put(FRIEND, {msgtype: 'm.text', body: 'yes', 'm.relates_to': inThread})
     world.put(STRANGER, {msgtype: 'm.text', body: 'no', 'm.relates_to': {...inThread, is_falling_back: false, 'm.in_reply_to': {event_id: reply}}})
     const at = Date.now()
-    expect(await read()).toEqual({older: null, newest: at, reactions: [], messages: [
+    expect(await read()).toEqual({room: ROOM, older: null, newest: at, reactions: [], messages: [
       {id: root, at, sender: OWNER, role: 'owner', edited: null, kind: 'm.text', text: 'weekdays?', thread: root, pulls: [], answers: null},
       {id: reply, at, sender: FRIEND, role: 'member', edited: null, kind: 'm.text', text: 'yes', thread: root, pulls: [], answers: null},
       {id: expect.any(String), at, sender: STRANGER, role: 'member', edited: null, kind: 'm.text', text: 'no', thread: root, pulls: [], answers: reply},
@@ -116,7 +116,7 @@ describe('reading the room', () => {
   it('leaves out what isn’t a message or a reaction', async () => {
     world.put(OWNER, {membership: 'join'}, 'm.room.member')
     world.put(OWNER, {'m.relates_to': {rel_type: 'm.reference', event_id: '$x', key: 'x'}}, 'm.reaction')
-    expect(await read()).toEqual({messages: [], reactions: [], newest: Date.now(), older: null})
+    expect(await read()).toEqual({room: ROOM, messages: [], reactions: [], newest: Date.now(), older: null})
   })
 
   it('goes back page by page until the beginning', async () => {
