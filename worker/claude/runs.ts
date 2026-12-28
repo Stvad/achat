@@ -54,7 +54,7 @@ type NewFollowUp = Omit<FollowUp, 'id' | 'is_aside'> & {is_aside?: number}
 /** A picture of a request's change, as it was posted last. */
 export interface Shown {
   name: string
-  /** Git's name for what's in it. */
+  /** Git's name for what's in it. After a ? as long as we don't know that it has arrived. */
   blob: string
   /** How many of that name were posted. */
   nth: number
@@ -246,8 +246,13 @@ export const connectRuns = (db: Database) => {
     /** Null unless it was meant for a session in the same thread. */
     pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
     shown: ({id}: Run) => all<Shown>('SELECT name, blob, nth FROM claude_shown WHERE run_id = ?', id),
-    keepShown: ({id}: Run, {name, blob, nth}: Shown) => run(
-      'INSERT INTO claude_shown (run_id, name, blob, nth) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, name) DO UPDATE SET blob = excluded.blob, nth = excluded.nth', id, name, blob, nth),
+    /** Before it's posted: from here on nobody knows which one people see last. */
+    beginShowing: ({id}: Run, {name, blob, nth}: Shown) => run(`
+      INSERT INTO claude_shown (run_id, name, blob, nth) VALUES (?1, ?2, '?' || ?3, ?4)
+      ON CONFLICT (run_id, name) DO UPDATE SET blob = excluded.blob, nth = max(nth, excluded.nth)`, id, name, blob, nth),
+    /** After it. If another call has posted something else meanwhile, it stays uncertain, and the next one posts the true one again. */
+    wasShown: ({id}: Run, {name, blob, nth}: Shown) => run(
+      "UPDATE claude_shown SET blob = CASE WHEN nth = ?4 AND blob IN (?3, '?' || ?3) THEN ?3 ELSE '?' END WHERE run_id = ?1 AND name = ?2", id, name, blob, nth),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }
