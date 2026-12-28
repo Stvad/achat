@@ -3,7 +3,8 @@ import {useAnswering, useChat} from '@/app/context'
 import {GoesAsTyped} from '@/app/Instead'
 import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
-import {useSettled} from '@/app/settled'
+import {dropSecondTap, useSettled} from '@/app/settled'
+import {useSuggestions} from '@/app/useSuggestions'
 import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
@@ -96,6 +97,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
   const captionBox = useRef<HTMLTextAreaElement>(null)
+  const suggestions = useSuggestions(roomId, captionBox, {
+    text: caption, setText: text => staging.setCaption(roomId, text), mention: mention => staging.mention(roomId, mention),
+  })
   const open = items.length > 0
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
@@ -155,7 +159,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent) || touch.matches) return
+    if (isComposing(event.nativeEvent) || (!sending && suggestions.onKey(event))) return
+    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()
     if (!event.repeat) send() // it may have been pressed to choose the file
   }
@@ -170,7 +175,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
-        <ul {...settled}>
+        <ul className="staged-files" {...settled}>
           {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />
@@ -182,7 +187,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
         <FilesNotKept items={items.filter(({refused}) => !refused)} />
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
-        <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <div className="staged-caption" onClick={event => {
+          // Under what was offered are the files, with the buttons that take them out.
+          if ((event.target as Element).closest('[role=option]')) dropSecondTap(event)
+        }}>
+          {!sending && suggestions.list}
+          <textarea ref={captionBox} rows={1} {...suggestions.field} readOnly={sending} placeholder="Caption" aria-label="Caption" onKeyDown={onKeyDown} />
+        </div>
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}

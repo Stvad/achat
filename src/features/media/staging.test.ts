@@ -408,6 +408,16 @@ it('keeps whom a caption mentions, and says so when it goes out', async () => {
   expect(mentions).toEqual([undefined, [ann, bob]])
 })
 
+it('remembers whom somebody picks in a caption, the last one if two have the same name', async () => {
+  const [one, other, ann] = [{userId: '@bob:x', text: '@Bob'}, {userId: '@bob:y', text: '@Bob'}, {userId: '@ann:x', text: '@Ann'}]
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one')], {body: '@Bob @Ann', mentions: [one, ann]})
+  staging.mention('!a', other)
+  expect(staging.of('!a').mentions).toEqual([other, ann])
+  await new Promise(resolve => setTimeout(resolve))
+  expect((await reopened(device)).staging.of('!a').mentions).toEqual([other, ann])
+})
+
 it.each([[7], [[null, {userId: 1, text: '@Bob'}]]])('keeps a caption without mentions that it can’t read: %j', async kept => {
   const device = createDevice()
   device.reopen().save('caption', '!a', 'look')

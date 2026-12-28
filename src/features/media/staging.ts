@@ -45,6 +45,8 @@ export interface Staging {
   /** Not while they go out, which is when `sending` but not `checking`. */
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
+  /** Remembers whom these words in the caption stand for. */
+  mention(roomId: string, mention: Mention): void
   /** The answer about the files that are there now and whose place is `unclear`. */
   setEvenWithPlace(roomId: string, send: boolean): void
   clear(roomId: string): void
@@ -207,6 +209,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
+    mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
     setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {

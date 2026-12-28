@@ -12,7 +12,7 @@ import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
-import {useSuggestions, type Cursor} from './useSuggestions'
+import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
 
@@ -50,8 +50,14 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     if (mode && mode !== focusedFor.current) box.current?.focus()
     focusedFor.current = mode
   }, [mode])
-  const [cursor, setCursor] = useState<Cursor>({at: text.length, typed: null})
-  const suggestions = useSuggestions(roomId, box, cursor)
+  const suggestions = useSuggestions(roomId, box, {
+    text,
+    setText: text => {
+      sent.current.typed = true
+      composers.setText(roomId, text)
+    },
+    mention: mention => composers.mention(roomId, mention),
+  })
   /** A box that opens with something in it has the cursor before that, but after what's written into it later.
    *  `setSelectionRange` would do it too, but in older versions of WebKit gives the box the focus. */
   useLayoutEffect(() => {
@@ -122,7 +128,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {changes.length > 0 && <span className="unseen" role="status">{instead !== null && 'Will be sent changed'}</span>}
-      {instead !== null && <Instead id={insteadId} typed={typed} words={instead} cursorAt={cursor.at - text.indexOf(typed)} onSendAsTyped={event => {
+      {instead !== null && <Instead id={insteadId} typed={typed} words={instead} cursorAt={suggestions.cursorAt - text.indexOf(typed)} onSendAsTyped={event => {
         settleConversation()
         sendByTap(event, true)
       }} />}
@@ -133,16 +139,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       }}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
-      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
-        onChange={({target, nativeEvent}) => {
-          const {inputType, data} = nativeEvent as InputEvent
-          sent.current.typed = true
-          composers.setText(roomId, target.value)
-          if (inputType === 'historyUndo') suggestions.onUndo(target)
-          const isLetter = inputType === 'insertText' && data?.length === 1 // shortcuts put in whole words that way
-          setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
-        }}
-        onSelect={({currentTarget: {selectionStart: at}}) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null}))}
+      <textarea ref={box} rows={1} {...suggestions.field} onKeyDown={onKeyDown}
         placeholder={placeholder} aria-label={placeholder} aria-describedby={instead === null ? undefined : insteadId} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
       <button className="primary" onMouseDown={event => event.preventDefault()} onClick={event => sendByTap(event)} aria-describedby={instead === null ? undefined : insteadId} disabled={!typed}>Send</button>

@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app`, and `shared/extension` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, and `shared/extension` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -64,7 +64,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `carriersFacet` | How something beside the text that isn't sent yet, such as files, gets to another room when a chat goes on there. Only for achat itself |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
-| `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
+| `composerSuggestersFacet` | What to offer while writing a message or the caption of files, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
 | `beforeSendingFacet` | Other words for what somebody typed, when it's sent as a message or an answer. While they differ, the text box shows what will be sent, and can send it as typed. Only for one's own extensions |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen |
