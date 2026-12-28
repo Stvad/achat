@@ -47,6 +47,7 @@ export const run = async world => {
   await page.getByRole('dialog').getByRole('button', {name: 'Done'}).click()
   await first.page.getByRole('button', {name: 'Enter recovery key'}).waitFor() // it has no keys
   await askOtherDevices(first.page)
+  await first.page.getByText('press “Verify again” beside this one').waitFor()
   await showDevices()
   await page.getByRole('button', {name: /^Verify achat again$/}).first().waitFor()
   await shotInBothColours(page, shot, 'again')

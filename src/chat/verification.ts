@@ -138,18 +138,20 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
   }
 
   onDispose(watchEncryption(engine, status => {
-    const before = hasKeys
     hasKeys = holdsKeys(status) ? true : lacksKeys(status) ? false : null
     const wasKeyless = isKeyless
     isKeyless = hasKeys === false && status.verification === 'verified'
     if (hasKeys !== false) joining = false // it must not take up requests any more
     const flow = flows.current
     if (flow && isKeyless && !wasKeyless) flows.whenStuck(flow, DONE_WITHIN_MS, () => show(flow, {step: 'matched', isSlow: true}))
-    if (hasKeys && flow?.isForKeys && (flow.now.step === 'matched' || hasFailed(flow.now))) {
-      // The other device was only slow to sign, or it was the recovery key. Then what's left of the comparison is of no use.
-      if (flow.now.step === 'matched') void callOff(userId, flow.id!)
-      flow.now = {step: 'done'}
-    } else if (before === false && hasKeys !== false && flow && (flow.now.step === 'waiting' || (flow.now.step === 'ended' && (hasKeys || !hasFailed(flow.now))))) leave()
+    if (flow?.isForKeys && hasKeys !== false) {
+      const {step} = flow.now
+      if (hasKeys && flow.isMatched && (step === 'matched' || hasFailed(flow.now))) {
+        // The other device was only slow to sign, or it was the recovery key. Then what's left of the comparison is of no use.
+        if (step === 'matched') void callOff(userId, flow.id!)
+        flow.now = {step: 'done'}
+      } else if (step === 'waiting' || (step === 'ended' && flow.now.why !== 'different' && (hasKeys || !hasFailed(flow.now)))) leave()
+    }
     void changed()
   }))
   onDispose(engine.onEvent(event => {
@@ -173,6 +175,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     },
     asked: () => (asker && !flows.current && hasKeys !== null && !(keysAreDue && !hasKeys) ? {id: asker, canVerify: hasKeys} : null),
     canJoin: () => hasKeys === false && !keysAreDue,
+    isKeyless: () => isKeyless,
     start: async deviceId => {
       if (!hasKeys) throw new Error('This device doesn’t have your account’s keys yet, so it can’t verify others.')
       joining = false

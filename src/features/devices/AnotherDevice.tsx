@@ -8,6 +8,7 @@ import {Comparing} from './Comparing'
 export const AnotherDevice = () => {
   const {verification} = useChat()
   const now = useChatData(chat => chat.verification.current(), [])
+  const isKeyless = useChatData(chat => chat.verification.isKeyless(), [])
   const {busy, error, attempt} = useAttempt()
   useEffect(() => () => verification.stop(), [verification])
   const ask = () => void attempt(verification.join)
@@ -17,7 +18,7 @@ export const AnotherDevice = () => {
         waiting={<>
           <h3 role="status">Waiting for your other device</h3>
           <ul>
-            <li><b>achat:</b> open Settings there. Under “Your devices”, press “Verify” beside this one.</li>
+            <li><b>achat:</b> open Settings there. Under “Your devices”, {isKeyless ? 'press “Verify again” beside this one. If it isn’t there, first press “It’s one that’s verified already”.' : 'press “Verify” beside this one.'}</li>
             <li><b>Element:</b> accept the question that appears there, and choose to compare emoji.</li>
           </ul>
         </>} />

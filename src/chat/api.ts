@@ -724,6 +724,8 @@ export interface ChatApi {
     asked(): {id: string; canVerify: boolean} | null
     /** Whether this device lacks the keys, and so can `join`. Also one that another device has verified without giving it any. */
     canJoin(): boolean
+    /** Whether it counts as verified all the same, because its keys never came. */
+    isKeyless(): boolean
     /** From a device that has the keys, with exactly that one. */
     start(deviceId: string): Promise<void>
     /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */

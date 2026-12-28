@@ -15,7 +15,7 @@ export interface ComparingWords {
 }
 /** Only one's own device can be left without keys. */
 const KEYLESS = 'This device counts as verified now, but your keys didn’t arrive. Compare once more, or use your recovery key.'
-const DEVICES: ComparingWords = {
+export const DEVICES: ComparingWords = {
   question: 'Do both devices show the same?',
   look: 'In the same order. Look at the other device itself, not at a picture of it that somebody sent.',
   almost: 'The other device has to say so too.',
@@ -24,7 +24,7 @@ const DEVICES: ComparingWords = {
     declined: 'The other device said no, or it took too long. Nothing was verified.',
     stopped: 'It was stopped on the other device, or took longer than a minute. Nothing was verified.',
     different: 'The emoji weren’t the same on both, so nothing was verified. Someone may be in between, or it’s not the device you think. In Settings, under “Your devices”, sign out any that you don’t know.',
-    failed: 'That didn’t finish. The other device can still count as verified: “Your devices” in Settings says so. Try again, or use your recovery key.',
+    failed: 'That didn’t finish. Try again, or use your recovery key.',
   },
 }
 

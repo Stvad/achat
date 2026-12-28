@@ -641,3 +641,41 @@ it('waits for nothing more once it’s over', async () => {
   expect(verification.current()).toEqual({step: 'done'})
   expect(calls.at(-1)).toBe('confirm mine1')
 })
+
+it('leaves a comparison that nobody confirmed here once the keys have come', async () => {
+  const {verification, hear, hearRequest, emit} = await device(NEEDS)
+  await hearRequest('theirs')
+  await verification.join()
+  await hear('theirs', {phase: 'done'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  emit({type: 'encryption_status', status: PART})
+  emit({type: 'encryption_status', status: HOLDS})
+  expect(verification.current()).toBeNull()
+})
+
+it.each([[HOLDS], [PART, HOLDS]])('keeps the warning that the emoji differ when keys come', async (...statuses) => {
+  const {verification, hear, emit} = await matched(NEEDS)
+  await hear('mine1', {phase: 'cancelled', reason: 'The SAS did not match.'})
+  for (const status of statuses) emit({type: 'encryption_status', status})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it('warns that the emoji differ, also if the keys have come before it heard so', async () => {
+  const {verification, hear, emit} = await matched(NEEDS)
+  emit({type: 'encryption_status', status: HOLDS})
+  expect(verification.current()).toEqual({step: 'done'})
+  await hear('mine1', {phase: 'cancelled', reason: 'The user cancelled the verification.'})
+  expect(verification.current()).toEqual({step: 'done'})
+  await hear('mine1', {phase: 'cancelled', reason: 'The SAS did not match.'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it('knows whether this device counts as verified without its keys', async () => {
+  const {verification, emit} = await device(NEEDS)
+  const seen = [verification.isKeyless()]
+  for (const status of [SIGNED, PART, HOLDS]) {
+    emit({type: 'encryption_status', status})
+    seen.push(verification.isKeyless())
+  }
+  expect(seen).toEqual([false, true, false, false])
+})

@@ -40,9 +40,10 @@ export interface Flow {
   isEnding?: boolean
   now: Comparison
 }
-/** Whether what the engine says about it still counts. When it has failed, only that it worked after all, or that the emoji differ. */
+/** Whether what the engine says about it still counts. Once it's over, only that the emoji differ, and if it had failed, that it
+ *  worked after all. */
 export const isHeard = ({now, isMatched}: Flow, state: VerificationView): boolean =>
-  !isOver(now) || (isMatched === true && hasFailed(now) && (state.phase === 'done' || isDifferent(state)))
+  !isOver(now) || (isMatched === true && (isDifferent(state) || (hasFailed(now) && state.phase === 'done')))
 
 /** The one comparison that's going on, with one's own device or with someone else: showing, confirming and calling it off. */
 export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, changed}: ChatCore) => {

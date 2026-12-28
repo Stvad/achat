@@ -6,7 +6,7 @@ import {Sheet} from '@/app/Sheet'
 import {When} from '@/app/When'
 import type {Device, DeviceList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
-import {Comparing} from './Comparing'
+import {Comparing, DEVICES, type ComparingWords} from './Comparing'
 import './devices.css'
 
 const AT_FIRST = 5
@@ -86,6 +86,9 @@ const WhyNot = ({hasKeys, page}: DeviceList) => {
   )
 }
 
+/** On the device that has the keys, and can tell which others are verified. */
+const WORDS: ComparingWords = {...DEVICES, why: {...DEVICES.why, failed: 'That didn’t finish. The other device can still count as verified: “Your devices” says so. If you’re not sure about it, sign it out.'}}
+
 /** Compares emoji with one device, until the sheet is closed. */
 const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
   const {verification} = useChat()
@@ -101,7 +104,7 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
   return (
     <Sheet label={`Verify ${name}`} onClose={onClose}>
       {close => (now ? (
-        <Comparing now={now} again={start} close={close} done={`“${name}” is yours, and gets your keys from this device.`}
+        <Comparing words={WORDS} now={now} again={start} close={close} done={`“${name}” is yours, and gets your keys from this device.`}
           waiting={<><h3 role="status">Waiting for “{name}”</h3><p>Go on there. If it’s not a device that you have with you, cancel this and sign it out.</p></>} />
       ) : error && <div className="comparing"><p className="error" role="alert">{error}</p><button className="secondary" onClick={start}>Try again</button></div>)}
     </Sheet>
