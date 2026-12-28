@@ -38,7 +38,7 @@ const roomKey = async (over = {}) => {
 }
 
 /** A phone with a session with Bob's device, and what waits for it on the server. */
-const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, device = {}, position = '17', account = {}} = {}) => {
+const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}} = {}) => {
   const [mine, theirs, sealing, signing, master, myKey] = [await pair('X25519', ['deriveBits']), await pair('X25519', ['deriveBits']), await pair('Ed25519', ['sign', 'verify']), await pair('Ed25519', ['sign', 'verify']), base64(random(32)), base64(random(32))]
   const curve = base64(random(32))
   const root = random(32)
@@ -55,12 +55,21 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   const signature = await signedBy(signing, JSON.stringify(Object.fromEntries(Object.entries(about).sort(([a], [b]) => (a < b ? -1 : 1)))))
   const told = {type: 'm.room_key', sender: BOB, recipient: ME, recipient_keys: {ed25519: myKey}, keys: {ed25519: base64(sealing.open)}, content: {room_id: ROOM, session_id: wanted.id, session_key: wanted.sessionKey, algorithm: 'm.megolm.v1.aes-sha2'}, ...plain}
   const event = {type: 'm.room.encrypted', sender: BOB, content: {algorithm: 'm.olm.v1.curve25519-aes-sha2', sender_key: curve, ciphertext: {mine: await olm(chain, index, theirs.open, told, isFirst)}, ...content}}
-  const known = {sender_data: {SenderUnverified: {user_id: BOB, device_id: BOBS_DEVICE, master_key: master}}, ...identity.before?.(master)}
+  // What the person here verified, and whether that still holds.
+  const vouching = await pair('Ed25519', ['sign', 'verify'])
+  const masterKey = {user_id: BOB, usage: ['master'], keys: {'ed25519:m': master}}
+  const vouched = verified?.by === 'nobody' ? undefined : await signedBy(vouching, JSON.stringify(Object.fromEntries(Object.entries(masterKey).sort(([a], [b]) => (a < b ? -1 : 1)))))
   const stores = {
     core: {next_batch_token: position && packed(position), account: packed({user_id: ME, device_id: MY_DEVICE, ...account})},
     devices: {[`${ME}\u001D${MY_DEVICE}`]: packed({device_keys: {keys: {[`ed25519:${MY_DEVICE}`]: myKey}}}), [`${BOB}\u001D${BOBS_DEVICE}`]: packed({deleted: false, device_keys: {...about, signatures: {[BOB]: {'ed25519:s': signature}}, unsigned: {name: 'x'}}})},
-    identities: {[BOB]: packed({Other: {master_key: {keys: {'ed25519:m': identity.master ?? master}}, self_signing_key: {keys: {'ed25519:s': identity.signer ?? base64(signing.open)}}}})},
-    session: {[`${curve}\u001Done`]: packed(session)},
+    identities: {
+      ...(identity.none ? {} : {[BOB]: packed({Other: {previously_verified: !!verified, master_key: {...masterKey, signatures: {[ME]: {'ed25519:u': vouched}}}, self_signing_key: {user_id: BOB, keys: {'ed25519:s': identity.signer ?? base64(signing.open)}}}})}),
+      [ME]: packed({Own: {verified: verified?.me ?? 'NeverVerified', user_signing_key: {user_id: ME, keys: {'ed25519:u': base64(vouching.open)}}}}),
+    },
+    session: {
+      ...Object.fromEntries(Array.from({length: decoys}, (_, i) => [`${curve}\u001Da${i}`, packed({pickle: {...session.pickle, receiving_chains: {inner: [{ratchet_key: [...theirs.open], hkdf_ratchet: {key: [...random(32)], index: 0}, skipped_message_keys: {inner: []}}]}}})])),
+      [`${curve}\u001Done`]: packed(session),
+    },
   }
   const request = result => {
     const made = {result}
@@ -70,7 +79,6 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   const inRange = ({from, to}, name) => name >= from && name <= to
   const objectStore = name => ({
     get: id => request(stores[name][id]), getAll: range => request(Object.entries(stores[name]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
-    index: () => ({get: ({from: [device, type]}) => request(device === curve && type === 4 ? {pickled_session: packed(known)} : undefined)}),
   })
   const modes = []
   const indexedDB = {databases: async () => [{name: 'store::matrix-sdk-crypto'}], open: name => request({name, close() {}, transaction: (_, mode) => {
@@ -81,12 +89,16 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   const fetch = async (url, {body} = {}) => {
     if (url === '/sw/fetching.json') return Response.json({on: true})
     asked.push(JSON.parse(body))
-    return Response.json({extensions: {to_device: {events: [...before, event]}}})
+    return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
   }
   const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
   new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8'))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
   return {wanted, asked, modes, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
+
+/** Looks like one of Bob's, and nobody can read it. */
+const forged = index => ({curve, ratchet}) => ({type: 'm.room.encrypted', sender: BOB, content: {algorithm: 'm.olm.v1.curve25519-aes-sha2', sender_key: curve,
+  ciphertext: {mine: {type: 1, body: base64([3, 0x0A, 32, ...ratchet, 0x10, ...varint(index), 0x22, 16, ...random(16), ...random(8)])}}}})
 
 const position = fc.record({isNewChain: fc.boolean(), stored: fc.nat(40), further: fc.nat(60), isFirst: fc.boolean()}).map(({stored, further, isNewChain, isFirst}) =>
   ({isNewChain, isFirst, stored: isNewChain ? 0 : stored, index: (isNewChain ? 0 : stored) + further}))
@@ -95,8 +107,8 @@ const junk = fc.oneof(
   fc.record({type: fc.constant('m.room.encrypted'), sender: fc.constant(BOB), content: fc.record({algorithm: fc.constant('m.olm.v1.curve25519-aes-sha2'), sender_key: fc.oneof(fc.string(), fc.nat(), fc.constant(null)),
     ciphertext: fc.oneof(fc.object(), fc.constant(null), fc.record({mine: fc.record({type: fc.nat(3), body: fc.oneof(fc.string(), fc.nat(), fc.base64String())})}))})}))
 
-fuzz('finds the key wherever the sender is in their chain, whatever else waits', 15, fc.asyncProperty(position, fc.array(junk, {maxLength: 5}), async (where, before) => {
-  const {read, wanted, asked, modes} = await phone({...where, before})
+fuzz('finds the key wherever the sender is in their chain, whatever else waits', 15, fc.asyncProperty(position, fc.array(fc.oneof(junk, fc.nat(100).map(forged)), {maxLength: 5}), fc.nat(2), async (where, before, decoys) => {
+  const {read, wanted, asked, modes} = await phone({...where, before, decoys})
   const {session, why} = await read()
   expect(why).toBeUndefined()
   expect([...session.pickle.initial_ratchet.inner]).toEqual([...wanted.ratchet])
@@ -111,9 +123,10 @@ it.each([
   ['somebody else says inside that they sent it', {plain: {sender: '@else:x'}}, 'not sure'],
   ['it names another key for signing', {plain: {keys: {ed25519: 'other'}}}, 'not sure'],
   ['its sender’s identity hasn’t signed the device', {identity: {signer: base64(random(32))}}, 'not sure'],
-  ['its sender has another identity by now', {identity: {master: 'another'}}, 'not sure'],
-  ['the engine never found out whose device it is', {identity: {before: () => ({sender_data: {UnknownDevice: {}}})}}, 'not sure'],
-  ['the engine had it for somebody else’s', {identity: {before: by => ({sender_data: {SenderVerified: {user_id: '@else:x', master_key: by}}})}}, 'not sure'],
+  ['nobody knows its sender’s identity', {identity: {none: true}}, 'not sure'],
+  ['the engine doesn’t know the device any more', {device: {device_id: 'OTHER'}}, 'not sure'],
+  ['its sender was verified here, and that doesn’t hold any more', {verified: {me: 'Verified', by: 'nobody'}}, 'not sure'],
+  ['its sender was verified here with an identity that this person has given up', {verified: {me: 'VerificationViolation'}}, 'not sure'],
   ['nobody can read it', {index: 3000}, 'not there'],
 ])('gives no key if %s', async (_, how, why) => {
   expect(await (await phone(how)).read()).toMatchObject({session: undefined, why})
@@ -135,4 +148,13 @@ it('doesn’t ask with a position that isn’t surely this login’s, because th
     expect((await read()).why).toBe('not these keys')
     expect(asked).toEqual([])
   }
+})
+
+it('takes a key from somebody who is still verified', async () => {
+  expect((await (await phone({verified: {me: 'Verified'}})).read()).why).toBeUndefined()
+})
+
+it('gives up on somebody who has sent too much that takes long', async () => {
+  const {read} = await phone({before: Array.from({length: 99}, () => forged(1999))})
+  expect((await read()).why).toBe('too slow')
 })

@@ -83,7 +83,7 @@ describe('a key that achat gets itself while it’s closed', () => {
     const phone = closed()
     await phone.push(encrypted)
     expect(phone.now(SECRET)[1]).toBe(NEW)
-    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(1500)
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
     expect(phone.history[1].actions).toEqual(phone.history[0].actions)
@@ -120,7 +120,7 @@ describe('a key that achat gets itself while it’s closed', () => {
   it('leaves it alone while achat is open, if the key is here, or if the person wants no texts', async () => {
     for (const over of [{windows: [background]}, {decryptMessage: saying(null, 'not sure')}, {show: 'name'}, {decryptMessage: async () => ({type: 'org.example.poll', content: {}})}]) {
       const phone = closed(over)
-      await phone.push(encrypted)
+      await phone.push(encrypted, 1000)
       await vi.advanceTimersByTimeAsync(15_000)
       expect(phone.self.fetchKey, JSON.stringify(over)).not.toHaveBeenCalled()
     }
@@ -158,10 +158,34 @@ describe('a key that achat gets itself while it’s closed', () => {
     })})
     for (let i = 0; i < 3; i++) await phone.push(encrypted)
     expect(phone.now(SECRET)).toEqual(['Plans (3)', '3 new messages from Bob'])
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(2300)
     expect(phone.now(SECRET)).toEqual(['Plans (3)', 'New message from Bob\nBob: Number 2\n\u2002\u2002New message'])
     await vi.advanceTimersByTimeAsync(5000)
     expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: Number 1\n\u2002\u2002Number 2\n\u2002\u2002New message'])
+  })
+
+  it('holds up nobody else’s message, because a browser delivers the next push only after this one', async () => {
+    const plain = event({msgtype: 'm.text', body: 'Hi'})
+    const hangs = () => new Promise(() => {})
+    const all = [encrypted, encrypted, encrypted, plain]
+    expect(await closed({fetchKey: hangs}).pushInSeries(all, 60_000)).toEqual([0, 0, 0, 0])
+    const [asleep] = [closed({windows: [background]})]
+    expect(await asleep.pushInSeries(all, 60_000), 'as long as an open achat may get the key').toEqual([1000, 2000, 3000, 3000])
+    expect(await closed({isQuiet: false, fetchKey: hangs}).pushInSeries(all, 60_000), 'where it can’t change, all share one wait').toEqual([2000, 2000, 2000, 2000])
+  })
+
+  it('puts several texts in at once, not one change after the other', async () => {
+    let n = 0
+    const phone = closed({fetchKey: vi.fn(() => {
+      const session = {type: 'm.room.message', content: {msgtype: 'm.text', body: `Number ${++n}`}}
+      return new Promise(resolve => setTimeout(resolve, 900 + n * 5, {...opened, session}))
+    })})
+    await Promise.all(Array.from({length: 5}, () => phone.push(encrypted)))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(phone.now(SECRET)[1].split('\n')).toHaveLength(5)
+    expect(phone.now(SECRET)[1]).not.toContain('New message')
+    expect(phone.history).toHaveLength(6)
+    expect(phone.kept['/texts'].filled).toBe(5)
   })
 
   it('says that one mentions this person', async () => {

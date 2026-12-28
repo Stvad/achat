@@ -8,7 +8,8 @@ A message can come with a key that this device doesn't have yet. While achat is 
 
 - Keys come in messages from device to device, which wait on the homeserver. It deletes them only up to the position that it's asked from. So the service worker asks **from the position that the engine has stored**, gets what the engine will get later, and decrypts it in memory. It writes nothing to the engine's databases, and holds none of them open while it waits for the server.
 - That position has to be of the same login that it asks with: the store is the one that the login names, and the account in it must be the same. Otherwise it doesn't ask at all.
-- The text shows only if the sender's identity of today has signed the device that the key came from, and the engine had linked the two before.
+- The text shows only where achat would show it without a warning, by the engine's own rule for a new key: the sender's identity has signed the device that it came from, and if the person here verified the sender, that still holds. That goes by what this device last knew. Whatever changed since achat was closed, it doesn't know yet.
+- One sender can't hold up the others for long: there's a limit to the time and to the steps of one search.
 - **Rejected: the engine in the service worker.** Two of them would damage the key store, and nothing ends one for certain when achat opens. On a slowed-down processor it took 3 s and 160 MB, against 0.9 s and next to nothing.
 - **Rejected: the key backup.** Whoever runs the homeserver could put keys there, so the text wouldn't surely be the sender's.
 
@@ -28,6 +29,10 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 `public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
 
+## Not holding up other notifications
+
+Browsers deliver a push only once the one before is over. So the push ends as soon as "New message" is there, and getting the key goes on after that. The service worker stays awake for it by a message to itself. In Safari, where the text can't follow later, all messages of a minute share one wait of two seconds. After the server or the connection failed, nobody tries again for ten seconds, or for as long as the server says.
+
 ## Limits
 
-It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.
+It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.

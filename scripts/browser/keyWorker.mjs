@@ -15,8 +15,8 @@ const BREAKS = {
   after: ['login', '      if (await isEngineThere()) return OPEN\n      last =', '      last ='],
   back: ['login', 'if (isRefused && last?.token === access_token)', 'if (false)'],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
-  sender: ['fetchKey', 'if (!await isTheirs(keysIn, sender, told, device)) return', 'if (false) return'],
-  signed: ['fetchKey', 'if (!signature || !await crypto', 'if (false && !await crypto'],
+  sender: ['fetchKey', 'if (!await isTheirs(keysIn, sender, userId, told, device)) return', 'if (false) return'],
+  signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],
   close: ['fetchKey', '    const response = await fetch(`${homeserver}', '    const held = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith("::matrix-sdk-crypto")).name))\n    setTimeout(() => held.close(), 12_000)\n    const response = await fetch(`${homeserver}'], // open while the server is asked
 }
 /** `without` names guards, and `changes` has more of the same. */

@@ -1,11 +1,11 @@
-// Renewals of the login that reach the login server late (public/sw/login.js). The service worker waits only a second here.
+// Renewals of the login that reach the login server late (public/sw/login.js). Here the service worker waits only a second, and tries again at once.
 import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
 import {isKnown, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
 
 export const run = async world => {
   const {page, context, app, answers, step} = world
-  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 1000']]})
+  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 1000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()

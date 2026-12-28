@@ -21,6 +21,7 @@ export const device = ({isQuiet = false, fetchKey = async () => ({why: 'not ther
     ...(isQuiet && {Notification: class { get renotify() { return false } }}),
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
+      active: {postMessage: data => listeners.message({data, waitUntil: () => {}})},
       showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
         await before(tag)
         history.push({title, body, icon, silent, renotify, actions, data})
@@ -39,14 +40,27 @@ export const device = ({isQuiet = false, fetchKey = async () => ({why: 'not ther
   load('/sw.js')
   Object.assign(self, {decryptMessage, fetchKey, openMessage})
   let sent = 0
+  /** As a browser does: the next one only once this one is over. Resolves to when each notification was there, in milliseconds. */
+  const pushInSeries = async (all, ms) => {
+    const [from, times] = [Date.now(), []]
+    void all.reduce((before, one) => before.then(async () => {
+      let over
+      listeners.push({data: {json: () => ({type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...one})}, waitUntil: promise => (over = promise)})
+      const count = history.length
+      while (history.length === count) await new Promise(resolve => setTimeout(resolve, 10))
+      times.push(Math.floor((Date.now() - from) / 100) * 100)
+      await over
+    }), Promise.resolve())
+    await vi.advanceTimersByTimeAsync(ms)
+    return times
+  }
   const push = async (over, wait = 0) => {
     let done
     const event = {type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
     listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
     done.catch(() => {}) // the test hears of it from what's returned
     await vi.advanceTimersByTimeAsync(wait)
-    // Where it can change, the push goes on for as long as a text may still come.
-    return isQuiet ? undefined : done
+    return done
   }
   /** What it shows about the room itself or one of its threads. */
   const now = (roomId, threadId = null) => {
@@ -86,5 +100,5 @@ export const device = ({isQuiet = false, fetchKey = async () => ({why: 'not ther
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {self, push, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {self, push, pushInSeries, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
 }

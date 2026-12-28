@@ -505,8 +505,9 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   tooLate = true
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
-  if (isRunning) return {...outcome, soon: untilReadable(look, from, kept)}
-  return {...outcome, isFetching: true, soon: lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content}).then(more => ({...found, looked, ...more}), () => ({}))}
+  const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
+  if (isRunning) return {...outcome, soon: inTime(untilReadable(look, from, kept))}
+  return {...outcome, isFetching: true, soon: inTime(lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content}).then(more => ({...found, looked, ...more})))}
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
 const lateText = async ({read, why, look, from, roomId, sender, content}) => {
@@ -523,8 +524,10 @@ const lateText = async ({read, why, look, from, roomId, sender, content}) => {
 /** Of a message that was encrypted. Membership never is. */
 const toldOfEncrypted = async ({type, content}, {'m.relates_to': relation}) =>
   (type === 'm.room.member' ? {} : toldOf(type, {...content, 'm.relates_to': relation}))
-/** How long to go on looking after the notification is there, and how often. */
+/** How long to go on looking in an open achat after the notification is there, and how often. */
 const [FOLLOW_MS, AGAIN_MS] = [10_000, 500]
+/** After that long nothing more comes of it: something hangs. */
+const GIVE_UP_MS = 30_000
 /** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not in all that time,
  *  and nothing if nobody may look any more. */
 const untilReadable = async (look, from, kept) => {
@@ -547,7 +550,7 @@ const reactionTag = (roomId, about) => [roomId, 'reactions', ...(about ? [about]
 let turn = Promise.resolve()
 /** One at a time and in the order they came, because each adds to what the last one shows. One that
  *  gets stuck or fails doesn't hold up the next. */
-const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(show, show))
+const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + Math.max(0, patient.until - Date.now()))]).then(show, show))
 
 /** How many notifications the browser was given, and what the last of each tag says until it shows. */
 let given = 0
@@ -699,32 +702,68 @@ const countAgain = ({isSure}) => inTurn(async () => {
 
 /** Whether a notification can change without being shown to everyone again. In Safari it can't. */
 const canChangeQuietly = () => 'renotify' in (self.Notification?.prototype ?? {})
-/** Where it can't, how long a notification waits for a key that's being fetched. We don't know how long Safari lets a push take, and one
- *  that shows nothing in time counts against achat. */
-const PATIENCE_MS = 3000
+/** Where it can't, how long a notification waits for a key that's being fetched. All that come within a minute share that, because the
+ *  browser delivers the next push only when this one is over. Safari gives each 10 seconds. */
+const [PATIENCE_MS, RESTS_MS] = [2000, 60_000]
+let patient = {from: -Infinity, until: 0}
+const outOfPatience = () => {
+  const now = Date.now()
+  if (now - patient.from > RESTS_MS) patient = {from: now, until: now + PATIENCE_MS}
+  return pause(Math.max(0, patient.until - now))
+}
 
+/** What goes on after a push is over. The browser doesn't deliver the next one before that, so nobody else's message may wait for it. A
+ *  message to itself keeps the service worker awake meanwhile. */
+const underway = new Set()
+const goOnWith = work => {
+  underway.add(work)
+  void work.catch(() => {}).finally(() => underway.delete(work))
+  self.registration.active?.postMessage('stay awake')
+}
+
+/** Several texts often come at once. Android drops changes of a notification that follow each other too quickly. */
+const GATHER_MS = 250
+/** By tag, the texts to be put in, by message. */
+const gathered = new Map()
 /** Puts the text of a message into the notification that came without it. Resolves to whether that's there now. */
-const fillIn = (push, {text, isForMe}) => inTurn(async () => {
-  const {roomId, eventId, threadId, sender} = push
+const fillIn = async (push, {text, isForMe}) => {
   if (!self.words.isCounted(text)) return false // only calls, of which nothing would be shown
+  const tag = tagOf(push.roomId, push.threadId)
+  if (!gathered.has(tag)) {
+    const texts = new Map()
+    gathered.set(tag, {texts, filled: pause(GATHER_MS).then(() => inTurn(() => {
+      gathered.delete(tag)
+      return fillAll(tag, push, texts)
+    }))})
+  }
+  const {texts, filled} = gathered.get(tag)
+  texts.set(push.eventId, {text, isForMe: isForMe && push.sender?.id})
+  return (await filled).has(push.eventId)
+}
+/** Resolves to the messages whose text is there now. */
+const fillAll = async (tag, {roomId}, texts) => {
   for (;;) {
     const before = given
     const [{room, show}, look] = await Promise.all([knownOf(roomId), lookIn(roomId)])
-    if (show !== 'message') return false
-    const tag = tagOf(roomId, threadId)
+    if (show !== 'message') return new Set()
     const coming = onItsWay.get(tag)
     const [there] = await self.registration.getNotifications({tag}).catch(() => [])
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-    const data = coming ?? there?.data // none once it was read, dismissed or taken down
-    const filled = data?.show === show && self.words.withText(data.lines ?? [], eventId, text)
-    if (!filled) return false
-    const mentionedAt = isForMe && sender?.id !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt
-    await give(tag, {...data, lines: filled.lines, mentionedAt}, {...look, renotify: false, silent: true, actions: [REPLY]})
-    if ((await knownOf(roomId)).show === show) return true
+    let data = coming ?? there?.data // none once it was read, dismissed or taken down
+    const done = new Set()
+    for (const [id, {text, isForMe}] of data?.show === show ? texts : []) {
+      const filled = self.words.withText(data.lines ?? [], id, text)
+      if (!filled) continue
+      done.add(id)
+      data = {...data, lines: filled.lines, mentionedAt: isForMe && isForMe !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt}
+    }
+    if (!done.size) return done
+    await give(tag, data, {...look, renotify: false, silent: true, actions: [REPLY]})
+    if ((await knownOf(roomId)).show === show) return done
     ;(await self.registration.getNotifications({tag})).forEach(shown => shown.close()) // signed out meanwhile, or chose to see less
-    return false
+    return new Set()
   }
-})
+}
 
 const handleMessage = async push => {
   const {roomId, unread} = push
@@ -741,7 +780,7 @@ const handleMessage = async push => {
   /** What's shown at once. */
   const first = canChangeQuietly() ? reading : reading.then(async read => {
     if (!read.isFetching) return read
-    const {told, ...more} = await Promise.race([read.soon, pause(PATIENCE_MS - READ_MS)]) ?? {}
+    const {told, ...more} = await Promise.race([read.soon, outOfPatience()]) ?? {}
     return told ? {...read, told, ...more, soon: undefined} : read
   })
   /** Whether it's the first notification for this message, and the person wants to see texts. */
@@ -782,9 +821,8 @@ const handleMessage = async push => {
   const {soon, ...read} = await first
   delete read.isFetching
   const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)})}))
+  if (filled) goOnWith(filled)
   await noteText?.({...read, soon: filled})
-  // Not where it can't change any more: Safari may count a push that takes long as one that showed nothing.
-  if (canChangeQuietly()) await filled
 }
 
 const handlePush = async (data, receivedAt) => {
@@ -799,6 +837,7 @@ const handlePush = async (data, receivedAt) => {
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
 
 self.addEventListener('message', event => {
+  if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection

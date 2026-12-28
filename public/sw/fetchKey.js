@@ -8,10 +8,14 @@
 // sends nothing, so another device begins at most one new chain, and each message can be read from what's stored.
 {
   const [MAC, SKIP_AT_MOST] = [8, 2000]
-  const [UNVERIFIED, VERIFIED] = [4, 5] // `SenderDataType` in matrix-sdk-crypto: the engine knows whose device it is
+  /** For all messages of one search together. Whoever sent the message could have sent any number that take long, and others wait. */
+  const STEPS_AT_MOST = 10_000
   const PAGE = 100 // Synapse gives no more
   /** For one message, with all that comes before it. Chrome ends a push after 90 seconds. */
   const WITHIN_MS = 25_000
+
+  /** After a failure of the server or the connection, for how long nobody tries again, unless the server says longer. */
+  const REST_MS = 10_000
 
   const text = new TextEncoder()
   const bytes = base64 => Uint8Array.from(atob(base64.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
@@ -52,7 +56,7 @@
   }
 
   /** What the message's own key is, from what the engine has stored of this session. Undefined if it isn't for this one. */
-  const messageKey = async ({sending_ratchet: sending, receiving_chains: {inner: chains}}, ratchet, index) => {
+  const messageKey = async ({sending_ratchet: sending, receiving_chains: {inner: chains}}, ratchet, index, budget) => {
     const chain = chains.find(({ratchet_key}) => isSame(ratchet_key, ratchet))
     let [key, at] = chain ? [Uint8Array.from(chain.hkdf_ratchet.key), chain.hkdf_ratchet.index] : []
     if (chain && index < at) return Uint8Array.from(chain.skipped_message_keys.inner.find(skipped => skipped.index === index)?.key ?? [])
@@ -62,18 +66,19 @@
       ;[key, at] = [(await hkdf(await agree(mine, ratchet), Uint8Array.from(root), 'OLM_RATCHET', 64)).slice(32), 0]
     }
     if (index - at > SKIP_AT_MOST) return undefined
+    if ((budget.steps -= index - at) < 0) throw new Error('Too much to do')
     for (; at < index; at++) key = await hmac(key, new Uint8Array([2]))
     return hmac(key, new Uint8Array([1]))
   }
 
   /** One message from device to device, with one of the sessions with that device. Undefined if none fits, as with the first of a new one. */
-  const decrypt = async ({type, body}, sessions) => {
+  const decrypt = async ({type, body}, sessions, budget) => {
     const outer = bytes(body)
     const message = type === 0 ? fieldsOf(outer.slice(1))[4] : outer
     const signed = message.slice(0, -MAC)
     const {1: ratchet, 2: index, 4: ciphertext} = fieldsOf(signed.slice(1))
     for (const session of sessions) {
-      const secret = await messageKey(session.pickle, ratchet, index)
+      const secret = await messageKey(session.pickle, ratchet, index, budget)
       if (!secret?.length) continue
       const keys = await hkdf(secret, new Uint8Array(32), 'OLM_KEYS', 80) // for AES, for the MAC, and an IV
       if (!isSame((await hmac(keys.slice(32, 64), signed)).slice(0, MAC), message.slice(-MAC))) continue
@@ -100,27 +105,32 @@
   const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]`
     : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}` : JSON.stringify(value)
 
-  /** Whether this device is `sender`'s, for all that the engine knows now: their identity of today has signed it, and the engine has
-   *  come to that itself before, for some key that came from it. Otherwise achat would show a warning, or not the text. */
-  const isTheirs = async (keysIn, sender, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
-    const deviceId = named ?? about?.device_id
-    const [identity, devices] = await Promise.all([answer(keysIn('identities').get(sender)), answer(keysIn('devices').getAll(IDBKeyRange.bound(`${sender}\u001D`, `${sender}\u001E`)))])
-    const {master_key: master, self_signing_key: signing} = Object.values(identity ? unpacked(identity) : {})[0] ?? {}
-    const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
-    if (!master || !signing || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
-    const [[keyId, key]] = Object.entries(signing.keys)
-    const {signatures, ...signed} = device
+  /** Whether this key has signed `value`. */
+  const isSignedBy = async ({user_id: by, keys}, value) => {
+    const {signatures, ...signed} = value
     delete signed.unsigned
-    const signature = signatures?.[sender]?.[keyId]
-    if (!signature || !await crypto.subtle.verify('Ed25519', await crypto.subtle.importKey('raw', bytes(key), 'Ed25519', false, ['verify']), bytes(signature), text.encode(canonical(signed)))) return false
-    const index = keysIn('inbound_group_sessions3').index('inbound_group_session_sender_key_sender_data_type_idx')
-    for (const known of [VERIFIED, UNVERIFIED]) {
-      const row = await answer(index.get(IDBKeyRange.bound([curve25519, known], [curve25519, known, []]))) // the third part is any session's id
-      const {SenderVerified, SenderUnverified} = row ? unpacked(row.pickled_session).sender_data : {}
-      const {user_id: owner, master_key: by} = SenderVerified ?? SenderUnverified ?? {}
-      if (owner === sender && Object.values(master.keys)[0] === by) return true
-    }
-    return false
+    const [[name, key]] = Object.entries(keys)
+    const signature = signatures?.[by]?.[name]
+    return !!signature && crypto.subtle.verify('Ed25519', await crypto.subtle.importKey('raw', bytes(key), 'Ed25519', false, ['verify']), bytes(signature), text.encode(canonical(signed)))
+  }
+
+  /** Whether achat would show text with a key from this device without a warning. That's the engine's own rule for a new key, by what it has
+   *  stored (`from_cross_signed_device` in matrix-sdk-crypto's sender_data.rs): the sender's identity has signed the device. If the person
+   *  here verified the sender once, that must still hold, too. */
+  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
+    const deviceId = named ?? about?.device_id
+    const [[theirs, mine], devices] = await Promise.all([
+      Promise.all([sender, me].map(async id => {
+        const row = await answer(keysIn('identities').get(id))
+        return row ? unpacked(row) : {}
+      })),
+      answer(keysIn('devices').getAll(IDBKeyRange.bound(`${sender}\u001D`, `${sender}\u001E`))),
+    ])
+    const identity = theirs.Other
+    const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
+    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
+    if (!await isSignedBy(identity.self_signing_key, device)) return false
+    return !identity.previously_verified || (mine.Own?.verified === 'Verified' && isSignedBy(mine.Own.user_signing_key, identity.master_key))
   }
 
   /** Version, index, ratchet, public key, signature. In the shape in which the engine stores it. */
@@ -142,17 +152,20 @@
 
   const refuse = why => ({why})
   /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. */
-  const findKey = ({store, userId, ed25519, events}, {roomId, sessionId, sender}) => withKeys(store, async keysIn => {
+  const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender}) => withKeys(store, async keysIn => {
+    const budget = {steps: STEPS_AT_MOST}
     for (const {type, sender: from, content} of events) {
       if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
       const {sender_key: device, ciphertext} = content
       const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
       if (typeof device !== 'string' || !message) continue
+      signal.throwIfAborted()
       const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
-      const told = await decrypt(message, sessions).catch(() => undefined) // whatever somebody sent can't hide the one after it
+      const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
+      if (budget.steps < 0) return refuse('too slow')
       if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
       if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== ed25519) return refuse('not sure')
-      if (!await isTheirs(keysIn, sender, told, device)) return refuse('not sure')
+      if (!await isTheirs(keysIn, sender, userId, told, device)) return refuse('not sure')
       const session = await megolmSession(told.content.session_key).catch(() => undefined)
       return session?.id === sessionId ? {session} : refuse('not sure')
     }
@@ -166,7 +179,7 @@
       // Always from the engine's own position: a later one would delete what the engine hasn't had yet.
       body: JSON.stringify({conn_id: 'achat-keys', extensions: {to_device: {enabled: true, limit: PAGE, since}}}),
     })
-    if (!response.ok) return {status: response.status}
+    if (!response.ok) return {status: response.status, restMs: Number((await response.json().catch(() => null))?.retry_after_ms) || 0}
     const {events} = (await response.json()).extensions?.to_device ?? {}
     return {events: Array.isArray(events) ? events.filter(event => event && typeof event === 'object') : []}
   }
@@ -175,7 +188,7 @@
    *  can't be read, it's no. */
   const isOn = async signal => {
     const response = await fetch('/sw/fetching.json', {cache: 'no-store', signal})
-    return response.ok && (await response.json()).on === true
+    return response.ok && (await response.json().catch(() => null))?.on === true
   }
 
   /** The last answer, and when it was asked for. Several messages often come at once, and what came before that has its key in it, too. */
@@ -191,28 +204,35 @@
       if (login.why) return {...login, isRenewed}
       const place = await placeOf(login)
       if (!place) return {why: 'not these keys', isRenewed}
-      const {status, events} = await ask(signal, login, place.since)
+      const {status, events, restMs} = await ask(signal, login, place.since)
       if (events) {
         last = {at, login, ...place, events}
         return {isRenewed}
       }
-      if (status !== 401 || tries === 2) return {why: status === 401 ? 'not renewed' : 'server', isRenewed}
+      if (status !== 401 || tries === 2) return {why: status === 401 ? 'not renewed' : 'server', isRenewed, restMs}
       login = await self.borrowLogin({refused: login.token})
       isRenewed ||= !!login.isRenewed
     }
   }
 
+  /** The storage of a browser can hang for ever, and would hold up all that come after. */
+  const until = (signal, work) => Promise.race([work, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))])
+  const PASSING = ['server', 'not renewed', 'no connection', 'too slow']
+  let failure = {why: undefined, until: 0}
+  const askOnce = async signal => {
+    if (Date.now() < failure.until) return refuse(failure.why)
+    const {why, isRenewed, restMs = 0} = await until(signal, askAnew(signal)).catch(error => ({why: error?.name === 'TypeError' ? 'no connection' : reasonOf(error)}))
+    if (PASSING.includes(why)) failure = {why, until: Date.now() + Math.max(REST_MS, restMs)}
+    return {why, isRenewed}
+  }
   const find = async (wanted, from) => {
-    const signal = AbortSignal.timeout(Math.max(0, from + WITHIN_MS - Date.now()))
-    signal.throwIfAborted()
-    const {why, isRenewed} = last?.at >= from ? {} : await askAnew(signal).catch(error => {
-      throw error?.name === 'TypeError' ? Object.assign(new Error('fetch failed'), {name: 'NoConnection'}) : error
-    })
+    const signal = AbortSignal.timeout(Math.max(1, from + WITHIN_MS - Date.now()))
+    const {why, isRenewed} = last?.at >= from ? {} : await askOnce(signal)
     if (why) return {why, isRenewed}
-    return {...await findKey({...last.login, ...last}, wanted), isRenewed}
+    return {...await until(signal, findKey(signal, {...last.login, ...last}, wanted)), isRenewed}
   }
   /** How it ended if it didn't: never the browser's own words. */
-  const reasonOf = error => ({TimeoutError: 'too slow', AbortError: 'too slow', NoConnection: 'no connection'})[error?.name] ?? error?.name ?? 'error'
+  const reasonOf = error => ({TimeoutError: 'too slow', AbortError: 'too slow'})[error?.name] ?? error?.name ?? 'error'
 
   let turn = Promise.resolve()
   /** The key of a message that has just come: `{session}`, or `why` there's none. Also `ms`, how long it took, and whether the login was

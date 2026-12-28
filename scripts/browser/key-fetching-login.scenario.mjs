@@ -8,7 +8,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-di
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
-  serveWorker(answers)
+  serveWorker(answers, {changes: [['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const sent = []
   const saying = sayer(world)
