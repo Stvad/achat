@@ -62,3 +62,9 @@ fuzz('no version that came is lost, and one that they’ve been told of stays to
   expect(new Set(came.map(({version}) => version))).toEqual(new Set(all.map(({version}) => version)))
   for (const {version, told} of came) expect(!!told).toBe(all.some(each => each.version === version && each.told))
 }))
+it('keeps the last twenty that they’ve been told of, and all that they haven’t', () => {
+  const base: OwnExtension = {id: 'one', carried: {roomId: '!a', id: 'x', eventId: '$1'}, name: 'a', from: null, hash: 'x', at: '', rooms: ['!a'], removed: false, changes: 1, offs: {}}
+  const came = Array.from({length: 40}, (_, nth): CameVersion => ({version: `v${nth}`, eventId: '$', nth, hash: 'x', by: '@a:x', name: 'A'})).map(one => (one.nth === 3 ? one : asTold(one)))
+  const both = merge({...base, came: came.slice(0, 25)}, {...base, came: came.slice(20)})
+  expect(both.came!.map(({nth}) => nth)).toEqual([3, ...Array.from({length: 20}, (_, i) => i + 20)])
+})

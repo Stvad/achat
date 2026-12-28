@@ -381,6 +381,9 @@ export interface ExtensionCode {
   after: string | null
   /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
   afterId: string | null
+  /** Whether the message is nothing but what achat writes when somebody puts code into a room. In any other, people can have passed on
+   *  the code without knowing that it's there. */
+  isAsWritten: boolean
 }
 
 /** Something from someone else that has just been sent: nearly always a message. */

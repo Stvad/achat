@@ -78,7 +78,7 @@ export const createAccount = () => {
         need()
         const source = inRoom.get(eventId)
         if (source === undefined) throw new Error('not there')
-        return {source, version: `version ${eventId}`, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
+        return {source, version: `version ${eventId}`, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
       },
     },
     roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)},

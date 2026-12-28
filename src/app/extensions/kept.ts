@@ -61,7 +61,7 @@ export const untold = ({came = []}: Pick<OwnExtension, 'came'>) => came.filter((
 export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extension).length > 0
 /** Whether nobody has looked yet at the code that it has. */
 export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
-export const isWaiting = (extension: Kept) => extension.waits === extension.hash && isUntold(extension)
+export const isWaiting = (extension: Kept) => extension.waits !== null && extension.waits === extension.hash && (isUntold(extension) || !extension.version)
 export const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen && !isWaiting(extension)
 /** One of a room that's off leaves no copy here. The room has the code. */
 export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))

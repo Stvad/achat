@@ -1,4 +1,5 @@
 import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
+import {readClaims} from '../../shared/extension'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
@@ -30,6 +31,13 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
 
 /** The server says what a room carries and which message has which id. So a new version names the one before by this. */
 const versionOf = (id: string | null, source: string, after: string | null) => hashOf(JSON.stringify([id, source, after]))
+
+/** What other apps show of the message. */
+const bodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
+const isAsWritten = (content: Record<string, unknown>, source: string): boolean => {
+  const {name} = readClaims(source)
+  return Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [true, false].some(isNew => content.body === bodyOf(name, isNew))
+}
 
 interface Carried {
   list: readonly RoomExtension[]
@@ -148,7 +156,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
     return {
-      source, version: await versionOf(id, source, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      source, version: await versionOf(id, source, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, isAsWritten: isAsWritten(content!, source), writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
@@ -181,7 +189,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const after = before && await load(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
       const content = {
         msgtype: 'm.notice', [FIELD]: {id, source, ...(after && {after, afterId: before!.eventId})},
-        body: `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`,
+        body: bodyOf(name, isNew),
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)

@@ -66,7 +66,7 @@ const Question = ({roomId, extension, offered: {name, source, version}, onDone}:
         <p><b>New code then runs before you’ve seen it,</b> on all of your devices, whenever achat is open and you’ve opened this conversation since it started. It can do everything that you can do in achat: read all of your chats and what you type, pass it on, and write as you. Going back to an older version doesn’t undo what it did.</p>
         <p>That goes for new versions by:</p>
         <People all={who.verified} />
-        <p>They may change what this conversation has, and you’ve verified them. Whoever gets into one of their accounts can do the same.</p>
+        <p>They may change what this conversation has, and you’ve verified them. Whoever gets into one of their accounts can do the same, and so can any extension that one of them runs. If they take new versions without asking, too, it can go from one to the next.</p>
         {who.others.length > 0 && <><p>Versions by these people go on asking, because you haven’t verified them:</p><People all={who.others} /></>}
         <p className="quiet">Versions by anybody else go on asking, also by people who may change this only later. achat tells you afterwards what came and what changed, unless that code hides it. Turning this extension off ends it.</p>
       </> : known !== version ? <p>{known ? 'The server gives another version for this now than when you turned it on. So achat can’t tell which one it is, and new versions have to ask.' : 'Turn this extension off and on again first. Then achat knows for sure which version you have.'}</p>
@@ -129,7 +129,7 @@ const Between = ({roomId, id, version}: {roomId: string; id: string; version: Ca
 }
 /** What came of one extension: whose, what changed since the last version that they know, and the way back to that. */
 const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isWaiting, isOwn}, isElsewhere}: {news: News; isElsewhere: boolean}) => {
-  const {own: {ofRooms: {taking}}} = useExtensions()
+  const {own: {answers, ofRooms, ofRooms: {taking}}} = useExtensions()
   const {nameOf} = useRoomNames()
   const codes = useCodes([...new Set([...(known ? [known] : []), hash])])
   const {busy, error, attempt} = useAttempt()
@@ -143,10 +143,11 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
       <ol className="people-told">{came.map((version, i) => (
         <li key={version.version}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
       ))}</ol>
-      {!isUntold ? <p>You’ve turned on another version since then.</p> : !before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
+      {!isUntold ? <p>That isn’t the version that you have now.</p> : !before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
         : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" otherwise={<Code source={now} />} />}
       {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
         : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
+      {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>It can’t answer messages by itself until you allow that for this version.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Back to the one before{wasOff && ', which was off'}</button> : <span />}

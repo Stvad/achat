@@ -28,8 +28,8 @@ const comesAfter = async (read: (eventId: string) => Promise<ExtensionCode>, now
 export const readTaken = async ({roomExtensions, identities}: Asked, roomId: string, extension: RoomExtension, {people, version}: {people: readonly string[]; version: string}): Promise<ExtensionCode | null> => {
   const read = (eventId: string) => roomExtensions.load(roomId, {...extension, eventId})
   const code = await read(extension.eventId)
-  const {source, writer, encrypted, trustIssue, addedBy, mayStillChange} = code
-  if (readClaims(source).name === null || !encrypted || trustIssue || addedBy !== null || !mayStillChange || writer.mine || !people.includes(writer.id)) return null
+  const {source, writer, encrypted, trustIssue, addedBy, mayStillChange, isAsWritten} = code
+  if (readClaims(source).name === null || !isAsWritten || !encrypted || trustIssue || addedBy !== null || !mayStillChange || writer.mine || !people.includes(writer.id)) return null
   if ((await identities.look(writer.id)).trust !== 'verified') return null
   return await comesAfter(read, code, version) ? code : null
 }

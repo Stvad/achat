@@ -1414,6 +1414,46 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect([page.runs(ROOM), state(page, 3), device.ran.has(code(1))]).toEqual([[], 'changed', false])
   })
 
+  /** What an achat makes of the account's list that doesn't know what's only about one of a room, and changes something else. */
+  const savedByOlder = () => {
+    const {items, id, revision} = account.server.lists.at(-1)!
+    account.server.lists.push({id, revision: revision + 1, items: items.map(each => Object.fromEntries(Object.entries(each).filter(([part]) => !['version', 'takes', 'asks', 'came'].includes(part))) as unknown as typeof each)})
+  }
+
+  it('ask again also if an older achat saves the list before another device hears of that', async () => {
+    const {phone, tablet} = await both()
+    ;(await tablet.open()).own.ofRooms.taking.stop(ROOM, version(1))
+    await settle()
+    account.close()
+    savedByOlder()
+    const page = await phone.open()
+    await enter(page, 2)
+    expect([page.runs(ROOM), phone.ran.has(code(2)), people(page, 2)]).toEqual([[], false, null])
+  })
+
+  it('wait on another device if an older achat dropped that they came', async () => {
+    const {phone, tablet} = await both()
+    await enter(await tablet.open(), 2)
+    account.close()
+    savedByOlder()
+    const page = await phone.open()
+    await enter(page, 2)
+    expect([page.runs(ROOM), phone.ran.has(code(2)), state(page, 2)]).toEqual([[], false, 'new'])
+    await agreeTo(page, 2)
+    expect(page.runs(ROOM)).toEqual([code(2)])
+  })
+
+  it('don’t start one that achat got stuck in, by way of another device', async () => {
+    const {phone, tablet} = await both()
+    await phone.open({stuckIn: `own ${ROOM} x`})
+    await enter(await tablet.open(), 2)
+    const page = await phone.open()
+    await enter(page, 2)
+    expect([page.runs(ROOM), phone.ran.has(code(2)), state(page, 2)]).toEqual([[], false, 'stuck'])
+    await agreeTo(page, 2)
+    expect(page.runs(ROOM)).toEqual([code(2)])
+  })
+
   it('ask after ten that nobody has looked at', async () => {
     const {page} = await taking()
     for (let n = 2; n <= 13; n++) {

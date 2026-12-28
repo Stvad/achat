@@ -5,7 +5,7 @@ import {readTaken} from './taking'
 
 const made = (n: number, over: Partial<ExtensionCode> = {}): ExtensionCode => ({
   source: `/** @name v${n} */`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
-  writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...over,
+  isAsWritten: true, writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...over,
 })
 let messages: Record<string, ExtensionCode>
 let trust: Identity['trust']
@@ -37,6 +37,7 @@ it.each<[string, () => void]>([
   ['a message with a note', () => { messages.$2 = made(2, {trustIssue: {text: 'Unlocked later', level: 'sign'}}) }],
   ['June, but put there by somebody else', () => { messages.$2 = made(2, {addedBy: 'Robin'}) }],
   ['June, who may not change that any more', () => { messages.$2 = made(2, {mayStillChange: false}) }],
+  ['June, in a message that says something else', () => { messages.$2 = made(2, {isAsWritten: false}) }],
   ['June, but without a name', () => { messages.$2 = made(2, {source: 'code'}) }],
   ['the person themselves, on a device that asked them', () => { messages.$2 = made(2, {writer: {id: '@june:x', mine: true}}) }],
 ])('asks if it’s from %s', async (_, given) => {

@@ -59,7 +59,7 @@ const chat = standIn({
   }, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
     list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, afterId: null, ...over[eventId]}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]}),
   },
 })
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -590,7 +590,7 @@ describe('new versions that needn’t ask', () => {
     await press('Take new versions without asking…')
     const [taken, asking] = [...page.querySelectorAll('.people-told')].map(({textContent}) => textContent)
     expect([taken, asking]).toEqual(['Ann @ann:x', 'Ann (@ann:x) @bob:x'])
-    for (const words of ['New code then runs before you’ve seen it,', 'read all of your chats', 'write as you', 'on all of your devices']) expect(page.textContent).toContain(words)
+    for (const words of ['New code then runs before you’ve seen it,', 'read all of your chats', 'write as you', 'on all of your devices', 'so can any extension that one of them runs']) expect(page.textContent).toContain(words)
     await press('Not now')
     expect(extensions.own.ofRooms.taking.people(ROOM, list[0])).toBeNull()
     await take()
@@ -646,6 +646,18 @@ describe('new versions that needn’t ask', () => {
     await act(async () => root.render(null))
     await showBanner()
     expect(page.textContent).toBe('')
+  })
+
+  it('say that answering by itself has to be allowed again, if it could answer', async () => {
+    await on()
+    await take()
+    await comes()
+    await showPanel()
+    expect(page.textContent).not.toContain('It can’t answer messages by itself')
+    vi.spyOn(extensions.own.answers, 'isPossible').mockReturnValue(true)
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(page.textContent).toContain('It can’t answer messages by itself until you allow that for this version.')
   })
 
   it('lead back to the one before', async () => {

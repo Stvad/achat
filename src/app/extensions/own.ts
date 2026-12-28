@@ -106,11 +106,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       // Other code doesn't make up for not having looked. The server could show one old list after the other.
       const previous = both.removed ? null : previousFor(mine, both)
       return {
-        ...both, stuck: isNew ? both.hash !== '' && both.hash === mine.stuckIn : mine.stuck, stuckIn: mine.stuckIn,
+        ...both, // Nor by what came to another one without asking, while it's stuck here.
+        stuck: isNew ? both.hash !== '' && (both.hash === mine.stuckIn || (mine.stuck && isUntold(both))) : mine.stuck, stuckIn: mine.stuckIn,
         unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || (isNew && (isOld || isUnseen(both)))), answers: wasSwitchedOffSince(mine, both) ? null : mine.answers,
         // This device can hear at once that it was switched off and that there's other code.
         previous: previous && isNew && wasSwitchedOffSince(mine, both) ? {...previous, wasOff: true} : previous,
-        waits: isNew && isUntold(both) && !isTaking(both) ? both.hash : mine.waits,
+        // An achat that doesn't know of versions saves none, nor that one came. So it isn't known whether anybody has looked at this.
+        waits: isNew && ((isUntold(both) && !isTaking(both)) || (both.carried && mine.version && !both.version)) ? both.hash : mine.waits,
       }
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
@@ -602,7 +604,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           const takes = {people: [...people].sort(), offs: timesOf(now.offs), asks: now.asks ?? {}}
           decide(now.id, () => ({takes, changes: now.changes + 1}), {}, {keepFirst: true})
         },
-        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({asks: askedAgain(now, copy.device)})) },
+        /** Counted, and also gone from the content: an achat that doesn't know of the count keeps that. */
+        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({takes: null, asks: askedAgain(now, copy.device), changes: now.changes + 1})) },
         /** What came like that and nobody has been told yet, also if the room has none any more. `known` is the hash of the last code that
          *  they know, and `wasOff` if that was off or stuck here, and `isWaiting` if it doesn't run here because they had said on another device that it has to ask. */
         news: (): readonly {roomId: string; id: string; eventId: string; came: readonly CameVersion[]; known: string | null; wasOff: boolean; hash: string; isUntold: boolean; isOn: boolean; isWaiting: boolean; isOwn: boolean}[] =>

@@ -28,6 +28,8 @@ export const askedAgain = ({asks = {}}: Pick<OwnExtension, 'asks'>, device: stri
 type Came = NonNullable<OwnExtension['came']>
 /** One that they've been told of. */
 export const asTold = ({version, nth}: Came[number]): Came[number] => ({version, eventId: '', nth, told: true, hash: '', by: '', name: ''})
+/** So many are kept. An older one could at most be told once more. */
+const MOST_TOLD = 20
 /** All that either knows of. Told on one is told on both, and nothing else takes one away. */
 const mergeCame = (a: Came = [], b: Came = []): Came => {
   const inTheirOrder = (x: Came[number], y: Came[number]) => x.nth - y.nth || (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1)
@@ -36,7 +38,9 @@ const mergeCame = (a: Came = [], b: Came = []): Came => {
     const first = all.get(one.version) ?? one
     all.set(one.version, first.told || one.told ? asTold(first) : first)
   }
-  return [...all.values()].sort(inTheirOrder)
+  const sorted = [...all.values()].sort(inTheirOrder)
+  const old = sorted.filter(({told}) => told).slice(0, -MOST_TOLD)
+  return sorted.filter(one => !old.includes(one))
 }
 
 /** Whether it was off in between, though it may be on again. */

@@ -230,7 +230,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -296,6 +296,19 @@ it('tells versions apart by their extension, their code and what came before, an
   expect([first.after, second.after, strange.after, other.after]).toEqual([null, 'v', null, null])
   expect(new Set([first, second, again, other].map(({version}) => version)).size).toBe(4)
   expect(strange.version).toBe(first.version)
+})
+
+it('knows a message that’s nothing but what achat writes, from any that was passed on with something in it', async () => {
+  const named = '/** @name Links */'
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  takesWhatIsSent({sendEvent, fullState})
+  await extensions.put(ROOM, {name: 'Links', source: named})
+  await extensions.put(ROOM, {name: 'Links', source: named}, extensions.list(ROOM)[0].id)
+  const [first, second] = (sendRawEvent.mock.calls as unknown as [{content: Record<string, unknown>}][]).map(([{content}]) => content)
+  const isAsWritten = async (content: object) => (await start({event: {content}}).extensions.load(ROOM, code)).isAsWritten
+  expect([await isAsWritten(first), await isAsWritten(second)]).toEqual([true, true])
+  const others = [{body: 'Look at this'}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
+  for (const other of others) expect(await isAsWritten({...first, ...other}), JSON.stringify(other)).toBe(false)
 })
 
 it('says so when it was added but can’t be read back', async () => {
