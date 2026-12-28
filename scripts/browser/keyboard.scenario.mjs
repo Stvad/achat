@@ -464,7 +464,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await mine.getByLabel('Its code').fill(WEATHER)
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.locator('section', {has: page.getByRole('heading', {name: 'Weather'})}).getByRole('status').getByText('On.', {exact: true}).waitFor() // those of conversations are in the list too
   await keyboard.press(`${mod}+1`)
   const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)
