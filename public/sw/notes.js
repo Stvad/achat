@@ -17,10 +17,13 @@
   const read = async (cache, path) => (await (await cache).match(path))?.json()
   /** By path, the last change. The next one waits for it. */
   const turns = new Map()
-  /** `cache` is where to keep things, opened before anything else: if signing out deletes it meanwhile, nothing comes back. */
+  /** `cache` is where to keep things, opened before anything else: if signing out deletes it meanwhile, nothing comes back.
+   *  If `to` gives nothing, it stays as it is. */
   const change = (cache, path, to) => {
     const turn = within(KEEP_MS, (turns.get(path) ?? Promise.resolve()).then(async () => {
-      if (await (await cache).match('/show')) await (await cache).put(path, Response.json(to(await read(cache, path)))) // or somebody has signed out
+      if (!await (await cache).match('/show')) return // somebody has signed out
+      const next = to(await read(cache, path))
+      if (next) await (await cache).put(path, Response.json(next))
     }))
     turns.set(path, turn)
     return turn

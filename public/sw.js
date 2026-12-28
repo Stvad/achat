@@ -470,11 +470,12 @@ const toldOf = async (type, content) => {
 /** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
  *  text, there's also `why` (public/sw/texts.js), and perhaps `later`, for what turns out about that afterwards. `kept` is where the choice is. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted, kept) => {
+  if (!type) return {why: sender ? 'left out' : 'only ids'}
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
   if (type !== 'm.room.encrypted') {
     if (encrypted === false || type === 'm.room.member') return {told: await toldOf(type, content), why: 'no words'}
-    return {why: type ? 'not encrypted' : sender ? 'left out' : 'only ids'}
+    return {why: 'not encrypted'}
   }
   const from = Date.now()
   let [found, looked, isRunning, tooLate] = [{}, undefined, false, false]

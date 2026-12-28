@@ -37,6 +37,8 @@ it.each([
   ['it’s a kind without words', encrypted, async () => ({type: 'org.example.poll', content: {}}), {why: 'no words'}],
   ['it says that somebody came', encrypted, async () => ({type: 'm.room.member', content: {membership: 'join'}}), {why: 'no words'}],
   ['it was too long for a push', {roomId: SECRET}, undefined, {why: 'left out'}],
+  ['it was too long, and not encrypted', {roomId: GROUP}, undefined, {why: 'left out'}],
+  ['the server sent only ids of what isn’t encrypted', {roomId: GROUP, sender: undefined}, undefined, {why: 'only ids'}],
   ['the server sent only ids', {roomId: SECRET, sender: undefined}, undefined, {why: 'only ids'}],
   ['it should have been encrypted', {roomId: SECRET, ...event({msgtype: 'm.text', body: 'Dinner at 7?'})}, undefined, {why: 'not encrypted'}],
 ])('says why there’s no text if %s', async (_, push, decryptMessage, note) => {
@@ -176,6 +178,14 @@ it('leaves nothing behind when somebody signs out meanwhile', async () => {
   await vi.advanceTimersByTimeAsync(15_000)
   expect(phone.kept).toEqual({})
   expect(decryptMessage, 'nor does it go on looking for keys').toHaveBeenCalledTimes(looks)
+})
+
+it('adds nothing to a list that’s somebody else’s by then', async () => {
+  const phone = device({windows: [background], decryptMessage: after(12)})
+  await phone.push(encrypted, 1000)
+  delete phone.kept['/texts'] // as `rememberRooms` in src/features/messagePush.ts does
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(phone.kept['/texts']).toBeUndefined()
 })
 
 it.each([['refuses', async () => { throw new Error('full') }], ['never answers', () => new Promise(() => {})]])('still shows the notification if the storage %s', async (_, put) => {
