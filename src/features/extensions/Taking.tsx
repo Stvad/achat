@@ -128,7 +128,7 @@ const Between = ({roomId, id, version}: {roomId: string; id: string; version: Ca
   )
 }
 /** What came of one extension: whose, what changed since the last version that they know, and the way back to that. */
-const Came = ({news: {roomId, id, came, known, hash, isUntold, isOn, isWaiting, isOwn}, isElsewhere}: {news: News; isElsewhere: boolean}) => {
+const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isWaiting, isOwn}, isElsewhere}: {news: News; isElsewhere: boolean}) => {
   const {own: {ofRooms: {taking}}} = useExtensions()
   const {nameOf} = useRoomNames()
   const codes = useCodes([...new Set([...(known ? [known] : []), hash])])
@@ -149,7 +149,7 @@ const Came = ({news: {roomId, id, came, known, hash, isUntold, isOn, isWaiting, 
         : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Back to the one before</button> : <span />}
+        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Back to the one before{wasOff && ', which was off'}</button> : <span />}
         {!isWaiting && (now || !isUntold || !isOn) && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>All right</button>}
       </div>
     </section>

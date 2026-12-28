@@ -3,6 +3,8 @@ import {isOn} from './merge'
 
 // What a device keeps of the person's extensions, and what follows from one entry by itself. `own.ts` decides.
 
+/** `wasOff` if the person had turned it off, or achat got stuck in it. Then it doesn't come back on. */
+export type Previous = Pick<OwnExtension, 'hash' | 'name' | 'from'> & {wasOff: boolean}
 export interface Kept extends OwnExtension {
   /** achat got stuck while it ran, on this device. */
   stuck: boolean
@@ -13,7 +15,7 @@ export interface Kept extends OwnExtension {
   answers: {hash: string; name: string; rooms: readonly string[]; open: readonly string[]} | null
   /** The version before, which they had agreed to as well, as long as this device has its code. For one of a room only once a version
    *  came without asking. Then it's the last one that they were told about. */
-  previous: Pick<OwnExtension, 'hash' | 'name' | 'from'> | null
+  previous: Previous | null
   /** The hash of code that came to another device without asking, but too late: they had said by then that new versions have to ask. So
    *  it waits here until they've looked at it, wherever that is. */
   waits: string | null
@@ -41,7 +43,7 @@ export const read = (key: string): Copy => {
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
     // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: each.previous ?? null, waits: each.waits ?? null}))} : none
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: typeof each.previous?.wasOff === 'boolean' ? each.previous : null, waits: each.waits ?? null}))} : none
   } catch {
     return none
   }
@@ -75,7 +77,7 @@ export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, h
  *  that they know. */
 export const previousFor = (now: Kept, next: Pick<OwnExtension, 'hash' | 'carried' | 'came'>): Kept['previous'] => {
   if (next.carried && !hasNews(next)) return null
-  return now.hash === next.hash || !hasAgreedCode(now) || now.unseen || hasNews(now) ? now.previous : {hash: now.hash, name: now.name, from: now.from}
+  return now.hash === next.hash || !hasAgreedCode(now) || now.unseen || hasNews(now) ? now.previous : {hash: now.hash, name: now.name, from: now.from, wasOff: !isOn(now) || now.stuck}
 }
 /** The hash of the last code that they know: what stays the same in another version is something that they never saw, otherwise.
  *  Null if there's none. */

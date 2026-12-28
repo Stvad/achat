@@ -4,7 +4,7 @@ import {checkLength} from '@/chat/ownExtensions'
 import {beginningOf, readClaims} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {dropCode, keepCode, PREFIX, readCode} from './code'
-import {hasAgreedCode, hasNews, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, UNKNOWN, untold, type Copy, type InsteadOf, type Kept} from './kept'
+import {hasAgreedCode, hasNews, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, UNKNOWN, untold, type Copy, type InsteadOf, type Kept, type Previous} from './kept'
 import {createLooks} from './looks'
 import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
@@ -361,8 +361,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
 
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
-   *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. */
-  const put = async ({name, source, rooms, from = null}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>) => {
+   *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. With `isOff`, it's there but
+   *  doesn't run. */
+  const put = async ({name, source, rooms, from = null, isOff = false}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>) => {
     if (!name || !source.trim()) throw new Error('There’s no code, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
@@ -370,7 +371,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await withCopy(source, (hash, address) => {
       const before = copy.extensions.find(each => each.id === id)
       if (onto && before?.changes !== onto.changes) throw new Error('This has changed meanwhile. Look at it again.')
-      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...on(now)}), {[hash]: address},
+      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
         {offToo: before?.hash === hash ? [] : waitingFor(before, rooms)}) // or they'd work there beside the new version
     })
   }
@@ -478,13 +479,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Whether the other devices don't know yet of something that was decided here. */
     isUntold: () => copy.extensions.length > 0 && (asking() !== null || account() === undefined || isAhead(account()!)),
     put,
-    /** The hash of the code that `goBack` brings back, if it's here. */
-    previousHash: (id: string): string | null => previousOf(id)?.hash ?? null,
-    /** Puts the version before in the place of the one that's there, which is the one before then. */
+    /** What `goBack` brings back, if its code is here. */
+    previous: (id: string): Pick<Previous, 'hash' | 'wasOff'> | null => previousOf(id),
+    /** Puts the version before in the place of the one that's there, which is the one before then. It's off if it was. */
     goBack: async (id: string) => {
       const now = copy.extensions.find(each => each.id === id)
-      const {source, name, from} = await sourceBefore(id)
-      await put({name, source, rooms: now!.rooms, from}, id, now)
+      const {source, name, from, wasOff: isOff} = await sourceBefore(id)
+      await put({name, source, rooms: now!.rooms, from, isOff}, id, now)
     },
     /** The rooms where one of the room's goes off with the next version of this, if that's for `rooms`. */
     waitingIn: (id: string, rooms: readonly string[] | null = null): readonly string[] => waitingFor(copy.extensions.find(each => each.id === id), rooms).map(({carried}) => carried!.roomId),
@@ -538,6 +539,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return isOwnThere(roomId, decision) ? {kind: 'own'} : runner.state(keyOf(decision.id))
       },
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
+      hasRunOther: (roomId: string, extension: RoomExtension) => runner.hasRunOther(keyOf(idOf(roomId, extension))),
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
       /** Runs what the room carries and the person agreed to, and nothing else there. */
@@ -597,12 +599,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         },
         stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({asks: askedAgain(now, copy.device)})) },
         /** What came like that and nobody has been told yet, also if the room has none any more. `known` is the hash of the last code that
-         *  they know, and `isWaiting` if it doesn't run here because they had said on another device that it has to ask. */
-        news: (): readonly {roomId: string; id: string; eventId: string; came: readonly CameVersion[]; known: string | null; hash: string; isUntold: boolean; isOn: boolean; isWaiting: boolean; isOwn: boolean}[] =>
+         *  they know, and `wasOff` if that was off or stuck here, and `isWaiting` if it doesn't run here because they had said on another device that it has to ask. */
+        news: (): readonly {roomId: string; id: string; eventId: string; came: readonly CameVersion[]; known: string | null; wasOff: boolean; hash: string; isUntold: boolean; isOn: boolean; isWaiting: boolean; isOwn: boolean}[] =>
           copy.extensions.filter(each => each.carried && hasNews(each)).map(each => {
-            const known = previousOf(each.id)?.hash ?? null
+            const previous = previousOf(each.id)
+            const known = previous?.hash ?? null
             return {
-              ...each.carried!, came: untold(each), known, hash: each.hash, isUntold: isUntold(each), isOn: isOn(each) && hasAgreedCode(each),
+              ...each.carried!, came: untold(each), known, wasOff: !!previous?.wasOff, hash: each.hash, isUntold: isUntold(each), isOn: isOn(each) && hasAgreedCode(each),
               isWaiting: isOn(each) && isWaiting(each), isOwn: known !== null && isOwnThere(each.carried!.roomId, {hash: known}),
             }
           }),
@@ -616,8 +619,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
          *  one is off for them. */
         goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]): Promise<void> => {
           const now = lastDecision(roomId, extension)
-          const {source, hash, from} = await sourceBefore(now?.id ?? '')
-          if (!isOwnThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from})
+          const {source, hash, from, wasOff: isOff} = await sourceBefore(now?.id ?? '')
+          if (!isOwnThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from, isOff})
           turnOffIn(roomId, {id: extension.id, eventId: now!.carried!.eventId})
           decide(now!.id, each => toldOf(each, isAmong(shown)))
         },

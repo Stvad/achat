@@ -58,7 +58,7 @@ const chat = standIn({
     update: async (make: (now: OwnExtensionList | null) => OwnExtensionList | null) => { account = make(account ?? null) ?? account },
   }, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
-    list: () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who,
+    list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, afterId: null, ...over[eventId]}),
   },
 })
@@ -470,7 +470,7 @@ describe('a new version in a conversation', () => {
     expect(page.querySelector('ins')!.textContent).toContain('mine')
     expect(page.querySelector('.danger')).not.toBeNull()
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$2')])
     expect(await extensions.approved(ROOM, list[0])).toBe(lines('mine'))
   })
   it('stays off for whoever made it, if it was', async () => {
@@ -481,6 +481,43 @@ describe('a new version in a conversation', () => {
     expect(page.textContent).toContain('For you it stays off.')
     await press('Update')
     expect(extensions.state(ROOM, list[0]).kind).toBe('off')
+  })
+
+  it('shows one that came from somebody else while it was written, before it takes the place of that', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    sources.$3 = lines('theirs')
+    list = [one('b', '$3')]
+    await press('Update')
+    expect(put).not.toHaveBeenCalled()
+    expect(page.textContent).toContain('This conversation got another version meanwhile, from Ann.')
+    expect([page.querySelector('del')!.textContent, page.querySelector('ins')!.textContent]).toEqual(['Gone:   \'theirs\',', 'New:   \'mine\','])
+    await press('Update')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+  })
+
+  it('says so if it was removed while the next one was written, and keeps what was written', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    list = []
+    await press('Update')
+    expect(page.textContent).toContain('Somebody removed this extension from the conversation meanwhile.')
+    expect(put).not.toHaveBeenCalled()
+    await press('Add')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [])
+  })
+
+  it('says that what the version before started can go on, as with one’s own', async () => {
+    await changed()
+    await press('Update')
+    vi.spyOn(extensions.own.ofRooms, 'state').mockReturnValue({kind: 'on', problems: []})
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(page.textContent).toContain('What the version before started, such as a timer, can go on until achat is opened again.')
   })
 })
 

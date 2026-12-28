@@ -369,7 +369,7 @@ describe('a new version', () => {
     await press('Back to the one you had before, and turn on')
     expect(back).toHaveBeenCalledOnce()
     expect(words()).toBe('Update “Quiet”')
-    expect(await draw(CODE)).toBe('You have this version.Your extensionsBack to the one you had before')
+    expect(await draw(CODE)).toBe('You have this version.Your extensionsBack to the one you had before, which was off')
   })
 
   describe('of one that a conversation has', () => {
