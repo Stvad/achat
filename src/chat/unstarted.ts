@@ -1,3 +1,4 @@
+import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {inTime} from './people'
@@ -19,7 +20,7 @@ interface Try {
   to: number
   /** When the same was last tried, in whichever room. */
   lastAt: number
-  /** The rooms that could be taken for it, but were there already. */
+  /** The rooms there were already. */
   notIt: readonly string[]
   /** Those that somebody has opened here. There may be a draft in it, or a message that waits, which the engine can forget to say. */
   opened: readonly string[]
@@ -40,8 +41,6 @@ const PATIENCE_MS = 30_000
 const AGAIN_MS = 60_000
 /** Later than any clock says. */
 const TOMORROW_MS = 24 * 3_600_000
-/** A server makes a room in less. If it takes longer, it's asked about a few more events. */
-const MAKING_MS = 1000
 /** What a server puts in a new room. With anything else, somebody has done something with it. */
 const FROM_THE_START = new Set(['create', 'member', 'power_levels', 'join_rules', 'history_visibility', 'guest_access', 'encryption', 'name'].map(name => `m.room.${name}`))
 
@@ -143,8 +142,11 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     if (latest && Number.isNaN(timeOf(latest.event_id))) return false
     const madeAt = Number(state.find(({type}) => type === 'm.room.create')?.origin_server_ts)
     let at = Date.now() + TOMORROW_MS
-    while (at >= madeAt + MAKING_MS) {
-      const last = timeOf(await rpc.timeline.timestampToEvent({room_id, ts: at, direction: 'backward'}))
+    while (at >= madeAt) {
+      const last = timeOf(await rpc.timeline.timestampToEvent({room_id, ts: at, direction: 'backward'}).catch((error: unknown) => {
+        if (error instanceof EngineError && !error.isUnreachable) return null // not every server can say
+        throw error
+      }))
       if (!(last <= at)) return false
       at = last - 1
     }
@@ -248,7 +250,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
           return halfMade.room_id
         }
         const from = Date.now()
-        const notIt = rooms().filter(room => mayBeFor(wanted, room)).map(({room_id}) => room_id)
+        const notIt = rooms().map(({room_id}) => room_id)
         const note = notes.add({wanted, people, from, to: from, lastAt: from, notIt, opened: [], made: null, isOver: false})
         try {
           const roomId = await make()

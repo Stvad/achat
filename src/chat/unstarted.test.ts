@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {refusal} from './engine.testing'
 import {forgetUnstarted} from './unstarted'
 import {BEA, CLEO, close, createServer, ME, MINUTE, open, UNREADABLE, wait} from './unstarted.testing'
 
@@ -172,6 +173,11 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
       await wait(0.1)
       server.add(server.rooms[0], 'm.room.history_visibility')
     }],
+    ['something was written there right after it was made', async ({server}) => {
+      server.add(server.rooms[0], UNREADABLE, {}, null)
+      await vi.advanceTimersByTimeAsync(2)
+      server.add(server.rooms[0], 'm.room.history_visibility')
+    }],
     ['it got a topic', ({server}) => server.add(server.rooms[0], 'm.room.topic')],
     ['its last event isn’t known', ({rpc}) => void rpc.timeline.timestampToEvent.mockResolvedValue(null)],
     ['something was written that this device hasn’t heard of', ({rpc}) => void rpc.timeline.timestampToEvent.mockResolvedValue('$other')],
@@ -322,6 +328,15 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     expect(await chat.rooms()).toEqual([])
   })
 
+  it('is started anew, and stays, if the server can’t say what the last event was', async () => {
+    const {chat, server, rpc} = await fail()
+    rpc.timeline.timestampToEvent.mockRejectedValue(refusal(404, 'M_UNRECOGNIZED'))
+    server.theirs = true
+    const roomId = await start(chat)
+    expect(roomId).not.toBe(server.rooms[0].id)
+    expect(await chat.rooms()).toEqual([server.rooms[0].id, roomId])
+  })
+
   it('is started anew if it has been used since, because whoever comes can read what’s there', async () => {
     const {chat, server} = await fail()
     server.add(server.rooms[0], UNREADABLE, {}, null)
@@ -378,6 +393,19 @@ it('leaves other rooms alone that this person is alone in', async () => {
   expect(await chat.rooms()).toEqual(alone.map(({id}) => id))
   await wait(60)
   expect(server.left).toHaveLength(2)
+})
+
+it('never takes a room for one that was listed before, though its name wasn’t known yet', async () => {
+  const world = createServer()
+  const old = world.server.make({name: 'Holiday'})
+  old.name = 'Empty Room'
+  world.rpc.rooms.create.mockRejectedValueOnce(new Error('no connection'))
+  const chat = open(world)
+  await expect(chat.group(holiday)).rejects.toThrow()
+  old.name = 'Holiday'
+  expect(await chat.rooms()).toEqual([old.id])
+  world.server.theirs = true
+  expect(await chat.group(holiday)).not.toBe(old.id)
 })
 
 it('keeps a group that was meant to have nobody else in it, though its answer got lost', async () => {
