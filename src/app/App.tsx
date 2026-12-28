@@ -31,6 +31,7 @@ import {createExtensions, hasRunExtensions} from './extensions/running'
 import {takeBadEnding} from './extensions/watch'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
+import {isOpenedByTap} from './openedByTap'
 import {forgetPutOff} from './recovery/later'
 import {RecoveryScreen} from './recovery/RecoveryScreen'
 import {RoomList} from './RoomList'
@@ -311,7 +312,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
-      if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
+      if (!wanted && round === 0 && !(await isTabFree()) && !(await isOpenedByTap())) return show({kind: 'elsewhere'})
       mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
         return stop(tooLate)

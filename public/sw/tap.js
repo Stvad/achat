@@ -4,11 +4,13 @@
 // background without an error, and the second never answers for an installed app. So this goes by what's on the screen. Chrome also
 // allows one of the two for each tap, whatever comes of it, so what's left to try waits for the next tap: the notification stays for that.
 {
-  /** Safari allows nothing any more 2 seconds after the tap, so there has to be time to open a window after these two. */
+  /** To look and to wait for a window that's there. Safari allows nothing any more 2 seconds after the tap. Firefox on a computer allows
+   *  only one, which is too short to wait: there a new window takes a second tap. */
+  const OPEN_BY_MS = 1700
   const LOOK_MS = 600
-  const FOCUS_MS = 1200
   const UP_MS = 10_000
   const AGAIN_MS = 100
+  const KEEP_MS = 1000
   const NOTES = 20
 
   const pause = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value))
@@ -18,20 +20,21 @@
   const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
     .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
   const isVisible = ({visibilityState}) => visibilityState === 'visible'
-
-  const isUpWithin = async ms => {
-    for (const end = Date.now() + ms; ;) {
-      if ((await within(AGAIN_MS, windowsOfAchat(), [])).some(isVisible)) return true
-      if (Date.now() >= end) return false
+  /** The window that's on the screen, as soon as there is one. */
+  const upBy = async end => {
+    for (;;) {
+      const up = (await within(end - Date.now(), windowsOfAchat(), [])).find(isVisible)
+      if (up || Date.now() >= end) return up
       await pause(AGAIN_MS)
     }
   }
 
-  const readKept = async (cache, path) => (await (await cache)?.match(path))?.json()
+  const readKept = async (cache, path) => (await (await cache).match(path))?.json()
   let turn = Promise.resolve()
-  const change = (cache, path, to) => (turn = turn.then(async () => (await cache)?.put(path, Response.json(to(await readKept(cache, path))))).catch(() => {}))
+  const change = (cache, path, to) => (turn = within(KEEP_MS, turn.then(async () => (await cache).put(path, Response.json(to(await readKept(cache, path)))))))
 
-  /** Without anything that says which conversation it was. Settings shows them (src/features/notificationTaps.tsx). */
+  /** Without anything that says which conversation it was. Settings shows them (src/features/notificationTaps.tsx), and a new window goes by
+   *  them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => [...before.filter(({at}) => at !== note.at), note].slice(-NOTES))
 
   /** The browser, by version, in which a window that was there didn't come up last. An update can repair that. */
@@ -40,13 +43,15 @@
     stuckIn = browser
     void change(cache, '/stuck', () => browser)
   }
-  let taps = 0
 
-  /** Goes to `address`, or has the window that's there go to where `message` says. Resolves with whether achat is on the screen.
-   *  `opened` is where to keep things: if signing out deletes it meanwhile, nothing comes back. */
-  self.bringUp = async ({address, message}, opened) => {
-    const [at, tap, browser] = [Date.now(), ++taps, self.navigator.userAgent]
-    const cache = opened.catch(() => undefined)
+  /** While a tap waits for a window that's there. */
+  let bringing
+
+  /** Goes to `address`, or has the window that's there go to where `message` says. Calls `onUp` once achat is on the screen.
+   *  `cache` is where to keep things, already being opened: if signing out deletes it meanwhile, nothing comes back. */
+  self.bringUp = async ({address, message}, cache, onUp) => {
+    const [at, browser] = [Date.now(), self.navigator.userAgent]
+    await bringing
     const [windows, stuck] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
       stuckIn ?? within(LOOK_MS, readKept(cache, '/stuck')),
@@ -60,27 +65,24 @@
       note.tried.push(step)
       act().then(() => 'done', error => error?.name ?? 'failed').then(ended => Object.assign(step, {ended, ms: Date.now() - started}))
       void write(cache, note) // now, because the browser can end the service worker before the tap is over
-      return step
     }
 
     const inSight = windows.find(isVisible)
     const toFocus = inSight ?? (stuck === browser ? undefined : windows[0])
-    let isUp = false
-    let opening
+    let up
     if (toFocus) {
       if (message) toFocus.postMessage(message)
-      if (!inSight) setStuck(cache, browser) // until it has come up, for a tap that comes meanwhile
       attempt('focus', () => toFocus.focus())
-      isUp = await isUpWithin(FOCUS_MS)
+      up = await (bringing = upBy(at + OPEN_BY_MS))
+      if (!up) setStuck(cache, browser)
     }
-    if (!isUp) {
-      opening = attempt('open', () => self.clients.openWindow(address))
-      isUp = await isUpWithin(UP_MS)
+    if (!up) {
+      attempt('open', () => self.clients.openWindow(address))
+      up = await upBy(Date.now() + UP_MS)
+      // It was only slow, or neither works and the next tap tries the other one again.
+      if (toFocus ? up?.id === toFocus.id : !up) setStuck(cache, '')
     }
-    const wasRefused = opening?.ended !== undefined && opening.ended !== 'done'
-    if (!inSight && toFocus && isUp && taps === tap && (!opening || wasRefused)) setStuck(cache, '')
-    if (!toFocus && !isUp) setStuck(cache, '') // neither works, so the next tap tries the other one again
-    await write(cache, Object.assign(note, {up: isUp, ms: Date.now() - at}))
-    return isUp
+    if (up) onUp()
+    await write(cache, Object.assign(note, {up: !!up, ms: Date.now() - at}))
   }
 }

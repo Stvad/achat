@@ -718,5 +718,5 @@ const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
 self.addEventListener('notificationclick', event => {
   const {notification} = event
   // Closed only once achat is on the screen, so that whoever sees nothing happen can tap again.
-  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT)).then(isUp => isUp && notification.close()))
+  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), () => notification.close()))
 })

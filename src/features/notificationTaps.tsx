@@ -23,25 +23,25 @@ export interface NotedTap {
 }
 
 /** The newest first. */
-export const readTaps = async (): Promise<NotedTap[]> => {
+const readTaps = async (): Promise<NotedTap[]> => {
   const taps = await (await openKept()).match('/taps').then(kept => kept?.json()) as NotedTap[] | undefined
   return (taps ?? []).reverse()
 }
 
 const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)}\u00A0s`
-export const outcomeOf = ({up, ms}: Pick<NotedTap, 'up' | 'ms'>): string =>
+const outcomeOf = ({up, ms}: Pick<NotedTap, 'up' | 'ms'>): string =>
   (up === null ? 'the browser stopped before it was clear' : up ? `achat came up after ${seconds(ms)}` : 'achat didn’t come up')
 
 const TRIED = {focus: 'Bringing up the window', open: 'Opening a window'}
 const windowText = ({visible, focused, frozen}: NotedTap['windows'][number]) => [visible ? 'on the screen' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')
-export const detailsOf = ({windows, looked, tried}: NotedTap): string => [
+const detailsOf = ({windows, looked, tried}: NotedTap): string => [
   `Windows after ${looked} ms: ${windows.map(windowText).join('; ') || 'none'}`,
   ...tried.map(({did, ended, ms}) => `${TRIED[did]}: ${ended === undefined ? 'no answer' : `${ended} after ${ms} ms`}`),
 ].join('. ')
 
 const timeOf = ({at}: NotedTap) => new Date(at).toLocaleString()
 /** For pasting somewhere. */
-export const reportOf = (taps: readonly NotedTap[]): string =>
+const reportOf = (taps: readonly NotedTap[]): string =>
   taps.map(tap => `${timeOf(tap)}: ${outcomeOf(tap)}. ${detailsOf(tap)}. ${tap.agent}`).join('\n')
 
 export const LastTaps = () => {

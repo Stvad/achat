@@ -32,11 +32,22 @@ it.each(['lies', 'hangs', 'gone'])('opens a new one with the same tap where the 
   expect(opened).toEqual([ADDRESS])
 })
 
-it('doesn’t wait for the first tap to be over when somebody taps again', async () => {
-  const {tap, isUp} = tapDevice({windows: [{focus: 'lies'}]})
-  await tap({wait: 500})
+it('opens one when somebody taps again before it’s clear that the window doesn’t come up', async () => {
+  const {tap, isUp, opened} = tapDevice({windows: [{focus: 'lies'}]})
+  await tap({wait: 300})
   expect(await tap()).toBe(true)
   expect(isUp()).toBe(true)
+  expect(opened).toEqual([ADDRESS])
+})
+
+it.each([[50, 100], [50, 400], [250, 400], [100, 1500]])('doesn’t open one when somebody taps twice and the window does come up: %i ms apart, up after %i ms', async (wait, takes) => {
+  const {tap, there, opened, told} = tapDevice({windows: [{}], takes})
+  await tap({wait})
+  expect(await tap({data: {roomId: '!b:x'}})).toBe(true)
+  expect(told.map(({message}) => message.openRoom), 'the second can be about another conversation').toEqual(['!a:x', '!b:x'])
+  there[0].visibilityState = 'hidden'
+  expect(await tap()).toBe(true)
+  expect(opened).toEqual([])
 })
 
 it('remembers that it doesn’t work here, also once the service worker was ended, until the browser is another one', async () => {
@@ -128,6 +139,37 @@ it('works where nothing can be kept', async () => {
   expect(await tapDevice({windows: [{}], opensCache: false}).tap()).toBe(true)
 })
 
+it('opens one with the next tap also where nothing can be kept', async () => {
+  const {tap, opened} = tapDevice({windows: [{focus: 'lies'}], opensCache: false})
+  await tap()
+  await tap()
+  expect(opened).toEqual([ADDRESS])
+})
+
+it('clears the notification also when what’s kept hangs, for this tap and the next', async () => {
+  const {tap, isUp, there} = tapDevice({windows: [{}], hangs: true})
+  expect(await tap({wait: 1000})).toBe(true)
+  there[0].visibilityState = 'hidden'
+  expect(await tap()).toBe(true)
+  expect(isUp()).toBe(true)
+})
+
+it('sees that achat came up when the browser takes its time to say so', async () => {
+  const {tap, opened} = tapDevice({windows: [{}], looks: 250})
+  expect(await tap()).toBe(true)
+  expect(opened).toEqual([])
+})
+
+it.each([[0], [590]])('is in time for Safari, where a tap allows something for 2 seconds: looking takes %i ms', async looks => {
+  const {tap, opened} = tapDevice({windows: [{focus: 'lies'}], isStrict: false, looks})
+  await tap()
+  expect(opened).toEqual([ADDRESS])
+})
+
+it('waits long enough for a new window on a slow phone', async () => {
+  expect(await tapDevice({takes: 8000}).tap()).toBe(true)
+})
+
 it('comes to an end when the browser stops saying which windows there are', async () => {
   const {tap, slowDown, notes} = tapDevice({windows: [{focus: 'lies'}]})
   await tap({wait: 300})
@@ -136,17 +178,10 @@ it('comes to an end when the browser stops saying which windows there are', asyn
   expect(notes()).toEqual([expect.objectContaining({up: false})])
 })
 
-it('leaves a window where it is if the notification leads nowhere in particular', async () => {
-  const {tap, told, focused} = tapDevice({windows: [{}]})
-  await tap({data: null})
-  expect([told, focused]).toEqual([[], [0]])
-})
-
 it('still knows that a window doesn’t come up after something else brought achat to the screen', async () => {
-  const hidden = there => Object.assign(there[0], {visibilityState: 'hidden'})
   const opensNext = async ({tap, there, focused}) => {
     there.splice(1) // the new one was closed
-    hidden(there)
+    there[0].visibilityState = 'hidden'
     const before = focused.length
     await tap()
     expect(focused).toHaveLength(before)
@@ -155,27 +190,15 @@ it('still knows that a window doesn’t come up after something else brought ach
   await fellBack.tap()
   await opensNext(fellBack)
 
-  const twice = tapDevice({windows: [{focus: 'lies'}]})
-  await twice.tap({wait: 500})
-  await twice.tap()
-  await opensNext(twice)
-
   const wasThere = tapDevice({windows: [{focus: 'lies'}]})
   await wasThere.tap()
   wasThere.there[0].visibilityState = 'visible'
   await wasThere.tap()
   await opensNext(wasThere)
-
-  const noneThere = tapDevice({windows: [{focus: 'lies'}]})
-  await noneThere.tap()
-  const [stuck] = noneThere.there.splice(0)
-  await noneThere.tap()
-  noneThere.there.unshift(stuck)
-  await opensNext(noneThere)
 })
 
-it('takes a window that comes up slowly for one that works', async () => {
-  const {tap, there, opened, focused} = tapDevice({windows: [{}], takes: 2500})
+it.each([[2500, true], [1500, false]])('takes a window that comes up slowly for one that works: after %i ms, strict %s', async (takes, isStrict) => {
+  const {tap, there, opened, focused} = tapDevice({windows: [{}], takes, isStrict})
   expect(await tap()).toBe(true)
   there[0].visibilityState = 'hidden'
   expect(await tap()).toBe(true)

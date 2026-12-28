@@ -10,9 +10,9 @@ const focus = fc.constantFrom('works', 'lies', 'hangs', 'gone')
 fuzz('a notification goes only when achat is on the screen, and two taps are enough wherever a new window opens', 300, fc.asyncProperty(
   fc.record({
     windows: fc.array(fc.record({focus, visibilityState: fc.constantFrom('hidden', 'hidden', 'visible'), url: fc.constantFrom('https://achat.example/', 'https://achat.example/?safe#/', 'https://achat.example/merge/')}), {maxLength: 3}),
-    opens: fc.constantFrom('works', 'silently', 'fails', 'hangs'), isStrict: fc.boolean(), looks: fc.constantFrom(0, 50, 3000), takes: fc.constantFrom(0, 300, 2500),
+    opens: fc.constantFrom('works', 'silently', 'fails', 'hangs'), isStrict: fc.boolean(), looks: fc.constantFrom(0, 50, 150, 3000), takes: fc.constantFrom(0, 300, 1200),
   }),
-  fc.array(fc.record({wait: fc.constantFrom(300, 20_000), leaves: fc.boolean()}), {minLength: 1, maxLength: 6}),
+  fc.array(fc.record({wait: fc.constantFrom(50, 300, 20_000), leaves: fc.boolean()}), {minLength: 1, maxLength: 6}),
   async (browser, taps) => {
     vi.useFakeTimers()
     try {
@@ -25,9 +25,10 @@ fuzz('a notification goes only when achat is on the screen, and two taps are eno
         if (isGone) expect(isSeen(), 'the notification went').toBe(true)
         if (wait < 20_000) continue
         // While the browser doesn't say which windows there are, nobody can tell whether achat came up.
-        if (browser.looks < 100) expect(isGone, 'achat is there').toBe(isSeen())
+        if (browser.looks < 3000) expect(isGone, 'achat is there').toBe(isSeen())
         missed = isSeen() ? 0 : missed + 1
         if (browser.opens === 'works' || browser.opens === 'silently') expect(missed, 'taps in a row without anything').toBeLessThan(2)
+        if (browser.looks < 3000 && browser.windows.some(isAchat) && browser.windows.every(({focus}) => focus === 'works')) expect(device.opened, 'the window that was there works').toEqual([])
         if (leaves) device.there.forEach(one => { one.visibilityState = 'hidden' })
       }
     } finally {
