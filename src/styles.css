@@ -167,6 +167,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .sheet::backdrop { background: rgb(0 0 0 / .35); }
 .sheet button, .actions button { width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
 .sheet .destructive, .actions .destructive { color: var(--error); }
+/* What to press, and what went wrong with it: in sight while the rest of a long sheet scrolls. */
+.sheet-end { position: sticky; bottom: 0; display: grid; gap: .75rem; margin: 0 -1rem -1rem; padding: .75rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.sheet:has(.sheet-end) { padding-bottom: 0; scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); } /* or what has the focus could be under it */
 /* Rows that fill a sheet's width. Their distance from its edge and their corners add up to the sheet's own corners, so that what marks one follows them. */
 .sheet :is(.actions button, .plus-item, .time-choices ul button, .time-choices .turn-on, .pick, .jump-to, .found > a) {
   width: calc(100% - 1rem); margin-inline: .5rem; border-radius: 8px;
@@ -176,8 +179,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .sheet :is(.pick, .jump-to, .found > a) { padding-inline: .5rem; }
 @media (min-width: 701px) {
   .sheet { margin: auto; border-radius: 16px; padding-bottom: .5rem; }
+  .sheet-end { padding-bottom: 1rem; }
   .sheet[data-above] { inset: auto auto calc(var(--sheet-bottom) + .5rem) var(--sheet-left); width: auto; min-width: 14rem; margin: 0; border: 1px solid var(--line); box-shadow: 0 2px 10px rgb(0 0 0 / .15); }
   .sheet[data-above]::backdrop { background: none; }
+  /* Its top stays where it is while a list in it gets shorter. The browser's own limit for the height doesn't know of such a margin. */
+  .sheet[data-wide] { width: min(38rem, calc(100vw - 3rem)); max-height: calc(100% - 12vh - 1.5rem); margin-top: 12vh; }
 }
 /* The usual colour of lines can't be seen on the bubble of one's own messages. */
 .text { --line: color-mix(in srgb, var(--ink) 20%, transparent); overflow-wrap: anywhere; }

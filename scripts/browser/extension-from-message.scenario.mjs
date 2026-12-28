@@ -19,6 +19,8 @@ export default ({messageExtrasFacet, React: {createElement: h}}) => [
 // End`
 const WIDE = {width: 1440, height: 900}
 const NARROW = {width: 390, height: 844}
+/** As in `tall-sheet`. */
+const SMALL = [{width: 1200, height: 760}, {width: 1000, height: 420}, {width: 701, height: 500}, {width: 390, height: 500}]
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Robin')
@@ -109,19 +111,25 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     const {top, bottom, left, right} = element.getBoundingClientRect()
     return top >= 0 && bottom <= innerHeight && element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
   })
-  for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]]) {
-    await page.setViewportSize(viewport)
-    await look.nth(1).click()
+  for (const {width, height} of [WIDE, NARROW, ...SMALL]) {
+    const size = `${width} × ${height}`
+    await page.setViewportSize({width, height})
+    await look.nth(1).press('Enter')
     await mine.getByRole('heading', {name: 'Long one'}).waitFor()
     await isUsable()
     const toTheEnd = mine.getByRole('button', {name: 'To the end'})
-    assert.deepEqual([await isInSight(toTheEnd), await isInSight(turnOn.first())], [true, false], 'what says that there’s something to decide is in sight')
+    assert.deepEqual([await isInSight(toTheEnd), await isInSight(turnOn.first())], [true, false], `what says that there’s something to decide is in sight, ${size}`)
     assert.equal((await mine.locator('pre').innerText()).trim(), LONG, 'and nothing of the code is hidden')
-    await shot(`long-${size}`)
-    const {x, y, width, height} = await toTheEnd.boundingBox()
-    await page.mouse.click(x + width / 2, y + height / 2)
-    await until('the decision to be in sight', async () => await isInSight(turnOn.first()) && await isInSight(mine.locator('.danger').first()))
-    await shot(`long-${size}-end`)
+    await shot(`long-${width}-${height}`)
+    const box = await toTheEnd.boundingBox()
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await until('the warning to begin in sight', async () => {
+      const {y} = await mine.locator('.danger').first().boundingBox()
+      return y >= 0 && y < height / 2
+    })
+    await shot(`long-${width}-${height}-end`)
+    await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does
+    await until('the button to be in sight', () => isInSight(turnOn.first()))
     await mine.getByRole('button', {name: 'Cancel'}).click()
     await look.nth(1).waitFor()
   }

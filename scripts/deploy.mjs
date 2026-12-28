@@ -9,9 +9,10 @@ const stop = why => {
   process.exit(1)
 }
 if (git('status', '--porcelain')) stop('Commit first: the version shown in the app is the commit it was built from.')
-git('fetch', '--quiet', 'origin', 'main')
+const MAIN = 'refs/remotes/origin/main'
+git('fetch', '--quiet', 'origin', `+refs/heads/main:${MAIN}`)
 // Changes get into main without us, and may be live already.
-if (git('merge-base', 'HEAD', 'origin/main') !== git('rev-parse', 'origin/main')) stop('Merge origin/main first: this would take away what it has and you don’t.')
+if (git('merge-base', 'HEAD', MAIN) !== git('rev-parse', MAIN)) stop('Merge the newest main first: this would take away what it has and you don’t.')
 
 // Nothing else belongs here: a step only this way of deploying has is missing from the other. The engine
 // first, because the checks should run with the one that goes out, not with one built or edited here.
