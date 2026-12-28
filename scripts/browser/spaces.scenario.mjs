@@ -32,14 +32,12 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
 
   await space.getByRole('link', {name: 'Invite'}).click()
   await screen('Invite to the space').getByLabel('Find a person').fill(bobId)
-  let asked
-  page.once('dialog', dialog => {
-    asked = dialog.message()
-    void dialog.accept()
-  })
   await screen('Invite to the space').getByRole('button', {name: new RegExp(bobId)}).click()
+  const question = page.getByRole('dialog', {name: /^Invite .*\?$/})
+  await question.getByText(bobId).waitFor()
+  assert.doesNotMatch(await question.textContent(), /written here/, 'nothing is written in a space')
+  await question.getByRole('button', {name: 'Invite'}).click()
   await screen('Invite to the space').getByText('is invited.').waitFor()
-  assert.doesNotMatch(asked, /written here/, 'nothing is written in a space')
   const village = (await until('Bob to be invited', () => bob.getRooms().find(room => room.name === 'The village' && room.getMyMembership() === 'invite'))).roomId
   await bob.joinRoom(village)
   assert.deepEqual((await bob.getRoomHierarchy(village)).rooms[0].children_state.map(({state_key: id}) => id), [roomId])
