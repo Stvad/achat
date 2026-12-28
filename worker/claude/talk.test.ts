@@ -234,6 +234,15 @@ describe('a message in the thread', () => {
       expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'somebody else', text: 'in red'}]}]})
     })
 
+    it('isn’t a friend’s own request that is pushed again after the owner has gone on with it', async () => {
+      world.invited.set(FRIEND, OWNER)
+      thread = (await world.write(FRIEND, '@Claude show dates')).id
+      await world.session({state: 'leaving'})
+      await add(OWNER, '@Claude in red')
+      await world.push(thread)
+      expect(await world.session()).toEqual(NOTHING)
+    })
+
     it('starts nothing in a thread without a request', async () => {
       thread = world.put(FRIEND, {msgtype: 'm.text', body: 'dates are ugly'})
       await toFriend('and long', 'true')

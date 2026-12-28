@@ -198,7 +198,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const NOT_YOURS = 'Nobody is at work in this thread, and only whoever asked and the owner can have it go on. Please start your own request with @Claude in the room.'
   const latest = earlier.findLast(({state}) => state !== 'failed')
   const listenIn = async (): Promise<void> => {
-    if (latest && !await runs.byEvent(event.id) && !await runs.hasFollowUp(event.id)) await overhear(desk, latest, whoIsThere(earlier, addressed, now), event, request, others)
+    // Not a request that is pushed again after the owner has gone on with it.
+    if (latest && !await runs.byEvent(event.id)) await overhear(desk, latest, whoIsThere(earlier, addressed, now), event, request, others)
   }
   const isOpen = async () => earlier.some(run => run.ended_at === null || isPending(run)) || await runs.openQuestion(thread, event.sentAt) !== null
   if (!isTheirs) {
