@@ -173,7 +173,9 @@ describe('an answer to somebody while Claude goes on', () => {
     await begin()
     answers = Array(4).fill(502)
     await Promise.all(['a', 'b', 'c', 'd'].map(words => run(['answer'], words)))
+    // Those that came after the first refusal didn't try, so some of these are left.
     rmSync(join(folder, 'state/away'))
+    answers = []
     reports = []
     for (let i = 0; i < 4; i++) await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '0'})
     expect(reports.map(({said}) => said.text).sort()).toEqual(['a', 'b', 'c', 'd'])
