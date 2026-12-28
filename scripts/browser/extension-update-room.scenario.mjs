@@ -24,6 +24,7 @@ const NARROW = {width: 390, height: 844}
 export const run = async ({context, page, app, gate, alice, bob, friendsRecoveryKey, signIn, unlock, step, shot}) => {
   await Promise.all([bob.setDisplayName('Robin'), alice.setDisplayName('June')])
   await verify(bob, alice)
+  await verify(alice, bob)
   const {room_id: garden} = await alice.createRoom({name: 'Garden club', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(garden)
   await page.goto(app)
