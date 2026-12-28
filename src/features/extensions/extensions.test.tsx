@@ -2,11 +2,11 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {panelsFacet, screensFacet} from '@/app/extensionPoints'
+import {panelsFacet, roomBannersFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {ExtensionCode, Identity, RoomExtension} from '@/chat/api'
+import type {ExtensionCode, Identity, RoomExtension, RoomPerson} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -34,6 +34,10 @@ let trustIssue: ExtensionCode['trustIssue']
 let over: Record<string, Partial<ExtensionCode>>
 let trust: Identity['trust'] | null
 let mayChange: boolean
+/** By person, for a new look. */
+let trusts: Record<string, Identity['trust']>
+/** Who may change what the conversation has. */
+let who: RoomPerson[]
 const put = vi.fn(async (_: string, {source}: {source: string}, id = 'new'): Promise<RoomExtension> => {
   sources.$put = source
   const added = {id, eventId: '$put', addedBy: '@me:x'}
@@ -49,9 +53,9 @@ const chat = standIn({
     return () => listeners.delete(listener)
   },
   version: () => version, room: (id: string) => ({id, name: 'Lunch', encrypted}), get drafts() { return drafts },
-  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async () => ({})},
+  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
-    list: () => list, mayChange: async () => mayChange, put,
+    list: () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, afterId: null, ...over[eventId]}),
   },
 })
@@ -95,7 +99,7 @@ beforeEach(async () => {
   version = 0
   encrypted = false
   trustIssue = null
-  ;[over, trust, mayChange] = [{}, null, false]
+  ;[over, trust, mayChange, who, trusts] = [{}, null, false, [], {}]
   put.mockClear()
   account = undefined
   list = [one('b', '$1')]
@@ -473,6 +477,102 @@ describe('a new version in a conversation', () => {
     await write(lines('mine'))
     expect(page.textContent).toContain('For you it stays off.')
     await press('Update')
+    expect(extensions.state(ROOM, list[0]).kind).toBe('off')
+  })
+})
+
+describe('new versions that needn’t ask', () => {
+  const person = (id: string, name: string, me = false): RoomPerson => ({id, name, me, picture: null, role: null, level: 50, invited: false, banned: false})
+  const banner = () => runtime.read(roomBannersFacet).find(({id}) => id === 'undecided-extension')!.Component
+  const showBanner = async () => {
+    const Banner = banner()
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Banner roomId={ROOM} /></AppProvider>))
+    await settle()
+  }
+  /** On, in an encrypted conversation that Ann, Bob and this person may change. */
+  const on = async () => {
+    ;[encrypted, trust, trusts] = [true, 'verified', {'@ann:x': 'verified'}]
+    who = [person('@me:x', 'Me', true), person('@ann:x', 'Ann'), person('@bob:x', 'Ann (@ann:x)')]
+    over.$2 = {after: '$1', afterId: '$1'}
+    ;[sources.$1, sources.$2] = ['old', 'new'].map(last => code('Links', `\nexport default () => [\n  'one',\n  'two',\n  '${last}',\n]`))
+    extensions.connect(chat)
+    await act(async () => root.render(null))
+    await showPanel()
+    await press('Turn on')
+  }
+  const take = async () => {
+    await press('Take new versions without asking…')
+    await press('Take them')
+  }
+  const comes = async () => {
+    await act(async () => root.render(null))
+    await roomHas(one('b', '$2'))
+    await act(async () => {
+      extensions.follow(ROOM, list)
+      await extensions.own.settled()
+    })
+  }
+
+  it('says whose they are and what they can do, and takes nobody whom the person hasn’t verified', async () => {
+    await on()
+    await press('Take new versions without asking…')
+    const [taken, asking] = [...page.querySelectorAll('.people-told')].map(({textContent}) => textContent)
+    expect([taken, asking]).toEqual(['Ann @ann:x', 'Ann (@ann:x) @bob:x'])
+    for (const words of ['New code then runs before you’ve seen it,', 'read all of your chats', 'write as you', 'on all of your devices']) expect(page.textContent).toContain(words)
+    await press('Not now')
+    expect(extensions.own.ofRooms.taking.people(ROOM, list[0])).toBeNull()
+    await take()
+    expect(extensions.own.ofRooms.taking.people(ROOM, list[0])).toEqual(['@ann:x'])
+    expect(page.textContent).toContain('New versions come without asking, if they’re by:Ask againAnn @ann:x')
+    await press('Ask again')
+    expect(extensions.own.ofRooms.taking.people(ROOM, list[0])).toBeNull()
+  })
+
+  it.each<[string, () => void, string]>([
+    ['nobody is verified', () => { trusts = {} }, 'That works only for people whom you’ve verified.'],
+    ['nobody else may change it', () => { who = [person('@me:x', 'Me', true)] }, 'Nobody but you may change'],
+  ])('can’t be chosen if %s', async (_, given, words) => {
+    await on()
+    given()
+    await press('Take new versions without asking…')
+    expect([page.textContent!.includes(words), button('Take them')]).toEqual([true, undefined])
+  })
+
+  it('aren’t offered in a conversation that isn’t encrypted', async () => {
+    await on()
+    encrypted = false
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(button('Take new versions without asking…')).toBeUndefined()
+  })
+
+  it('say that they came, and what changed, until the person has seen it', async () => {
+    await on()
+    await take()
+    await comes()
+    expect(extensions.state(ROOM, list[0]).kind).not.toBe('changed')
+    await showBanner()
+    expect(page.textContent).toBe('A new version of an extension cameSee what changed')
+    await act(async () => root.render(null))
+    await showPanel()
+    expect(page.textContent).toContain('This version came without asking, as you wanted. It’s by Ann @ann:x')
+    expect(page.querySelector('ins')).not.toBeNull()
+    expect(page.textContent).toContain('All of its code')
+    await press('All right')
+    expect(page.textContent).not.toContain('This version came without asking')
+    await act(async () => root.render(null))
+    await showBanner()
+    expect(page.textContent).toBe('')
+  })
+
+  it('lead back to the one before', async () => {
+    await on()
+    await take()
+    await comes()
+    await showPanel()
+    await press('Back to the one before')
+    expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: [ROOM]}])
+    expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(sources.$1)
     expect(extensions.state(ROOM, list[0]).kind).toBe('off')
   })
 })

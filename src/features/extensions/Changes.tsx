@@ -23,10 +23,10 @@ const Pieces = ({parts}: {parts: readonly Part[]}) => (
 )
 const useParts = (before: string, now: string) => useMemo(() => compare(before, now), [before, now])
 
-/** What changed, besides all of the code. Nothing where a comparison would show less than that. */
+/** What changed, besides all of the code. Where a comparison would show less than that, it only says so. */
 export const Changes = ({before, now}: {before: string; now: string}) => {
   const parts = useParts(before, now)
-  return parts && <Pieces parts={parts} />
+  return parts ? <Pieces parts={parts} /> : <p>Too much is different for showing only what changed since the version you have. All of the code is below.</p>
 }
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */

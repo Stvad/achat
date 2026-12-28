@@ -48,7 +48,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
 
   const adding = await openPanel(bobs)
   const put = async (button, code, last) => {
-    await adding.getByRole('button', {name: button}).click()
+    await adding.getByRole('button', {name: button, exact: true}).click()
     await adding.getByLabel('Its code').fill(code)
     await adding.getByRole('button', {name: 'Next'}).click()
     if (last) await adding.getByRole('button', {name: last, exact: true}).click()
@@ -103,7 +103,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await ask('An extension of this conversation has changed').click()
   await panelOf(page).getByText('This is a new version').waitFor()
   await panelOf(page).getByText('What changed since the version you have').waitFor()
-  await turnOn('Update')
+  await turnOn('Use this one')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await until('the new version', async () => (await links())[0] === '#12 https://github.com/octocat/Hello-World/issues/12')
   step('a changed version asks again, and the old one stops meanwhile')

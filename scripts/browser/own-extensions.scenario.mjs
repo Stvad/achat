@@ -145,7 +145,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   step('a conversation’s extension is turned on or off once, for both devices')
   await panelOn(page).getByRole('button', {name: 'Turn on'}).click()
   await panelOn(tablet).getByRole('status').getByText('On.', {exact: true}).waitFor()
-  await panelOn(page).getByRole('button', {name: 'New version'}).click()
+  await panelOn(page).getByRole('button', {name: 'New version', exact: true}).click()
   await panelOn(page).getByLabel('Its code').fill(partyCode('https://cake.example/2'))
   await panelOn(page).getByRole('button', {name: 'Next'}).click()
   await tablet.getByRole('button', {name: 'Back to the conversation'}).click()
