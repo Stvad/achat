@@ -15,10 +15,24 @@ export interface Found {
   approve: Approved
 }
 
+const read = ({found}: Proposal): Found | null => (found === null ? null : JSON.parse(found) as Found)
+
 /** What the owner can approve now, or why not. While its checks run, that's only what the chat has asked about. */
-export const foundIn = ({state, found: json, offer_id: offer, ended_because: ended}: Proposal): Found | null => {
-  const found = state === 'open' && json !== null ? JSON.parse(json) as Found : null
-  return found?.change.isRunning && (offer === null || ended !== null) ? null : found
+export const foundIn = (proposal: Proposal): Found | null => {
+  const found = proposal.state === 'open' ? read(proposal) : null
+  return found?.change.isRunning && (proposal.offer_id === null || proposal.ended_because !== null) ? null : found
+}
+
+/** Whether that's the commit and the words of `pull`, so that the page may go on showing it once that's merged. */
+export const isFoundOf = (proposal: Proposal, pull: Pull, description: string): boolean => {
+  const approve = read(proposal)?.approve
+  return approve?.sha === pull.sha && approve.words.startsWith(description)
+}
+
+/** What was merged, to read later. The commit is compared for what was merged before `finish` cleared what doesn't fit. */
+export const mergedIn = (proposal: Proposal): Change | null => {
+  const change = proposal.state === 'merged' ? read(proposal)?.change : null
+  return change && change.commit === proposal.seen_sha ? {...change, problem: null, isRunning: false} : null
 }
 
 /** `words`: the hash of what it says about itself, and a mark of what a review found and nobody has looked into. `review`: the same for people. `since`: when we first saw its commit. `isRunning`: its checks are. */

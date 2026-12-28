@@ -5,7 +5,7 @@ import {AppProvider} from '@/app/context'
 import type {PlaceIn} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {beforeSendingFacet} from '@/app/extensionPoints'
+import {beforeSendingFacet, composerSuggestersFacet} from '@/app/extensionPoints'
 import {Attach} from './Attach'
 import {stagingOf} from './staging'
 
@@ -95,4 +95,99 @@ it('Enter sends, but not while it’s still held from before, nor the one that e
   expect(send).not.toHaveBeenCalled()
   await press({})
   expect(send).toHaveBeenCalled()
+})
+
+const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: async () => ['Ann', 'Bob'].map(name => ({id: name, label: name, text: `@${name} `, mention: {userId: `@${name}:x`, text: `@${name}`}}))})
+const captionBox = () => page.querySelector<HTMLTextAreaElement>('dialog textarea')!
+const options = () => [...page.querySelectorAll<HTMLElement>('dialog [role=option]')]
+const write = (words: string) => act(async () => {
+  captionBox().focus()
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(captionBox(), words)
+  captionBox().setSelectionRange(words.length, words.length)
+  captionBox().dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: words.at(-1)}))
+})
+const pressIn = async (key: string, more: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', {...more, key, bubbles: true, cancelable: true})
+  await act(async () => void captionBox().dispatchEvent(event))
+  return event.defaultPrevented
+}
+
+it('offers people in a caption, and Enter takes one instead of sending', async () => {
+  const {chat, send} = await open({keeps: true, more: people})
+  await write('look @')
+  expect(options().map(({textContent}) => textContent!.trim())).toEqual(['Ann', 'Bob'])
+  await pressIn('ArrowDown')
+  await pressIn('Enter')
+  expect(send).not.toHaveBeenCalled()
+  expect(stagingOf(chat).of('!r')).toMatchObject({caption: 'look @Bob ', mentions: [{userId: '@Bob:x', text: '@Bob'}]})
+  expect(options()).toEqual([])
+  await pressIn('Enter')
+  expect(send, 'the second of a double Enter').not.toHaveBeenCalled()
+  await pressIn('x')
+  await pressIn('Enter')
+  expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({caption: 'look @Bob', mentions: [{userId: '@Bob:x', text: '@Bob'}]}))
+})
+
+it('Escape puts away what’s offered in a caption, and only the next one is for the files', async () => {
+  await open({more: people})
+  await write('@')
+  expect(await pressIn('Escape')).toBe(true)
+  expect(await pressIn('Escape', {repeat: true}), 'while it’s held down').toBe(true)
+  expect(options()).toEqual([])
+  expect(await pressIn('Escape')).toBe(false)
+})
+
+it('puts away what’s offered before the files, also when Escape isn’t pressed in the caption', async () => {
+  const {chat} = await open({more: people})
+  await write('@')
+  const cancel = () => act(async () => void page.querySelector('dialog')!.dispatchEvent(new Event('cancel', {cancelable: true})))
+  await cancel()
+  const held = new KeyboardEvent('keydown', {key: 'Escape', repeat: true, bubbles: true, cancelable: true})
+  await act(async () => void button('Send').dispatchEvent(held))
+  expect(held.defaultPrevented, 'while it’s held down, wherever the focus is').toBe(true)
+  expect([options().length, stagingOf(chat).of('!r').items.length]).toEqual([0, 1])
+  await cancel()
+  expect(stagingOf(chat).of('!r').items).toEqual([])
+})
+
+it('offers nothing for the next files until someone goes to their caption', async () => {
+  const {chat} = await open({more: people})
+  await write('hello @bo')
+  await act(async () => stagingOf(chat).clear('!r'))
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')], {body: 'hello @bo'}))
+  expect([captionBox().value, options()]).toEqual(['hello @bo', []])
+})
+
+it('a tap in the caption keeps no other from working', async () => {
+  const {chat} = await open({more: people})
+  await act(async () => captionBox().click())
+  await act(async () => button('Cancel').click())
+  expect(stagingOf(chat).of('!r').items).toEqual([])
+})
+
+it('offers nothing while the caption goes out, and Escape is for the files then', async () => {
+  await open({more: people})
+  await write('@')
+  await act(async () => button('Send').click())
+  expect(options()).toEqual([])
+  expect(await pressIn('Escape')).toBe(false)
+})
+
+it('leaves a caption that goes out as it is, also if something in it was about to be replaced', async () => {
+  const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: async () => [{id: 'party', label: 'Party', text: 'PARTY', atOnce: true}]})
+  const {chat} = await open({more: party})
+  await write('a :party:')
+  await act(async () => button('Send').click())
+  await pass(10)
+  expect(stagingOf(chat).of('!r').caption).toBe('a :party:')
+  await act(async () => stagingOf(chat).clear('!r'))
+})
+
+it('a second tap on a name doesn’t hit what was under it', async () => {
+  const {chat} = await open({more: people})
+  await write('@')
+  await act(async () => options()[1].click())
+  await act(async () => button('Cancel').click()) // at the same point, as far as jsdom knows
+  expect(stagingOf(chat).of('!r')).toMatchObject({caption: '@Bob ', items: [{}]})
+  await pass(2000) // or it would drop taps in the next test
 })

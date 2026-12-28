@@ -6,7 +6,7 @@ import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
-import {addHere, carryFiles, takeAllBack} from './addHere'
+import {addHere, carryFiles, takeAllBack, takeBack} from './addHere'
 import {stagingOf} from './staging'
 
 /** As `chat.threads.in` has them. */
@@ -34,6 +34,19 @@ it.each([['a new message', null], ['an answer', mode]])('takes the words of %s a
   expect(composers.read('!a')).toMatchObject({text: '', mentions: [], mode: answering})
   add()
   expect(staged().caption).toBe('@Bob look')
+})
+
+it('takes back whom the caption mentions, not somebody of the same name from words that were deleted', () => {
+  const {chat, composers, staged, add} = setUp()
+  composers.setText('!a', '@Bob ')
+  composers.mention('!a', {userId: '@bob:old', text: '@Bob'})
+  composers.setText('!a', '')
+  add()
+  stagingOf(chat).setCaption('!a', '@Bob look')
+  stagingOf(chat).mention('!a', bob)
+  stagingOf(chat).remove('!a', staged().items[0].id)
+  takeBack(chat, '!a')
+  expect(composers.read('!a')).toMatchObject({text: '@Bob look', mentions: [bob]})
 })
 
 it('leaves a change to a message alone', () => {

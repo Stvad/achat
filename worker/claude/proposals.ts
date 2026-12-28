@@ -11,11 +11,12 @@ export interface Proposal {
   run_id: string | null
   state: 'open' | 'merged' | 'closed'
   looked_at: number | null
-  /** For one without a request: the latest message about it in the room. */
+  /** For one without a request: the message about it in the room. */
   message_id: string | null
   /** Why it waits for the owner whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
-  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. */
+  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. For one without a request:
+   *  differs each time that the message about it was changed. */
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
@@ -71,6 +72,11 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
+    /** Too late once it's merged or closed: a slower look must not change what the page shows of that. */
+    noteFound: async (old: Proposal, found: string | null): Promise<Proposal> => {
+      await db.prepare("UPDATE claude_proposals SET found = ? WHERE number = ? AND message_id IS ? AND state = 'open'").bind(found, old.number, old.message_id).run()
+      return {...old, found}
+    },
     /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
     sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged'").bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
@@ -82,6 +88,14 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ? WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
     moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
+    /** For the message about one without a request. False if another look has changed something in the meantime, or has seen another state. */
+    moveReported: async ({number, message_id: message, reported: old, state, seen_sha: sha, is_draft: isDraft}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
+      "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state = ? AND seen_sha IS ? AND is_draft IS ? RETURNING *", reported, announcedAt, number, message, old, state, sha, isDraft) !== null,
+    /** Makes `message` the one about it, in place of the one in `old`. False if there's another by now, or it's over. */
+    beginMessage: async ({number, message_id: old}: Proposal, message: string, reported: string): Promise<boolean> => await first(
+      "UPDATE claude_proposals SET message_id = ?1, reported = CASE WHEN message_id IS ?1 THEN reported ELSE ?2 END WHERE number = ?3 AND (message_id IS ?4 OR message_id = ?1) AND state = 'open' RETURNING *", message, reported, number, old) !== null,
+    /** Has what the message about it says be said again at the next look, and any look that's changing it notice. */
+    unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
     /** Null if another look has done it, and perhaps asked anew since. */

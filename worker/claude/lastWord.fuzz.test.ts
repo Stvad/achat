@@ -65,7 +65,7 @@ fuzz('says last how it is, and merges when the owner approves what it asks for',
     }
     const log = world.said.map(({text}) => text.replace(/\n│.*/g, '')).join('\n---\n')
     const pull = world.pull!
-    const last = world.said.findLast(({text}) => TELLS.test(text) && !text.startsWith('There’s a newer result'))
+    const last = world.said.findLast(({text}) => TELLS.test(text))
     if (pull.merged_at) {
       expect(last?.text, log).toMatch(/merged/i)
       return
