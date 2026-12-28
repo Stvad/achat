@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, plainText, until} from './fixture.mjs'
 
+const TYPING_IN = 'dev.achat.typing_in'
+
 export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)
@@ -64,6 +66,33 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await about.waitFor({state: 'detached'})
   await until('the focus in the thread', () => page.evaluate(() => document.activeElement === document.querySelector('.thread .composer > textarea')))
   step('the list of threads leads to one in the same place, and other pages cover only that')
+
+  const typingIn = where => where.locator('.typing', {hasText: 'is typing'})
+  const sayWhere = threadId => bob.sendToDevice(TYPING_IN, new Map([[alice.getUserId(), new Map([['*', {room_id: id, thread_id: threadId, at: Date.now()}]])]]))
+  await sayWhere(root)
+  await bob.sendTyping(id, true, 60_000)
+  await typingIn(thread).waitFor()
+  assert.equal(await typingIn(conversation).count(), 0, 'who types in a thread shows only there')
+  await shot('typing-in-thread')
+  await sayWhere(null)
+  await typingIn(conversation).waitFor()
+  assert.equal(await typingIn(thread).count(), 0, 'and who types in the room only there')
+  await shot('typing-in-room')
+  await bob.sendTyping(id, false, 0)
+  await typingIn(conversation).waitFor({state: 'detached'})
+  const heard = []
+  bob.on('toDeviceEvent', event => { if (event.getType() === TYPING_IN) heard.push(event.getContent().thread_id) })
+  const seesHer = () => bob.getRoom(id).getMember(alice.getUserId()).typing
+  const threadBox = thread.getByLabel('Reply in the thread', {exact: true})
+  await threadBox.fill('I could, too')
+  await until('Bob to see her typing', seesHer)
+  await until('Bob to hear in which thread', () => heard.at(-1) === root)
+  await threadBox.fill('')
+  await until('her typing to end', () => !seesHer())
+  await box.fill('Or not')
+  await until('Bob to hear that she went on in the room', () => heard.at(-1) === null)
+  await box.fill('')
+  step('who is typing shows only where they type')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(id)}`)
   await thread.waitFor({state: 'detached'})

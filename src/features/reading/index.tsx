@@ -70,7 +70,7 @@ const WhatOthersSee = () => (
   <SettingsSection title="What others see">
     <Share what="reading" label="How far you’ve read." on="People in a room see which messages you’ve seen, and roughly when."
       off="Only you know. Your other devices still do, and so does your server." />
-    <Share what="typing" label="That you’re typing." on="People in a room see it while you write, not what you write." off="Nobody is told." />
+    <Share what="typing" label="That you’re typing." on="People in a room see it while you write, and in which thread, not what you write." off="Nobody is told." />
     <p className="quiet">Only for this device. Your others have their own switches.</p>
   </SettingsSection>
 )

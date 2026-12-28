@@ -376,7 +376,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
 }
 
 type Story = Parameters<typeof play>[0]
-const [own, mention, both] = [{mine: true, highlighted: false}, {mine: false, highlighted: true}, {mine: true, highlighted: true}]
+const [own, other, mention, both] = [{mine: true, highlighted: false}, {mine: false, highlighted: false}, {mine: false, highlighted: true}, {mine: true, highlighted: true}]
 /** Orders that were once found. The random ones may not meet them again. */
 it.each<[string, Story]>([
   ['what was missed has come into the middle, and achat says that it’s complete before that’s drawn', {
@@ -415,6 +415,10 @@ it.each<[string, Story]>([
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'reconnect', kinds: [both, both, both, mention], keeps: null, isLiveFirst: false}, {act: 'cutOff', isDrawn: false}, {act: 'arriveBetween', answers: 1, kinds: [both, both]}, {act: 'arrive', kinds: [both, mention], isDrawn: false}],
+  }],
+  ['the list starts over while a finger is down at the end, and somebody presses again', {
+    before: [both, both, both, both, both, both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'arriveBetween', answers: 1, kinds: [both]}, {act: 'touch'}, {act: 'arrive', kinds: [other, both, both, both, both], isDrawn: false}, {act: 'reconnect', kinds: [both, both], keeps: 1, isLiveFirst: false}, {act: 'touch'}],
   }],
 ])('no mention is lost when %s', (_, story) => play(story))
 

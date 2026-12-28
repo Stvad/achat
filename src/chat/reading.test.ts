@@ -52,8 +52,8 @@ describe('what others are told', () => {
   beforeEach(() => localStorage.clear())
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
-    const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
+    const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, members: {list: async () => []}, widgets: {sendToDevice: async () => null}, timeline: {}})
+    const api = createReading({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
@@ -91,7 +91,7 @@ describe('what others are told', () => {
     const markRead = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
     const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     const read = api.markRead('!r:x')
     void api.share({reading: false}).catch(() => {})
     asked[0].resolve(null)
@@ -121,7 +121,7 @@ describe('telling the server how far threads were read', () => {
     const setReadReceipts = vi.fn(async () => null)
     const room = {room_id: '!r:x', state: 'joined'}
     const {engine} = fakeEngine({account: {setReadReceipts}, timeline: {markRead}})
-    const reading = createReading({engine, changed: async () => {}, userId, rooms: () => [room]} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null})
+    const reading = createReading({engine, changed: async () => {}, onDispose: () => {}, userId, rooms: () => [room]} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null})
     /** Somebody reads that many threads at once. */
     const read = async (threads = 1) => {
       const mark = reading.marking()
