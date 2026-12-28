@@ -107,6 +107,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answerWorkshop
   await page.setViewportSize(SIZES[1][1])
   const box = page.getByRole('main').getByRole('textbox', {name: 'Message'})
   await page.keyboard.press('F2')
+  const [bar, newest] = await Promise.all([page.locator('.change-this').boundingBox(), page.locator('.message').last().boundingBox()])
+  assert.ok(bar.y + bar.height <= newest.y, 'it isn’t over the newest message')
   await box.hover()
   await shotInBothColours(page, shot, 'key-computer')
   await box.click()

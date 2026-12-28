@@ -134,9 +134,23 @@ Reactions, deleting, inviting, roles, verifying people and marking as read still
 
 ## "Change this"
 
-You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. In a menu it names the action by achat's id for it, because all of a menu's lines look the same. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
+There are three ways to it: “Change this…” in the menu of a message, a conversation or a person, F2 to point at anything, also in a menu that's open ([decision 20](0020-keyboard.md#f2-points-at-something-to-change)), and a button in Settings. The owner asked for the first two on 2026-12-28, because nobody found the button.
+
+You choose or tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. In a menu it names the action by achat's id for it, because all of a menu's lines look the same. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
+
+**Which conversation it goes to.** Until 2026-12-28 everybody had to say once where Claude is. Now achat finds it. The Worker, which knows the room, tells everyone a hash of its id (`/claude/workshop`, `shared/workshop.ts`), and each device looks for it among the conversations that the person has joined.
+
+- **It can't be imitated by a room that looks the same,** because only the id counts. A room's id is long and random, or a hash itself, so the hash gives away nothing to anybody else, and neither the id nor anyone's address is in the repository.
+- **Nobody learns who asks.** A device sends nothing about the person or their conversations.
+- **It works on a new device,** and follows by itself when Claude moves. A device keeps the last answer for when there's no connection.
+- **Being invited isn't enough,** only having joined. Whoever isn't in there sees no “Change this…” in menus, and F2 and Settings say what it takes, without naming a conversation.
+- **It's less than what Claude checks:** that somebody was invited by the owner ([decision 14](0014-workshop-invitations.md)). Others in there see “Change this…” too, and Claude says no.
+
+What will be sent and who can read it is still shown before, and “Another conversation” is there for this one time.
+
+Not taken: a mark in the room itself, because whoever makes a room can put any mark there. Claude's address, because it would have to be public, and somebody can invite Claude to a room of their own. Asking the Worker about each conversation, because it would hear of them all.
 
 Nobody checks such an extension before it's turned on, unlike a pull request. So:
 
