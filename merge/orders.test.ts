@@ -295,6 +295,45 @@ it('tells the chat once that a device was removed, though two others did it, and
   expect(main.tell.mock.calls.map(([, words]) => words)).toEqual(['One of your devices can no longer merge: iPhone. Mac removed it.'])
 })
 
+it('never gives up telling the chat that a device was removed, nor forgets it, and says it before going on with an approval', async () => {
+  const mac = await join('Mac')
+  main.tell.mockRejectedValue(new Error('away'))
+  await act(mac, await removal(mac))
+  await nextMinute()
+  expect(main.tell, 'once a minute').toHaveBeenCalledTimes(2)
+  await nextMinute(3 * 24 * 60 * MINUTE)
+  expect(main.tell).toHaveBeenCalledTimes(3)
+  phone = mac
+  main.merge.mockRejectedValueOnce(new Error('away'))
+  await approve() // which also forgets what's old
+  await Promise.all(work)
+  main.tell.mockResolvedValue()
+  expect(await nextMinute()).toBe(true)
+  expect(main.tell).toHaveBeenCalledTimes(4)
+  expect(main.tell.mock.invocationCallOrder[3]).toBeLessThan(main.merge.mock.invocationCallOrder[1])
+  await nextMinute()
+  expect(main.tell).toHaveBeenCalledTimes(4)
+  await act(mac, await open({devices: true}))
+  pass(2 * 24 * 60 * MINUTE)
+  await act(mac, await open({devices: true}))
+  expect(database.rows('SELECT once FROM merge_used')).toHaveLength(1)
+})
+
+it('tells of several removed devices at once, so that a chat that hangs holds an approval up only once', async () => {
+  const [mac, ...others] = [await join('Mac'), await join('Android'), await join('Windows')]
+  const {devices} = (await act(mac, await open({devices: true}))).body as {devices: {name: string; remove: string}[]}
+  main.tell.mockRejectedValue(new Error('away'))
+  for (const {name, remove} of devices) if (name !== 'Mac') await act(mac, remove)
+  expect(others).toHaveLength(2)
+  main.tell.mockClear()
+  const hangs = Promise.withResolvers<void>()
+  main.tell.mockReturnValue(hangs.promise)
+  const minute = nextMinute()
+  await vi.waitFor(() => expect(main.tell).toHaveBeenCalledTimes(3))
+  hangs.resolve()
+  await minute
+})
+
 it('tells the chat of a removed device before anything else', async () => {
   const mac = await join('Mac')
   main.tell.mockRejectedValueOnce(new Error('away'))

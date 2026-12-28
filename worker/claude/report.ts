@@ -94,11 +94,21 @@ export const around = (number: number, words: string, headline: string, ...more:
 /** The same with its title, for when there's nothing else to say which one it is. */
 export const brief = (pull: Pull, headline: string, ...more: string[]): string => around(pull.number, quote(titleOf(pull)), headline, ...more)
 
+/** Headline of the message about a pull request that asks for nothing now. It's changed without a sound, so it promises none. */
+export const notReady = (why: string): string => `Not ready for review right now: ${why.replace(/\.$/, '')}. This message says so when it’s ready.`
+
+const ownerOf = (pull: Pull, run: Run | null) => {
+  const session = sessionOf(pull, run)
+  return (what: string, otherwise: string) => (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
+}
+/** What somebody has to do before anybody can approve it, though its checks passed. Null if nothing. */
+export const whatIsMissing = (pull: Pull, run: Run | null, changes: Changes | null): string | null =>
+  changes?.complete && !changes.isOnPage ? `Merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ownerOf(pull, run)('to merge the newest main branch into it', 'merge the newest main branch into it')}` : null
+
 /** Only quoted lines are the pull request's words, wherever they stand. `next`: what to do about one that
  *  can't go in, if we know better than to ask its session. `button`: as above. `device`: on which the owner has approved it. */
 export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button, device}: {next?: string; button?: string | null; device?: string | null} = {}): string => {
-  const session = sessionOf(pull, run)
-  const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
+  const ask = (what: string, otherwise: string) => next ?? ownerOf(pull, run)(what, otherwise)
   if (outcome === 'failed' || outcome === 'conflict') {
     const [why, whatNow] = outcome === 'failed' ? ['its checks failed', ask('for a fix', 'fix it')]
       : ['it doesn’t fit with other changes made since', ask('to bring it up to date', 'bring it up to date')]
@@ -106,11 +116,12 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
   }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   const whoRead = pull.branch === ENGINE_BRANCH ? 'Whether a session has read this commit is in the comments on GitHub. ' : ''
+  const missing = whatIsMissing(pull, run, changes)
   const [because, problem] = [reasons.join(', and because '), changes && whyNoButton(changes)]
   const [headline, whatNow] =
     outcome === 'approved' ? ['The pull request is ready for review.', `The owner approved it with their passkey on ${device}. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, write something here.`]
       : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. It needs the owner’s approval, because ${because}. The owner can approve it now with their fingerprint, and I’ll merge it once the checks pass: ${button}`]
-      : changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
+      : missing ? ['The pull request can’t be approved yet.', `The checks passed. ${missing}`]
       : reasons.length ? ['The pull request is ready for review.', `The checks passed. It needs the owner’s approval, because ${because}. ${whoRead}${problem ?? readAndMerge(button)}`]
       : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no approval, because the owner asked for it and it changes nothing that needs a second look.']
   return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${partsOf(pull).hasMore ? 'Its description says more than this:\n' : ''}${linkTo(pull.number)}`, whatNow].join('\n\n')

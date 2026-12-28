@@ -25,7 +25,7 @@ const turn = (state: 'open' | 'closed') => {
   return look(10)
 }
 const expectToMerge = async () => {
-  expect(world.last().body).toMatch(/^The pull request is ready for review[^]*needs the owner’s approval/)
+  expect(world.shown(world.last().id)).toMatch(/^The pull request is ready for review[^]*needs the owner’s approval/)
   await world.sign()
   expect(world.merges).toHaveLength(1)
 }
@@ -38,7 +38,7 @@ it('asks the owner again when a pull request was closed by mistake and opened ag
 
 it('asks the owner again when the checks failed in between and pass after all', async () => {
   await world.finishChecks('failure')
-  expect(world.last().body).toContain('having this looked into')
+  expect(world.shown(world.last().id)).toContain('having this looked into')
   world.checks = 'success'
   await look(10)
   await expectToMerge()
@@ -83,6 +83,6 @@ it('says nothing twice when it’s cut off after it was said', async () => {
   await look(10)
   world.env.DB.prepare = prepare
   await look(10)
-  expect(world.sent).toHaveLength(before + 1)
+  expect(world.sent).toHaveLength(before)
   await expectToMerge()
 })
