@@ -62,7 +62,8 @@ const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
  *  `midway`: they're an answer, and Claude goes on. */
 const answer = (text, midway) => {
-  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text, midway}))
+  const id = randomUUID()
+  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway}))
   rmSync(file('owes-an-answer'), {force: true})
 }
 /** Throws `Unwelcome` if the key is no longer good. */
@@ -116,7 +117,7 @@ const answerNow = key => {
   } catch {
     // The next call says it too.
   }
-  console.log(unsaid().length ? 'It didn’t get through yet, and goes out with your next steps. Don’t say it again.' : 'It’s in the thread.')
+  console.log(unsaid().length ? 'It didn’t get through yet. It’s tried again with your next steps, so don’t say it again.' : 'It’s in the thread.')
 }
 
 /** Ends early if `command` succeeds and prints something, or if something was written in the thread. That comes from the hook right
@@ -129,7 +130,7 @@ const waitFor = async (key, seconds, command) => {
     if (command) {
       const {status, stdout, stderr} = spawnSync('bash', ['-c', command], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: atMost(30) * 1000, killSignal: 'SIGKILL'})
       if (status === 0 && stdout.trim()) return console.log(stdout.trim())
-      complaint = stderr.trim()
+      if (status !== null) complaint = stderr.trim() // null if its time was over
     }
     if (!isWelcome) continue
     try {
@@ -167,7 +168,7 @@ const takeNews = (key, {follow_ups: followUps}) => {
   }
   const messages = JSON.stringify(fresh.map(({text, refers_to: others, pictures, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others}), ...(pictures && {pictures})}))).replaceAll('<', '\\u003c')
   const hint = fresh.some(({pictures}) => pictures) ? ` \`pictures\` came with it: for each number, run \`node ${process.argv[1]} picture <number>\`, which saves it and prints where, and look at it.` : ''
-  const question = isFromPerson ? ` If it’s a question, answer that first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
+  const question = isFromPerson ? ` If there are questions in it, answer them all first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
   const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
     'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.' + question]
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`

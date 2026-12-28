@@ -169,6 +169,16 @@ describe('an answer to somebody while Claude goes on', () => {
     expect(await newsOf({from: 'achat'})).not.toContain('cloud-hook.mjs')
   })
 
+  it('is one of several at the same moment, and none gets lost', async () => {
+    await begin()
+    answers = Array(4).fill(502)
+    await Promise.all(['a', 'b', 'c', 'd'].map(words => run(['answer'], words)))
+    rmSync(join(folder, 'state/away'))
+    reports = []
+    for (let i = 0; i < 4; i++) await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '0'})
+    expect(reports.map(({said}) => said.text).sort()).toEqual(['a', 'b', 'c', 'd'])
+  })
+
   it('is no longer owed after that', async () => {
     await begin()
     answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
@@ -189,7 +199,7 @@ describe('an answer to somebody while Claude goes on', () => {
 describe('waiting', () => {
   const LONG = '60'
   /** Prints something the third time. */
-  const third = () => `echo x >> ${join(folder, 'tries')}; [ "$(wc -l < ${join(folder, 'tries')})" -ge 3 ] && echo success`
+  const third = () => `echo x >> ${join(folder, 'tries')}; [ "$(wc -l < ${join(folder, 'tries')})" -ge 3 ] && echo success; true`
 
   it('ends as soon as the command prints something, and passes that on', async () => {
     await begin()
@@ -232,7 +242,9 @@ describe('waiting', () => {
 
   it('says at the end what was wrong with the command', async () => {
     await begin()
-    expect(await run(['wait', '1', 'echo success; echo no such thing >&2; false'], '')).toEqual({code: 0, answer: expect.stringMatching(/no such thing\n$/)})
+    // The last try hangs until the time is over, and has nothing to say.
+    const command = `[ -e ${join(folder, 'tried')} ] && sleep 60; touch ${join(folder, 'tried')}; echo success; echo no such thing >&2; false`
+    expect(await run(['wait', '3', command], '')).toEqual({code: 0, answer: expect.stringMatching(/no such thing\n$/)})
   })
 
   it('works without the chat', async () => {
