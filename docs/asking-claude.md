@@ -114,7 +114,7 @@ pnpm merge:device
 2. Tap "Make a passkey" and confirm with your finger, face or code. On Android, keep it in Google's Password Manager: then Chrome on the Mac has it too, if it's signed in to the same Google account. If not, run the command again and open the link that's below the QR code on the Mac.
 3. Claude writes in the chat that a new device can merge.
 
-**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. Claude writes in the thread that you approved it with your passkey. While the checks of a request's change still run, you can do that already: it's merged once they've passed, and not if anything about it changes before that. To stop it, write something in its thread.
+**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. You can close the page then: the merge goes on without it, and if it doesn’t work out, Claude tells you why in the thread. If it does, the message about it says that you approved it with your passkey. While the checks of a request's change still run, you can do that already: it's merged once they've passed, and not if anything about it changes before that. To stop it, write something in its thread.
 
 - **Only on that page** is it right to confirm. If achat asks for your fingerprint anywhere else, say no.
 - **If Claude reports a merge or a device that wasn't you:** cancel the deploy on GitHub, take out all devices with `pnpm merge:device --remove`, and revert the change.

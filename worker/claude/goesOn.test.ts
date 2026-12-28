@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectStore} from '../../merge/store'
+import {connectProposals} from './proposals'
 import {createWorld, FRIEND, MERGED, OWNER, PAGE, type World} from './world.testing'
 
 // An approval whose call was cut off, and what the look of every minute makes of it. Where exactly it was cut off,
@@ -145,14 +146,36 @@ describe('an approval that was cut off', () => {
     expect(told()).toEqual([])
   })
 
-  it('comes before everything else of that minute, because it asks GitHub so much', async () => {
+  it('that something was written is still known when GitHub fails at the first later try', async () => {
+    await ready()
+    await cutOff(await read())
+    await world.write(OWNER, 'Wait', inThread('$event-0'))
+    world.githubError = 502
+    await minutes(1)
+    world.githubError = null
+    await minutes(3)
+    expect(world.merges).toEqual([])
+    expect(told()).toMatchObject([{body: expect.stringContaining('something was written about it since')}])
+  })
+
+  it('has the minute to itself, because it asks GitHub so much', async () => {
     await ready()
     await cutOff(await read())
     await world.env.DB.prepare('UPDATE claude_proposals SET look_at = 1').bind().run()
-    vi.setSystemTime(Date.now() + 1)
+    world.githubError = 502
     await minutes(1)
-    expect(world.merges).toHaveLength(1)
-    expect(world.queries()).toBeGreaterThan(0)
+    expect(world.rows('SELECT look_at FROM claude_proposals')).toEqual([{look_at: 1}])
+  })
+
+  it('isn’t kept for the checks any more once it’s over', async () => {
+    await world.openPull()
+    await cutOff(await read())
+    const {offer_id: message} = world.rows('SELECT offer_id FROM claude_proposals')[0] as {offer_id: string}
+    const keep = () => connectProposals(world.env.DB).keepSignature({pull: 12, message_id: message, passkey: 'id-iPhone', about: 'x', after_id: '$x'}, 'once', Date.now())
+    await world.env.DB.prepare('UPDATE merge_used SET ended_at = 1').bind().run()
+    expect([await keep(), world.rows('SELECT * FROM claude_signed')]).toEqual([false, []])
+    await world.env.DB.prepare('UPDATE merge_used SET ended_at = NULL').bind().run()
+    expect([await keep(), world.rows('SELECT * FROM claude_signed').length]).toEqual([true, 1])
   })
 })
 

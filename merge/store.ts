@@ -66,9 +66,9 @@ export const connectStore = (db: Database) => {
         once, until, approval ? JSON.stringify(approval.approved) : null, approval?.passkey ?? null, now)
     },
 
-    /** Takes one that nobody works on any more, and that isn't too old: the one that was tried the longest ago. */
+    /** Takes one that nobody works on any more: the one that was tried the longest ago. After `giveUp`, or it may be too old. */
     takeLeft: (now: number) => first<Row>(`
-      UPDATE merge_used SET taken_at = ?1 WHERE once = (SELECT once FROM merge_used WHERE ${OPEN} AND at > ?1 - ${PATIENCE} AND taken_at <= ?1 - ${TAKEN} ORDER BY taken_at LIMIT 1) RETURNING *
+      UPDATE merge_used SET taken_at = ?1 WHERE once = (SELECT once FROM merge_used WHERE ${OPEN} AND taken_at <= ?1 - ${TAKEN} ORDER BY taken_at LIMIT 1) RETURNING *
     `, now),
     /** Lets anybody try it again. */
     release: ({once, taken_at: takenAt}: Row) => run(`UPDATE merge_used SET taken_at = taken_at - ${TAKEN} WHERE once = ? AND taken_at = ?`, once, takenAt),

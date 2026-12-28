@@ -114,6 +114,14 @@ it('remembers what was written last when it was given', async () => {
   expect(main.merge.mock.calls[1][2]).toMatchObject({isLate: true, after: '$last'})
 })
 
+it('that failed is free for the next look at once', async () => {
+  main.merge.mockRejectedValueOnce(new Error('away'))
+  await approve()
+  await Promise.all(work)
+  expect(await nextMinute(1000)).toBe(true)
+  expect(main.merge).toHaveBeenCalledTimes(2)
+})
+
 it('is tried each minute, for five, and then the owner hears of it once', async () => {
   main.merge.mockRejectedValue(new Error('away'))
   const challenge = await approve()
@@ -202,6 +210,19 @@ it.each([[null, 'It was closed.', null], ['It was closed.', null, null], ['It wa
   first.resolve(slow)
   await Promise.all(work)
   expect(await how(challenge)).toEqual({isOver: true, problem})
+})
+
+it('tells the chat once that a device was removed, though two others did it, and no page can call that read', async () => {
+  const [mac, pc] = [await join('Mac'), await join('Windows')]
+  const removals = await Promise.all([mac, pc].map(async one => {
+    const {devices} = (await act(one, await open({devices: true}))).body as {devices: {name: string; remove: string}[]}
+    return [one, devices.find(({name}) => name === 'iPhone')!.remove] as const
+  }))
+  main.tell.mockRejectedValueOnce(new Error('away'))
+  for (const [one, remove] of removals) expect((await act(one, remove)).status).toBe(200)
+  for (const [, challenge] of removals) expect((await call('how', {challenge, isRead: true})).status).toBe(404)
+  await nextMinute()
+  expect(main.tell.mock.calls.map(([, words]) => words)).toEqual(Array(2).fill('One of your devices can no longer merge: iPhone. Mac removed it.')) // the first got lost
 })
 
 it('says nothing of an approval to whoever can’t show what was signed for it', async () => {
