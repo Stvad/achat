@@ -3,7 +3,7 @@
 // can read the engine's real keys is for the browser scenario `notifications`.
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
 
 const [ROOM, BOB] = ['!room:x', '@bob:x']
@@ -81,6 +81,21 @@ it.each([
 ])('keeps the text back if %s', async (_, how) => {
   expect(await read()).toEqual({type: event.type, content: event.content})
   expect(await read(how)).toBeNull()
+})
+
+it('says why there’s no text, and nothing from the message', async () => {
+  const why = async (how, given) => {
+    const say = vi.fn()
+    const {over, counter = 0, sent = event, as} = how
+    await reader(given === undefined ? session(seed, counter, over) : given)({...wrapped(await encrypt(seed, 0, sent)), ...as}, say).catch(({name}) => say('error', name))
+    return say.mock.calls
+  }
+  expect(await why({})).toEqual([])
+  expect(await why({}, null)).toEqual([['no key']])
+  expect(await why({as: {sender: '@mallory:x'}})).toEqual([['not sure']])
+  expect(await why({sent: {...event, room_id: '!other:x'}})).toEqual([['error', 'AnotherRoom']])
+  expect(await why({as: {content: {algorithm: 'm.olm'}}})).toEqual([['error', 'AnotherEncryption']])
+  expect(await why({counter: 1})).toEqual([['error', 'KeyFromLaterOn']])
 })
 
 it.each([

@@ -4,7 +4,7 @@ import {openKept, rememberRooms, type KnownLook, type KnownRoom} from './message
 const kept = new Map<string, Response>()
 beforeEach(() => {
   kept.clear()
-  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone()})})
+  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
 })
 afterEach(() => void vi.unstubAllGlobals())
 const room = (looks: Record<string, KnownLook>, id = '!a:x'): KnownRoom => ({id, name: 'Dinner', personId: null, encrypted: true, look: Object.values(looks).at(0) ?? null, looks})
@@ -40,4 +40,14 @@ it('loses nothing that’s wanted when it’s told twice at once, nor after one 
   await expect(failing).rejects.toThrow('no')
   await Promise.all([first, last])
   expect((await rooms())['!a:x'].look).toEqual({show: 'nothing'})
+})
+
+it('keeps the notes about notifications for the same person, and not for the next one', async () => {
+  const notes = ['/taps', '/texts']
+  await rememberRooms(openKept(), '@me:x', async () => [])
+  notes.forEach(path => kept.set(path, Response.json([])))
+  await rememberRooms(openKept(), '@me:x', async () => [])
+  expect([...kept.keys()]).toEqual(expect.arrayContaining(notes))
+  await rememberRooms(openKept(), '@you:x', async () => [])
+  expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
 })

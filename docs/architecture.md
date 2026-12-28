@@ -329,6 +329,8 @@ People choose in Settings what notifications show. With "Only that something cam
 - A name is what the homeserver says it is. Unlike achat, a notification doesn't tell apart two people who use the same one.
 - It waits a second at most, because every push must show a notification.
 
+**Why a text was missing** is noted on the device (`public/sw/texts.js`), for the last 20 notifications that came without one: the reason, how long it took, which windows of achat there were, and, if it was open, whether the text could be read within ten seconds. Beside them stands how many encrypted messages did come with their text. Nothing says which conversation or person it was, and nothing is sent. Times are shown and copied to the minute. Settings shows the list while notifications are on, with a button to copy it. Turning them off or signing out deletes it. `public/sw/notes.js` is what this shares with the notes about taps.
+
 Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
 
 On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
