@@ -314,8 +314,9 @@ export interface OwnExtension {
   /** As its author calls it. */
   name: string
   /** Who sent the message that this code is from, as they were called then, and whether the person changed the code since. Not
-   *  sure if somebody else could have made that message, such as the server. Null if it isn't from one, or that isn't known. */
-  from: {id: string; name: string; isChanged: boolean; isSure: boolean} | null
+   *  sure if somebody else could have made that message, such as the server. Null if it isn't from one, or that isn't known.
+   *  `sentAt` is when that was, as the server said. Only to tell older versions from newer ones: earlier entries don't have it. */
+  from: {id: string; name: string; isChanged: boolean; isSure: boolean; sentAt?: number} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
   /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
@@ -350,6 +351,11 @@ export interface ExtensionCode {
   /** Whether both may still add extensions to the room. */
   mayStillChange: boolean
   trustIssue: TrustIssue | null
+  /** Stands for this code, the extension it's for, and all that came before it, by hashes. The same for whoever reads the message. */
+  version: string
+  /** The `version` that this one took the place of, as its message says. Null for the first, where nobody could say, and if the
+   *  message is about another extension. */
+  after: string | null
 }
 
 /** Something from someone else that has just been sent: nearly always a message. */

@@ -132,12 +132,12 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   step('the answer leads to the extension, and it does what was asked for')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(requests)}`)
-  await page.getByRole('button', {name: 'Look at this extension'}).click()
+  await page.getByRole('button', {name: 'Look at this one'}).click()
   await mine.getByText('This takes the place of “No reactions”').waitFor()
   await mine.getByLabel('Another one beside it').check()
   await mine.getByText('This takes the place of').waitFor({state: 'detached'})
   await mine.getByRole('button', {name: 'Cancel'}).click()
-  await page.getByRole('button', {name: 'Look at this extension'}).waitFor()
+  await page.getByRole('button', {name: 'Look at this one'}).waitFor()
   step('code with the name of one that’s there says that it takes its place, and doesn’t have to')
 
   await page.goto(`${app}/#/screen/extensions`)

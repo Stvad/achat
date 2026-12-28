@@ -230,7 +230,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -275,6 +275,27 @@ it('sends the code as a message, lets the room point to it, and is done once tha
   await extensions.remove(ROOM, 'a')
   expect(sendEvent).toHaveBeenLastCalledWith({room_id: ROOM, event_type: TYPE, state_key: 'a', content: {}})
   expect(events()).toEqual([])
+})
+
+it('says in the message itself which version it comes after, by what that one says and not by its id', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  takesWhatIsSent({sendEvent, fullState})
+  const sent = () => (sendRawEvent.mock.lastCall as unknown as [{content: Record<string, unknown>}])[0].content['dev.achat.extension']
+  fullState.mockResolvedValueOnce([pointer('a', '$first')])
+  await extensions.current(ROOM)
+  const {version} = await extensions.load(ROOM, code)
+  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a')
+  expect(sent()).toEqual({id: 'a', source: 'x', after: version})
+  await extensions.put(ROOM, {name: 'Other', source: 'y'})
+  expect(sent()).toEqual({id: expect.any(String), source: 'y'})
+})
+
+it('tells versions apart by their extension, their code and what came before, and takes only text for that', async () => {
+  const loaded = (source: string, after?: unknown, id: unknown = code.id) => start({event: {content: {'dev.achat.extension': {id, source, after}}}}).extensions.load(ROOM, code)
+  const [first, second, again, strange, other] = [await loaded('a'), await loaded('b', 'v'), await loaded('a', 'v'), await loaded('a', 7), await loaded('b', 'v', 'another')]
+  expect([first.after, second.after, strange.after, other.after]).toEqual([null, 'v', null, null])
+  expect(new Set([first, second, again, other].map(({version}) => version)).size).toBe(4)
+  expect(strange.version).toBe(first.version)
 })
 
 it('says so when it was added but can’t be read back', async () => {

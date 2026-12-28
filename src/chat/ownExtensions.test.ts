@@ -71,9 +71,9 @@ it('leaves out entries it can’t make sense of, above all about where they may 
 
 it('keeps an extension whatever is said of whose it was, and that only if it makes sense', async () => {
   const from = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
-  const items = [from, undefined, 'Ann', {id: '@ann:x'}, {...from, id: ''}, {...from, isChanged: 'no'}, {...from, isSure: undefined}, {...from, more: 1}].map(from => ({...extension(), from}))
+  const items = [from, undefined, 'Ann', {id: '@ann:x'}, {...from, id: ''}, {...from, isChanged: 'no'}, {...from, isSure: undefined}, {...from, more: 1}, {...from, sentAt: 7}, {...from, sentAt: 'then'}].map(from => ({...extension(), from}))
   const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: items}}]]))
-  expect((await read(device()))?.items.map(({from}) => from)).toEqual([from, null, null, null, null, null, null, from])
+  expect((await read(device()))?.items.map(({from}) => from)).toEqual([from, null, null, null, null, null, null, from, {...from, sentAt: 7}, from])
 })
 
 it('starts a change from the last answer of the server before it saves, because what comes in between is overwritten', async () => {

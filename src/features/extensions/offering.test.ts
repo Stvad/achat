@@ -47,7 +47,7 @@ it('takes the one that’s there if it’s exactly this one, also for somebody w
   const {extensions, turnOn} = makeMine()
   await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), insteadOf: MINE}, there)
   expect(put).not.toHaveBeenCalled()
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, MINE)
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined})
 })
 
 it('says why if they may not, or if nobody answers', async () => {
@@ -69,7 +69,7 @@ it('puts it in the place of that one, unless the conversation has something else
   const there = await look(offered.source)
   await offer(chat, extensions, ROOM, offered, there)
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM.id, code2, 'y', there.all)
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, MINE)
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {insteadOf: MINE, from: undefined})
   sources.z = code('Links', 'another')
   await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('changed meanwhile')
   expect(put).toHaveBeenCalledOnce()

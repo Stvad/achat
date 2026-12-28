@@ -106,7 +106,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   const LONG = `/** @name Long one\n * @description Has a hundred lines. */\nexport default () => [\n${Array.from({length: 100}, (_, i) => `  // line ${i + 1}`).join('\n')}\n]\n// End`
   await bob.sendTextMessage(garden, `\`\`\`\n${LONG}\n\`\`\``)
-  await look.nth(1).waitFor()
+  await look.waitFor()
   const isInSight = where => where.evaluate(element => {
     const {top, bottom, left, right} = element.getBoundingClientRect()
     return top >= 0 && bottom <= innerHeight && element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
@@ -114,7 +114,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   for (const {width, height} of [WIDE, NARROW, ...SMALL]) {
     const size = `${width} × ${height}`
     await page.setViewportSize({width, height})
-    await look.nth(1).press('Enter')
+    await look.press('Enter')
     await mine.getByRole('heading', {name: 'Long one'}).waitFor()
     await isUsable()
     const toTheEnd = mine.getByRole('button', {name: 'To the end'})
@@ -131,12 +131,13 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does
     await until('the button to be in sight', () => isInSight(turnOn.first()))
     await mine.getByRole('button', {name: 'Cancel'}).click()
-    await look.nth(1).waitFor()
+    await look.waitFor()
   }
   step('with long code, what there is to decide stays in sight, and one press leads there')
 
   await page.setViewportSize(NARROW)
-  await look.first().press('Enter') // a tap right where “Cancel” was would count as its second half
+  await bob.sendTextMessage(garden, `Now with candles.\n\n\`\`\`\n${CODE.replace('🎂 cake', '🎂🕯️ cake')}\n\`\`\``)
+  await page.getByRole('button', {name: 'Update “Birthday cake”'}).press('Enter') // a tap right where “Cancel” was would count as its second half
   await mine.getByText('This takes the place of “Birthday cake”').waitFor()
   await mine.getByLabel('For everybody in a conversation').check()
   await mine.getByText('You may not change which extensions “Garden club” has.').waitFor()

@@ -2,6 +2,7 @@ import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
+import {hashOf} from './hash'
 import {createPeople} from './people'
 import {trustIssueIn} from './trust'
 
@@ -26,6 +27,9 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
   const eventId = (content as {event?: unknown} | null | undefined)?.event
   return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
+
+/** The server says what a room carries and which message has which id. So a new version names the one before by this. */
+const versionOf = (id: string | null, source: string, after: string | null) => hashOf(JSON.stringify([id, source, after]))
 
 interface Carried {
   list: readonly RoomExtension[]
@@ -133,6 +137,24 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   type Levels = Awaited<ReturnType<typeof members.powerLevels>>
   const levelNeeded = ({events, state_default}: Pick<Levels, 'events' | 'state_default'>): number => events[POINTER] ?? state_default
 
+  const load: ChatApi['roomExtensions']['load'] = async (roomId, {id: asked, eventId, addedBy}) => {
+    const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; after?: unknown} | undefined>}
+    const {id: itsId, source, after: before} = content?.[FIELD] ?? {}
+    if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
+    const [id, after] = [itsId, before].map(value => (isText(value) ? value : null))
+    const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
+    const find = (id: string) => there.find(person => person.id === id)
+    const nameOf = (id: string) => find(id)?.name ?? id
+    const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
+    return {
+      source, version: await versionOf(id, source, after), after: id === asked ? after : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
+      encrypted: isEncrypted === true,
+      trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
+    }
+  }
+
   return {
     mayChange: async roomId => {
       const [{own_power_level: own}, levels] = await Promise.all([members.permissions({room_id: roomId}), members.powerLevels({room_id: roomId})])
@@ -146,28 +168,15 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       refresh(roomId)
     },
     current,
-    load: async (roomId, {eventId, addedBy}) => {
-      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-      const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
-      const source = content?.[FIELD]?.source
-      if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
-      const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
-      const find = (id: string) => there.find(person => person.id === id)
-      const nameOf = (id: string) => find(id)?.name ?? id
-      const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
-      return {
-        source, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
-        mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
-        encrypted: isEncrypted === true,
-        trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
-      }
-    },
+    load,
     put: async (roomId, {name, source}, replacing, seen) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
-      const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
+      const before = known.get(roomId)?.list.find(extension => extension.id === id)
+      const isNew = !before
+      const after = before && await load(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
       const content = {
-        msgtype: 'm.notice', [FIELD]: {source},
+        msgtype: 'm.notice', [FIELD]: {id, source, ...(after && {after})},
         body: `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`,
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length

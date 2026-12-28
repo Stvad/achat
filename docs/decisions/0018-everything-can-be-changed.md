@@ -87,6 +87,20 @@ From its copy, a device starts extensions at once and without a connection, and 
 
 **And back.** "Make it yours" on a conversation's extension copies it into your own, to have it everywhere. Like any code, you see it once more before it's on. The conversation's one is turned off for you then, or you'd have it twice there. It's a copy: a new version in the conversation changes nothing in yours.
 
+**A new version is one step, but still a yes.** The owner had Claude make a theme and wanted to go on improving it in the thread. So an update shows only what changed and has one button. That's enough when it's from the same verified person in an encrypted conversation. From anywhere else it's as much as something new, because the name alone says nothing: anybody can choose it. For one's own, nothing proves that a version is newer, because ordinary messages don't say what they come after. So the page never says that it is. It shows what changes, and says so if it's the version they had before.
+
+### Not decided: new versions without asking
+
+Whether somebody may say once "take new versions from this person without asking". Today nothing runs that the person hasn't agreed to by its hash, and this would be the first exception. To be safe it would need:
+
+- **The same as for one step, each time:** an encrypted conversation, a verified sender, no warning on the message, and nobody changed it. As soon as one of these is missing, it asks.
+- **It's for one extension from one person,** by their id, and it ends when their identity changes, when the extension is turned off, or when its code comes from anybody else, the person themselves included.
+- **Whoever is behind the code has to be the sender.** Claude passes on what others in the thread asked for. So "from Claude" would mean "from everybody who may ask Claude there", and that chat isn't encrypted today ([116](https://github.com/Stvad/achat/issues/116)). It can't count until the message says who asked in a way that can be checked.
+- **Only forwards:** the order has to come from the author, inside of what's encrypted, because the server says when a message was sent. Otherwise it could bring back a version with a fault.
+- **It's told afterwards,** with what changed and the way back to the version before.
+
+One place would decide it: `isFromSame` in `versions.ts` says already whether a version is surely from the same person.
+
 ## The owner's answers
 
 Given 2026-12-27.

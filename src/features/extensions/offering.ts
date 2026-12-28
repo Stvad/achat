@@ -1,6 +1,7 @@
 import type {Extensions} from '@/app/context'
 import type {ChatApi, OwnExtension, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
+import {inTime} from './inTime'
 
 type Chat = Pick<ChatApi, 'roomExtensions'>
 type Room = Readonly<{id: string; name: string}>
@@ -10,6 +11,8 @@ export interface Offered {
   source: string
   /** The one of their own that moves there. It goes, or they'd have it twice. */
   insteadOf: Pick<OwnExtension, 'id' | 'hash'> | null
+  /** Whose message it's from, for telling older versions from newer ones later. */
+  from?: OwnExtension['from']
 }
 /** What a conversation has that matters for offering one there. */
 export interface There {
@@ -24,13 +27,7 @@ export interface There {
   all: readonly RoomExtension[]
 }
 
-/** The engine sets no limit. */
 const ANSWER_MS = 30_000
-const inTime = <T>(work: Promise<T>): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout>
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })
-  return Promise.race([work, late]).finally(() => clearTimeout(timer))
-}
 
 export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => inTime((async () => {
   const all = await chat.roomExtensions.current(room.id)
@@ -44,11 +41,11 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
   const sameName = readable.filter(code => readClaims(code.source).name === name)
   const [first] = sameName
   return {same, before: !same && sameName.length === 1 ? {id: first.extension.id, by: first.by} : null, isAnother: !same && sameName.length > 1, unread: codes.length - readable.length, all}
-})())
+})(), ANSWER_MS)
 
 /** `there` is what the person was told. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf}: Offered, there: There): Promise<void> => {
-  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id))) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf, from}: Offered, there: There): Promise<void> => {
+  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
   const extension = there.same?.extension ?? await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
-  await own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, insteadOf ?? undefined)
+  await own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, {insteadOf: insteadOf ?? undefined, from})
 }

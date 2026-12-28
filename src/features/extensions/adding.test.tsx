@@ -226,7 +226,7 @@ it('leaves the focus on what comes next, for keys and screen readers', async () 
   expect(at()).toBe('A new version')
   await type(`${CODE}\n// better`)
   await press('Next')
-  await press('Turn on')
+  await press('Update')
   await until(() => expect(document.activeElement!.closest('section')?.contains(button('Turn off'))).toBe(true))
   await press('New version')
   await press('Cancel')
@@ -369,6 +369,18 @@ it('leaves the one they have if they want another one beside it, also if they sa
   expect(extensions.own.list()).toMatchObject([{name: 'Quiet'}])
 })
 
+it('goes back to the version before once, also with a double tap or a held key', async () => {
+  await extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'one')
+  await extensions.own.put({name: 'Quiet', source: `${CODE}\n// better`, rooms: null}, 'one')
+  await open()
+  const back = vi.spyOn(extensions.own, 'goBack')
+  await press('Back to the one you had before')
+  await until(() => expect(page.textContent).toContain('That’s the one you had before.'))
+  expect(button('Back to the one you had before')).toBeUndefined()
+  expect(back).toHaveBeenCalledOnce()
+  expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE)
+})
+
 it('has every warning in the part with the button, where “To the end” leads', async () => {
   await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// old`, rooms: null}))
   const warningsFor = async (from: {encrypted?: boolean; trustIssue?: TrustIssue}) => {
@@ -377,7 +389,7 @@ it('has every warning in the part with the button, where “To the end” leads'
     const decision = page.querySelector<HTMLElement>('.decision')!
     decision.scrollIntoView = () => {}
     await press('To the end')
-    expect([document.activeElement, decision.contains(button('Turn on'))]).toEqual([decision, true])
+    expect([document.activeElement, decision.contains(button('Update'))]).toEqual([decision, true])
     return decision.textContent
   }
   const unverified = await warningsFor({encrypted: true})
