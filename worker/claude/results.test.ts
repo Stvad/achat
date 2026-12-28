@@ -120,6 +120,116 @@ describe('a pull request that didn’t start in the chat', () => {
   })
 })
 
+describe('the daily update of the engine', () => {
+  const ROBOT = {login: 'github-actions[bot]', id: 41898282}
+  const WHY = '**The owner has to agree before this goes live:**\n\n- The code that stores things on a device changed: `store.rs`.'
+  const UPDATE = {
+    user: ROBOT, head: {...OTHER.head, ref: 'engine-update'}, title: 'The engine moves to Sable’s version of 28 December',
+    body: `${WHY}\n\n## What changed\n\nachat’s engine is brought up to date.\n\n## Not tested\n\nNothing was tried on a phone.\n\n## To read before this goes live\n\nThe titles.`,
+  }
+  const FILES = [{filename: 'engine/lock.json', additions: 4, deletions: 3}, {filename: 'engine/patches/0007-one.patch', additions: 20, deletions: 50}, {filename: 'engine/upstream.json', additions: 1, deletions: 1}]
+  /** The run that GitHub makes when its own token opens a pull request or pushes to it. */
+  const WAITS = {status: 'completed', conclusion: 'action_required', created_at: '2026-12-25T00:00:01Z', head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: 12, base: {ref: 'main'}}]}
+  beforeEach(() => { world.files = FILES })
+
+  it('is posted once somebody has marked it as ready and it passed, and says first whether the owner has to agree, and why', async () => {
+    world.checks = 'action_required'
+    await open({...UPDATE, draft: true})
+    // The workflow has the branch checked by itself, without what `main` has by now.
+    world.otherRuns = [{...WAITS, event: 'workflow_dispatch', conclusion: 'success'}]
+    await world.finishChecks('success')
+    world.checks = 'action_required'
+    world.pull!.draft = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await world.checkUp()
+    expect(world.sent).toEqual([])
+    await world.finishChecks('success')
+    expect(inRoom()).toHaveLength(1)
+    expect(world.last().body).toMatch(/^The pull request is ready for review\. It says:\n│ The engine moves to [^\n]*\n│ \n│ \*\*The owner has to agree before this goes live:\*\*\n│ \n│ - The code that stores[^\n]*\n│ \n│ achat’s engine is brought up to date\.\n│ \n│ Not tested: Nothing was tried on a phone\.\n\n3 files/)
+    expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. Whether a session has read this commit is in the comments on GitHub\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+  })
+
+  it('merges with the owner’s passkey, and the page says first why, too', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    expect((await world.button().show(12))!.view.change).toMatchObject({problem: null, what: `${WHY}\n\nachat’s engine is brought up to date.`})
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+  })
+
+  it('that waits for somebody to let its checks run hasn’t failed', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const {id, body} = world.last()
+    world.otherRuns = [{...WAITS, created_at: '2026-12-25T01:00:00Z'}]
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toBe(body)
+    expect(await world.sign()).toContain('nothing to sign')
+  })
+
+  // The scheduled task and the workflow do this, or a session that repairs something.
+  it('has one message, which says why the owner has to agree now, whatever happened to it since', async () => {
+    const READ = 'Whether a session has read this commit is in the comments on GitHub.'
+    const told = () => world.webhook('pull_request', {pull_request: {number: 12}})
+    const bodyOf = (reason: string) => UPDATE.body.replace('The code that stores things on a device changed: `store.rs`.', reason)
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const {id} = world.last()
+    const isAsking = (reason: string) => {
+      expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+      expect(world.shown(id).split('\n').filter(line => line.startsWith('│ - '))).toEqual([`│ - ${reason}`])
+      expect(world.shown(id)).toContain(READ)
+    }
+    const isOnHold = async (why: string) => {
+      expect(world.shown(id).split('\n')[0]).toContain(why)
+      expect(world.shown(id)).not.toContain(READ)
+      expect(await world.openPage()).toBeNull()
+    }
+
+    const before = (await world.openPage())!
+    world.pull!.body = bodyOf('The task has found something odd.')
+    await told()
+    isAsking('The task has found something odd.')
+    expect(world.last().body).toContain('The title or description of the pull request has changed.')
+    expect(await world.sign(before)).toContain('description has changed')
+
+    // Sable has something newer: the text comes first, then the commit, and the checks that nobody has allowed.
+    world.pull!.draft = true
+    await told()
+    await isOnHold('is a draft again')
+    world.pull!.body = bodyOf('A package is new.')
+    await told()
+    world.checks = 'action_required'
+    world.pull!.head.sha = 'bbb'
+    await told()
+    world.pull!.draft = false
+    await told()
+    await isOnHold('is a draft again')
+    await world.finishChecks('success')
+    isAsking('A package is new.')
+    expect(world.last().body).toContain('The pull request has new commits, and their checks passed.')
+
+    await push('ccc')
+    await isOnHold('has changed')
+    await world.finishChecks('failure')
+    await isOnHold('its checks failed')
+    world.hasConflict = true
+    await world.finishChecks('success')
+    await isOnHold('it doesn’t fit with other changes')
+    expect(world.shown(id)).toContain('Whoever made it has to bring it up to date.')
+    world.hasConflict = false
+    world.pull!.body = bodyOf('A session has repaired a patch.')
+    await told()
+    isAsking('A session has repaired a patch.')
+
+    expect(inRoom()).toHaveLength(1)
+    expect(world.merges).toEqual([])
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'ccc', number: '12'}])
+    expect(world.shown(id)).toMatch(/^It’s merged\./)
+  })
+})
+
 it.each([['closed', {state: 'closed'}, 1], ['changed', {title: 'Show the month'}, 2]])('a first message says that it doesn’t count if the pull request was %s before it arrived', async (_, over, messages) => {
   await open()
   let isFirst = true

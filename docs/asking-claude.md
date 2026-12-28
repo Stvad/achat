@@ -217,6 +217,8 @@ achat shows Claude's messages about the state of a pull request as a card, with 
 
 When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. The owner merges it with their fingerprint, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
 
+**The daily update of the engine** ([decision 23](decisions/0023-the-engine-every-day.md)) is posted in the same way, once the scheduled task has marked it as ready and the checks that this starts have passed. It's the only pull request by GitHub's own account (`github-actions[bot]`) that counts, and only from the branch `engine-update` of this repository. The message first quotes what the description begins with: whether the owner has to agree, and why. Claude adds that the comments on GitHub say whether a session has read this commit. Merging it here takes their fingerprint in any case, also if it says that nobody has to be asked.
+
 | If | Then |
 |---|---|
 | Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. When it's ready again, the same message says how it is now. Changing a message notifies nobody, so Claude also says in its thread why the owner has to look again. Only if the message was deleted is there a new one |
@@ -225,7 +227,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | The button can't merge it | Claude says why, and what to do: use the owner's computer, or bring the branch up to date |
 | It's merged or closed | The message says so |
 
-Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. Both are there as they were written, also what GitHub hides, such as remarks in `<!-- -->`, and end in “…” after 1,200 characters. If the description says more than that, Claude says so beside the link. An approval is for all of it: whatever changes in the description, shown or not, ends it. If there's a link to the session, Claude passes that on when something has to be fixed.
+Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. For an update of the engine it quotes that too, before the rest. All of it is there as it was written, also what GitHub hides, such as remarks in `<!-- -->`. Each part ends in “…” after 1,200 characters, and the reasons to ask the owner after 6,000. If the description says more than that, Claude says so beside the link. An approval is for all of it: whatever changes in the description, shown or not, ends it. If there's a link to the session, Claude passes that on when something has to be fixed.
 
 ### Each request starts afresh
 

@@ -9,8 +9,8 @@ import {inWords} from './words'
 // Whoever approves a pull request goes by what Claude's message says of it, and GitHub's page is where
 // they could look it up. So this builds a description of which we know what that page shows.
 
-const pull = (body: string): Pull => ({number: 1, title: 'Dates', body, branch: 'b', sha: 's', isOurs: true, draft: false, state: 'open', mergeCommit: '', conflicts: false, createdAt: ''})
-const shown = (body: string) => describe(pull(body), null, {main: '', count: 1, fingerprint: 'f', files: [], complete: true, isOnPage: true}, 'passed', ['every change does'])
+const pull = (body: string, branch = 'b'): Pull => ({number: 1, title: 'Dates', body, branch, sha: 's', isOurs: true, draft: false, state: 'open', mergeCommit: '', conflicts: false, createdAt: ''})
+const shown = (body: string, branch?: string) => describe(pull(body, branch), null, {main: '', count: 1, fingerprint: 'f', files: [], complete: true, isOnPage: true}, 'passed', ['every change does'])
 
 /** Without formatting, and with it. The addresses are in both. */
 const versions = (message: string) => [message, String(inWords(message).formatted_body).replace(/<[^>]*>/g, ' ')]
@@ -57,4 +57,13 @@ fuzz('shows whoever approves only those two parts of an ordinary description', 2
   const {body, others} = write(sections, lineEnd)
   const message = shown(body)
   expect(others.filter(word => message.includes(word)), body).toEqual([])
+}))
+
+fuzz('shows whoever approves an update of the engine also all that its description says first, or that it was cut', 200, fc.property(fc.array(plain, {minLength: 1, maxLength: 4}), fc.array(section(plain), {maxLength: 4}), lineEnds, fc.oneof(fc.nat(100), fc.nat(7000)), (first, sections, lineEnd, length) => {
+  // Without a sign for a heading, this is how the description begins.
+  const {body, asked, others} = write([{heading: `What changed ${'-'.repeat(length)}`, blocks: first}, ...sections], lineEnd)
+  const message = shown(body, 'engine-update')
+  if (!message.includes(' …')) for (const version of versions(message)) expect(asked.filter(word => !version.includes(word)), version).toEqual([])
+  else expect(message).toContain('says more than this')
+  expect(others.filter(word => message.includes(word)), message).toEqual([])
 }))

@@ -35,6 +35,18 @@ group('what whoever approves gets to read', () => {
     fc.assert(fc.property(lines, all => { expect(extensionsIn(shown(all.join('\n')))).toEqual([]) }), {numRuns: 2000})
   })
 
+  it('begins with what the description says first, only for an update of the engine', () => {
+    const update = (body: string) => partsOf({...pull(body), branch: 'engine-update'})
+    const body = 'The owner has to agree.\n\n## What changed\nThe engine.\n\n## Not tested\nA phone.'
+    expect(update(body)).toEqual({title: 'Dates', changed: 'The owner has to agree.\n\nThe engine.', untested: 'A phone.', hasMore: false})
+    expect(partsOf(pull(body))).toMatchObject({changed: 'The engine.', hasMore: true})
+    expect(update('The owner has to agree.\n\n## How\nBy magic.')).toMatchObject({changed: 'The owner has to agree.', hasMore: true})
+    expect(update('## What changed\nThe engine.')).toMatchObject({changed: 'The engine.', hasMore: false})
+    const why = 'agree. '.repeat(500).trim()
+    expect(update(body.replace('agree.', why))).toMatchObject({changed: `The owner has to ${why}\n\nThe engine.`, hasMore: false})
+    expect(update(body.replace('agree.', 'agree. '.repeat(900)))).toMatchObject({changed: expect.stringMatching(/^The owner has to agree\.[^\n]{5900,} …\n\nThe engine\.$/), hasMore: true})
+  })
+
   it('ends in “…” when it’s cut, and another end is still another text', () => {
     const body = `## What changed\n${'word '.repeat(400)}`
     expect(shown(body)).toMatch(/word\s+…\n/)
