@@ -73,7 +73,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The same as they were sent. */
     rawBriefs: [] as string[],
     merges: [] as {sha: string; number: string}[],
+    /** Those of Claude's that are there. */
     reactions: [] as {target: string; key: string}[],
+    /** All that it ever put, and whose message each said that it's for. Only with that does achat notify. */
+    rung: [] as {key: string; whose: unknown}[],
+    /** After how many messages the first 🔀 came. */
+    mergedAfter: null as number | null,
+    refusesReactions: false,
     /** One answer for each session to start; after that, all start. */
     starts: [] as (Response | Promise<Response> | 'no answer')[],
     /** The next so many messages are refused by the homeserver. */
@@ -190,9 +196,30 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return event ? json({...event, event_id: eventId}) : json({errcode: 'M_NOT_FOUND'}, 404)
     }
     if (method === 'PUT' && path.includes('/send/m.reaction/')) {
-      const {event_id: target, key} = (JSON.parse(String(init.body)) as {'m.relates_to': {event_id: string; key: string}})['m.relates_to']
+      if (world.refusesReactions) return json({errcode: 'M_UNKNOWN'}, 500)
+      const content = JSON.parse(String(init.body)) as Content
+      const {event_id: target, key} = content['m.relates_to'] as {event_id: string; key: string}
+      const known = byTxn.get(path)
+      if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
+      if (world.reactions.some(one => one.target === target && one.key === key)) return json({errcode: 'M_DUPLICATE_ANNOTATION'}, 400)
+      const id = `$reaction-${byTxn.size}`
+      byTxn.set(path, {id, at: Date.now()})
       world.reactions.push({target, key})
-      return json({event_id: '$reaction'})
+      world.rung.push({key, whose: content['dev.achat.reacts_to']})
+      if (key === '🔀') world.mergedAfter ??= world.sent.length
+      events.set(id, {sender: CLAUDE, type: 'm.reaction', content, origin_server_ts: Date.now()})
+      return json({event_id: id})
+    }
+    const [, about] = /\/relations\/(.+)\/m\.annotation\/m\.reaction\?/.exec(path) ?? []
+    if (about) return json({chunk: [...events].map(([id, event]) => ({...event, event_id: id})).filter(({type, content}) => type === 'm.reaction' && (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id === about).reverse()})
+    const [, takenBack] = /\/redact\/([^/]+)\//.exec(path) ?? []
+    if (takenBack) {
+      const event = events.get(takenBack)!
+      if (event.sender !== CLAUDE) return json({errcode: 'M_FORBIDDEN'}, 403)
+      const {event_id: target, key} = event.content['m.relates_to'] as {event_id: string; key: string}
+      world.reactions = world.reactions.filter(one => one.target !== target || one.key !== key)
+      event.content = {}
+      return json({event_id: '$redaction'})
     }
     const [, txn] = /\/send\/m\.room\.message\/(.+)$/.exec(path) ?? []
     if (method === 'PUT' && txn) {
@@ -447,6 +474,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return webhook('workflow_run', {action: 'requested', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
     },
     last: () => world.sent.at(-1)!,
+    /** How far Claude shows a thread's newest change to be. */
+    marks: (id: string) => world.reactions.filter(({target, key}) => target === id && key !== '👀').map(({key}) => key).join(''),
     bodies: () => world.sent.map(({body}) => body),
   })
 }

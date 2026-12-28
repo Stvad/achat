@@ -39,10 +39,12 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       vi.setSystemTime(Date.now() + 60 * 60 * 1000)
       await world.checkUp()
       const said = world.sent.map(({id}) => world.shown(id))
-      const end = said.findIndex(text => text.startsWith('Merged'))
-      expect([world.merges.length, end >= 0], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
-      if (end < 0) return
-      expect(said.slice(end + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
+      const {mergedAfter} = world
+      expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
+      if (mergedAfter === null) return
+      const told = said.findIndex(text => text.startsWith('Merged'))
+      expect(told >= 0, 'the owner hears of their passkey').toBe(kind !== 'merges by itself')
+      expect(said.slice(told < 0 ? mergedAfter : told + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
       if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toContain('It’s merged.')
     } finally {
       vi.restoreAllMocks()

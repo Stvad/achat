@@ -12,6 +12,7 @@ import {foundIn, foundOf, isFoundOf} from './found'
 import {sha256} from './hash'
 import type {Fields, MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
+import {LIVE, mark, MERGED} from './marks'
 import {repair} from './repair'
 import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
 import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
@@ -52,6 +53,9 @@ const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: s
   if (run) await tellAsker(desk, run, occasion, body, alsoNotify, more)
   else if (proposal.message_id) await say(desk, proposal.message_id, `pull-${occasion}`, body, [...new Set([desk.settings.owner, ...alsoNotify])], more)
 }
+
+/** The first message of the thread about a pull request, if there's any. */
+const threadAbout = ({proposal, run}: Case): string | null => run?.thread_id ?? proposal.message_id
 
 const OTHERS_ABOUT = 'another request with somebody else’s words or a link is about, and its session can reach this one’s branch'
 
@@ -143,15 +147,19 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  if (state === 'merged') await tell(desk, found, `${pull.number}-merged${signed ? `-${signed}` : ''}`, `${signed ? `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? [desk.settings.owner] : [])
-  else if (run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
+  const thread = threadAbout(found)
+  // A message and not only a mark: that can be turned off, and leaves nothing unread (decision 15).
+  if (signed) await say(desk, thread!, `${run?.id ?? 'pull'}-${pull.number}-merged-${signed}`, `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.`, [desk.settings.owner])
+  if (state === 'merged') {
+    if (thread) await mark(desk, thread, pull.number, MERGED).catch(error => console.error('Couldn’t show that it’s merged', error))
+  } else if (run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
   else await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   if (!run && proposal.message_id && state === 'merged') await showAround(desk, proposal.message_id, `${pull.number}-merged`, brief(pull, 'It’s merged.')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
+  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && thread && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
   if (run) await desk.proposals.forgetSignature(pull.number)
 }
 
@@ -530,7 +538,7 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By, isLast
   return kept && {changed: CHANGED, refused: REFUSED, 'not allowed': `I didn’t merge it, because ${NOT_ALLOWED}. It also takes that if only the main branch has changed one since this began. On GitHub, its permission “Workflows” has to be “Read and write”, and the owner has to accept that for this repository.`}[kept]
 }
 
-/** Says when a merged change is live, or once that it isn't though it should be. */
+/** Shows when a merged change is live, or says once that it isn't though it should be. */
 export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
   const {github, runs, proposals, now} = desk
   const proposal = await proposals.byNumber(number)
@@ -542,7 +550,9 @@ export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
   if (deploy && !deploy.failed && deploy.sha === live) return
   const failure = deploy?.failed && await github.contains(deploy.sha, sha) ? deploy.url : null
   if (live && await github.contains(live, sha)) {
-    await tell(desk, found, `${sha}-live`, `It’s live. Your app takes it the next time you open it.${failure ? `\nBut the last deploy reported a problem: ${failure}` : ''}`)
+    // Not under a later change of the same thread, which isn't live by that. It gets its own.
+    const isShown = await proposals.isFollowed(proposal) || await mark(desk, threadAbout(found)!, number, LIVE, failure ? undefined : found.run?.asker ?? desk.settings.owner)
+    if (failure || !isShown) await tell(desk, found, `${sha}-live`, failure ? `It’s live, but the last deploy reported a problem: ${failure}` : 'It’s live.')
     return void await proposals.update(proposal, {live_at: now})
   }
   if (proposal.deploy_failed_at !== null || (!failure && now - proposal.merged_at < PATIENCE)) return

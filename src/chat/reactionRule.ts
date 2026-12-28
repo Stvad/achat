@@ -1,9 +1,9 @@
 import type {ChatApi} from './api'
 import type {ChatCore} from './core'
+import {REACTS_TO} from '../../shared/reactions'
 import {fieldsOf, type Raw} from './raw'
 
-/** In a reaction: whose message it's for. Homeservers can't look that up for a push rule, so whoever reacts says it. */
-export const REACTS_TO = 'dev.achat.reacts_to'
+export {REACTS_TO}
 
 /** One rule for the whole account. Its switch is also where the person's choice is kept, so all of their devices have the same one. */
 export const RULE = 'dev.achat.reactions'

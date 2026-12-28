@@ -187,7 +187,7 @@ describe('a signature', () => {
     await ready()
     expect(await press()).toBeNull()
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last()).toMatchObject({body: 'Merged: #12, which the owner approved with their passkey on iPhone. It goes live in a few minutes, and I’ll say so here.', content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.last()).toMatchObject({body: 'Merged: #12, which the owner approved with their passkey on iPhone.', content: {'m.mentions': {user_ids: [OWNER]}}})
   })
 
   it('is told of in the room for a pull request that has no message there', async () => {
@@ -203,7 +203,7 @@ describe('a signature', () => {
     await world.write(FRIEND, '@Claude make it pink')
     await ready({number: 30})
     expect(await press((await shown(30)).approve!)).toBeNull()
-    expect(world.last()).toMatchObject({body: expect.stringContaining('their passkey'), content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
+    expect(world.last()).toMatchObject({body: expect.stringContaining('their passkey'), content: {'m.mentions': {user_ids: [OWNER]}}})
   })
 
   it('is told of once also if GitHub’s webhook is faster', async () => {
@@ -381,7 +381,8 @@ describe('a signature', () => {
     await expect(press()).rejects.toThrow('502')
     Object.assign(world.pull!, MERGED, {head: {...world.pull!.head, sha: 'bbb'}})
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toMatch(/^Merged\. /)
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 
   it('that GitHub refused isn’t named when the same commit is merged later on GitHub', async () => {
@@ -392,7 +393,8 @@ describe('a signature', () => {
     }
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toMatch(/^Merged\. /)
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 
 })
@@ -531,7 +533,8 @@ describe('a change whose branch is older than a change to a workflow', () => {
     vi.stubGlobal('fetch', world.fakeFetch)
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.last().body).toMatch(/^Merged\. /)
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
+    expect(world.rung.map(({key}) => key)).toEqual(['🔀'])
   })
 
   it('waits for the owner where plain requests merge by themselves', async () => {

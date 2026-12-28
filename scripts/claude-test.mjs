@@ -129,6 +129,10 @@ const run = async () => {
     .filter(({sender, type}) => sender === claude && type === 'm.room.message').reverse()
   const hears = async (words, thread) => until(`Claude to say “${words}”`, async () =>
     (await said()).find(({content}) => content.body.includes(words) && content['m.relates_to']?.event_id === thread))
+  /** Claude's reactions to a message, without those taken back. */
+  const marksOn = async id => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
+    .filter(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to']?.event_id === id).map(({content}) => content)
+  const shows = (keys, id) => until(`Claude to show ${keys}`, async () => (await marksOn(id)).map(content => content['m.relates_to'].key).sort().join('') === keys)
 
   // Before the Worker is there, so the homeserver has to keep it and try again.
   await write(owner, 'nobody is addressed here')
@@ -166,8 +170,7 @@ const run = async () => {
   const {event_id: quiet} = await hears('│ Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
-  await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
-    .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
+  await shows('👀', addition)
   // It waits for GitHub, and somebody asks something.
   const wait = inSession(['wait', '60', 'false'])
   await write(owner, 'on tablets, too?', inThread)
@@ -275,17 +278,19 @@ const run = async () => {
 
   // This Worker serves dist/, version.txt included, so it can tell what it was built from.
   await webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
-  await hears('It’s live.', asked)
-  step('Claude says when it’s live')
+  await shows('🔀🚀', asked)
+  assert.deepEqual((await marksOn(asked)).map(content => content['dev.achat.reacts_to']).sort(), ['@owner:localhost', undefined])
+  step('the first message shows that it’s merged and live, and only the second is for its writer to hear of')
 
   const plain = await write(owner, '@Claude in bold')
+  await matrix(token, 'PUT', `${inRoom}/send/m.reaction/earlier`, {'m.relates_to': {rel_type: 'm.annotation', event_id: plain, key: '🔀'}, 'dev.achat.pull': 1})
   await until('the second session', () => fires.length === 2)
   github.touches = 'src/features/text/dates.ts'
   Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'from an older main', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
   github.number = 8
   await webhook('pull_request', {pull_request: {number: 8}})
   await hears('It merges by itself', plain)
-  await hears('Merged.', plain)
+  await until('the mark of an earlier change to make room', async () => (await marksOn(plain)).map(content => content['dev.achat.pull']).join() === '8')
   assert.equal(github.merges[1].sha, 'bbb')
   step('a plain request of the owner’s merges by itself where that’s turned on')
 

@@ -1142,7 +1142,7 @@ describe('a change that could merge by itself', () => {
     world.live = 'a'.repeat(40)
     world.contained = ['merge-commit']
     await world.finishDeploy('success')
-    expect(world.last().body).toContain('live')
+    expect(world.marks(thread)).toBe('🔀🚀')
   })
 })
 

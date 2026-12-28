@@ -227,7 +227,7 @@ describe('while the checks run', () => {
     const id = await offered()
     await change(() => Object.assign(world.pull!, {...MERGED, head: {...world.pull!.head, sha: 'bbb'}}))
     expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since, and that was merged\.\n│ Show the weekday\n[^]*\n\nhttps:\S+$/)
-    expect(world.last().body).toMatch(/^Merged\./)
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}])
   })
 
   it('asks anew when its message was deleted', async () => {

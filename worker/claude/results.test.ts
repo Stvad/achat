@@ -53,7 +53,7 @@ describe('a pull request that didn’t start in the chat', () => {
     expect(world.briefs.at(-1)!.refers_to).toContain(body)
   })
 
-  it('merges when the owner approves it, and says so and when it’s live in a thread there', async () => {
+  it('merges when the owner approves it, says so in a thread there, and shows how far it is', async () => {
     await open()
     await world.finishChecks('success')
     const {id} = world.last()
@@ -63,7 +63,9 @@ describe('a pull request that didn’t start in the chat', () => {
     world.live = 'a'.repeat(40)
     world.contained = ['merge-commit']
     await world.finishDeploy('success')
-    expect(world.last()).toMatchObject({body: expect.stringContaining('It’s live'), content: {'m.relates_to': {event_id: id}, 'm.mentions': {user_ids: [OWNER]}}})
+    expect(world.marks(id)).toBe('🔀🚀')
+    expect(world.rung).toEqual([{key: '🔀', whose: undefined}, {key: '🚀', whose: OWNER}])
+    expect(world.sent).toHaveLength(2)
   })
 
   it('never merges by itself', async () => {
@@ -90,7 +92,7 @@ describe('a pull request that didn’t start in the chat', () => {
     await world.finishChecks('success')
     Object.assign(world.pull!, MERGED)
     await world.checkUp()
-    expect(world.last().body).toContain('Merged')
+    expect(world.marks(world.last().id)).toBe('🔀')
   })
 
   it('says when a session with somebody else’s words could have written to it', async () => {
@@ -570,14 +572,14 @@ describe('after a new push', () => {
   })
 })
 
-it('says so when it was merged from the owner’s computer', async () => {
+it('shows it when it was merged from the owner’s computer', async () => {
   world.files = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}]
   await open()
   await world.finishChecks('success')
   expect(world.last()).toMatchObject({body: expect.stringContaining('needs the owner’s computer'), content: {'m.mentions': {user_ids: [OWNER]}}})
   Object.assign(world.pull!, MERGED)
   await world.webhook('pull_request', {pull_request: {number: 12}})
-  expect(world.last().body).toContain('Merged')
+  expect(world.marks(world.last().id)).toBe('🔀')
 })
 
 it.each([['doesn’t fit', {mergeable: false}, 'running'], ['has failed checks', {}, 'failure']] as const)('says nothing when it %s from the start: nobody here can do anything about that', async (_, over, checks) => {

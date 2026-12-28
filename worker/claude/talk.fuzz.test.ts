@@ -104,7 +104,8 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         expect(world.briefs).toHaveLength(briefs)
       }
       else if (act === 'asks' || act === 'says') {
-        const [before, fails, wasAwaited] = [world.sent.length, world.refusesMessages > 0, isAwaited]
+        const [before, fails] = [world.sent.length, world.refusesMessages > 0]
+        const wasAwaited: boolean = isAwaited
         const wasGone = isGone
         isAwaited = false // unless its answer brings something
         if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})

@@ -164,6 +164,10 @@ export const connectProposals = (db: Database) => {
       `)) threads.set(thread, [...threads.get(thread) ?? [], number])
       return threads
     },
+    /** Whether another one of the same thread was merged after it. */
+    isFollowed: async ({run_id: run, merged_at: at}: Proposal): Promise<boolean> => at !== null && await db.prepare(`
+      SELECT 1 FROM claude_proposals p JOIN claude_runs r ON r.id = p.run_id WHERE r.thread_id = (SELECT thread_id FROM claude_runs WHERE id = ?) AND p.merged_at > ?
+    `).bind(run, at).first() !== null,
     /** Merged within that time, and not known to be live. */
     onTheirWay: async (now: number, within = 7 * DAY) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - within)).map(({number}) => number),
   }
