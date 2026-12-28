@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {actionsFacet} from './extensionPoints'
+import {actionsFacet, type ShortcutKeys} from './extensionPoints'
 import {bind, pressed} from './shortcuts/bind'
 import {parseKeys} from './shortcuts/keys'
 import {shellShortcuts} from './shortcuts/shell'
@@ -32,11 +32,12 @@ it('achat’s own shortcuts have ids of their own, and keys that no other one ta
 })
 
 it('somebody can have the arrow up edit their last message, with keys of their own', () => {
-  const actions = runtime.read(actionsFacet)
-  const firstFor = (keys: Parameters<typeof bind>[0]['keys'], metaKey = false) =>
-    pressed(bind({actions, keys}, {actions: [], keys: []}, true), {key: 'ArrowUp', code: 'ArrowUp', metaKey, ctrlKey: false, altKey: false, shiftKey: false}, true)
-      .find(({action}) => action.about === 'writing')?.action.id
-  expect([firstFor([]), firstFor([], true)]).toEqual(['to-messages', 'edit-last'])
-  const swapped = [{id: 'edit-last', keys: 'ArrowUp'}, {id: 'to-messages', keys: 'Mod+ArrowUp'}]
-  expect([firstFor(swapped), firstFor(swapped, true)]).toEqual(['edit-last', 'to-messages'])
+  /** Without ⌘, and with it. */
+  const usersOfArrowUp = (keys: readonly ShortcutKeys[]) => {
+    const bound = bind({actions: runtime.read(actionsFacet), keys}, {actions: [], keys: []}, true)
+    return [false, true].map(metaKey => pressed(bound, {key: 'ArrowUp', code: 'ArrowUp', metaKey, ctrlKey: false, altKey: false, shiftKey: false}, true)
+      .find(({action}) => action.about === 'writing')?.action.id)
+  }
+  expect(usersOfArrowUp([])).toEqual(['to-messages', 'edit-last'])
+  expect(usersOfArrowUp([{id: 'edit-last', keys: 'ArrowUp'}, {id: 'to-messages', keys: 'Mod+ArrowUp'}])).toEqual(['edit-last', 'to-messages'])
 })

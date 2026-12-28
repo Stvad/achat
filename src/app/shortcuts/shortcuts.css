@@ -1,6 +1,7 @@
-/* The row is wider than what's in it. */
-.message:focus-visible { outline: none; }
-.message:focus-visible > .bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* On the bubble, because the row is wider. Not `:focus-visible`: after a click into the text box it leaves out what ⌘ or Ctrl with a key
+   leads to, and only keys give a message the focus anyway (`focusRow`). */
+.message:focus { outline: none; }
+.message:focus > .bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
 kbd { padding: .1rem .4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--quiet); font: inherit; font-size: .8rem; white-space: nowrap; }
 .place-keys { position: absolute; top: 50%; left: 1rem; width: 46px; padding: .3rem; translate: 0 -50%; border-color: var(--accent); color: var(--accent); font-weight: 600; text-align: center; }
 .sheet button:has(> kbd) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }

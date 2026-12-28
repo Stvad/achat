@@ -194,7 +194,6 @@ it('in a thread, that’s the last one in there', async () => {
   thread.querySelector('textarea')!.focus()
   await press('ArrowUp')
   expect(focused()).toBe('two in the thread')
-  timeline.remove()
 })
 
 it('leaves the arrow up to the browser where there’s something in the text box, or no message', async () => {
@@ -219,7 +218,6 @@ it('leaves it to the browser in the text for files, too', async () => {
   caption.focus()
   expect(await press('ArrowUp')).toBe(false)
   expect(document.activeElement).toBe(caption)
-  caption.parentElement!.remove()
 })
 
 it('a press on a message ends that, so the next letter doesn’t act on it', async () => {

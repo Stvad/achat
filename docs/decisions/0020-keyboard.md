@@ -1,6 +1,6 @@
 # 20. Keys work as in Slack, and extensions can change them
 
-> **Status:** built 2026-12-26. Asked for by the owner: Slack as the target, a number for a particular conversation, and shortcuts that extensions can add and replace. The rest is proposed here. ↑ selects a message since 2026-12-28 ([below](#selects-the-last-message)).
+> **Status:** built 2026-12-26. Asked for by the owner: Slack as the target, a number for a particular conversation, and shortcuts that extensions can add and replace. The rest is proposed here. ↑ selects a message since 2026-12-28 ([below](#-selects-the-last-message)).
 
 ⌘/ (Ctrl+/) shows all shortcuts. They're in Settings too, and beside the entries of a message's menu.
 
@@ -41,9 +41,9 @@ Not measured: Safari with ⌥ and an arrow, or with F6, because the machine's ke
 
 ## ↑ selects the last message
 
-The owner asked for it on 2026-12-28: "we should change this so that up does select (and then we 'e' to edit) like in slack". Until then ↑ edited your last message, as it does in Slack too: by default it edits there, and a setting makes it select (Slack's list, read 2026-12-28). Selecting took ⌘↑, which nobody found. Now the two have changed places. That ⌘↑ edits is ours: Slack's pages don't say what does with that setting. Everything that has a letter is two keys away, for any message, and editing your last one is ↑ and E, or ⌘↑.
+The owner asked for it on 2026-12-28: "we should change this so that up does select (and then we 'e' to edit) like in slack". Until then ↑ edited, which is Slack's default too (its list, read 2026-12-28), and selecting had ⌘↑, which nobody found. Now the two have changed places. ⌘↑ for editing is our own choice: Slack's pages name no key for it where ↑ selects. So everything that has a letter is two keys away, for any message.
 
-- It's the last message on the screen, also for somebody who has scrolled up, and in a thread the last one there. ⇧F6 goes back to the one that was selected before, as long as nobody clicked since.
+- It's the last message on the screen, also for somebody who has scrolled up, and in a thread the last one there. ⇧F6 goes back to the one that was selected before, unless somebody clicked since, or selected one in a thread.
 - ↓ from the last message leads back to the text box, and so does Escape from any.
 - With anything in the text box, such as a text, an answer or an edit, ↑ stays the browser's own. The same where there's no message yet.
 
@@ -59,6 +59,8 @@ shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
 Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
 
 Since 2026-12-28, the keys that a message's open menu shows work in there, too, also if a mouse opened it: it says which message it's for, and nobody writes meanwhile. They don't while there's a field in it, such as the search for an emoji.
+
+The message that has the focus always has an outline, because letters act on it. `:focus-visible` isn't enough for that: after a click into the text box, Chromium and WebKit don't count ⌘ or Ctrl with a key as use of the keyboard, nor does WebKit count F6 (measured 2026-12-28).
 
 A screen reader hears a message's row as one thing that can have the focus, with who wrote it and what.
 

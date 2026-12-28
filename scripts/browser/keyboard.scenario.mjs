@@ -10,7 +10,10 @@ export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].
   write('soon ')
 }})]`
 const WEATHER = `/** @name Weather */
-export default ({actionsFacet}) => [actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
+export default ({actionsFacet, shortcutKeysFacet}) => [
+shortcutKeysFacet.of({id: 'edit-last', keys: 'ArrowUp'}),
+shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
+actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
   open('#/room/' + encodeURIComponent(chat.rooms().find(({name}) => name === 'Anchor').id))
   show({label: 'There', Component: () => 'It is here'})
 }}), actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
@@ -124,13 +127,26 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Enter')
   await main.locator('.message[data-status=sent]', {hasText: 'erm, yes'}).waitFor()
   const selected = () => page.evaluate(() => document.activeElement.matches('.message') && document.activeElement.querySelector('.text').textContent)
-  /** Null if nobody could see which one it is. */
+  /** Null if nobody could see which one it is, though it may have the focus. */
   const outline = () => page.evaluate(() => {
-    const {outlineStyle, outlineWidth, outlineColor} = getComputedStyle(document.activeElement.querySelector(':scope > .bubble'))
+    const bubble = document.activeElement.querySelector(':scope > .bubble')
+    const {outlineStyle, outlineWidth, outlineColor} = bubble ? getComputedStyle(bubble) : {}
     return outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2 ? outlineColor : null
   })
+  /** After a click into the text box, browsers show the focus less often than after typing. */
+  const isShownAfterClick = async (keys, where = box) => {
+    await where.click()
+    await keyboard.press(keys)
+    assert.ok(await selected(), `${keys} selects a message`)
+    assert.ok(await outline(), `one has to see which message ${keys} selects`)
+    await keyboard.press('Escape')
+  }
   await keyboard.press('ArrowUp')
   assert.equal(await selected(), 'erm, yes')
+  await keyboard.press('Escape')
+  await isShownAfterClick('ArrowUp')
+  await isShownAfterClick('Shift+F6')
+  await keyboard.press('ArrowUp')
   const colors = []
   for (const colorScheme of ['dark', 'light']) {
     await page.emulateMedia({colorScheme})
@@ -263,6 +279,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.type('in here')
   await keyboard.press('Enter')
   await thread.locator('.message[data-status=sent]', {hasText: 'in here'}).waitFor()
+  await isShownAfterClick('ArrowUp', threadBox)
+  await isShownAfterClick('Shift+F6', threadBox)
   await keyboard.press('ArrowUp')
   assert.equal(await selected(), 'in here')
   await keyboard.press('e')
@@ -277,8 +295,12 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await isIn('Canoe')
   step('a message is reached by keys, and letters react to it, open its menu and its thread')
 
+  await keyboard.press('ArrowUp')
+  await keyboard.press('ArrowUp')
+  await keyboard.press('Escape')
+  await isIn('Canoe')
   await keyboard.press('Shift+F6')
-  await until('the same message to have the focus', async () => /are you there/.test(await selected()))
+  assert.match(await selected(), /are you there/, 'back to the one that was selected')
   await keyboard.press('ArrowDown')
   await keyboard.press('q')
   await main.getByText('Replying to yourself').waitFor()
@@ -435,6 +457,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+1`)
   const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)
+  await isShownAfterClick(`${mod}+ArrowUp`)
+  step('with keys of one’s own, ⌘ or Ctrl with the arrow up selects a message, and one sees which')
   const ask = async () => {
     await page.evaluate(() => { delete document.body.dataset.sunny })
     await keyboard.press(`${mod}+k`)

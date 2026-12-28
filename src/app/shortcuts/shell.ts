@@ -53,7 +53,7 @@ const isInFilledField = () => {
 const timelineHere = () => conversationAt(document.activeElement)?.querySelector('.timeline')
 const lastMessageHere = () => {
   const timeline = timelineHere()
-  return timeline ? lastRowInSight(timeline) : undefined
+  return timeline && lastRowInSight(timeline)
 }
 const showNewest = () => timelineHere()?.dispatchEvent(new Event(GO_TO_NEWEST))
 const isInTextBox = () => {
@@ -90,7 +90,7 @@ export const shellShortcuts = [
   moving({id: 'previous-part', notIn: ['jump'], label: 'Previous part of the window', keys: 'Shift+F6', run: () => focusSection(-1)}),
   actionsFacet.of({
     fixed: true, about: 'writing', group: MOVING, notIn: ['jump'], id: 'to-messages', label: 'Select the last message, while the text box is empty', keys: 'ArrowUp',
-    applies: ({writing: {text, mode}}) => text === '' && mode === null && lastMessageHere() !== undefined,
+    applies: ({writing: {text, mode}}) => text === '' && mode === null && !!lastMessageHere(),
     run: () => focusRow(lastMessageHere()!),
   }),
   moving({id: 'list-down', label: 'Next in the list of conversations', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(1)}),
