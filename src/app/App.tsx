@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
 import {forgetMarks} from '@/chat/keptMarks'
@@ -24,7 +24,7 @@ import {passOnArrivals} from './arrivals'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
-import {noticesFacet, overlaysFacet} from './extensionPoints'
+import {noticesFacet, overlaysFacet, screensFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
@@ -160,17 +160,21 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       unsent && 'What you started writing and haven’t sent is deleted too.',
     ].filter(Boolean).join('\n\n')
   })
-  /** The shell's own screens have the place of a conversation. The others go over the room list. */
-  const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
+  const {layers} = extensions
+  const isWide = useSyncExternalStore(layers.subscribe, () => layers.read(screensFacet, null).find(({id}) => id === screen)?.wide === true)
+  const view = screen && <ScreenView key={screen} screen={screen} argument={argument} />
+  /** What has the place of a conversation. Other screens go over the room list. */
+  const beside = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} />
+    : isWide ? view : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <Themed />
-      <div className="shell" data-view={selected || own ? 'main' : 'list'}>
+      <div className="shell" data-view={selected || beside ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <UnkeptNotice chat={chat} />
         <nav>
           <Boundary fallback={<Broken />}>
-          <div className="under-screen" inert={!!screen && !own}>
+          <div className="under-screen" inert={!!screen && !beside}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             <Settled>
               {update === 'no-room' && <aside className="banner"><span>There isn’t enough room on this device for the new version of achat.</span></aside>}
@@ -181,14 +185,14 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             </Settled>
             <Rooms selected={selected} />
           </div>
-          {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
+          {!beside && view}
           </Boundary>
         </nav>
         <main>
           {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
           <Boundary fallback={<Broken />}>
-          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} around={around} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
-            : <p className="quiet pad">Pick a room.</p>)}
+          {beside ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} around={around} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
+            : !screen && <p className="quiet pad">Pick a room.</p>)}
           </Boundary>
         </main>
       </div>

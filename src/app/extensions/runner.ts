@@ -23,8 +23,8 @@ interface Run extends Wanted {
 
 const SETTLED_MS = 3000
 
-/** Those whose code this page has run. It stays in the page even when they're off. */
-const ran = new Set<string>()
+/** By extension: the addresses of the code that this page has run. It stays in the page even when they're off. */
+const ran = new Map<string, Set<string>>()
 /** Nobody may sign in on a page where this is true. */
 export const hasRunExtensions = () => ran.size > 0
 
@@ -42,10 +42,16 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
   const layers = createLayers(runtime)
   const listeners = new Set<() => void>()
   const runs = new Map<string, Run>()
+  /** Whose contributions count. While a new version loads, that's the one before it, so that what it shows doesn't come and go. */
+  const shown = new Map<string, Run>()
   let version = 0
   const changed = () => {
     version++
     listeners.forEach(listener => listener())
+  }
+  const drop = (key: string) => {
+    shown.delete(key)
+    layers.drop(key)
   }
 
   /** Runs its code with a note of it, in case it never comes back. */
@@ -67,13 +73,13 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
     }
     /** For good, until achat starts again. Later, because React may be drawing. */
     const end = (state: RunState) => queueMicrotask(() => {
-      if (isWanted()) layers.drop(key)
+      if (isWanted()) drop(key)
       become(state)
     })
     let cameBack = () => {}
     try {
       cameBack = watch.begin(key)
-      ran.add(key)
+      ran.set(key, (ran.get(key) ?? new Set()).add(run.address))
       const extension = (await load(run.address)).default
       if (!isWanted()) return
       cameBack()
@@ -86,16 +92,19 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
         queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
       }
       const guard = createGuard({
-        onlyIn: kind === 'room' ? rooms![0] : rooms, isOn: isWanted, answersAs: roomId => answersAs(key, roomId), watched: watched(key), tell,
+        onlyIn: kind === 'room' ? rooms![0] : rooms, isOn: () => isWanted() || shown.get(key) === run, answersAs: roomId => answersAs(key, roomId), watched: watched(key), tell,
         onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
       })
-      layers.set(key, run.reach, bring(extension, kind, guard, tell, rooms))
+      const brought = bring(extension, kind, guard, tell, rooms)
+      shown.set(key, run)
+      layers.set(key, run.reach, brought)
       become({kind: 'on', problems})
       // It can also hang in something it began here. If achat still answers after a while, it didn't.
       const settled = watch.begin(key, 'started')
       setTimeout(settled, SETTLED_MS)
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
+      if (isWanted()) drop(key) // the version before it
       become({kind: 'failed', why: String(error)})
     } finally {
       cameBack()
@@ -110,14 +119,16 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       return () => void listeners.delete(listener)
     },
     version: () => version,
-    /** Runs exactly these of a group, by their keys, and leaves alone those that already run like this. */
+    /** Runs exactly these of a group, by their keys, and leaves alone those that already run like this. What one brought
+     *  goes at once, unless it's for a new version in the same place. */
     run: (group: string, wanted: ReadonlyMap<string, Wanted>) => {
-      const isSame = (run: Run, {address, reach}: Wanted) => run.address === address && JSON.stringify(run.reach) === JSON.stringify(reach)
       for (const [key, run] of runs) {
+        if (run.group !== group) continue
         const still = wanted.get(key)
-        if (run.group !== group || (still && isSame(run, still))) continue
+        const isSamePlace = !!still && JSON.stringify(run.reach) === JSON.stringify(still.reach)
+        if (isSamePlace && run.address === still.address) continue
         runs.delete(key)
-        layers.drop(key)
+        if (!isSamePlace) drop(key)
       }
       for (const [key, each] of wanted) {
         if (runs.has(key)) continue
@@ -130,8 +141,11 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
     state: (key: string): RunState => runs.get(key)?.state ?? {kind: 'starting'},
     /** Whether code of it, of any version, is still in this page. What it started can go on until achat is opened again. */
     hasRun: (key: string) => ran.has(key),
+    /** The same for code of it that isn't what runs now, such as the version before. */
+    hasRunOther: (key: string) => [...ran.get(key) ?? []].some(address => address !== runs.get(key)?.address),
     dispose: () => {
       runs.clear() // so that what's loading doesn't start
+      shown.clear()
       watch.dispose()
     },
   }

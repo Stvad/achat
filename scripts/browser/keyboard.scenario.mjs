@@ -393,8 +393,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const extensions = page.getByRole('region', {name: 'Extensions'})
   await extensions.getByRole('button', {name: 'Add an extension'}).click()
   await extensions.getByLabel('Its code').fill(readFileSync('extensions/shortcuts.js', 'utf8'))
+  await extensions.getByRole('button', {name: 'Next'}).click()
   await extensions.getByRole('button', {name: 'Add', exact: true}).click()
-  await extensions.getByRole('button', {name: 'Turn on'}).click()
   await extensions.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await keyboard.press('Escape')
   await isIn('Anchor')
@@ -423,8 +423,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.evaluate(id => { location.hash = `#/room/${encodeURIComponent(id)}/extensions` }, anchor)
   await extensions.getByRole('button', {name: 'Add an extension'}).click()
   await extensions.getByLabel('Its code').fill(LATE)
+  await extensions.getByRole('button', {name: 'Next'}).click()
   await extensions.getByRole('button', {name: 'Add', exact: true}).click()
-  await extensions.getByRole('button', {name: 'Turn on'}).click()
   await until('both to be on', async () => await extensions.getByRole('status').getByText('On.', {exact: true}).count() === 2)
   await keyboard.press('Escape')
   await isIn('Anchor')
@@ -464,7 +464,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await mine.getByLabel('Its code').fill(WEATHER)
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.locator('section', {has: page.getByRole('heading', {name: 'Weather'})}).getByRole('status').getByText('On.', {exact: true}).waitFor() // those of conversations are in the list too
   await keyboard.press(`${mod}+1`)
   const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)

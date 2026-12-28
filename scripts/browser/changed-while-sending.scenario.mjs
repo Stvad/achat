@@ -1,16 +1,6 @@
 // The identity of somebody verified changes at the very moment that something is sent. achat can't know yet, so only the engine can stop it.
 import assert from 'node:assert/strict'
-import {encryption, openRoom, PASSWORD, post, until} from './fixture.mjs'
-
-/** On Alice's other device. The browser hears of it from the server. Comparing emojis isn't what this is about, and two clients that
- *  do it now and then wait for each other for ever. So it signs Bob's identity, as it does at the end of that. */
-const verify = async (alice, bob) => {
-  const [mine, his] = [alice.getCrypto(), bob.getCrypto()]
-  await until('Alice’s other device to know him', () => mine.userHasCrossSigningKeys(bob.getUserId(), true))
-  const identity = await mine.olmMachine.getIdentity(his.olmMachine.userId)
-  await mine.outgoingRequestProcessor.makeOutgoingRequest(await identity.verify())
-  await until('him to count as verified there', async () => (await mine.getUserVerificationStatus(bob.getUserId())).isCrossSigningVerified())
-}
+import {encryption, openRoom, PASSWORD, post, until, verify} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, friend, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)

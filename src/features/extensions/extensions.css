@@ -1,5 +1,6 @@
 .extensions { display: grid; gap: 1.2rem; padding: 1rem 1rem 2rem; max-width: 44rem; overflow-wrap: anywhere; }
 .extensions > * { min-width: 0; }
+.extensions .after { display: grid; gap: 1.2rem; }
 .extensions section, .extensions form { display: grid; gap: .75rem; min-width: 0; }
 .extensions .asked { display: grid; gap: 1.2rem; min-width: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
 .extensions .where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
@@ -18,21 +19,47 @@
 .extensions .claim small { display: block; overflow-wrap: anywhere; color: var(--quiet); }
 .extensions blockquote { margin: 0; font-style: italic; }
 .extensions .newer { display: grid; gap: .6rem; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
+/* As wide as its lines of code need. */
+.shell > main > .screen > .extensions { align-content: start; max-width: none; padding-inline: max(1rem, 50% - 23rem); }
+.extensions h3:focus, .extensions .decision:focus { outline: none; }
+.extensions .decision { display: grid; gap: .75rem; min-width: 0; }
+/* However long the page is, what says that there's something to decide stays in sight, at the lower edge until it's reached. In a grid of its
+   own it would only have its own row to move in. `--under` is what the page has below its content (`styles.css`). */
+.extensions .to-read { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+.screen > .extensions:has(.then-decide) { scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } /* or what has the focus could be under it */
+.extensions .then-decide { --under: calc(1.5rem + env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--under)); display: flex; align-items: center; gap: .5rem; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); background: var(--bg); }
+.extensions .then-decide span { flex: 1; font-size: .9rem; }
+.extensions .then-decide .chip { min-height: 40px; }
+.extensions textarea { field-sizing: content; min-height: 12lh; max-height: 60dvh; color: var(--ink); }
 .extensions textarea, .extensions pre { font: .8rem/1.5 ui-monospace, monospace; }
 /* Shows every character in the order it has in the file, however long the line and whatever the script. */
 .extensions pre { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); white-space: break-spaces; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; tab-size: 2; }
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
 .undecided-extension { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: .9rem; text-decoration: none; }
 .undecided-extension b { flex: none; color: var(--accent); }
-/* The page beside the conversation says the same. */
-.room:has(> [data-panel=extensions]) .undecided-extension { display: none; }
+/* The page beside it says the same. */
+.room:has(> [data-panel=extensions]) .undecided-extension, .shell:has(> main > .screen > .extensions) > nav .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .extensions fieldset { display: grid; padding: 0; border: 0; }
-.extensions legend { padding: 0 0 .2rem; color: var(--quiet); font-size: .9rem; }
-.extensions fieldset label { display: flex; align-items: center; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
-.extensions input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
+.extensions legend { padding: 0 0 .2rem; font-weight: 600; }
+.extensions fieldset label { display: flex; align-items: baseline; padding-block: .55rem; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
+.extensions input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; translate: 0 .2rem; accent-color: var(--accent); }
+.extensions label small, .for-whom small { display: block; color: var(--quiet); font-size: .85rem; }
+.for-whom button { padding-block: .6rem; }
+.for-whom button:disabled { opacity: .5; cursor: default; }
 .by-extension { display: block; font-size: .75rem; }
 .send-extension { display: grid; gap: .9rem; padding: .5rem 1rem 1rem; }
 .send-extension .answers button { width: auto; padding: 0 1rem; text-align: center; }
 .send-extension .answers .primary { background: var(--accent); }
 .send-extension .answers .secondary { border: 1px solid var(--line); }
+.extension-version { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; min-height: 2rem; }
+.extension-version .chip { white-space: normal; text-align: start; }
+.extension-version[data-unknown] { visibility: hidden; }
+.changes > p { margin: 0; }
+.extensions .changes pre { padding: .4rem 0; }
+.changes pre > * { position: relative; display: block; min-height: 1lh; padding: 0 .75rem 0 1.6rem; color: inherit; text-decoration: none; unicode-bidi: bidi-override; /* its own box, so what `pre` says doesn't reach it */ }
+.changes pre > :is(ins, del)::before { position: absolute; left: .6rem; font-weight: 700; }
+.changes ins { background: light-dark(#d9f0dc, #1f4028); }
+.changes del { background: light-dark(#f8dcd6, #54291f); }
+.changes ins::before { content: '+'; }
+.changes del::before { content: '−'; }
