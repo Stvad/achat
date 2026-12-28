@@ -173,8 +173,11 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   // It has to be there to look up, whatever was said before: somebody else may have had the owner's device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  if (state === 'closed' && run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
-  else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
+  // First, because from then on what was asked no longer counts, also if we don't get to hear that it was said.
+  if (state === 'closed' && run) {
+    found.proposal = await desk.proposals.update(found.proposal, {reported: null})
+    await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
+  } else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   const sayIt = () => tell(desk, found, `${pull.number}-merged`, itsMerged(signed), signed ? [desk.settings.owner] : [])
   if (state === 'merged') {

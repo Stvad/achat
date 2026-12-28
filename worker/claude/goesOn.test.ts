@@ -42,7 +42,7 @@ it('knows which message asks for an approval, and that none does once that’s o
   expect(askedIn(asking)).toBe('$offer')
   expect(askedIn({...asking, offer_id: null})).toBe('$result')
   expect(askedIn({...asking, run_id: null, message_id: '$message'})).toBe('$message 5')
-  for (const over of [{state: 'closed'}, {ended_because: 'it’s a draft again'}, {reported: null}, {offer_id: null, result_id: null}, {run_id: null}] as Partial<Proposal>[]) expect([over, askedIn({...asking, ...over})]).toEqual([over, null])
+  for (const over of [{state: 'closed'}, {ended_because: 'it’s a draft again'}, {reported: null}, {reported: 'x-unshown'}, {reported: 'x-unshown-7'}, {offer_id: null, result_id: null}, {run_id: null}] as Partial<Proposal>[]) expect([over, askedIn({...asking, ...over})]).toEqual([over, null])
 })
 
 describe('an approval that was cut off', () => {
@@ -216,6 +216,29 @@ describe('an approval that was cut off', () => {
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     expect(told()).toMatchObject([{body: expect.stringContaining('no longer counted')}])
+  })
+
+  it.each([
+    ['a draft', elsewhere, {draft: true}, {draft: false}], ['closed', elsewhere, {state: 'closed'}, {state: 'open'}], ['closed, and it was asked for here', {}, {state: 'closed'}, {state: 'open'}],
+  ])('isn’t brought back once the chat has said that it’s %s, though we never got to hear that it was said', async (_, over, change, back) => {
+    await world.openPull({...over, draft: true})
+    Object.assign(world.pull!, {draft: false})
+    await world.finishChecks('success') // so that it's asked about only now
+    await cutOff(await read())
+    let isLost = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (!url.includes('/send/m.room.message/')) return response
+      isLost = true
+      return new Response('{}', {status: 502})
+    })
+    Object.assign(world.pull!, change)
+    await about()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    Object.assign(world.pull!, back)
+    await minutes(3)
+    expect([isLost, world.merges]).toEqual([true, []])
+    expect(told()).toHaveLength(1)
   })
 
   it('isn’t brought back by another one of the same thing that the chat has ended', async () => {
