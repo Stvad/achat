@@ -15,13 +15,16 @@ const start = ({windows = [], shown = [], reminders, rooms, show, status = 204, 
     put: async (key, value) => void stored.set(key, value), delete: async key => stored.delete(key),
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
-  const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
+  const there = windows.map(one => ({url: 'https://achat.example/', ...one}))
+  there.filter(({focus}) => focus).forEach((one, at) => { one.focus = async () => { windows[at].focus(); one.visibilityState = 'visible' } })
+  const openWindow = vi.fn(async () => void there.push({url: 'https://achat.example/', visibilityState: 'visible'}))
+  const setAppBadge = vi.fn()
   if (show) stored.set('/show', new Response(JSON.stringify({show})))
   if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
-    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one})), openWindow},
+    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow},
   }
   const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
     self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))

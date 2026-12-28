@@ -1,0 +1,5 @@
+.notification-taps { width: 100%; }
+.notification-taps summary { cursor: pointer; }
+.notification-taps > :not(summary) { margin-top: .6rem; }
+.notification-taps ul { display: grid; gap: .6rem; margin-bottom: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.notification-taps li .quiet { display: block; }
