@@ -7,16 +7,17 @@
 //                              does. When Claude is done, posts its words there and waits for more.
 //   … step "Reading …"         shows in the chat what Claude is doing
 //   … answer                   posts what it reads as an answer to somebody there, while Claude goes on
-//   … wait 240 ["command"]     waits that many seconds, or until the command prints something, or
-//                              somebody writes in the thread
+//   … show 1-before.png …      has these pictures posted there, unless they are already
+//   … wait 240 ["command"]     waits that many seconds, or until the command prints something, somebody
+//                              writes in the thread, or all reviewers are done
 //   … picture 3                saves a picture from the thread, and prints where it is
 //
 // Nothing that goes wrong in here may stop the work, so it keeps quiet about it, except when Claude
 // waits for what it asked for.
 import {execFileSync, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {basename, join, relative} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
 const PAUSE = Number(process.env.ACHAT_PAUSE_MS ?? 5000)
@@ -29,6 +30,7 @@ const LEAVE = Number(process.env.ACHAT_LEAVE_MS ?? 3 * 60_000)
 const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
 const BACK_OFF = 60_000
 const MAX_WORDS = 6000 // as many as our Worker posts
+const [MAX_SHOWN, MAX_SHOWN_SIZE] = [4, 3_000_000] // as many and as large as our Worker takes
 const MAX_CONTEXT = 9000 // Claude Code cuts off more than 10,000 characters
 
 const file = name => join(folder, name)
@@ -121,11 +123,66 @@ const answerNow = key => {
   console.log(unsaid().length ? 'It didn’t get through yet. It’s tried again with your next steps, so don’t say it again.' : 'It’s in the thread.')
 }
 
-/** Ends early if `command` succeeds and prints something, or if something was written in the thread. That comes from the hook right
- *  after this, and isn't printed here: Claude takes messages only from there. */
+const git = (args, input = '') => execFileSync('git', args, {input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000}).trim()
+/** Puts these pictures on a branch of their own, and nothing else, because everybody can see that. What Claude has checked out,
+ *  and what it has staged, stays as it is. */
+const publish = paths => {
+  const branch = git(['branch', '--show-current'])
+  if (!/^claude\/ask-[0-9a-f]{12}$/.test(branch)) throw new Error('you aren’t on the branch claude/ask-<request_id>')
+  if (!paths.length || paths.length > MAX_SHOWN || new Set(paths.map(path => basename(path))).size < paths.length) throw new Error(`name one to ${MAX_SHOWN} pictures, each with a name of its own`)
+  const repository = git(['rev-parse', '--show-toplevel'])
+  const entries = paths.map(path => {
+    if (!/^[\w.-]+\.png$/.test(basename(path))) throw new Error(`${path} needs a name of letters, digits and dashes that ends in .png`)
+    if (!relative(repository, realpathSync(path)).startsWith('..')) throw new Error(`${path} has to be outside of the repository, or it gets into the pull request`)
+    const picture = readFileSync(path)
+    if (!KINDS.png.test(picture.toString('latin1', 0, 12)) || picture.length > MAX_SHOWN_SIZE) throw new Error(`${path} isn’t a PNG of at most 3 MB`)
+    return `100644 blob ${git(['hash-object', '-w', '--stdin'], picture)}\t${basename(path)}\n`
+  })
+  const [there, here] = [`refs/heads/${branch}-screenshots`, 'refs/achat/screenshots']
+  let before = []
+  try {
+    git(['fetch', '--quiet', '--no-write-fetch-head', 'origin', `+${there}:${here}`])
+    before = ['-p', git(['rev-parse', here])]
+  } catch {
+    // The first ones.
+  }
+  git(['push', '--quiet', 'origin', `${git(['commit-tree', git(['mktree'], entries.join('')), ...before, '-m', 'Screenshots'])}:${there}`])
+}
+const show = async (key, paths) => {
+  try {
+    publish(paths)
+  } catch (error) {
+    return refuse(`Not shown: ${error.stderr?.trim() || error.message}`)
+  }
+  // GitHub may need a moment.
+  for (let tries = 0; tries < 3; tries++) {
+    try {
+      const {shown} = call(key, {state: 'busy', show: true}, 60)
+      if (shown) return console.log(shown === 1 ? 'Posted in the thread: the one that has changed.' : `Posted in the thread: ${shown} pictures.`)
+    } catch {
+      // Perhaps the next time.
+    }
+    await pause()
+  }
+  console.log('Nothing was posted now. What’s in the thread already isn’t posted again, nor anything while the pull request is ready. The rest comes with the result.')
+}
+
+/** Subagents that Claude started in the background and hasn't heard from yet. */
+const partsAtWork = () => (existsSync(folder) ? readdirSync(folder).filter(name => /^part-\w+$/.test(name)) : [])
+/** Notes when one begins and hands in what it found. Claude gets that only between two commands, such as now if this is its own. */
+const noteParts = ({agent_id: part, hook_event_name: name, tool_name: tool, tool_input: given, tool_response: response}) => {
+  if (part ? name === 'SubagentStop' || tool === 'SubagentHandback' : tool === 'TaskStop') writeFileSync(file(`part-${basename(String(part ?? given?.task_id))}-done`), '')
+  if (part) return
+  for (const one of partsAtWork()) if (existsSync(file(`${one}-done`))) rmSync(file(one), {force: true})
+  if (tool === 'Agent' && response?.status === 'async_launched') writeFileSync(file(`part-${response.agentId}`), '')
+}
+
+/** Ends early if `command` succeeds and prints something, if all subagents are done, or if something was written in the thread. That
+ *  comes from the hook right after this, and isn't printed here: Claude takes messages only from there. */
 const waitFor = async (key, seconds, command) => {
   const deadline = Date.now() + seconds * 1000
   const atMost = most => Math.max(1, Math.min(most, Math.ceil((deadline - Date.now()) / 1000))) // for curl, 0 is for ever
+  const parts = partsAtWork()
   let complaint = ''
   for (let isWelcome = !!key; Date.now() < deadline; await pause()) {
     if (command) {
@@ -133,6 +190,8 @@ const waitFor = async (key, seconds, command) => {
       if (status === 0 && stdout.trim()) return console.log(stdout.trim())
       if (status !== null) complaint = stderr.trim() // null if its time was over
     }
+    // Not in the very moment: what it found may still be on its way.
+    if (parts.length && parts.every(name => existsSync(file(`${name}-done`)) && !isYounger(`${name}-done`, 1000))) return console.log('All reviewers are done, so this ended early. What they found comes now.')
     if (!isWelcome) continue
     try {
       const {stop, follow_ups: followUps} = call(key, {state: 'listening'}, atMost(HURRY_S))
@@ -243,7 +302,9 @@ const main = async () => {
   }
   if (!key) return
   if (command === 'answer') answerNow(key)
+  if (command === 'show') await show(key, words)
   if (command === 'step') callBetweenSteps(key, {state: 'busy', doing: words.join(' ')})
+  if (!command) noteParts(input)
   if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) betweenSteps(key, input)
   if (input.hook_event_name === 'Stop') await whenDone(key, input)
 }

@@ -80,7 +80,8 @@ export interface GitHub {
   unfinishedDeploy(): Promise<{sha: string; url: string; failed: boolean} | null>
   /** The oldest first. Null if the reviewer wrote more than we read. */
   findings(number: number): Promise<Finding[] | null>
-  screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
+  /** `blob` changes when what's in it does. */
+  screenshots(branch: string): Promise<{name: string; blob: string; read(): Promise<Uint8Array<ArrayBuffer>>}[]>
 }
 
 const TIMEOUT = 20_000
@@ -289,14 +290,15 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       })).sort((a, b) => a.id - b.id)
     },
     screenshots: async branch => {
-      const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
-        .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)
-        .map(file => text(file.name)).slice(0, MAX_SCREENSHOTS)
-      return Promise.all(names.map(async name => {
-        const file = await call(`contents/${name}?ref=${encodeURIComponent(branch)}`, {}, 'application/vnd.github.raw+json')
-        if (!file.ok) throw failure('contents', file.status)
-        return {name, file: new Uint8Array(await file.arrayBuffer())}
-      }))
+      const files = list(await find(`contents/?ref=${encodeURIComponent(`refs/heads/${branch}`)}`))
+        // A submodule is listed as a file of size 0, and its `sha` is whatever somebody wrote there.
+        .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) > 0 && Number(file.size) <= MAX_SCREENSHOT).slice(0, MAX_SCREENSHOTS)
+      return files.map(({name, sha}) => ({name: text(name), blob: text(sha), read: async () => {
+        // By that, and not by the branch, which may have changed since.
+        const file = await call(`git/blobs/${text(sha)}`, {}, 'application/vnd.github.raw+json')
+        if (!file.ok) throw failure('git/blobs', file.status)
+        return new Uint8Array(await file.arrayBuffer())
+      }}))
     },
   }
 }

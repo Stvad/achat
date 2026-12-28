@@ -23,6 +23,7 @@ cat > ~/.claude/settings.json <<JSON
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
     "PostToolUse": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
     "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
+    "SubagentStop": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
     "Stop": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 1800}]}]
   }
 }

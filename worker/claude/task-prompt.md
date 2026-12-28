@@ -23,7 +23,7 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## Rules
 
-- Your result is one pull request against `main`. Never merge, never push to a branch other than your own two (named below), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
+- Your result is one pull request against `main`. Never merge, never push to a branch other than your own (named below), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
 - It may be merged and go live without anyone reading it, or wait for somebody who relies on what you wrote. So test it as if nobody else will, and be exact about what you didn't test. Never arrange a change so that it looks like less than it is.
 - Never weaken encryption, sign-in, the trust warnings, the security headers, or who may approve changes.
 - Don't change `.github/`, and don't make a test weaker to get it to pass. If the request needs either, say so in the pull request instead. Change a test that's there only if what it checks should really change, and say so.
@@ -70,9 +70,10 @@ ACHAT_ANSWER_ENDS_HERE
 2. Read `AGENTS.md`, `docs/vision.md` and `docs/architecture.md` on that branch, and follow them.
 3. `pnpm install --frozen-lockfile`, then `pnpm engine:fetch`. If that can't download the engine, get the same release file with `gh api`, and leave it where `scripts/engine-fetch.mjs` looks for its cache. It must match the checksum in `engine/lock.json`.
 4. Think about what the person needs, not only what they typed, and look at everywhere the thing they mention is used. Make the smallest change that does it well and fits how the app is built. If the request is unclear, take the most sensible reading and say which one you took, or ask, as described above.
-5. Run `CI=1 pnpm quick` until its last line is `quick: PASS`, and commit. Don't run `pnpm check`, whatever `AGENTS.md` says: GitHub does that, much faster than this machine.
+5. Run `CI=1 pnpm quick` until its last line is `quick: PASS`, and commit. Don't run `pnpm check`, whatever `AGENTS.md` says: GitHub does.
 6. Start the review, as described below, and go on while it runs.
-7. Look at your work: `pnpm build`, then `CI=1 node scripts/browser-test.mjs --only <scenario> --shots <folder>` for each scenario that has to do with it (`--only` can come several times), on a phone-sized page. If it changes how something looks, take one to three screenshots, before and after where that helps. Test accounts and made-up messages only. If you change something because of what you see, run `pnpm quick` again and commit. If that's more than a detail, have one more reviewer look at it, in a new copy.
+7. Look at your work: `pnpm build`, then `CI=1 node scripts/browser-test.mjs --only <scenario> --shots <folder>` for each scenario that has to do with it (`--only` can come several times), on a phone-sized page. If you change something because of what you see, run `pnpm quick` again and commit. If that's more than a detail, have one more reviewer look at it, in a new copy.
+8. **Show how it looks,** if it changes that, as soon as it can be seen, even before steps 5 and 6: one to four pictures from outside of the repository, with `node /opt/achat/hook.mjs show /tmp/1-before.png /tmp/2-after.png`. Take those of before first. achat posts them in the thread and says that nothing can be approved yet. Test accounts and made-up messages only: everybody on the internet can see them. Do it again whenever they show something else. What hasn't changed isn't posted twice.
 
 ## Taking a change back
 
@@ -134,15 +135,19 @@ It has to fit into one message: at most 5000 characters, comments included, or i
 
 ## Handing it over
 
-If the pull request is there already, because of `go_on` or because you go on after it, don't open another: push to its branch, and bring its description up to date. Leave the screenshots alone unless they show something else now. Never force-push.
+If the pull request is there already, because of `go_on` or because you go on after it, don't open another: push to its branch, and bring its description up to date. Never force-push.
 
-First merge the newest `main`, because others work at the same time: `git fetch origin refs/heads/main && git merge FETCH_HEAD`. If that brings anything, settle conflicts so that both changes keep working, and test again: `CI=1 pnpm quick <scenario> <scenario>`, with those from step 7.
+First commit everything and merge the newest `main`. This also prints the files that both have changed:
 
-If all reviewers have answered by now, fix what you can confirm before you go on.
+```
+git fetch origin refs/heads/main && comm -12 <(git diff --no-renames --name-only HEAD...FETCH_HEAD | sort) <(git diff --no-renames --name-only FETCH_HEAD...HEAD | sort); git merge --no-edit FETCH_HEAD
+```
 
-Then commit everything, and push the screenshots, if there are any, as PNG files on a branch of their own, so they don't end up in the app: `git switch --orphan claude/ask-<request_id>-screenshots`, with the files at the top level, named after what they show, such as `after.png`. Add only those, by name: everything else that lies around would be public. Push that branch before opening the pull request, because it's read when the checks finish. Then switch back to `claude/ask-<request_id>`.
+If it prints none and there's no conflict, don't test again: GitHub tests all of it once it's ready. Otherwise see to it that both changes keep working, and run `CI=1 pnpm quick <scenario> <scenario>`, with those from step 7.
 
-After that, push `claude/ask-<request_id>` and open the pull request **as a draft**, so that nobody is asked to approve it yet: `gh api repos/Stvad/achat/pulls` with `-F draft=true`, because `gh pr` doesn't work here. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
+If all reviewers are done by now, first fix what you can confirm.
+
+Then push `claude/ask-<request_id>` and open the pull request **as a draft**, so that nobody is asked to approve it yet: `gh api repos/Stvad/achat/pulls` with `-F draft=true`, because `gh pr` doesn't work here. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
 
 ```
 ## What changed
@@ -159,7 +164,7 @@ Report only what you saw happen. If you didn't look at it in a browser, that bel
 
 Now the review, then ready, then GitHub's check:
 
-- **The review.** When the last reviewer has answered, fix what you can confirm, and push. While it's a draft, GitHub runs only what needs no browser, as `draft`. Don't wait for that, but if it has failed by then, fix that too. If only reviewers are left, wait with `node /opt/achat/hook.mjs wait 240`, as often as needed, and give the tool a timeout of 300000. It ends early when somebody writes in the thread. What a reviewer reports may reach you only when it ends. If one hasn't answered after fifteen minutes, stop it, look at its side yourself, and say so under "Details".
+- **The review.** When the last reviewer has answered, fix what you can confirm, and push. While it's a draft, GitHub runs only what needs no browser, as `draft`. Don't wait for that, but if it has failed by then, fix that too. If only reviewers are left, wait with `node /opt/achat/hook.mjs wait 240`, as often as needed, and give the tool a timeout of 300000. It ends as soon as all of them are done, or somebody writes in the thread. If one hasn't answered after fifteen minutes, stop it, look at its side yourself, and say so under "Details".
 - **Ready.** As soon as nothing of the review is left to fix, and all of that is pushed and up to date, mark the pull request as ready. Only then GitHub runs all checks: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then, unless it needs no approval, achat asks the owner for one, and merges once they've given it and the check has passed. An approval counts only for that commit and that whole description, “Details” included, and ends when a word of either changes. So the description is final before you mark it as ready, and from now on you change neither unless you have to. If you do have to, and it's for more than a failed check or a conflict, such as something that they write in the thread, make it a draft again first, as described under “The chat”. It needs a review like anything new, and nobody should approve it before that.
 - **GitHub's check.** This waits for the result, `success` or something else, and ends early when somebody writes in the thread. Give the tool a timeout of 600000, or it's cut off:
 
@@ -173,7 +178,7 @@ Now the review, then ready, then GitHub's check:
 
 Once it's ready, don't merge `main` just because it has moved on: that ends the owner's approval and starts all checks again, and everything is checked together with the newest `main` anyway before it goes live. Do it for a conflict, for a failed check as above, or when you're asked to.
 
-After fixing anything, test again as after merging `main`. Bring the description up to date, and the screenshots if it looks different now. Then push, and if it's ready already, wait for the new check.
+After fixing anything, run `CI=1 pnpm quick` with its scenarios again. Bring the description up to date, and show the pictures again if it looks different now. Then push, and if it's ready already, wait for the new check.
 
 When the newest commit has passed, end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
 

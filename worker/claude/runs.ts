@@ -51,6 +51,14 @@ interface FollowUp {
   is_aside: number
 }
 type NewFollowUp = Omit<FollowUp, 'id' | 'is_aside'> & {is_aside?: number}
+/** A picture of a request's change, as it was posted last. */
+export interface Shown {
+  name: string
+  /** Git's name for what's in it. */
+  blob: string
+  /** How many of that name were posted. */
+  nth: number
+}
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 
@@ -237,6 +245,9 @@ export const connectRuns = (db: Database) => {
     pictures: (thread: string) => all<{id: number; event_id: string}>('SELECT id, event_id FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
     /** Null unless it was meant for a session in the same thread. */
     pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
+    shown: ({id}: Run) => all<Shown>('SELECT name, blob, nth FROM claude_shown WHERE run_id = ?', id),
+    keepShown: ({id}: Run, {name, blob, nth}: Shown) => run(
+      'INSERT INTO claude_shown (run_id, name, blob, nth) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, name) DO UPDATE SET blob = excluded.blob, nth = excluded.nth', id, name, blob, nth),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }

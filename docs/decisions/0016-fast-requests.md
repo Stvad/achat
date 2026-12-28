@@ -57,6 +57,16 @@ It isn't five minutes. Nearly all of the time is now between the pull request an
 
 Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about ten minutes. No request has shown either yet.
 
+### Where the minutes went in a change of looks (#690)
+
+On 2026-12-27 the owner asked for the next step, after a request about the menus was timed. The change could be seen after 5 minutes, and was ready after 15. Three things took time without need:
+
+- **Whoever asked saw nothing until the end.** Now the session has its pictures posted as soon as there are any (`… show`), with a line that says that nothing can be approved yet. So “a bit less” comes while it's still at work. The Worker reads them from the same branch as before, with the same limits, and posts one again only when it has changed.
+- **It waited for reviewers who were done.** The last one handed in at 06:22:49, and the session heard of it at 06:25:00. What ends in the background reaches Claude only between two commands. So `… wait` now ends when all of them are done. The hook knows that from the calls that Claude Code makes when one begins and ends, so nobody has to remember anything (tried with two on a Mac: it ended one to three seconds after the second).
+- **It tested the same twice.** After merging `main` it ran the quick checks and four browser runs for 65 seconds, and then GitHub ran them all. If the merge had no conflict and nothing in the same files, only GitHub does that now. Two changes that don't fit together without that are found there a few minutes later.
+
+The review stays: it found a real fault in this very change.
+
 ## Many sessions at once
 
 GitHub gives this account twenty machines at a time, and a check takes seven. On the evening of 2026-12-26, about 13 sessions pushed at once: a check took 10 minutes instead of 3, and a deploy 12 instead of 4.
