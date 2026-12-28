@@ -390,7 +390,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     dispose: () => {
       stopListening()
       roomList.stop()
-      reading.stop()
       news.stop()
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
