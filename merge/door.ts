@@ -40,14 +40,21 @@ export interface View {
 }
 /** The device whose passkey signed it. */
 export type By = Pick<Device, 'id' | 'name'>
+/** How the chat was when something was approved. */
+export interface Noted {
+  /** The last thing in the room. */
+  after: string
+  /** Stands for the message that asked for it, as it was. */
+  asked: string
+}
 /** An approval that is being worked on, for whoever merges. */
 export interface Order {
   once: string
   /** This isn't the call that it came with, so something may have been written since. */
   isLate: boolean
-  /** The last thing in the room when it was given. Null if nobody has noted that. */
-  after: string | null
-  noteAfter(id: string): Promise<unknown>
+  /** Null if nobody has noted that. */
+  noted: Noted | null
+  note(noted: Noted): Promise<unknown>
   /** Whether it still counts. To be asked right before merging. */
   counts(): Promise<boolean>
 }
@@ -58,8 +65,9 @@ export interface Main {
   /** Merges exactly that, now or once its checks have passed, or says why not. Safe to repeat for the same order.
    *  `by`: null if the device was removed since. Then it merges nothing, but that may have been done before. */
   merge(approved: Approved, by: By | null, order: Order): Promise<string | null>
-  /** Says to the owner, where the chat talks about that pull request, why it wasn't merged. Not twice for the same `once`. */
-  refused(pull: number, once: string, why: string): Promise<void>
+  /** Says to the owner, where the chat talks about that pull request, why it wasn't merged. Not twice for the same `once`, and
+   *  not if it's merged by now. */
+  refused(approved: Approved, once: string, why: string): Promise<void>
   /** Says something in the chat, to the owner. `occasion` keeps it from being said twice. */
   tell(occasion: string, words: string): Promise<void>
 }
@@ -89,8 +97,6 @@ export const hashOf = async (code: string): Promise<string> => toBase64Url(await
 /** What to call a device. By its browser's word, but in ours. */
 const nameOf = (agent: string) => ['iPhone', 'iPad', 'Mac', 'Android', 'Windows', 'Linux'].find(name => agent.includes(name)) ?? 'some device'
 
-const isSame = (one: Approved, other: Approved) => one.pull === other.pull && one.sha === other.sha && one.changes === other.changes && one.words === other.words
-
 const connect = ({page, db, main, now, later}: Door) => {
   const [store, orders] = [connectStore(db), connectOrders({db, main, now})]
   const {origin, hostname: host} = new URL(page)
@@ -114,14 +120,14 @@ const connect = ({page, db, main, now, later}: Door) => {
     const found = Number.isSafeInteger(pull) ? await main.show(pull as number) : null
     if (!found) return problem(404, 'I know nothing about such a pull request.')
     const {view, approve} = found
-    const isGoing = approve !== null && (await store.going(approve.pull)).some(one => isSame(one, approve))
+    const isGoing = approve !== null && await store.isGoing(approve)
     return {status: 200, body: {...view, isGoing, challenge: approve && await ask({do: 'merge', ...approve})}}
   }
 
   /** What has become of an approval, for the page that signed `challenge`. `isRead`: the owner has just read there why it
    *  wasn't merged, so the chat needn't say it. */
   const how = async ({challenge, isRead}: Record<string, unknown>): Promise<Answer> => {
-    const bytes = typeof challenge === 'string' ? fromBase64Url(challenge) : null
+    const bytes = fromBase64Url(challenge)
     const asked = bytes && await readOurs(await store.secret(), bytes)
     const row = asked && await store.approval(asked.once)
     if (!row) return {status: 404}
@@ -138,10 +144,9 @@ const connect = ({page, db, main, now, later}: Door) => {
     if (!asked) return LATE
     const {action, once, until} = asked
     if (action.do === 'merge') {
-      const {pull, sha, changes, words} = action
-      const row = await store.use(once, until, now, {approved: {pull, sha, changes, words}, passkey: device.id})
+      const row = await store.use(once, until, now, {approved: action, passkey: device.id})
       if (!row) return LATE
-      later(orders.work(row, device, false))
+      later(orders.work(row, false))
       return {status: 202, body: {}}
     }
     if (!await store.use(once, until, now)) return LATE
@@ -179,7 +184,7 @@ const connect = ({page, db, main, now, later}: Door) => {
 
 /** Every minute: goes on with what was approved and got cut off, and says what the owner hasn't heard. Whether there was
  *  something to merge: that asks GitHub so much that nothing else fits into the same call. */
-export const workOnLeft = (door: Door): Promise<boolean> => connectOrders(door).workOnLeft()
+export const workOnLeft = (door: Pick<Door, 'db' | 'main' | 'now'>): Promise<boolean> => connectOrders(door).workOnLeft()
 
 /** `path`: what comes after the page's address. */
 export const knock = async (door: Door, path: string, request: Request): Promise<Answer> => {
@@ -204,6 +209,6 @@ export const knock = async (door: Door, path: string, request: Request): Promise
     }
   }
   const answered = answer()
-  door.later(answered.catch(() => {})) // whoever asked hears of it
+  door.later(answered.catch(() => {})) // so that it's finished also if the page is closed
   return answered
 }

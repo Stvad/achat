@@ -53,7 +53,7 @@ describe('merging', () => {
     const {status, body} = await call('open', {pull: 7})
     expect([status, body]).toEqual([200, {state: 'open', change: CHANGE, isGoing: false, challenge: expect.any(String)}])
     expect(await sign(device, body!.challenge)).toEqual({status: 202, body: {}})
-    expect(main.merge.mock.calls).toEqual([[APPROVED, {id: device.id, name: 'iPhone'}, expect.objectContaining({isLate: false, after: null})]])
+    expect(main.merge.mock.calls).toEqual([[APPROVED, {id: device.id, name: 'iPhone'}, expect.objectContaining({isLate: false, noted: null})]])
   })
 
   it('says why it didn’t', async () => {

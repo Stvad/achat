@@ -215,8 +215,7 @@ const SOON_LIVE = 3 * HOUR
 export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return
-  const door = openDoor(env, () => {})
-  if (door && await workOnLeft(door)) return // the rest comes a minute later
+  if (desk.mergePage && await workOnLeft({db: env.DB, main: connectButton(desk), now: desk.now})) return // the rest comes a minute later
   for (const number of await desk.proposals.onTheirWay(desk.now, SOON_LIVE))
     await seeIfLive(desk, number).catch(error => console.error('Claude couldn’t see yet whether something is live', error))
   for (const number of await desk.proposals.due(desk.now, SOON))

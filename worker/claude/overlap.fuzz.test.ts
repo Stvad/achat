@@ -42,7 +42,7 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       const said = world.sent.map(({id}) => world.shown(id))
       const {mergedAfter} = world
       // The minute passes while the owner's call hangs. Then it's somebody else's, who can't tell what was written since.
-      const isTakenOver = others.includes('minute') && world.merges.length === 0 && [refused, ...said].some(text => text?.includes('I was interrupted right after you approved it'))
+      const isTakenOver = others.includes('minute') && world.merges.length === 0 && [refused, ...said].some(text => text?.includes('I was interrupted, and can’t tell'))
       expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([(page && !isTakenOver) || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (mergedAfter === null) return
       expect(said.slice(mergedAfter).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])

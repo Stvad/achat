@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectStore} from '../../merge/store'
+import {askedIn} from './early'
 import {connectProposals} from './proposals'
 import {createWorld, FRIEND, MERGED, OWNER, PAGE, type World} from './world.testing'
 
@@ -19,11 +20,12 @@ const cutOff = async (approved: Approved, {after = [...world.events.keys()].at(-
   world.rows(`INSERT INTO merge_passkeys (id, key, name, added_at) VALUES ('id-${device}', 'key', '${device}', 0) ON CONFLICT DO NOTHING RETURNING id`)
   const store = connectStore(world.env.DB)
   const row = (await store.use(once, Date.now(), Date.now(), {approved, passkey: `id-${device}`}))!
-  if (after) await store.noteAfter(row, after)
+  const asked = askedIn((await connectProposals(world.env.DB).byNumber(approved.pull))!)
+  if (after && asked) await store.note(row, {after, asked})
 }
 const read = async () => (await world.openPage())!
 const minutes = async (count: number) => { for (let i = 0; i < count; i++) await world.nextMinute() }
-const told = () => world.sent.filter(({body}) => body.includes('isn’t merged'))
+const told = () => world.sent.filter(({body}) => body.includes('didn’t go through'))
 const inThread = (thread: string) => ({'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
 
 beforeEach(async () => {
@@ -64,7 +66,7 @@ describe('an approval that was cut off', () => {
     await minutes(5)
     expect(world.merges).toEqual([])
     expect(told().map(({body, content}) => [body, content['m.mentions'], (content['m.relates_to'] as {event_id: string}).event_id])).toEqual([
-      [`You approved this on the page for merging, but it isn’t merged. It has changed since you opened the page, so I didn’t merge it. Please read it again when its checks are done.\n${PAGE}${number}`, {user_ids: [OWNER]}, thread],
+      [`You approved this on the page for merging, but that didn’t go through. It has changed since you opened the page, so I didn’t merge it. Please read it again when its checks are done.\n${PAGE}${number}`, {user_ids: [OWNER]}, thread],
     ])
   })
 
@@ -87,7 +89,7 @@ describe('an approval that was cut off', () => {
       await world.write(who, 'Wait', inThread(thread))
       await minutes(3)
       expect(world.merges).toEqual([])
-      expect(told().at(-1)!.body).toContain('something was written about it since')
+      expect(told().at(-1)!.body).toContain('Something was written about it before')
     }
   })
 
@@ -104,7 +106,7 @@ describe('an approval that was cut off', () => {
     await cutOff(await read(), {after: ''})
     await minutes(3)
     expect(world.merges).toEqual([])
-    expect(told()).toMatchObject([{body: expect.stringContaining('can’t tell whether somebody wrote something')}])
+    expect(told()).toMatchObject([{body: expect.stringContaining('can’t tell whether somebody has objected')}])
   })
 
   it('had merged it already: it’s shown with the device, and nobody hears that it isn’t merged', async () => {
@@ -155,7 +157,7 @@ describe('an approval that was cut off', () => {
     world.githubError = null
     await minutes(3)
     expect(world.merges).toEqual([])
-    expect(told()).toMatchObject([{body: expect.stringContaining('something was written about it since')}])
+    expect(told()).toMatchObject([{body: expect.stringContaining('Something was written about it before')}])
   })
 
   it('has the minute to itself, because it asks GitHub so much', async () => {
@@ -165,6 +167,88 @@ describe('an approval that was cut off', () => {
     world.githubError = 502
     await minutes(1)
     expect(world.rows('SELECT look_at FROM claude_proposals')).toEqual([{look_at: 1}])
+  })
+
+  const about = async () => world.webhook('pull_request', {pull_request: {number: world.pull!.number}})
+  it.each([
+    ['a draft and ready again', {}, 'running', async () => {
+      world.pull!.draft = true
+      await about()
+      world.pull!.draft = false
+      await about()
+    }],
+    ['a draft and ready again, with nobody having asked for it here', elsewhere, 'success', async () => {
+      world.pull!.draft = true
+      await about()
+      world.pull!.draft = false
+      await about()
+    }],
+    ['closed and opened again', {}, 'success', async () => {
+      world.pull!.state = 'closed'
+      await about()
+      world.pull!.state = 'open'
+      await about()
+    }],
+    ['closed and opened again, and nobody has looked since', {}, 'success', async () => {
+      world.pull!.state = 'closed'
+      await about()
+      world.pull!.state = 'open'
+    }],
+    ['asked about anew, because the message was deleted', {}, 'running', async () => {
+      world.events.get(world.last().id)!.content = {}
+      await about()
+      await about()
+    }],
+  ] as const)('isn’t brought back once it was %s, because the chat has taken that back', async (_, over, checks, happens) => {
+    await world.openPull(over)
+    if (checks === 'success') await world.finishChecks('success')
+    await cutOff(await read())
+    await happens()
+    await minutes(3)
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(told()).toMatchObject([{body: expect.stringContaining('no longer counted')}])
+  })
+
+  it('isn’t brought back by another one of the same thing that the chat has ended', async () => {
+    await world.openPull()
+    const page = await read()
+    await cutOff(page)
+    expect(await world.sign(page, 'Mac')).toBeNull()
+    await world.write(OWNER, 'Wait', inThread('$event-0'))
+    world.checks = 'success'
+    await about()
+    await minutes(3)
+    expect(world.merges).toEqual([])
+  })
+
+  it('that came to nothing isn’t told of if it’s merged by then', async () => {
+    await ready()
+    await cutOff(await read())
+    await world.env.DB.prepare("UPDATE merge_used SET ended_at = ?, words = 'GitHub refused to merge it.'").bind(Date.now()).run()
+    Object.assign(world.pull!, MERGED)
+    await minutes(3)
+    expect(told()).toEqual([])
+  })
+
+  it('that came to nothing is told of also if GitHub can’t be asked', async () => {
+    await ready()
+    await cutOff(await read())
+    await world.env.DB.prepare("UPDATE merge_used SET ended_at = ?, words = 'So I didn’t.'").bind(Date.now()).run()
+    world.githubError = 502
+    await minutes(2)
+    expect(told()).toHaveLength(1)
+  })
+
+  it('leaves no note of its device when it comes to nothing', async () => {
+    await ready()
+    await cutOff(await read())
+    await world.env.DB.prepare("UPDATE claude_proposals SET signed_by = 'iPhone', signed_sha = 'aaa'").bind().run()
+    await world.write(OWNER, 'Wait', inThread('$event-0'))
+    await minutes(3)
+    Object.assign(world.pull!, MERGED)
+    await about()
+    expect(world.sent.map(({id}) => world.shown(id)).filter(text => text.includes('with their passkey on'))).toEqual([])
   })
 
   it('isn’t kept for the checks any more once it’s over', async () => {
@@ -177,6 +261,49 @@ describe('an approval that was cut off', () => {
     await world.env.DB.prepare('UPDATE merge_used SET ended_at = NULL').bind().run()
     expect([await keep(), world.rows('SELECT * FROM claude_signed').length]).toEqual([true, 1])
   })
+})
+
+it('merges nothing if the device is removed while GitHub takes its time over the last question', async () => {
+  await ready()
+  const page = await read()
+  let asked = 0
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/commits/main') && ++asked === 2) {
+      await new Promise(resolve => setImmediate(resolve)) // whatever is asked at the same time is through by then
+      await world.env.DB.prepare('DELETE FROM merge_passkeys').bind().run()
+    }
+    return world.fakeFetch(url, init)
+  })
+  expect(await world.sign(page)).not.toBeNull()
+  expect([asked > 1, world.merges]).toEqual([true, []])
+})
+
+it('is shown as merged on the page as soon as GitHub has done it, though the chat can’t be told', async () => {
+  await ready()
+  const page = await read()
+  world.homeserverError = 502
+  await world.sign(page).catch(() => {})
+  expect(world.merges).toHaveLength(1)
+  expect(await world.button().show(12)).toMatchObject({view: {state: 'merged', change: {commit: 'aaa'}}, approve: null})
+})
+
+it('names the device also if the Worker was stopped right after GitHub had merged it', async () => {
+  await ready()
+  const page = await read()
+  const isMerged = Promise.withResolvers<void>()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    if (!url.endsWith('/merge')) return response
+    isMerged.resolve()
+    return new Promise<never>(() => {})
+  })
+  void world.sign(page)
+  await isMerged.promise
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await minutes(3)
+  expect(world.merges).toHaveLength(1)
+  expect(told()).toEqual([])
+  expect(world.shown(world.last().id)).toMatch(/It’s merged\. The owner approved it with their passkey on iPhone\.$/)
 })
 
 it('asks GitHub and the database no more often than Cloudflare allows in one call', async () => {

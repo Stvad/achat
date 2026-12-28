@@ -1,7 +1,7 @@
 // Which passkeys count, what was used up, and what is still to be done. The tables are in worker/migrations/0010_merge.sql
 // and 0020_merge_goes_on.sql.
 import type {Database} from '../worker/database'
-import type {Approved} from './door'
+import type {Approved, Noted} from './door'
 import type {Passkey} from './passkey'
 
 const MINUTE = 60_000
@@ -25,10 +25,14 @@ export interface Row {
   passkey: string | null
   taken_at: number | null
   after_id: string | null
+  asked_in: string | null
   ended_at: number | null
   words: string | null
 }
 
+/** Always the same text for the same approval, so that it can be looked for. */
+const noteOf = ({pull, sha, changes, words}: Approved) => JSON.stringify({pull, sha, changes, words})
+const PULL = "json_extract(approved, '$.pull')"
 const OPEN = 'approved IS NOT NULL AND ended_at IS NULL'
 
 export const connectStore = (db: Database) => {
@@ -63,7 +67,7 @@ export const connectStore = (db: Database) => {
     use: async (once: string, until: number, now: number, approval?: {approved: Approved; passkey: string}) => {
       await run('DELETE FROM merge_used WHERE until <= ?', now - DAY)
       return first<Row>('INSERT INTO merge_used (once, until, approved, passkey, at, taken_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5) ON CONFLICT DO NOTHING RETURNING *',
-        once, until, approval ? JSON.stringify(approval.approved) : null, approval?.passkey ?? null, now)
+        once, until, approval ? noteOf(approval.approved) : null, approval?.passkey ?? null, now)
     },
 
     /** Takes one that nobody works on any more: the one that was tried the longest ago. After `giveUp`, or it may be too old. */
@@ -80,12 +84,15 @@ export const connectStore = (db: Database) => {
     giveUp: (words: string, now: number) => run(`UPDATE merge_used SET ended_at = ?1, words = ?2 WHERE ${OPEN} AND at <= ?1 - ${PATIENCE} AND taken_at <= ?1 - ${TAKEN}`, now, words),
     /** Whether it still counts: nobody has ended it or taken it over, and the device is still in. */
     holds: async ({once, taken_at: takenAt}: Row) => await first(`SELECT 1 FROM merge_used WHERE once = ? AND taken_at = ? AND ${OPEN} AND passkey IN (SELECT id FROM merge_passkeys)`, once, takenAt) !== null,
-    noteAfter: ({once}: Row, id: string) => run('UPDATE merge_used SET after_id = ? WHERE once = ?', id, once),
+    note: ({once}: Row, {after, asked}: Noted) => run('UPDATE merge_used SET after_id = ?, asked_in = ? WHERE once = ?', after, asked, once),
     approval: (once: string) => first<Row>('SELECT * FROM merge_used WHERE once = ? AND approved IS NOT NULL', once),
-    /** What was approved for a pull request and is being worked on. */
-    going: async (pull: number) => (await db.prepare(`SELECT approved FROM merge_used WHERE ${OPEN} AND json_extract(approved, '$.pull') = ?`).bind(pull).all<{approved: string}>())
-      .results.map(({approved}) => JSON.parse(approved) as Approved),
-    untold: async (now: number) => (await db.prepare(`SELECT * FROM merge_used WHERE words IS NOT NULL AND heard_at IS NULL AND ended_at <= ? ORDER BY ended_at LIMIT 5`).bind(now - HEARING).all<Row>()).results,
+    /** Whether exactly that was approved and is being worked on. */
+    isGoing: async (approved: Approved) => await first(`SELECT 1 FROM merge_used WHERE ${OPEN} AND approved = ?`, noteOf(approved)) !== null,
+    /** What the owner hasn't heard of. If they've approved something newer of the same pull request, only what comes of that counts. */
+    untold: async (now: number) => (await db.prepare(`
+      SELECT * FROM merge_used AS one WHERE words IS NOT NULL AND heard_at IS NULL AND ended_at <= ?
+      AND NOT EXISTS (SELECT 1 FROM merge_used WHERE at > one.at AND ${PULL} = json_extract(one.approved, '$.pull')) ORDER BY ended_at LIMIT 5
+    `).bind(now - HEARING).all<Row>()).results,
     heard: (once: string, now: number) => run('UPDATE merge_used SET heard_at = ? WHERE once = ? AND words IS NOT NULL', now, once),
   }
 }

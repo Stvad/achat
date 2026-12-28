@@ -45,7 +45,7 @@ const main = {
     return null
   },
   tell: async (_, words) => void world.told.push(words),
-  refused: async (pull, _, why) => void world.refused.push([pull, why]),
+  refused: async ({pull}, _, why) => void world.refused.push([pull, why]),
 }
 const door = () => ({page, db, main, now: Date.now() + world.late, later: () => {}})
 const everyMinute = async () => {

@@ -12,7 +12,8 @@ const CLOSED = 'This was closed without merging.'
 const MERGED_OTHER = 'This is merged, but it had changed since you last read it here.'
 const CHANGED = 'It has changed since you opened this. Please read it again.'
 const NO_ANSWER = 'achat doesn’t answer. Please try again in a minute.'
-const ON_ITS_WAY = 'It’s on its way. You can close this page. If it doesn’t work out, the chat says so.'
+const MAY_CLOSE = 'You can close this page. If it doesn’t work out, the chat says so.'
+const ON_ITS_WAY = `It’s on its way. ${MAY_CLOSE}`
 const SECOND = 1000
 
 const say = text => { said.textContent = text }
@@ -27,11 +28,11 @@ const show = (...parts) => main.replaceChildren(...parts.filter(part => part !==
 const fromBase64Url = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
 const toBase64Url = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 
-/** Throws what to say. It's sent also if the page is closed right after. */
+/** Throws what to say, with the `status` of the answer, or 0 if there was none. It's sent also if the page is closed right after. */
 const call = async (path, body) => {
   const response = await fetch(path, {method: 'POST', body: JSON.stringify(body), redirect: 'error', keepalive: true}).catch(() => null)
   const answer = await response?.json().catch(() => null)
-  if (!response?.ok) throw new Error(answer?.problem ?? NO_ANSWER)
+  if (!response?.ok) throw Object.assign(new Error(answer?.problem ?? NO_ANSWER), {status: response?.status ?? 0})
   return answer
 }
 
@@ -46,22 +47,27 @@ const sign = async challenge => {
 }
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-/** Has the owner approve what `challenge` stands for, and stays until it's done. Returns why it wasn't, or null. By then
- *  the server has it, and goes on whatever becomes of this page. */
-const approve = async challenge => {
-  const how = () => call('how', {challenge}).catch(() => null)
-  await sign(challenge).catch(async error => {
-    // Maybe only the answer got lost.
-    if (error.message !== NO_ANSWER || !await how()) throw error
-  })
-  say(ON_ITS_WAY)
-  // It's over within six minutes, one way or the other.
-  for (const end = Date.now() + 7 * MINUTE; Date.now() < end;) {
-    await wait(SECOND)
-    const answer = await how()
-    if (answer?.isOver) return answer.problem
+/** What has become of an approval: false if the server has none, null if it doesn't say. Asked again until `isEnough`, or for `patience`. */
+const follow = async (challenge, patience, isEnough) => {
+  for (const end = Date.now() + patience; ; await wait(SECOND)) {
+    const answer = await call('how', {challenge}).catch(({status}) => (status === 404 ? false : null))
+    if (answer === false || (answer && isEnough(answer)) || Date.now() > end) return answer
   }
-  return 'I don’t know what has become of it. The chat says so.'
+}
+/** Has the owner approve what `challenge` stands for, and stays until it's done. Once the server has it, it goes on whatever
+ *  becomes of this page. Returns why nothing was merged, or null, and whether that's for sure what came of it. */
+const approve = async challenge => {
+  try {
+    await sign(challenge)
+  } catch (error) {
+    // Maybe only the answer got lost, now or the last time that this was pressed.
+    if (error.status === undefined || !await follow(challenge, MINUTE / 2, () => true)) throw error
+  }
+  say(ON_ITS_WAY)
+  // It's over within six minutes, one way or the other. The version before this one has nothing to ask, and was done by now.
+  const answer = await follow(challenge, 7 * MINUTE, ({isOver}) => isOver)
+  if (answer?.isOver) return [answer.problem, true]
+  return [answer === false ? null : 'I can’t see how it ended. The chat shows it.', false]
 }
 
 /** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`, and a press
@@ -148,7 +154,7 @@ const warningsFor = (parts, workflows) => {
 }
 
 const showPull = async number => {
-  let [seen, openedAt, isStaying] = [null, 0, false]
+  let [seen, openedAt, isStaying, watching] = [null, 0, false, 0]
   // Also when the page is opened again, from the chat or after reading on GitHub. Code in achat can open it too, and so
   // use this up. That's why the page also says how old the change is.
   const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(localStorage.getItem(`read-${number}`))]
@@ -170,7 +176,8 @@ const showPull = async number => {
     if (view.change) localStorage.setItem(note, view.change.version)
     if (isNew) draw(view)
     // It was approved before this page was opened, or in another one.
-    if (view.isGoing && !isStaying) setTimeout(watch, 2 * SECOND)
+    clearTimeout(watching)
+    if (view.isGoing) watching = setTimeout(watch, 2 * SECOND)
   }
   const watch = async () => {
     if (isStaying) return
@@ -178,7 +185,7 @@ const showPull = async number => {
       await load()
       if (!seen.view.isGoing) say(seen.view.state === 'merged' || seen.view.change?.isApproved ? done(seen.view) : 'It isn’t merged. The chat says why.')
     } catch {
-      setTimeout(watch, 5 * SECOND)
+      watching = setTimeout(watch, 5 * SECOND)
     }
   }
   const merge = async () => {
@@ -189,7 +196,7 @@ const showPull = async number => {
     if (!isShown(read)) return say(changed(read))
     const {challenge} = seen
     isStaying = true
-    const [problem, wasTaken] = await approve(challenge).then(why => [why, true], error => [error.message, false])
+    const [problem, isKnown] = await approve(challenge).catch(error => [error.message, false])
     isStaying = false
     await load().catch(() => {})
     if (problem === null) return say(done(seen.view))
@@ -197,7 +204,7 @@ const showPull = async number => {
     // It was merged some other way, so there's nothing to try again.
     else say(problem === NO_ANSWER && seen.view.state === 'merged' ? changed(read) : `${problem} ${changed(read)}`)
     // Otherwise the chat says it, too.
-    if (wasTaken && document.visibilityState === 'visible') await call('how', {challenge, isRead: true}).catch(() => {})
+    if (isKnown && document.visibilityState === 'visible') await call('how', {challenge, isRead: true}).catch(() => {})
   }
   const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat shows when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
   const draw = ({state, change, isGoing}) => {
@@ -224,7 +231,7 @@ const showPull = async number => {
       link,
       review ? make('p', {}, `Note that ${review}.`) : null,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
-      isGoing ? make('p', {}, 'You approved this, and it’s being merged. You can close this page. If it doesn’t work out, the chat says so.') : null,
+      isGoing ? make('p', {}, `You approved this, and it’s being merged. ${MAY_CLOSE}`) : null,
       problem ? make('p', {}, problem) : isApproved || isGoing || !isOpen ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.
         make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
