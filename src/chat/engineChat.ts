@@ -53,6 +53,7 @@ import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createUnreadReactions} from './unreadReactions'
+import {createUnstarted} from './unstarted'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
@@ -323,7 +324,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
-  const {asEngine, ...joining} = createJoining(core)
+  const unstarted = createUnstarted(core, roomsChanged)
+  const {asEngine, ...joining} = createJoining(core, unstarted)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -332,7 +334,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: () => rooms.length > 0 || (isListed && hasSynced),
-    rooms: () => shownRooms ??= handOut(rooms.filter(isShown).map(summaryOf)),
+    rooms: () => shownRooms ??= handOut(rooms.filter(room => isShown(room) && !unstarted.isUnstarted(room)).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
       return room && isShown(room) ? handOut(summaryOf(room)) : null

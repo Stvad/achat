@@ -1,0 +1,101 @@
+import {vi} from 'vitest'
+import {joiningIn} from './joining.testing'
+
+export const [ME, BEA, CLEO] = ['@me:x', '@b:nowhere', '@c:x']
+export const MINUTE = 60_000
+type Event = Record<string, unknown> & {type: string; content?: object}
+export interface Room {id: string; membership: string; events: Event[]; name: string}
+
+/** As Synapse 1.167 does it (measured): it makes the room, then invites, and keeps the room if that fails. */
+export const createServer = () => {
+  const rooms: Room[] = []
+  let count = 0
+  const server = {
+    rooms,
+    answers: true,
+    /** Whether the server of the one who's invited does. */
+    theirs: false,
+    /** What an invitation waits for. */
+    slow: null as Promise<unknown> | null,
+    left: [] as string[],
+    last: () => rooms.at(-1)!,
+    add: (room: Room, type: string, content: object = {}, state_key: string | null = '', sender = ME) =>
+      void room.events.push({type, state_key, sender, content, event_id: `$${++count}`, origin_server_ts: Date.now()}),
+    member: (room: Room, id: string, membership: string) => server.add(room, 'm.room.member', {membership}, id),
+    make: ({person, name = 'Empty Room', sender = ME}: {person?: string; name?: string; sender?: string} = {}) => {
+      const room: Room = {id: `!${++count}:x`, membership: 'joined', events: [], name}
+      server.add(room, 'm.room.create', person ? {additional_creators: [person]} : {}, '', sender)
+      server.member(room, ME, 'join')
+      ;['m.room.power_levels', 'm.room.join_rules', 'm.room.history_visibility', 'm.room.guest_access', 'm.room.encryption'].forEach(type => server.add(room, type))
+      if (!person) server.add(room, 'm.room.name', {name})
+      rooms.push(room)
+      return room
+    },
+    invite: async (room: Room, id: string) => {
+      await server.slow
+      if (!server.theirs && id === BEA) throw new Error('their server doesn’t answer')
+      server.member(room, id, 'invite')
+    },
+  }
+  const of = (id: string) => {
+    if (!server.answers) throw new Error('no connection')
+    return rooms.find(room => room.id === id)!
+  }
+  const rpc = {
+    account: {data: async () => null, setDirect: async () => null, inviteTriage: async () => []},
+    rooms: {
+      createDm: vi.fn(async ({user_id}: {user_id: string}) => {
+        const room = server.make({person: user_id})
+        await server.invite(room, user_id)
+        return room.id
+      }),
+      create: vi.fn(async ({name, invite}: {name: string; invite: string[]}) => {
+        const room = server.make({name})
+        for (const id of invite) await server.invite(room, id)
+        return room.id
+      }),
+      invite: async ({room_id, user_id}: {room_id: string; user_id: string}) => server.invite(of(room_id), user_id),
+    },
+    room_state: {
+      fullState: vi.fn(async ({room_id}: {room_id: string}) => of(room_id).events.filter(({state_key}) => state_key !== null)),
+      sendEvent: async ({room_id, state_key}: {room_id: string; state_key: string}) => server.invite(of(room_id), state_key),
+    },
+    timeline: {timestampToEvent: vi.fn(async ({room_id}: {room_id: string}): Promise<unknown> => of(room_id).events.at(-1)!.event_id)},
+    members: {kick: vi.fn(async ({room_id}: {room_id: string}) => {
+      const room = of(room_id)
+      server.member(room, ME, 'leave')
+      room.membership = 'left'
+      server.left.push(room_id)
+    })},
+  }
+  return {...server, server, rpc}
+}
+
+let stops: (() => void)[] = []
+/** achat, from when it's opened. `rooms` is its list, once the server has said what it was asked. Rooms that aren't
+ *  `heard` of aren't in it yet. `waiting` has the messages that weren't sent yet, by room. */
+export const open = ({server: {rooms}, rpc}: ReturnType<typeof createServer>, heard: (room: Room) => boolean = () => true, waiting = new Map<string, object>()) => {
+  const views = new Map<string, object>()
+  const view = ({id, membership, name, events}: Room) => {
+    const now = {room_id: id, state: membership, name, is_direct: false, direct_targets: [], latest_event: waiting.get(id) ?? {event_id: events.at(-1)!.event_id}, count: events.length}
+    // The engine makes a new one when anything has changed. Its latest event is any at all (seen with Synapse).
+    if (JSON.stringify(views.get(id)) !== JSON.stringify(now)) views.set(id, now)
+    return views.get(id)!
+  }
+  const all = () => rooms.filter(heard).map(view)
+  const {isUnstarted, ...joining} = joiningIn({engine: {rpc}, userId: ME, rooms: all, onDispose: (act: () => void) => stops.push(act)})
+  return {
+    ...joining,
+    rooms: async () => {
+      const look = () => (all() as Parameters<typeof isUnstarted>[0][]).filter(room => room.state === 'joined' && !isUnstarted(room)).map(({room_id}) => room_id)
+      look()
+      await vi.advanceTimersByTimeAsync(1)
+      return look()
+    },
+  }
+}
+export const close = () => {
+  stops.forEach(stop => stop())
+  stops = []
+}
+export const wait = (minutes: number) => vi.advanceTimersByTimeAsync(minutes * MINUTE)

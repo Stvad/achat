@@ -1,7 +1,7 @@
 // Writing to somebody without making a chat too many, or going to a wrong one: when they've invited us, when it fails although
 // the server has made the room, and when they left an old chat for a new one.
 import assert from 'node:assert/strict'
-import {hold, until} from './fixture.mjs'
+import {hold, shotInBothColours, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const joined = async () => (await alice.getJoinedRooms()).joined_rooms.length
@@ -37,16 +37,58 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   step('writing to somebody who has invited us, or asking to verify them, leads to their invitation')
 
   const nobody = '@nobody:nowhere.invalid'
+  const isInList = async name => await page.locator('.room-name').getByText(name).count() > 0
+  const known = new Set((await alice.getJoinedRooms()).joined_rooms)
+  const newRooms = async () => (await alice.getJoinedRooms()).joined_rooms.filter(id => !known.has(id))
+  /** Rooms of which achat has asked whether anything happened there, the last thing it does before it takes one out of the list. */
+  const lookedAt = new Set()
+  const watch = async ({path}) => void lookedAt.add(decodeURIComponent(/\/rooms\/([^/]+)\/timestamp_to_event/.exec(path)?.[1] ?? ''))
+  gate.meddle = watch
+  const refused = () => page.getByRole('alert').getByText(/^The server nowhere\.invalid doesn’t answer/).waitFor()
   for (let tries = 1; tries <= 3; tries++) {
     await write(nobody)
-    await page.getByRole('alert').getByText(/^The server nowhere\.invalid doesn’t answer/).waitFor()
+    await refused()
     if (tries === 1) await shot('refused')
     await toList()
-    await page.locator('.room-name').getByText('Empty Room').waitFor() // achat has heard of it
-    assert.equal(await joined() - before, 1, `after ${tries} tries`)
+    const [room, ...others] = await newRooms()
+    assert.deepEqual(others, [], `after ${tries} tries`)
+    await until('achat to have looked at it', () => lookedAt.has(room))
+    await until('it to be out of the list', async () => !await isInList('Empty Room'))
+    if (tries === 2) await page.reload() // achat still knows it then
   }
-  await shot('list')
-  step('trying again to write to somebody whose server doesn’t answer makes no more chats')
+  await shotInBothColours(page, shot, 'list')
+  step('a chat with somebody whose server doesn’t answer isn’t in the list, and trying again makes no more of them, also after a restart')
+
+  const startGroup = async () => {
+    await page.goto(`${app}/#/screen/new-group`)
+    await page.getByLabel('Name', {exact: true}).fill('Film night')
+    await page.getByLabel('Find a person').fill(nobody)
+    await page.locator('.people .person-row').filter({hasText: nobody}).click()
+    await page.getByRole('button', {name: /^Create group/}).click()
+    await refused()
+  }
+  await startGroup()
+  const [chatId] = await newRooms()
+  const groupId = await until('the group to be there', async () => (await newRooms()).find(id => id !== chatId))
+  await toList()
+  await until('achat to have looked at it', () => lookedAt.has(groupId))
+  await until('it to be out of the list', async () => !await isInList('Film night'))
+  await alice.sendEvent(groupId, 'm.room.message', {msgtype: 'm.notice', body: 'Popcorn'})
+  await page.locator('.room-name').getByText('Film night').waitFor()
+  step('neither is a group, until something is written there')
+
+  /** As if the last tries had been long ago. */
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('achat.unstarted ')).forEach(key =>
+    localStorage.setItem(key, JSON.stringify({...JSON.parse(localStorage.getItem(key)), lastAt: Date.now() - 3_600_000}))))
+  lookedAt.clear()
+  await page.reload()
+  await until('achat to leave the chat', async () => !(await newRooms()).includes(chatId))
+  await page.locator('.room-name').getByText('Film night').waitFor()
+  assert.deepEqual(await newRooms(), [groupId], 'nothing else')
+  assert.equal(await isInList('Empty Room'), false)
+  await alice.leave(groupId)
+  await until('the group to be gone', async () => !await isInList('Film night'))
+  step('achat leaves the chat after a while, but not the group with a message in it')
 
   // The room gets made, but he can't be invited just then.
   gate.meddle = async ({path, body, token}) => {
@@ -58,7 +100,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await write(bobId)
   await page.getByRole('alert').or(page.locator('.error')).first().waitFor()
   await toList()
-  await until('achat to have heard of it', async () => await page.locator('.room-name').getByText('Empty Room').count() === 2)
+  const [withBob] = await newRooms()
+  gate.meddle = watch
+  await until('achat to have looked at it', () => lookedAt.has(withBob))
   await write(bobId)
   const box = page.getByLabel('Message', {exact: true})
   await box.waitFor()
@@ -66,7 +110,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   assert.ok(decodeURIComponent(page.url()).endsWith(invited.roomId), page.url())
   await bob.joinRoom(invited.roomId)
   await until('it to count as the chat with Bob', () => alice.getAccountData('m.direct')?.getContent()[bobId]?.includes(invited.roomId))
-  assert.equal(await joined() - before, 2)
+  assert.deepEqual(await newRooms(), [invited.roomId])
   step('it goes on with the chat that’s there once they can be invited')
 
   const [old, newer] = [invited.roomId, (await bob.createRoom({preset: 'trusted_private_chat', is_direct: true, invite: [alice.getUserId()]})).room_id]

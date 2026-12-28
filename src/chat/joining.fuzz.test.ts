@@ -1,8 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import type {ChatCore} from './core'
-import {createJoining} from './joining'
+import {joiningIn} from './joining.testing'
 
 // Making a group is one request, but a server makes the room first and then invites one after the other. It can fail
 // after any of that, or its answer can get lost. However often that happens, pressing the button until it works makes
@@ -33,6 +32,7 @@ const press = fc.record({
 interface Room {id: string; madeAt: number; name: string; state: string; creator: string; encrypted: boolean; members: Map<string, string>}
 
 fuzz('makes one group with everybody in it who was picked, however often it fails on the way', 300, fc.asyncProperty(people, fc.boolean(), fc.boolean(), fc.array(press, {maxLength: 6}), async (first, encrypted, hasLoaded, presses) => {
+  localStorage.clear()
   let time = Date.UTC(2026, 11, 26)
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => time)
   const pass = (minutes: number) => { time += minutes * 60_000 }
@@ -90,7 +90,7 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
     },
   }
   const rooms = () => heard.map(({id, name, state}) => ({room_id: id, name, state}))
-  const joining = createJoining({engine: {rpc}, userId: ME, rooms} as unknown as ChatCore)
+  const joining = joiningIn({engine: {rpc}, userId: ME, rooms})
 
   let opened: string | null = null
   for (const each of [...presses, {steps: 99, answer: true, state: true, hears: true, leaves: null, people: null, takes: 0, pause: 0, elsewhere: false}]) {
@@ -145,6 +145,7 @@ const chatWithBea = fc.record({
 })
 
 fuzz('goes to a chat that’s for the two of them alone if there is one, and asks or makes nothing then', 400, fc.asyncProperty(fc.array(chatWithBea, {maxLength: 5}), async chats => {
+  localStorage.clear()
   const rooms = chats.map((chat, i) => ({...chat, id: `!${i}`}))
   const view = ({id, state, at, isClosed, listed, encrypted}: typeof rooms[number]) =>
     ({room_id: id, state, room_kind: 'text', is_direct: listed.length > 0, direct_targets: listed, is_tombstoned: isClosed, encrypted, latest_event: at === null ? null : {timestamp: at}})
@@ -167,7 +168,7 @@ fuzz('goes to a chat that’s for the two of them alone if there is one, and ask
       },
     },
   }
-  const roomId = await createJoining({engine: {rpc}, userId: ME, rooms: () => rooms.map(view)} as unknown as ChatCore).direct(BEA)
+  const roomId = await joiningIn({engine: {rpc}, userId: ME, rooms: () => rooms.map(view)}).direct(BEA)
   /** The list can be behind the server. But only the list counts for a room of which the server doesn't say who's in it. */
   const isWithBea = ({listed, onServer, answers}: typeof rooms[number]) => listed.join() === BEA || (answers && onServer.join() === BEA)
   const isAlone = ({cid, answers}: typeof rooms[number]) => !answers || !['join', 'invite'].includes(cid as string)
