@@ -12,10 +12,10 @@ export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'rea
 /** As worker/claude/words.ts quotes what a session says. */
 const quoted = text => text.replace(/^```(\w+)$/gm, '```\n$1').replace(/^/gm, '│ ')
 
-export const run = async ({page, app, alice, bob, signIn, unlock, answerWorkshop, step, shot}) => {
+export const run = async ({page, app, alice, bob, signIn, unlock, answers, step, shot}) => {
   const [{room_id: workshop}, {room_id: requests}] = await Promise.all(['Workshop', 'Requests'].map(name => bob.createRoom({name, invite: [alice.getUserId()]})))
   await Promise.all([workshop, requests].map(id => alice.joinRoom(id)))
-  answerWorkshop(() => markOfRoom(requests))
+  answers.set('/claude/workshop', JSON.stringify({room: await markOfRoom(requests)}))
   const {event_id: event} = await bob.sendTextMessage(workshop, 'a secret plan')
   await bob.sendEvent(workshop, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: event, key: '👍'}})
   await page.goto(app)

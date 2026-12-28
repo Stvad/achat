@@ -5,13 +5,13 @@ import {menuOf, openRoom, pressLong, shotInBothColours, until} from './fixture.m
 
 const SIZES = [['phone', {width: 390, height: 844}], ['computer', {width: 1280, height: 800}]]
 
-export const run = async ({page, app, alice, bob, signIn, unlock, answerWorkshop, step, shot}) => {
+export const run = async ({page, app, alice, bob, signIn, unlock, answers, step, shot}) => {
   const [{room_id: friends}, {room_id: fake}, {room_id: real}] = await Promise.all([
     bob.createRoom({name: 'Lake house', invite: [alice.getUserId()]}), bob.createRoom({name: 'Requests', invite: [alice.getUserId()]}), bob.createRoom({name: 'Requests'}),
   ])
   await Promise.all([friends, fake].map(id => alice.joinRoom(id)))
   await bob.sendTextMessage(friends, 'a secret plan')
-  answerWorkshop(() => markOfRoom(real))
+  answers.set('/claude/workshop', JSON.stringify({room: await markOfRoom(real)}))
   const sheet = page.getByRole('dialog', {name: 'Change this'})
   const request = () => sheet.locator('pre').innerText()
   const gone = dialog => dialog.waitFor({state: 'detached'})

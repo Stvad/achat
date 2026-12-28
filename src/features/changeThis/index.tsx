@@ -214,10 +214,8 @@ export const changeThisFeature = [
     applies: () => typeof pointing.read() === 'string', // not while they say what should be different
     run: () => pointing.set(pointing.read() === 'pointing' ? 'off' : 'pointing'),
   }),
-]
-/** Last of what's harmless, because it's for now and then. */
-export const changeThisInMenus = [
-  actionsFacet.of({...inMenu, about: 'message', applies: canAsk, run: at => pointing.pick(thing.message(at))}),
-  actionsFacet.of({...inMenu, about: 'room', applies: ({room}) => !room.invited && canAsk(), run: at => pointing.pick(thing.room(at))}),
-  actionsFacet.of({...inMenu, about: 'person', applies: canAsk, run: () => pointing.pick(thing.person())}),
+  // Last of what's harmless in each menu, because it's for now and then.
+  actionsFacet.of({...inMenu, about: 'message', applies: canAsk, run: at => pointing.pick(thing.message(at))}, {precedence: 1}),
+  actionsFacet.of({...inMenu, about: 'room', applies: ({room}) => !room.invited && canAsk(), run: at => pointing.pick(thing.room(at))}, {precedence: 1}),
+  actionsFacet.of({...inMenu, about: 'person', applies: canAsk, run: () => pointing.pick(thing.person())}, {precedence: 1}),
 ]

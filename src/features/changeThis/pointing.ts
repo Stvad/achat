@@ -22,9 +22,8 @@ export const pointing = {
   },
   /** `name` finds the names of what was picked. It's there while somebody is signed in. */
   pickWith: (name: (element: Element) => Picked) => {
-    const mine = (element: Element) => pointing.set(name(element))
-    take = mine
-    return () => { if (take === mine) take = null }
+    take = element => pointing.set(name(element))
+    return () => { take = null }
   },
   /** As if they had pointed at it. */
   pick: (element: Element) => take?.(element),

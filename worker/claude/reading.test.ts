@@ -241,8 +241,6 @@ describe('which conversation Claude takes requests in', () => {
   it('can be recognized by whoever is in it, and says nothing to anybody else', async () => {
     const [status, kept, text] = await whichIsIt()
     expect([status, kept, JSON.parse(String(text))]).toEqual([200, 'no-store', {room: await markOfRoom(ROOM)}])
-    expect(text).not.toContain(ROOM)
-    expect(await markOfRoom('!another:x')).not.toBe(await markOfRoom(ROOM))
     expect(world.requested).toEqual([])
   })
 

@@ -25,12 +25,12 @@ const partOf = (whole: Element): Element => {
 export const thing = {
   message: ({message}: Pick<Subjects['message'], 'message'>): Element => {
     // It can be there twice: in the conversation, and in a thread beside that.
-    const rows = [...document.querySelectorAll<HTMLElement>('.message')].filter(({dataset}) => dataset.id === message.id)
+    const rows = [...document.querySelectorAll(`.message[data-id="${CSS.escape(message.id)}"]`)]
     const row = rows.find(each => each.querySelector('dialog[open]')) ?? rows[0]
     return row ? partOf(row) : document.body
   },
   room: ({room}: Pick<Subjects['room'], 'room'>): Element => {
-    const row = [...document.querySelectorAll('.rooms a')].find(link => link.getAttribute('href') === roomHref(room.id))
+    const row = document.querySelector(`.rooms a[href="${roomHref(room.id)}"]`)
     return row ? partOf(row) : document.body
   },
   /** Their rows all have the same names, so it doesn't matter whose it is. */

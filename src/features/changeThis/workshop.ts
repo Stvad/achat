@@ -16,7 +16,7 @@ let isAsking = false
 /** The person's own conversations, and what each would be called by the Worker. */
 let chat: ChatApi | null = null
 let marks = new Map<string, string>()
-let unmarked = 0
+let seen = new Set<string>()
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach(listener => listener())
 
@@ -46,30 +46,19 @@ export const workshop = {
   /** For as long as somebody is signed in. */
   start: (whole: ChatApi) => {
     const kept = localStorage.getItem(KEY)
-    ;[chat, marks, unmarked, mark] = [whole, new Map(), 0, isMark(kept) ? kept : undefined]
+    ;[chat, marks, seen, mark] = [whole, new Map(), new Set(), isMark(kept) ? kept : undefined]
     const mine = marks
-    const seen = new Set<string>()
-    let last: readonly RoomSummary[] | null = null
-    const look = () => {
-      if (!whole.ready() || whole.rooms() === last) return
-      last = whole.rooms()
-      for (const {id} of last) {
+    const follow = () => {
+      if (whole.ready()) for (const {id} of whole.rooms()) {
         if (seen.has(id)) continue
         seen.add(id)
-        unmarked++
         void markOfRoom(id).then(of => {
           if (mine !== marks) return
           marks.set(of, id)
-          if (!--unmarked) tell()
+          if (marks.size === seen.size) tell()
         })
       }
-    }
-    let said: Whereabouts | null = null
-    const follow = () => {
-      look()
-      const now = workshop.where()
-      if (now !== said) tell()
-      said = now
+      tell()
     }
     follow()
     void ask()
@@ -77,7 +66,7 @@ export const workshop = {
     return () => {
       stop()
       if (mine !== marks) return
-      ;[chat, marks] = [null, new Map()]
+      ;[chat, marks, seen] = [null, new Map(), new Set()]
       tell()
     }
   },
@@ -89,7 +78,7 @@ export const workshop = {
   where: (): Whereabouts => {
     if (workshop.room()) return 'in'
     if (mark === undefined) return isAsking ? 'looking' : 'unreachable'
-    return mark !== null && (!chat?.ready() || unmarked > 0) ? 'looking' : 'out'
+    return mark !== null && (!chat?.ready() || marks.size < seen.size) ? 'looking' : 'out'
   },
   /** Once more, unless it's known to be there. */
   askAgain: () => { if (!workshop.room()) void ask() },

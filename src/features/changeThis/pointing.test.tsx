@@ -15,7 +15,7 @@ import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import {bring, type Extension} from '@/app/extensions/offer'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {changeThisFeature, changeThisInMenus} from './index'
+import {changeThisFeature} from './index'
 import {pointing} from './pointing'
 import {markOfRoom} from '../../../shared/workshop'
 import {notePresses} from './thing'
@@ -52,7 +52,7 @@ const summary = (id: string, name: string) => ({id, name, encrypted: false, invi
 const ROOMS = [summary('!friends:x', 'Friends'), summary(CLAUDES, 'Requests')]
 /** `children` is what else is on the screen. */
 const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRuntimeSync>[0] = [], own: Extension | null = null) => {
-  const runtime = resolveFacetRuntimeSync([changeThisFeature, changeThisInMenus, more])
+  const runtime = resolveFacetRuntimeSync([changeThisFeature, more])
   const [{Component: Overlay}] = runtime.read(overlaysFacet)
   const layers = createLayers(runtime)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
