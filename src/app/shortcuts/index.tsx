@@ -110,7 +110,7 @@ export const Shortcuts = () => {
         if (event.repeat) return
         dialog.close() // first, because nothing under it can take the focus while it's open
         wakeTextBox()
-        return run(entry.bound.action, {...hereFrom(entry.row), messageId: entry.row.dataset.id ?? null})
+        return run(entry.action, {...hereFrom(entry.row), messageId: entry.row.dataset.id ?? null})
       }
       const here = hereFrom(document.activeElement)
       const action = pick(having, here)?.action

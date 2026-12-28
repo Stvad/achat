@@ -68,7 +68,7 @@ const Reactions = ({message}: {message: Message}) => {
 }
 
 const AllEmoji = ({message, chat, byKeyboard, close}: {message: Message; chat: ChatApi; byKeyboard?: boolean; close: () => void}) => (
-  <Suspense fallback={<p className="quiet pad">Loading…</p>}>
+  <Suspense fallback={<p className="quiet pad" aria-busy>Loading…</p>}>
     <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {
       pick(chat, message, key)
       close()

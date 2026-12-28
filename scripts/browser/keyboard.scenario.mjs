@@ -276,6 +276,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
     await message.getByRole('button', {name: 'Message options'}).click()
     await options.waitFor()
   }
+  await box.fill('') // that letter went there
   await openMenu()
   await shot('menu-by-mouse', page)
   await options.locator('.menu-about').click() // which leaves the focus on no button
@@ -303,6 +304,11 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+Period`)
   await thread.waitFor({state: 'detached'})
   await isIn('Canoe')
+  await openMenu()
+  await keyboard.press('l')
+  await keyboard.type('and on')
+  assert.equal(await box.inputValue(), 'and on', 'after what leads nowhere, one writes on')
+  await box.fill('')
   step('the keys that a message’s menu shows work in there, too, also if a mouse opened it')
 
   await keyboard.press(`${mod}+f`)
