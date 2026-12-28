@@ -230,7 +230,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -285,7 +285,7 @@ it('says in the message itself which version it comes after, by what that one sa
   await extensions.current(ROOM)
   const {version} = await extensions.load(ROOM, code)
   await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a')
-  expect(sent()).toEqual({source: 'x', after: version})
+  expect(sent()).toEqual({source: 'x', after: version, afterId: '$first'})
   await extensions.put(ROOM, {name: 'Other', source: 'y'})
   expect(sent()).toEqual({source: 'y'})
 })

@@ -113,12 +113,13 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
-      {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
+      {list.items.map(extension => ({...extension, isOn: own.isOn(extension), whose: own.takesFrom(extension)})).map(({id, carried, name, from, rooms, isOn, whose}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
+          {isOn && whose && <p><b>New versions run without asking you,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
@@ -329,7 +330,7 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
       {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
       <p role="status">{WORDS[state.kind === 'starting' ? 'on' : state.kind]}</p>
       <Notes state={state} />
-      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{own.answers.rooms(id).length > 0 && ' It answers by itself there.'}</p>
+      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{own.answers.rooms(id).length > 0 && ' It answers by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' New versions come without asking.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
         <button className="chip" aria-label={`Turn off the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>Turn off</button>

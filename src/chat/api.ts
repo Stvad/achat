@@ -330,6 +330,11 @@ export interface OwnExtension {
   /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
    *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
   offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
+  /** Only for one of a room, if the person said that new versions needn't ask: whose, as they were told, and the `version` that they
+   *  have (`ExtensionCode`). `came` is the hash of code that came like that, for telling them. */
+  takes?: {people: readonly string[]; version: string; came?: string} | null
+  /** By device, like `offs`: how often they said that new versions have to ask again. While there's one left, they do. */
+  asks?: OwnExtension['offs']
 }
 export interface OwnExtensionList {
   /** Random, and stays the same. */
@@ -355,6 +360,8 @@ export interface ExtensionCode {
   version: string
   /** The `version` that this one took the place of, as its message says. Null for the first, and where nobody could say. */
   after: string | null
+  /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
+  afterId: string | null
 }
 
 /** Something from someone else that has just been sent: nearly always a message. */
@@ -844,6 +851,8 @@ export interface ChatApi {
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
     mayChange(roomId: string): Promise<boolean>
+    /** Everybody who is in the room and may. */
+    whoMayChange(roomId: string): Promise<RoomPerson[]>
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
@@ -851,7 +860,7 @@ export interface ChatApi {
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension>
+    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */

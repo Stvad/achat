@@ -52,7 +52,7 @@ const chat = standIn({
   ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async () => ({})},
   roomExtensions: {
     list: () => list, mayChange: async () => mayChange, put,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, ...over[eventId]}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, afterId: null, ...over[eventId]}),
   },
 })
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
