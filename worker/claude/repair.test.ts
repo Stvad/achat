@@ -40,7 +40,7 @@ describe('while the session is there', () => {
   it('it hears of a conflict, and the thread gets a quiet line', async () => {
     await Promise.all([conflict(), look()])
     await look()
-    expect(await news()).toEqual([expect.objectContaining({from: 'achat', text: expect.stringContaining('newest origin/main')})])
+    expect(await news()).toEqual([expect.objectContaining({from: 'achat', text: expect.stringContaining('newest `main`')})])
     expect(since()).toEqual([expect.objectContaining({body: expect.stringContaining('brought up to date'), content: expect.objectContaining({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': expect.objectContaining({event_id: thread})})})])
     await world.session({seen: 1})
     expect(world.reactions).toEqual([])
@@ -79,7 +79,7 @@ describe('when the session has ended', () => {
     const old = world.briefs[0].chat_key
     await Promise.all([conflict(), look()])
     expect(world.briefs).toHaveLength(2)
-    expect(world.briefs[1]).toMatchObject({request_id: world.briefs[0].request_id, request: '@Claude show the weekday', go_on: {pull_request: 12, now: expect.stringMatching(/Don’t start over.*newest origin\/main/)}})
+    expect(world.briefs[1]).toMatchObject({request_id: world.briefs[0].request_id, request: '@Claude show the weekday', go_on: {pull_request: 12, now: expect.stringMatching(/Don’t start over.*newest `main`/)}})
     expect(world.last()).toMatchObject({body: expect.stringContaining(SESSION), content: {msgtype: 'm.notice'}})
     expect(world.rows('SELECT id FROM claude_runs')).toHaveLength(1)
     expect(await world.session({key: old})).toBe(401)
@@ -228,7 +228,7 @@ it('is a conflict also when GitHub hasn’t noticed it', async () => {
   world.pull!.mergeable = true
   world.hasConflict = true
   await world.finishChecks('success')
-  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest origin/main')})])
+  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest `main`')})])
 })
 
 it('is noticed soon after a push to main', async () => {

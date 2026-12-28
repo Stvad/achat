@@ -36,8 +36,8 @@ const pause = () => new Promise(resolve => setTimeout(resolve, PAUSE))
 const print = answer => console.log(JSON.stringify(answer))
 const isYounger = (name, ms) => existsSync(file(name)) && Date.now() - statSync(file(name)).mtimeMs < ms
 
-/** How Claude answers somebody. Read from the input, because in quotation marks the shell would run what's between ` `. */
-const ANSWER = `node ${process.argv[1]} answer <<'END'\n…\nEND`
+/** How Claude answers somebody. Read from the input, because in quotation marks the shell would run what's between ` `, and up to a line that nobody writes by chance. */
+const ANSWER = `node ${process.argv[1]} answer <<'ACHAT_ANSWER_ENDS_HERE'\n…\nACHAT_ANSWER_ENDS_HERE`
 
 /** The key is in the request that started this session, before anything that people wrote. */
 const findKey = ({prompt = '', transcript_path: transcript}) => {

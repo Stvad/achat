@@ -483,24 +483,28 @@ it('is put in place by the setup script', async () => {
 })
 
 describe('the newest one, which a session gets at its start', () => {
-  const [command] = /^git show .*hook\.mjs$/m.exec(readFileSync('worker/claude/task-prompt.md', 'utf8'))
+  const [command] = /^git fetch .*hook\.mjs$/m.exec(readFileSync('worker/claude/task-prompt.md', 'utf8'))
   const [NEW, OLD] = ['// new\n', '// old\n']
+  const COMMIT = 'git -c user.name=a -c user.email=a@x -c commit.gpgsign=false commit -qm a'
   const renew = async commands => {
-    for (const path of ['opt', 'repository/scripts']) mkdirSync(join(folder, path), {recursive: true})
+    for (const path of ['opt', 'session', 'github/scripts']) mkdirSync(join(folder, path), {recursive: true})
     writeFileSync(join(folder, 'opt/hook.mjs'), OLD)
-    writeFileSync(join(folder, 'repository/scripts/cloud-hook.mjs'), NEW)
-    const git = 'git -c user.name=a -c user.email=a@x -c commit.gpgsign=false'
-    const child = spawn('bash', ['-c', `git init -q && ${git} add . && ${git} commit -qm a && ${commands}; ${command.replaceAll('/opt/achat', join(folder, 'opt'))}`], {cwd: join(folder, 'repository'), stdio: 'ignore'})
+    writeFileSync(join(folder, 'github/scripts/cloud-hook.mjs'), NEW)
+    const child = spawn('bash', ['-c', `(cd github && git init -q -b main && git add . && ${COMMIT} && ${commands}); cd session && git init -q && git remote add origin ../github; ${command.replaceAll('/opt/achat', join(folder, 'opt'))}`], {cwd: folder, stdio: 'ignore'})
     const code = await new Promise(done => child.on('close', done))
     return [code === 0, readFileSync(join(folder, 'opt/hook.mjs'), 'utf8')]
   }
 
   it('replaces the old one', async () => {
-    expect(await renew('git update-ref refs/remotes/origin/main HEAD')).toEqual([true, NEW])
+    expect(await renew('true')).toEqual([true, NEW])
   })
 
-  it.each([['there’s none', 'true'], ['it isn’t in there', 'git rm -q --cached scripts/cloud-hook.mjs && git -c user.name=a -c user.email=a@x -c commit.gpgsign=false commit -qm b && git update-ref refs/remotes/origin/main HEAD']])('leaves the old one when %s', async (_, commands) => {
+  it.each([['there’s none', 'git branch -m other'], ['it isn’t in there', `git rm -q --cached scripts/cloud-hook.mjs && ${COMMIT}`]])('leaves the old one when %s', async (_, commands) => {
     expect(await renew(commands)).toEqual([false, OLD])
+  })
+
+  it.each(['worker/claude/task-prompt.md', 'docs/asking-claude.md', 'scripts/cloud-setup.sh'])('comes from the main branch, which %s names exactly', path => {
+    expect(readFileSync(path, 'utf8')).not.toMatch(/(?<!refs\/remotes\/)origin\/main|origin main|achat\/main\//)
   })
 
   it('is the one that the instructions run', () => {

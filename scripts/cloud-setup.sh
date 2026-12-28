@@ -10,7 +10,7 @@ npx --yes playwright@1.64.0 install --with-deps chromium webkit || true
 # Connects each session with its thread in the chat: what's written there reaches it, and what it does
 # and says shows there. It does nothing in sessions that don't work on a request from the chat.
 mkdir -p ~/.claude /opt/achat
-curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-hook.mjs -o /opt/achat/hook.mjs || true
+curl -fsSL https://raw.githubusercontent.com/Stvad/achat/refs/heads/main/scripts/cloud-hook.mjs -o /opt/achat/hook.mjs || true
 NODE=$(command -v node || echo /opt/node26/bin/node)
 printf '#!/bin/sh\nexec %s /opt/achat/hook.mjs step "$@"\n' "$NODE" > /usr/local/bin/tell-chat
 chmod +x /usr/local/bin/tell-chat

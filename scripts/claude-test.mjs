@@ -243,7 +243,7 @@ const run = async () => {
   step('the owner can approve it with the passkey while the checks run, and a ✅ says where')
   github.pull.mergeable = false
   await webhook('pull_request', {pull_request: {number: 7}})
-  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest `main`/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
   await isShown('no longer counts')
   await hears('So the owner’s approval no longer counts', asked)
   github.pull.mergeable = true
