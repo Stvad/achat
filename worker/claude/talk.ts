@@ -86,9 +86,10 @@ const isNewQuestion = async ({runs, now}: Desk, run: Run, words: string) => ends
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
  *  checks passed, too. `midway`: an answer to somebody while it goes on, or news. It ends nothing, asks nothing, and says nothing
  *  about the pull request. All other words end a turn. GitHub's notices start some, too, and nobody waits for the end of
- *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. */
+ *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. `goes_on`: something that
+ *  it started still runs, and wakes it. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
-  const {id, text, midway, asked} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
+  const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   const isMidway = midway === true
@@ -104,7 +105,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   if (isQuiet) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
   else if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
   else await tellAsker(desk, run, `said-${id}`, body, writers)
-  const saidAt = await desk.runs.keepWords(run, id, words, isMidway || (isQuiet && !endsInQuestion(words)), desk.now)
+  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway || (isQuiet && !endsInQuestion(words)), goesOn: goesOn === true}, desk.now)
   if (isMidway) return // or it would count as done with what a review found
   await desk.proposals.lookAfterReview(run.id, desk.now)
   await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again

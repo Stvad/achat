@@ -192,10 +192,8 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   await attempt(desk.github.tidy(desk.now))
   const recent = await attempt(worthALook(desk))
   for (const number of recent?.numbers ?? []) await attempt(look(desk, number))
-  await Promise.all((await desk.runs.open(desk.now)).map(async run => {
-    const current = await attempt(answer(desk, run)) ?? run
-    await attempt(catchUp(desk, current, recent?.requests ?? null))
-  }))
+  // One that still needs its answer may be done otherwise. The next time, `open` knows.
+  await Promise.all((await desk.runs.open(desk.now)).map(run => attempt<unknown>(run.answered_at === null ? answer(desk, run) : catchUp(desk, run, recent?.requests ?? null))))
 }
 
 /** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit, and so does
