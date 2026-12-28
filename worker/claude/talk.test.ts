@@ -913,6 +913,18 @@ describe('the end', () => {
     expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.'), expect.stringContaining('has ended')])
   })
 
+  it('isn’t called overdue after its last words when only Claude’s first answer is still to be said', async () => {
+    world.refusesMessages = 1
+    await world.write(OWNER, '@Claude show the year')
+    await world.session({said: {id: 'first', text: 'It already does that.'}})
+    await world.session({state: 'leaving'})
+    world.rows("UPDATE claude_runs SET stop_at = 1 WHERE request LIKE '%weekday' RETURNING id") // the other one is really overdue
+    pass(4 * 60)
+    for (let hour = 0; hour < 2; hour++) await world.checkUp()
+    expect(world.last().body).toMatch(/^On it/)
+    expect(overdue()).toBe(false)
+  })
+
   it('is called overdue when the session goes silent after an answer in passing', async () => {
     await world.session({said: {id: 'first', text: 'Yes, on phones too.', midway: true}})
     pass(4 * 60)
