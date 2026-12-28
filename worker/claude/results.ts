@@ -54,8 +54,10 @@ const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: s
   else if (proposal.message_id) await say(desk, proposal.message_id, `pull-${occasion}`, body, [...new Set([desk.settings.owner, ...alsoNotify])], more)
 }
 
-/** The first message of the thread about a pull request, if there's any. */
-const threadAbout = ({proposal, run}: Case): string | null => run?.thread_id ?? proposal.message_id
+/** The message that shows how far a pull request is, if there's any: the first one of its thread. If that's about another
+ *  pull request, it's the request itself. */
+const shownOn = async ({proposals}: Desk, {proposal, run}: Case): Promise<string | null> =>
+  !run ? proposal.message_id : await proposals.byMessage(run.thread_id) ? run.event_id : run.thread_id
 
 const OTHERS_ABOUT = 'another request with somebody else’s words or a link is about, and its session can reach this one’s branch'
 
@@ -147,13 +149,11 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  const thread = threadAbout(found)
+  const thread = run?.thread_id ?? proposal.message_id
   // A message and not only a mark: that can be turned off, and leaves nothing unread (decision 15).
   if (signed) await say(desk, thread!, `${run?.id ?? 'pull'}-${pull.number}-merged-${signed}`, `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.`, [desk.settings.owner])
-  if (state === 'merged') {
-    if (thread) await mark(desk, thread, pull.number, MERGED).catch(error => console.error('Couldn’t show that it’s merged', error))
-  } else if (run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
-  else await withdraw(desk, proposal, brief(pull, CLOSED))
+  if (state === 'closed' && run) await tell(desk, found, `${pull.number}-${proposal.announced_at}-closed`, CLOSED)
+  else if (state === 'closed') await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   if (!run && proposal.message_id && state === 'merged') await showAround(desk, proposal.message_id, `${pull.number}-merged`, brief(pull, 'It’s merged.')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
@@ -161,6 +161,9 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   // If nobody heard of it here, nobody waits to hear that it's live.
   await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && thread && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
   if (run) await desk.proposals.forgetSignature(pull.number)
+  // Only once it's noted when it was merged, or an earlier change that goes live just now takes this back.
+  const shown = state === 'merged' && await shownOn(desk, found)
+  if (shown) await mark(desk, shown, pull.number, MERGED).catch(error => console.error('Couldn’t show that it’s merged', error))
 }
 
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
@@ -550,9 +553,12 @@ export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
   if (deploy && !deploy.failed && deploy.sha === live) return
   const failure = deploy?.failed && await github.contains(deploy.sha, sha) ? deploy.url : null
   if (live && await github.contains(live, sha)) {
-    // Not under a later change of the same thread, which isn't live by that. It gets its own.
-    const isShown = await proposals.isFollowed(proposal) || await mark(desk, threadAbout(found)!, number, LIVE, failure ? undefined : found.run?.asker ?? desk.settings.owner)
-    if (failure || !isShown) await tell(desk, found, `${sha}-live`, failure ? `It’s live, but the last deploy reported a problem: ${failure}` : 'It’s live.')
+    if (failure) await tell(desk, found, `${sha}-live`, `It’s live, but the last deploy reported a problem: ${failure}`)
+    const [shown, hears] = [(await shownOn(desk, found))!, found.run?.asker ?? desk.settings.owner]
+    // A later change of the thread isn't live by that, and gets its own 🚀, which is only for whoever asked for that one.
+    const later = shown === found.run?.thread_id ? await proposals.laterAsker(proposal) : null
+    const isShown = later === null ? await mark(desk, shown, number, LIVE, failure ? undefined : hears) : later === hears
+    if (!isShown && !failure) await tell(desk, found, `${sha}-live`, 'It’s live.')
     return void await proposals.update(proposal, {live_at: now})
   }
   if (proposal.deploy_failed_at !== null || (!failure && now - proposal.merged_at < PATIENCE)) return

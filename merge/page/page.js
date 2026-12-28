@@ -162,7 +162,7 @@ const showPull = async number => {
     // Only the answer got lost, so there's nothing to try again.
     else say(problem === NO_ANSWER && seen.view.state === 'merged' ? changed(read) : `${problem} ${changed(read)}`)
   }
-  const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat says when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
+  const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat shows when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
   const draw = ({state, change}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
     const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')

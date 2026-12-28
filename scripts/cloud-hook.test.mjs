@@ -380,7 +380,7 @@ describe('when Claude is done', () => {
     answers = [NOTHING, NOTHING, {follow_ups: [followUp(1, 'the short one')], stop: false}]
     const {answer} = await stop()
     expect(answer).toMatchObject({decision: 'block', reason: expect.stringContaining('"the short one"')})
-    expect(reports[0]).toEqual({key: KEY, seen: 0, state: 'listening', said: {id: expect.stringMatching(/^[\w-]+$/), text: 'Which one?'}})
+    expect(reports[0]).toEqual({key: KEY, seen: 0, state: 'listening', said: {id: expect.stringMatching(/^[\w-]+$/), text: 'Which one?', asked: true}})
     expect(reports.slice(1)).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 1, state: 'listening'}])
   })
 

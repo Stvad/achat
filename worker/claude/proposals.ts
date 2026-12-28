@@ -164,10 +164,11 @@ export const connectProposals = (db: Database) => {
       `)) threads.set(thread, [...threads.get(thread) ?? [], number])
       return threads
     },
-    /** Whether another one of the same thread was merged after it. */
-    isFollowed: async ({run_id: run, merged_at: at}: Proposal): Promise<boolean> => at !== null && await db.prepare(`
-      SELECT 1 FROM claude_proposals p JOIN claude_runs r ON r.id = p.run_id WHERE r.thread_id = (SELECT thread_id FROM claude_runs WHERE id = ?) AND p.merged_at > ?
-    `).bind(run, at).first() !== null,
+    /** Who asked for the change that was merged last in the same thread, if that was after this one. */
+    laterAsker: async ({run_id: run, merged_at: at}: Proposal): Promise<string | null> => (await db.prepare(`
+      SELECT r.asker FROM claude_proposals p JOIN claude_runs r ON r.id = p.run_id
+      WHERE r.thread_id = (SELECT thread_id FROM claude_runs WHERE id = ?) AND p.merged_at > ? ORDER BY p.merged_at DESC LIMIT 1
+    `).bind(run, at).first<{asker: string}>())?.asker ?? null,
     /** Merged within that time, and not known to be live. */
     onTheirWay: async (now: number, within = 7 * DAY) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - within)).map(({number}) => number),
   }

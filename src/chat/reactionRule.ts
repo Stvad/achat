@@ -3,8 +3,6 @@ import type {ChatCore} from './core'
 import {REACTS_TO} from '../../shared/reactions'
 import {fieldsOf, type Raw} from './raw'
 
-export {REACTS_TO}
-
 /** One rule for the whole account. Its switch is also where the person's choice is kept, so all of their devices have the same one. */
 export const RULE = 'dev.achat.reactions'
 /** For who hasn't chosen. */

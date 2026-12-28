@@ -134,7 +134,7 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
     reactions: async id => {
       const {response, answer} = await call('GET', `client/v1/rooms/${encodeURIComponent(room)}/relations/${encodeURIComponent(id)}/m.annotation/m.reaction?limit=${PAGE}`)
       if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the reactions to a message', response.status, answer)
-      return answer.chunk.map(event => parseEvent(fields(event))).filter(event => event !== null)
+      return answer.chunk.map(event => parseEvent(fields(event))).filter(event => event?.type === 'm.reaction' && fields(event.content['m.relates_to']).event_id === id) as MatrixEvent[]
     },
     takeBack: async id => {
       const {response, answer} = await call('PUT', `${inRoom}/redact/${encodeURIComponent(id)}/${encodeURIComponent(`claude-back-${id}`)}`, '{}')

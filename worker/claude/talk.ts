@@ -81,9 +81,9 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
 ].filter(Boolean).join(' ')
 
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
- *  checks passed, too. `midway` are an answer to somebody while it goes on, or news: they end nothing, ask nothing, and say nothing
- *  about the pull request. What else it says ends a turn, and nobody waits for that if nobody started the turn, such as after a notice of
- *  GitHub's. `asked`: somebody did, whom we don't know of. */
+ *  checks passed, too. `midway`: an answer to somebody while it goes on, or news. It ends nothing, asks nothing, and says nothing
+ *  about the pull request. All other words end a turn, and are posted only if somebody started that: GitHub's notices start some, too.
+ *  `asked`: the hook knows of somebody whom we don't. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text, midway, asked} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return

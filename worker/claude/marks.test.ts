@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createWorld, FRIEND, OWNER, type World} from './world.testing'
 
 // What the first message of a thread shows about its newest change.
@@ -28,6 +28,12 @@ const merge = async (number = 12) => {
 const goLive = async () => {
   Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
   await world.finishDeploy('success')
+}
+/** What's live by then has all changes but this one. */
+const goLiveWithout = async (number: number) => {
+  world.rows(`UPDATE claude_proposals SET merged_sha = 'newer' WHERE number = ${number} RETURNING number`)
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.includes('compare/newer') ? new Response('{}', {status: 404}) : world.fakeFetch(url, init)))
+  await goLive()
 }
 const wait = () => Object.assign(world, {live: '', contained: []})
 
@@ -58,10 +64,7 @@ it('isn’t live because an earlier change is', async () => {
   await world.session({state: 'leaving'})
   await world.write(OWNER, '@Claude in bold', inThread())
   await merge(13)
-  world.rows("UPDATE claude_proposals SET merged_sha = 'something newer' WHERE number = 13 RETURNING number")
-  const {fakeFetch} = world
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.includes('something%20newer') || url.includes('something newer') ? new Response('{}', {status: 404}) : fakeFetch(url, init)))
-  await goLive()
+  await goLiveWithout(13)
   expect(world.marks(thread)).toBe('🔀')
   expect(world.rows('SELECT number FROM claude_proposals WHERE live_at IS NOT NULL')).toEqual([{number: 12}])
 })
@@ -77,6 +80,83 @@ it('notifies whoever asked for the change, also in somebody else’s thread', as
   await merge(13)
   await goLive()
   expect(world.rung.at(-1)).toEqual({key: '🚀', whose: OWNER})
+})
+
+it('is said in words to whoever asked for a change that somebody else’s has followed before it was live', async () => {
+  thread = (await world.write(FRIEND, '@Claude show the month')).id
+  await merge()
+  await world.session({state: 'leaving'})
+  await world.write(OWNER, '@Claude in bold', inThread())
+  await merge(13)
+  await goLive()
+  expect(world.rung.filter(({key}) => key === '🚀')).toEqual([{key: '🚀', whose: OWNER}])
+  expect(world.last()).toMatchObject({body: 'It’s live.', content: {'m.mentions': {user_ids: [FRIEND]}}})
+})
+
+describe('under a message about a pull request that started elsewhere', () => {
+  let request: string
+  beforeEach(async () => {
+    await world.session({state: 'leaving'})
+    await world.openPull({number: 11, head: {ref: 'claude/elsewhere', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
+    await world.finishChecks('success')
+    thread = world.last().id
+  })
+  const ask = async () => { request = (await world.write(OWNER, '@Claude in bold', inThread())).id }
+
+  it('is on the request, so that the first message says nothing about what isn’t merged', async () => {
+    await ask()
+    await merge()
+    await goLive()
+    expect([world.marks(thread), world.marks(request)]).toEqual(['', '🔀🚀'])
+  })
+
+  it('is about each of two requests', async () => {
+    await ask()
+    const first = request
+    await merge()
+    await world.session({state: 'leaving'})
+    await ask()
+    await merge(13)
+    await goLive()
+    expect([world.marks(first), world.marks(request)]).toEqual(['🔀🚀', '🔀🚀'])
+  })
+
+  it('isn’t live because the other one is', async () => {
+    await world.sign()
+    pass(1)
+    await ask()
+    await merge()
+    await goLiveWithout(12)
+    expect([world.marks(thread), world.marks(request)]).toEqual(['🔀🚀', '🔀'])
+  })
+})
+
+it('stays about the newest change if an earlier one goes live at the moment of its merge', async () => {
+  await merge()
+  await world.session({state: 'leaving'})
+  await world.write(OWNER, '@Claude in bold', inThread())
+  let isFirst = true
+  const fetch = async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    if (isFirst && init?.method === 'PUT' && url.includes('m.reaction')) {
+      isFirst = false
+      await goLiveWithout(13)
+      vi.stubGlobal('fetch', fetch)
+    }
+    return response
+  }
+  vi.stubGlobal('fetch', fetch)
+  await merge(13)
+  expect(isFirst).toBe(false)
+  expect(world.marks(thread)).toBe('🔀')
+})
+
+it('keeps nobody from hearing that the deploy had a problem', async () => {
+  await merge()
+  world.refusesReactions = true
+  Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
+  await world.finishDeploy('failure')
+  expect(world.last().body).toMatch(/^It’s live, but the last deploy reported a problem/)
 })
 
 it('leaves the reactions of others, and Claude’s to say that it has read something', async () => {

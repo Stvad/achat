@@ -147,8 +147,8 @@ export const connectRuns = (db: Database) => {
       return last ? last.from_achat === 1 || (restartedAt ?? 0) > last.written_at : restartedAt !== null
     },
 
-    /** Whether anything has reached the session since it last ended a turn with words, from a person or from us. It has all up to `seen`,
-     *  also what we took for lost. */
+    /** Whether anything, from a person or from us, has reached the session since it last ended a turn with words. What's up to
+     *  `seen` did, even if we had given it up as lost. */
     hasHeard: async ({id, said_at: saidAt, restarted_at: restartedAt}: Run, seen: number): Promise<boolean> => saidAt === null || (restartedAt ?? 0) > saidAt || await first(`
       SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND (id <= ?2 AND settled_at IS NULL OR settled_at > ?3 AND (id <= ?2 OR NOT was_lost))
     `, id, seen, saidAt) !== null,
