@@ -6,7 +6,7 @@ import {createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.tes
 
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't. What somebody else writes there reaches it or the next one,
-// and does nothing else.
+// and does nothing else. What ends a turn is posted if and only if something had reached the session since the last such words.
 
 const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
@@ -34,6 +34,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     /** The step in which its last words asked something, unless somebody has stopped it since. */
     let question: number | null = null
     let isStopped = false // the latest session
+    let isAwaited = true // what ends its turn
     const isLost = (text: string) => world.bodies().some(body => body.includes(`“${text}${isPicture(text) ? ' (a picture)' : ''}” didn’t reach`))
     /** Until something that a person wrote after it has reached a session. */
     const isOpen = () => question !== null && got.every(text => Number(/\d+/.exec(text)?.[0]) < question! || isLost(text))
@@ -50,6 +51,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         expect(id).toBeGreaterThan(seen)
         expect(isLost(text), 'handed over after its sender was told to ask again').toBe(false)
         seen = id
+        isAwaited = true
         if (!isAside(text)) got.push(text)
         else expect(asides).toContain(text)
       }
@@ -69,7 +71,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       expect(world.briefs.length - briefs).toBeLessThanOrEqual(1)
       if (hasStarted && !text.startsWith('@Claude')) expect(wasOpen, 'started without @Claude, though nothing was asked').toBe(true)
       if (isGone && wasOpen && text !== 'stop') expect(hasStarted, 'an answer to an open question').toBe(true)
-      if (hasStarted) [seen, isGone, question, isStopped] = [0, false, null, false] // the new session counts anew
+      if (hasStarted) [seen, isGone, question, isStopped, isAwaited] = [0, false, null, false, true] // the new session counts anew
       return briefs
     }
     for (const [i, {act, minutes, pick}] of steps.entries()) {
@@ -102,9 +104,14 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         expect(world.briefs).toHaveLength(briefs)
       }
       else if (act === 'asks' || act === 'says') {
-        const before = world.sent.length
-        if (!isGone) await call({state: 'busy', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})
-        if (world.sent.length > before) question = act === 'asks' && !isStopped ? i : null
+        const [before, fails, wasAwaited] = [world.sent.length, world.refusesMessages > 0, isAwaited]
+        const wasGone = isGone
+        isAwaited = false // unless its answer brings something
+        if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})
+        const isPosted = world.sent.slice(before).some(({body}) => body.startsWith('│ '))
+        if (!wasGone && !fails) expect(isPosted, 'what ends a turn').toBe(wasAwaited)
+        if (isPosted) question = act === 'asks' && !isStopped ? i : null
+        else isAwaited ||= wasAwaited
       }
       else if (act === 'answers') {
         // It asks nothing, whatever it says, and closes no question.

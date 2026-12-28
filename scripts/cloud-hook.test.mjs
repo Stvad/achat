@@ -525,6 +525,44 @@ describe('when Claude is done', () => {
   })
 })
 
+describe('whether somebody asked for a turn', () => {
+  // As Claude Code gives them to hooks. GitHub’s is by its own description (2.1.352), tried with one like it.
+  const NOTICE = '<wake reason="external-event" current-time="2026-12-28T00:00:00Z">\n<event source="github" kind="pull_request.closed" untrusted-keys="title">{"pr":"Stvad/achat#1"}</event>\n</wake>'
+  const DONE = '<task-notification>\n<task-id>x</task-id>\n</task-notification>'
+  const OVER = {follow_ups: [], stop: true}
+  const wordsAfter = async (...prompts) => {
+    for (const prompt of prompts) await hook('UserPromptSubmit', {prompt})
+    reports = []
+    answers = [OVER]
+    await stop()
+    return reports[0].said
+  }
+  const words = {id: expect.any(String), text: 'Which one?'}
+
+  it.each([['GitHub', NOTICE], ['something in the background', DONE], ['a note that there are notices', 'You have 2 notifications. Call ReadNotifications.']])('isn’t claimed when %s started it', async (_, prompt) => {
+    await begin()
+    await wordsAfter()
+    expect(await wordsAfter(prompt)).toEqual(words)
+  })
+
+  it.each([['on Anthropic’s page', 'in bold, please'], ['who quotes one', `What is this? ${NOTICE}`]])('is said when it was somebody %s, and only of that turn', async (_, prompt) => {
+    await begin()
+    await wordsAfter()
+    expect(await wordsAfter(prompt)).toEqual({...words, asked: true})
+    expect(await wordsAfter(NOTICE)).toEqual(words)
+  })
+
+  it('is said of what comes after an answer that was given while reviewers were at work', async () => {
+    await begin()
+    await wordsAfter()
+    answers = [{follow_ups: [followUp(1, 'on the iPad too?')], stop: false}]
+    await hook('PostToolUse')
+    await stop({background_tasks: [{id: 'x', type: 'subagent'}]})
+    expect(await wordsAfter(DONE)).toEqual({...words, asked: true})
+    expect(await wordsAfter(NOTICE)).toEqual(words)
+  })
+})
+
 describe('a picture', () => {
   it.each([['png', '\x89PNG\r\n'], ['jpg', '\xff\xd8\xff\xe0'], ['gif', 'GIF89a'], ['webp', 'RIFF\n\n\n\nWEBPVP8 ']])('is saved as what it is: %s', async (kind, beginning) => {
     await begin()

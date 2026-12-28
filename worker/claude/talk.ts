@@ -81,22 +81,23 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
 ].filter(Boolean).join(' ')
 
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
- *  checks passed, too. `midway` are an answer to somebody while it goes on: they end nothing, ask nothing, and say nothing
- *  about the pull request. */
+ *  checks passed, too. `midway` are an answer to somebody while it goes on, or news: they end nothing, ask nothing, and say nothing
+ *  about the pull request. What else it says ends a turn, and nobody waits for that if nobody started the turn, such as after a notice of
+ *  GitHub's. `asked`: somebody did, whom we don't know of. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
-  const {id, text, midway} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
+  const {id, text, midway, asked} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
-  if (!words) return
+  const isMidway = midway === true
+  if (!words || !(isMidway || asked === true || await desk.runs.hasHeard(run, seen))) return
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
   const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
-  const isMidway = midway === true
   const writers = await desk.runs.writers(run, seen)
   // About repairs nobody has to hear, unless they wrote something. If they lead nowhere, we say so. But with a draft it
   // ends only if it can't go on by itself.
-  const isQuiet = !writers.length && run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
+  const isQuiet = !isMidway && !writers.length && run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
   if (isQuiet) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
   else if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
   else await tellAsker(desk, run, `said-${id}`, body, writers)
