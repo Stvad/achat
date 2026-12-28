@@ -10,6 +10,7 @@ const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * MINUTE
 /** As clients do it for a message in a thread that answers nothing in particular. */
 const inThread = (more: object = {}) => ({'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: '$claude-0'}, ...more}})
 const add = (who: string, text: string, more?: object) => world.write(who, text, inThread(more))
+const overdue = () => world.bodies().some(body => body.includes('No pull request'))
 const texts = (answer: unknown) => (answer as {follow_ups: {text: string}[]}).follow_ups.map(({text}) => text)
 
 beforeEach(async () => {
@@ -878,12 +879,79 @@ describe('the end', () => {
     expect(world.last().body).toContain('No pull request')
   })
 
-  it('isn’t called overdue when the session has said what it had to say', async () => {
+  // Most sessions are gone before they can say that they leave.
+  it('isn’t called overdue after the session’s last words, though it never said that it left', async () => {
+    await world.session({said: {id: 'first', text: 'It already does that.'}})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.sent).toHaveLength(2)
+  })
+
+  it('is called overdue when the session goes silent after words with which it only waited for a part of its work', async () => {
+    await world.session({said: {id: 'first', text: 'Yes. A part of it still runs.', goes_on: true}})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(overdue()).toBe(true)
+  })
+
+  it('isn’t called overdue while the session is still there, nor once it was told to stop', async () => {
+    pass(4 * 60)
+    await world.session({state: 'busy'})
+    await world.checkUp()
+    expect(overdue()).toBe(false)
+    await add(OWNER, 'stop')
+    pass(60)
+    await world.checkUp()
+    expect(overdue()).toBe(false)
+  })
+
+  it('isn’t called overdue when the session has said what it had to say, and left', async () => {
     await world.session({said: {id: 'first', text: 'It already does that.'}})
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await world.checkUp()
     expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.'), expect.stringContaining('has ended')])
+  })
+
+  it('isn’t called overdue after its last words when only Claude’s first answer is still to be said', async () => {
+    world.refusesMessages = 1
+    await world.write(OWNER, '@Claude show the year')
+    await world.session({said: {id: 'first', text: 'It already does that.'}})
+    await world.session({state: 'leaving'})
+    world.rows("UPDATE claude_runs SET stop_at = 1 WHERE request LIKE '%weekday' RETURNING id") // the other one is really overdue
+    pass(4 * 60)
+    for (let hour = 0; hour < 2; hour++) await world.checkUp()
+    expect(world.last().body).toMatch(/^On it/)
+    expect(overdue()).toBe(false)
+  })
+
+  it('is called overdue when the session goes silent after an answer in passing', async () => {
+    await world.session({said: {id: 'first', text: 'Yes, on phones too.', midway: true}})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(overdue()).toBe(true)
+  })
+
+  it('is called overdue when the session goes silent with something new that it got after its last words', async () => {
+    await world.session({said: {id: 'first', text: 'Light or dark?'}})
+    pass(1)
+    await add(OWNER, 'dark')
+    pass(1)
+    await world.session()
+    await world.session({seen: 1})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(overdue()).toBe(true)
+  })
+
+  it('isn’t called overdue when what was written after its last words never reached it, which is said already', async () => {
+    await world.session({said: {id: 'first', text: 'It already does that.'}})
+    pass(1)
+    await add(OWNER, 'in bold')
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.last().body).toContain('“in bold” didn’t reach')
+    expect(overdue()).toBe(false)
   })
 })
 

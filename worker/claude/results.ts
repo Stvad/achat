@@ -627,11 +627,11 @@ export const worthALook = async ({github, runs, proposals}: Desk): Promise<{numb
   return {numbers: numbers.sort((a, b) => lookedAt(a) - lookedAt(b)).slice(0, LOOKS), requests: new Set(requests.keys())}
 }
 
-/** Says once when a request came to nothing. `requests`: those that have a pull request. Null if GitHub doesn't answer. */
+/** Says once when a request came to nothing. `run`: one of `runs.open`, which leaves out those whose session said its last words.
+ *  `requests`: those that have a pull request. Null if GitHub doesn't answer. */
 export const catchUp = async (desk: Desk, run: Run, requests: Set<string> | null): Promise<void> => {
   if (run.state !== 'working' || run.pull_number !== null || requests?.has(run.id) || run.overdue_at !== null || desk.now - run.created_at < PATIENCE) return
-  // If the session said its last words in the thread, or is still at it, there's nothing to wonder about.
-  if ((run.ended_at !== null && run.said_at !== null) || run.stop_at !== null || isListening(run, desk.now)) return
+  if (run.stop_at !== null || isListening(run, desk.now)) return
   await tellAsker(desk, run, 'overdue', (requests
     ? 'No pull request has come out of this after three hours. '
     : 'I don’t know whether a pull request came out of this, because I can’t read GitHub. ')
