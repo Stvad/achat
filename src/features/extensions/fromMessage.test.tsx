@@ -269,7 +269,7 @@ describe('a new version', () => {
 
   it('compares with nothing that the person never looked at on this device', async () => {
     await have()
-    const agreed = vi.spyOn(extensions.own, 'agreedCode').mockResolvedValue(null)
+    const agreed = vi.spyOn(extensions.own, 'agreedHash').mockReturnValue(null)
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(isBrief()).toBe(false)
     expect(page.textContent).toContain('All of its code')
@@ -285,7 +285,7 @@ describe('a new version', () => {
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(isBrief()).toBe(true)
     expect(page.textContent).toContain('You changed the one you have. Your changes aren’t in this version.')
-    expect(page.textContent).toContain('may answer messages by itself. New code may not')
+    expect(page.textContent).toContain('may answer messages by itself. Other code may not')
     expect(await draw(CODE)).toBe('You have this version, with your own changes.Look at this one')
   })
 
@@ -306,13 +306,68 @@ describe('a new version', () => {
     await press('Turn on')
     expect(extensions.own.list()).toHaveLength(2)
   })
+  it.each<[string, Partial<Message>]>([['oneself, who can have pasted it', {mine: true, senderId: '@me:x'}]])('isn’t one step from %s', async (_, given) => {
+    keepCopies()
+    await show(block(CODE), {...ANN, ...given})
+    await press('Turn on')
+    await show(block(NEWER), {...ANN, sentAt: 11, ...given})
+    expect(isBrief()).toBe(false)
+  })
+
+  it('isn’t one step where several have the name', async () => {
+    await have()
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null}))
+    await settle()
+    expect(isBrief()).toBe(false)
+  })
+
+  it('says “Update and turn on” with every warning too', async () => {
+    await have()
+    await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
+    encrypted = false
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    expect(button('Update and turn on')).toBeDefined()
+  })
+
+  it('says so if it’s the one they had before', async () => {
+    await have()
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    await press('Update')
+    await show(block(CODE), {...ANN, sentAt: 12})
+    expect(page.textContent).toContain('This is the version that you had before.')
+  })
+
+  it('knows a version whose code comes a moment later', async () => {
+    await have()
+    const has = vi.spyOn(extensions.own, 'hasCode').mockReturnValue(false)
+    expect(await draw(CODE)).not.toContain('You have this version')
+    has.mockRestore()
+    await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, null))
+    await settle()
+    expect(words()).toContain('You have this version.')
+  })
+
+  it('has its button also if the storage never answers', async () => {
+    await have()
+    vi.spyOn(extensions.own, 'code').mockReturnValue(new Promise(() => {}))
+    vi.useFakeTimers()
+    await act(async () => root.render(null))
+    await showMessage(block(NEWER), {...ANN, sentAt: 11})
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    vi.useRealTimers()
+    expect([page.querySelector('[data-unknown]'), words()]).toEqual([null, 'Update “Quiet”'])
+  })
+
   it('leads back to the one before in one step, right there', async () => {
     await have()
     await show(block(NEWER), {...ANN, sentAt: 11})
     await press('Update')
     expect(await draw(NEWER, {sentAt: 11})).toBe('You have this version.Your extensionsBack to the one you had before')
     await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
+    const back = vi.spyOn(extensions.own, 'goBack')
     await press('Back to the one you had before, and turn on')
+    expect(back).toHaveBeenCalledOnce()
     expect(words()).toBe('Update “Quiet”')
     expect(await draw(CODE)).toBe('You have this version.Your extensionsBack to the one you had before')
   })
@@ -334,17 +389,28 @@ describe('a new version', () => {
       expect(await draw(NEWER, {sentAt: 11, senderId: '@bob:x'})).toBe('Look at this extension')
       mayChange.mockResolvedValue(false)
       expect(await draw(NEWER, {sentAt: 11}), 'only who may change it can update it').toBe('Look at this extension')
-      await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null}))
+      await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null, from}))
       expect(await draw(NEWER, {sentAt: 11}), 'their own comes first').toBe('Update “Quiet”')
     })
 
-    it('says so if nobody knows that the one there is from the same person', async () => {
-      const says = async () => (await show(block(NEWER), {...ANN, sentAt: 11}))!.textContent!.includes('This new version is from somebody else.')
-      expect(await says()).toBe(false)
-      const next = {...there, eventId: '$2'}
-      extensions.follow(GARDEN.id, [next])
-      await extensions.own.ofRooms.turnOn(GARDEN.id, next, CODE)
-      expect(await says()).toBe(true)
+    it('says nothing of that once the conversation has another one, or none', async () => {
+      extensions.follow(GARDEN.id, [{...there, eventId: '$2'}])
+      expect(await draw(CODE)).toBe('Look at this extension')
+      extensions.follow(GARDEN.id, [])
+      expect(await draw(CODE)).toBe('Look at this extension')
+    })
+
+    it('turns that one off for whoever takes the new version only for themselves', async () => {
+      await show(block(NEWER), {...ANN, sentAt: 11})
+      const choose = async (label: string) => {
+        passTime(SECOND_TAP_MS)
+        await act(async () => [...page.querySelectorAll('label')].find(({textContent}) => textContent!.startsWith(label))!.querySelector('input')!.click())
+        await settle()
+      }
+      await choose('Only for me, in all of achat')
+      expect(page.textContent).toContain('is turned off for you then, or you’d have it twice there')
+      await press('Turn on')
+      expect([extensions.own.list().length, extensions.own.ofRooms.on()]).toEqual([1, []])
     })
 
     it('leads to what will happen there, with what changed and all of the code', async () => {

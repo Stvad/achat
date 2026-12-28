@@ -1,21 +1,34 @@
-import type {Message, OwnExtension} from '@/chat/api'
-import {isSameCode} from '../../../shared/extension'
+import type {ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
+import {beginningOf, isSameCode} from '../../../shared/extension'
 
 type From = OwnExtension['from']
 type Sent = Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>
 /** What a message's code is to one with the same name that the person has. `changed`: they have it, with changes of their own.
- *  `another`: it's from somebody else, so nothing says that it's a version of the same. */
-export type Standing = 'same' | 'changed' | 'older' | 'newer' | 'another'
+ *  `unsure`: a version from the same person, but nobody knows which one is older. `another`: nothing says that it's from the same
+ *  person, so it isn't called a version of theirs. */
+export type Standing = 'same' | 'changed' | 'older' | 'newer' | 'unsure' | 'another'
 
 /** `have` is the code that the person has, or null if it isn't on this device. Only for what's said below the message: the
  *  server says when it was sent. */
 export const standingOf = (source: string, {senderId, mine, sentAt, edited}: Sent, {from}: Pick<OwnExtension, 'from'>, have: string | null): Standing => {
   if (have !== null && isSameCode(have, source)) return 'same'
-  if (from && !mine && from.id !== senderId) return 'another'
-  if (from?.sentAt === undefined || sentAt > from.sentAt) return 'newer'
-  if (sentAt < from.sentAt) return 'older'
+  if (!mine && from?.id !== senderId) return 'another'
+  if (from?.sentAt === undefined) return 'unsure'
+  if (sentAt !== from.sentAt) return sentAt > from.sentAt ? 'newer' : 'older'
   return from.isChanged && !edited ? 'changed' : 'newer'
 }
 
+const MOST_OF_NAME = 60
+/** Whose code it is, for keeping it with the extension. Sure only if nobody else can have made the message. */
+export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name: string; isChanged?: boolean; sentAt?: number}, {encrypted, trustIssue, isUnverified}: {encrypted: boolean; trustIssue: TrustIssue | null; isUnverified: boolean}): NonNullable<From> =>
+  ({id, name: beginningOf(name, MOST_OF_NAME), isChanged, isSure: encrypted && !trustIssue && !isUnverified, ...(sentAt !== undefined && {sentAt})})
+
 /** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
 export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
+
+/** The same for one of a conversation, as far as the messages say: whether the writer is verified has to be asked besides. `had` is
+ *  the code that they had on, and `old` the message that it was from. */
+export const isNextOf = (had: string, old: ExtensionCode, now: ExtensionCode): boolean => {
+  const [before, next] = [old, now].map(code => fromOf({id: code.writer.id, name: ''}, {...code, isUnverified: false}))
+  return old.source === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange
+}

@@ -15,23 +15,29 @@ const Lines = ({parts}: {parts: readonly Part[]}) => (
 const count = (parts: readonly Part[], kind: Part['kind']) => parts.reduce((sum, part) => sum + (part.kind === kind ? part.lines.length : 0), 0)
 const inLines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
-/** Every line that isn't the same in both. */
-export const Changes = ({parts}: {parts: readonly Part[]}) => (
+const Pieces = ({parts}: {parts: readonly Part[]}) => (
   <figure className="changes">
     <figcaption>What changed since the version you have: {inLines(count(parts, 'new'))} new, {inLines(count(parts, 'gone'))} gone</figcaption>
-    {nearChanges(parts).map((shown, i) => ('leftOut' in shown ? <p key={i} className="quiet">{shown.leftOut} lines stay as they are</p> : <Lines key={i} parts={shown} />))}
+    {nearChanges(parts).map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut} lines stay as they are</p> : <Lines key={i} parts={piece} />))}
   </figure>
 )
+const useParts = (before: string, now: string) => useMemo(() => compare(before, now), [before, now])
+
+/** What changed, besides all of the code. Nothing where a comparison would show less than that. */
+export const Changes = ({before, now}: {before: string; now: string}) => {
+  const parts = useParts(before, now)
+  return parts && <Pieces parts={parts} />
+}
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
-export const WhatChanged = ({before, now}: {before: string; now: string}) => {
-  const parts = useMemo(() => compare(before, now), [before, now])
+export const ChangesOrAll = ({before, now}: {before: string; now: string}) => {
+  const parts = useParts(before, now)
   const [isAll, setAll] = useState(false)
   return (
     <>
-      {!parts && <p>Too much is different for showing only what changed, so here’s all of it.</p>}
-      {parts && <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div>}
-      {parts && !isAll ? <Changes parts={parts} /> : <Code source={now} />}
+      {parts ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div>
+        : <p>Too much is different for showing only what changed, so here’s all of it.</p>}
+      {parts && !isAll ? <Pieces parts={parts} /> : <Code source={now} />}
     </>
   )
 }

@@ -21,7 +21,7 @@ export default ({themesFacet}) => themesFacet.of({
 // End`
 const FIRST = theme({bg: '#f3e9dc', accent: '#8a3b1c'})
 const SECOND = theme({bg: '#e4eadb', accent: '#8a3b1c', more: `\n    ink: {light: '#2c2118', dark: '#f0e6da'},`})
-const THIRD = theme({bg: '#f7dfd0', accent: '#7c2f3a'})
+const THIRD = theme({bg: '#f7dfd0', accent: '#7c2f3a', more: `\n    // א 1 ב 2`})
 const inMessage = (words, code) => `${words}\n\n\`\`\`\n${code}\n\`\`\``
 const WIDE = {width: 1440, height: 900}
 const NARROW = {width: 390, height: 844}
@@ -110,7 +110,11 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await back.click()
   await until('the colours of before', async () => (await background()).includes('#f3e9dc'))
   await under('as you asked').getByText('You have this version.').waitFor()
-  await update.click()
+  await until('the page to open', async () => { // right after the last tap, one close to it counts as its second half
+    if (await update.isVisible()) await update.press('Enter')
+    return mine.isVisible()
+  })
+  await mine.getByText('This is the version that you had before.').waitFor()
   await mine.getByRole('button', {name: 'Update', exact: true}).click()
   await until('the new colours again', async () => (await background()).includes('#e4eadb'))
   step('one press under the message brings back the version before, and the button to update is there again')
@@ -124,6 +128,18 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await mine.getByText('All of its code').waitFor()
   await inAll('not-encrypted', () => mine.getByRole('heading', {name: 'Mushrooms'}).first().scrollIntoViewIfNeeded())
   await isUsable()
+  const inOrder = await mine.locator('.changes ins', {hasText: 'א'}).evaluate(line => {
+    const text = [...line.childNodes].findLast(({nodeType}) => nodeType === Node.TEXT_NODE)
+    const at = ['א', '1', 'ב', '2'].map(letter => {
+      const range = document.createRange()
+      const start = text.data.indexOf(letter)
+      range.setStart(text, start)
+      range.setEnd(text, start + 1)
+      return range.getBoundingClientRect().left
+    })
+    return at.every((left, i) => i === 0 || left > at[i - 1])
+  })
+  assert.ok(inOrder, 'whatever the script, each character is where it is in the file')
   await mine.locator('.changes').scrollIntoViewIfNeeded()
   await shot('not-encrypted-changes')
   await mine.getByRole('button', {name: 'Cancel'}).click()

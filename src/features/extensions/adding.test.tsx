@@ -368,3 +368,15 @@ it('leaves the one they have if they want another one beside it, also if they sa
   await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
   expect(extensions.own.list()).toMatchObject([{name: 'Quiet'}])
 })
+
+it('goes back to the version before once, also with a double tap or a held key', async () => {
+  await extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'one')
+  await extensions.own.put({name: 'Quiet', source: `${CODE}\n// better`, rooms: null}, 'one')
+  await open()
+  const back = vi.spyOn(extensions.own, 'goBack')
+  await press('Back to the one you had before')
+  await until(() => expect(page.textContent).toContain('That’s the one you had before.'))
+  expect(button('Back to the one you had before')).toBeUndefined()
+  expect(back).toHaveBeenCalledOnce()
+  expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE)
+})

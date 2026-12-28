@@ -206,4 +206,20 @@ describe('a new version', () => {
     expect(() => all.kept.get('old')!.rooms()).toThrow('off')
     all.runner.dispose()
   })
+  it('stays if the one before it breaks only then', async () => {
+    const {runner, run, comes, shows, settle} = versions()
+    run('old')
+    await comes('old', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'look', label: 'old', applies: () => {
+      const end = performance.now() + 210 // over what an answer may take
+      while (performance.now() < end);
+      return true
+    }, run: () => {}}))
+    const [before] = runner.layers.read(actionsFacet, HERE) as readonly ActionOn<'message'>[]
+    run('new')
+    await comes('new')
+    for (let i = 0; i < 2; i++) before.applies!({message: {roomId: HERE}, chat} as never)
+    await settle()
+    expect([shows().length, runner.state('one').kind]).toEqual([1, 'on'])
+    runner.dispose()
+  })
 })

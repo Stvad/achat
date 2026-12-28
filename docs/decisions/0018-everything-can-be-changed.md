@@ -87,7 +87,7 @@ From its copy, a device starts extensions at once and without a connection, and 
 
 **And back.** "Make it yours" on a conversation's extension copies it into your own, to have it everywhere. Like any code, you see it once more before it's on. The conversation's one is turned off for you then, or you'd have it twice there. It's a copy: a new version in the conversation changes nothing in yours.
 
-**A new version is one step, but still a yes.** The owner had Claude make a theme and wanted to go on improving it in the thread. So an update shows only what changed and has one button. That's enough when it's from the same verified person in an encrypted conversation. From anywhere else it's as much as something new, because the name alone says nothing: anybody can choose it.
+**A new version is one step, but still a yes.** The owner had Claude make a theme and wanted to go on improving it in the thread. So an update shows only what changed and has one button. That's enough when it's from the same verified person in an encrypted conversation. From anywhere else it's as much as something new, because the name alone says nothing: anybody can choose it. For one's own, nothing proves that a version is newer, because ordinary messages don't say what they come after. So the page never says that it is. It shows what changes, and says so if it's the version they had before.
 
 ### Not decided: new versions without asking
 

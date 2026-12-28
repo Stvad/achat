@@ -52,7 +52,7 @@ const chat = standIn({
   ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async () => ({})},
   roomExtensions: {
     list: () => list, mayChange: async () => mayChange, put,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, after: null, ...over[eventId]}),
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, after: null, ...over[eventId]}),
   },
 })
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
@@ -351,7 +351,7 @@ it('leaves each extension in its place, whichever is changed', async () => {
 it('stays as it is during a tap, also when one starts to run', async () => {
   await showOwn()
   await press('Turn off')
-  const hasRun = vi.spyOn(extensions.own, 'hasRun').mockReturnValue(false)
+  const hasRun = vi.spyOn(extensions.own, 'hasRunOther').mockReturnValue(false)
   await roomHas(...list) // draws it again
   const before = page.textContent
   expect(before).not.toContain('can go on until achat is opened again')
@@ -407,16 +407,35 @@ describe('a new version in a conversation', () => {
     ['by somebody who isn’t verified', () => { trust = 'unverified' }],
     ['when the conversation isn’t encrypted', () => { encrypted = false }],
     ['that the server may have brought back, because it doesn’t say that it comes after that one', () => { over.$2 = {} }],
-    ['that comes after one by somebody else', () => { [over.$2, over.$3] = [{after: '$3'}, {after: '$1', writer: {id: '@bob:x', mine: false}}] }],
+    ['that has others in between', () => { over.$2 = {after: '$3'} }],
     ['when the server has other code for the one before', () => { sources.$1 = sources.$3 }],
   ])('has all of the code and every warning if it’s one %s', async (_, given) => {
     await changed(given)
     expect([isBrief(), page.textContent!.includes('All of its code'), page.querySelector('ins') !== null]).toEqual([false, true, true])
-    expect(button('Update')).toBeDefined()
+    expect(button('Update') ?? button('Use this one')).toBeDefined()
   })
 
-  it('is one step too for those who missed some in between', async () => {
-    await changed(() => { [over.$2, over.$3] = [{after: '$3'}, {after: '$1'}] })
+  it('says that it can be an older one if nothing shows that it comes next', async () => {
+    await changed(() => { over.$2 = {} })
+    expect(page.textContent).toContain('achat can’t tell whether this is newer than the one you had on.')
+    expect(page.textContent).not.toContain('This is a new version.')
+    expect(button('Update')).toBeUndefined()
+    await press('Use this one')
+    expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
+  })
+
+  it('waits until it’s known whether the writer is verified, rather than change how much there is to read', async () => {
+    let known = () => {}
+    await changed(() => {
+      trust = null
+      vi.spyOn(chat.identities, 'look').mockReturnValue(new Promise(resolve => { known = () => resolve({} as never) }))
+    })
+    expect([page.textContent!.includes('Loading…'), page.querySelector('pre')]).toEqual([true, null])
+    trust = 'verified'
+    version++
+    await act(async () => listeners.forEach(listener => listener()))
+    await act(async () => known())
+    await settle()
     expect(isBrief()).toBe(true)
   })
 

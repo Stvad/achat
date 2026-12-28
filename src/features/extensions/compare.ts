@@ -1,10 +1,12 @@
+import {inCommon} from './code'
+
 /** Lines in a row that are the same in both versions, or are only in the old or the new one. */
 export interface Part {
   kind: 'same' | 'gone' | 'new'
   lines: readonly string[]
 }
 /** What's shown of a comparison: the changes with some lines around them, and how many lines were left out between two of these. */
-export type Shown = readonly Part[] | {leftOut: number}
+export type Piece = readonly Part[] | {leftOut: number}
 
 /** More than this takes too long, and memory. It's two versions of 2000 lines without a common beginning or end. */
 const MOST_COMPARED = 4_000_000
@@ -13,7 +15,6 @@ const LONGEST_LINE = 400
 const AROUND = 3
 
 const lengthOf = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length + 1, 0)
-/** Puts those of the same kind together. */
 const joined = (steps: readonly {kind: Part['kind']; line: string}[]): Part[] => {
   const parts: {kind: Part['kind']; lines: string[]}[] = []
   for (const {kind, line} of steps) {
@@ -52,10 +53,8 @@ const between = (before: readonly string[], now: readonly string[]): Part[] => {
 export const compare = (before: string, now: string): readonly Part[] | null => {
   const [old, next] = [before.split('\n'), now.split('\n')]
   const shorter = Math.min(old.length, next.length)
-  let start = 0
-  while (start < shorter && old[start] === next[start]) start++
-  let end = 0
-  while (end < shorter - start && old.at(-1 - end) === next.at(-1 - end)) end++
+  const start = inCommon(shorter, nth => old[nth] === next[nth])
+  const end = inCommon(shorter - start, nth => old.at(-1 - nth) === next.at(-1 - nth))
   const [oldMiddle, nextMiddle] = [old.slice(start, old.length - end), next.slice(start, next.length - end)]
   if (oldMiddle.length * nextMiddle.length > MOST_COMPARED) return null
   const parts = [{kind: 'same' as const, lines: old.slice(0, start)}, ...between(oldMiddle, nextMiddle), {kind: 'same' as const, lines: old.slice(old.length - end)}].filter(({lines}) => lines.length)
@@ -65,7 +64,7 @@ export const compare = (before: string, now: string): readonly Part[] | null => 
 }
 
 /** Leaves out what's far from any change, but never a single line: saying so would take as much room. */
-export const nearChanges = (parts: readonly Part[]): readonly Shown[] => {
+export const nearChanges = (parts: readonly Part[]): readonly Piece[] => {
   const shown: (Part[] | {leftOut: number})[] = []
   const show = (part: Part) => {
     if (!part.lines.length) return

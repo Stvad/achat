@@ -104,13 +104,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
   const isOwnThere = (roomId: string, {hash}: OwnExtension) =>
     copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
-  /** Those of rooms that don't run because one of the person's own has the same code there. */
+  /** Those of rooms that are on and have the same code there as one of the person's own. */
   const waitingFor = (own: OwnExtension | undefined) => copy.extensions.filter(each =>
-    own && isOn(own) && each.carried && isOn(each) && each.hash === own.hash && (own.rooms?.includes(each.carried.roomId) ?? true))
+    own && each.carried && isOn(each) && each.hash === own.hash && (own.rooms?.includes(each.carried.roomId) ?? true))
   const run = () => {
     runner.run('own', wanted(copy.extensions.filter(isOwn), 'person'))
     for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => !isOwnThere(roomId, decision)), 'room'))
   }
+  const codeOf = async (hash: string): Promise<string | null> => (copy.code[hash] ? readCode(copy.code[hash]) : null)
   /** Counts at once. Throws if it couldn't be kept for the next start, and then `keepFirst` changes nothing. */
   const set = (change: Partial<Copy>, keepFirst = false) => {
     if (isOver()) throw new Error('achat was closed meanwhile.') // and someone may have signed out
@@ -413,14 +414,15 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     keyOf,
     /** For one of the account's list, which may not run here yet. */
     isOn,
-    hasRun: (id: string) => runner.hasRun(keyOf(id)),
+    /** Whether code of it that doesn't run now has run in this page. */
     hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
-    code: async (hash: string): Promise<string | null> => (copy.code[hash] ? readCode(copy.code[hash]) : null),
-    /** The code of one that they agreed to, for comparing. Null also for what's here but waits for them to look at it: what
-     *  stays the same in the next version is something that they never saw, then. */
-    agreedCode: async (id: string): Promise<string | null> => {
+    code: codeOf,
+    hasCode: (hash: string) => hash in copy.code,
+    /** The hash of the code that they agreed to, if it's here, for comparing. Null also for what's here but waits for them to look
+     *  at it: what stays the same in the next version is something that they never saw, then. */
+    agreedHash: (id: string): string | null => {
       const extension = copy.extensions.find(each => each.id === id)
-      return extension && hasAgreedCode(extension) && !extension.unseen && copy.code[extension.hash] ? readCode(copy.code[extension.hash]) : null
+      return extension && hasAgreedCode(extension) && !extension.unseen && extension.hash in copy.code ? extension.hash : null
     },
     /** Resolves once this device and the account have told each other what they could. */
     settled: async () => { while (going || fetching.size) await Promise.all([going, ...fetching.values()]) },
@@ -440,7 +442,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Whether the other devices don't know yet of something that was decided here. */
     isUntold: () => copy.extensions.length > 0 && (asking() !== null || account() === undefined || isAhead(account()!)),
     put,
-    canGoBack: (id: string) => previousOf(id) !== null,
+    /** The hash of the code that `goBack` brings back, if it's here. */
+    previousHash: (id: string): string | null => previousOf(id)?.hash ?? null,
     /** Puts the version before in the place of the one that's there, which is the one before then. */
     goBack: async (id: string) => {
       const [previous, now] = [previousOf(id), copy.extensions.find(each => each.id === id)]
@@ -514,8 +517,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
        *  `isOwn` if their own of that code works there, and goes on. */
       agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; isOwn: boolean} | null> => {
         const decision = lastDecision(roomId, extension)
-        if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision) || !copy.code[decision.hash]) return null
-        const source = await readCode(copy.code[decision.hash])
+        if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision)) return null
+        const source = await codeOf(decision.hash)
         return source === null ? null : {eventId: decision.carried!.eventId, source, isOwn: isOwnThere(roomId, decision)}
       },
       /** Whether they said no to it, or had turned it off, in any version. */
@@ -545,7 +548,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       /** The code that they agreed to, for as long as it's on. */
       approved: async (roomId: string, extension: RoomExtension): Promise<string | null> => {
         const decision = decisionOnVersion(roomId, extension)
-        return decision && mayRunHere(decision) && copy.code[decision.hash] ? readCode(copy.code[decision.hash]) : null
+        return decision && mayRunHere(decision) ? codeOf(decision.hash) : null
       },
       /** Whether this isn't the code that they turned on last for the same message. Only a server that swaps it does that. */
       isSwapped: async (roomId: string, extension: RoomExtension, source: string): Promise<boolean> => {
