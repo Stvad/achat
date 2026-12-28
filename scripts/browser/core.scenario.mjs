@@ -181,6 +181,18 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await openSettings(page)
     await page.getByRole('button', {name: 'Turn on'}).click()
     await page.getByText('Notifications are on.').waitFor()
+    await page.evaluate(async () => {
+      const tap = {agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: 8}
+      await (await caches.open('achat-room-names-v1')).put('/taps', Response.json([
+        {...tap, at: 1, tried: [{did: 'focus', ended: 'done', ms: 31}, {did: 'open', ended: 'InvalidAccessError', ms: 1}], up: false, ms: 11_300},
+        {...tap, at: 2, tried: [{did: 'open'}], up: true, ms: 640},
+      ]))
+    })
+    const taps = page.locator('details', {hasText: 'Last taps on notifications'})
+    await taps.locator('summary').click()
+    await taps.getByText('achat didn’t come up').waitFor()
+    await taps.scrollIntoViewIfNeeded()
+    await shot('last-taps')
     assert.deepEqual(await pushers(), expected)
     await shot('notifications')
     await page.getByRole('radio', {name: 'Only that something came'}).check()

@@ -28,11 +28,11 @@ export const readTaps = async (): Promise<NotedTap[]> => {
   return (taps ?? []).reverse()
 }
 
-const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)} s`
+const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)}\u00A0s`
 export const outcomeOf = ({up, ms}: Pick<NotedTap, 'up' | 'ms'>): string =>
   (up === null ? 'the browser stopped before it was clear' : up ? `achat came up after ${seconds(ms)}` : 'achat didn’t come up')
 
-const TRIED = {focus: 'bring up the window', open: 'open a window'}
+const TRIED = {focus: 'Bringing up the window', open: 'Opening a window'}
 const windowText = ({visible, focused, frozen}: NotedTap['windows'][number]) => [visible ? 'on the screen' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')
 export const detailsOf = ({windows, looked, tried}: NotedTap): string => [
   `Windows after ${looked} ms: ${windows.map(windowText).join('; ') || 'none'}`,

@@ -26,9 +26,9 @@ const open = async (kept: unknown) => {
 it('says of each tap whether achat came up, the newest first, and what was tried', async () => {
   const lines = [...(await open(taps)).querySelectorAll('li')].map(({textContent}) => textContent)
   expect(lines).toEqual([
-    expect.stringMatching(/: the browser stopped before it was clearWindows after 3 ms: none\. open a window: no answer$/),
-    expect.stringMatching(/: achat came up after 0\.6 sWindows after 3 ms: none\. open a window: no answer$/),
-    expect.stringMatching(/: achat didn’t come upWindows after 12 ms: in the background, frozen\. bring up the window: done after 40 ms\. open a window: InvalidAccessError after 1 ms$/),
+    expect.stringMatching(/: the browser stopped before it was clearWindows after 3 ms: none\. Opening a window: no answer$/),
+    expect.stringMatching(/: achat came up after 0\.6\u00A0sWindows after 3 ms: none\. Opening a window: no answer$/),
+    expect.stringMatching(/: achat didn’t come upWindows after 12 ms: in the background, frozen\. Bringing up the window: done after 40 ms\. Opening a window: InvalidAccessError after 1 ms$/),
   ])
 })
 
