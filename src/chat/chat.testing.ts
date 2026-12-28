@@ -45,7 +45,7 @@ const quiet = (): ChatApi => ({
   pictures: {url: none},
   people: {me: '@me:x', inRoom: none, former: none, watch: none, known: none, met: none, find: none, profile: none, lookUp: none, invite: none, remove: none, banned: none, ban: none, unban: none},
   devices: {list: none, watch: none},
-  verification: {current: none, asked: none, canJoin: none, start: none, join: none, match: none, differ: none, stop: none, decline: none},
+  verification: {current: none, asked: none, canJoin: none, isKeyless: none, start: none, join: none, match: none, differ: none, stop: none, decline: none},
   identities: {of: none, look: none, watch: none, others: none, isAloneWith: none, doubts: none, mayWrite: none, acceptChange: none},
   verifyPerson: {current: none, canVerify: none, asked: none, start: none, match: none, differ: none, stop: none, decline: none},
   joining: {addressIn: none, linkTo: none, direct: none, group: none, invitation: none, look: none, join: none, leave: none},

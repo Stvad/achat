@@ -7,15 +7,22 @@ export const CROSSED = /another ongoing request/
 /** The engine has fixed words for why. The other side can choose only among them. */
 const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
 
+/** Longer than the last two messages take on a slow connection, unless the other person is still looking. */
+const SLOW_MS = 15_000
+/** The engine gives up a minute after the last message, when it next hears from the server, which can take half a minute. Without a
+ *  connection it doesn't. */
+const LONGEST_MS = 100_000
+
 export const isOver = ({step}: Comparison) => step === 'done' || step === 'ended'
+export const hasFailed = (now: Comparison) => now.step === 'ended' && now.why === 'failed'
+const isDifferent = (state: VerificationView) => state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
 
 export const toCompare = ({emojis, decimals}: Extract<VerificationView, {phase: 'compare'}>): Comparison =>
   ({step: 'compare', emoji: emojis.map(({symbol, description: name}) => ({symbol, name})), numbers: decimals})
 
 /** How a comparison ended that the other side or the engine called off, given how far it had got. */
 export const calledOffAt = ({step}: Comparison, state: VerificationView): Comparison => {
-  const differs = state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
-  return {step: 'ended', why: differs ? 'different' : step === 'waiting' ? 'declined' : step === 'compare' ? 'stopped' : 'failed'}
+  return {step: 'ended', why: isDifferent(state) ? 'different' : step === 'waiting' ? 'declined' : step === 'compare' ? 'stopped' : 'failed'}
 }
 
 export interface Flow {
@@ -27,8 +34,16 @@ export interface Flow {
   sending?: Promise<string>
   /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
   begins: boolean
+  /** The person here said that the emoji are the same. */
+  isMatched?: boolean
+  /** The engine has said that it's done, and that is being looked into. */
+  isEnding?: boolean
   now: Comparison
 }
+/** Whether what the engine says about it still counts. Once it's over, only that the emoji differ, and if it had failed, that it
+ *  worked after all. */
+export const isHeard = ({now, isMatched}: Flow, state: VerificationView): boolean =>
+  !isOver(now) || (isMatched === true && (isDifferent(state) || (hasFailed(now) && state.phase === 'done')))
 
 /** The one comparison that's going on, with one's own device or with someone else: showing, confirming and calling it off. */
 export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, changed}: ChatCore) => {
@@ -66,10 +81,16 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       if (of === flows.current && !isOver(of.now) && of.id) void flows.callOff(of.userId, of.id)
       flows.show(of, {step: 'ended', why: 'failed'})
     },
+    whenStuck: (of: F, ms: number, act: () => void) => void setTimeout(() => {
+      if (of === flows.current && of.now.step === 'matched' && !of.isEnding) act()
+    }, ms),
     match: async () => {
       const mine = flows.current
       if (!mine || mine.now.step !== 'compare') return
-      flows.show(mine, {step: 'matched'})
+      mine.isMatched = true
+      flows.show(mine, {step: 'matched', isSlow: false})
+      flows.whenStuck(mine, SLOW_MS, () => flows.show(mine, {step: 'matched', isSlow: true}))
+      flows.whenStuck(mine, LONGEST_MS, () => flows.failed(mine)(new Error('The other side never answered')))
       await encryption.confirmVerification({user_id: mine.userId, flow_id: mine.id!}).catch(flows.failed(mine))
     },
     differ: async () => {

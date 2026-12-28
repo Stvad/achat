@@ -36,6 +36,12 @@ export const toEncryptionStatus = (status: EncryptionStatusView): EncryptionStat
 /** Whether this device can verify others, which then get the account's keys from it. */
 export const holdsKeys = ({verification, cross_signing_ready}: EncryptionStatusView): boolean => verification === 'verified' && cross_signing_ready
 
+/** Whether this device needs the account's keys from another one. A verified one does only if the engine's status names none, because a
+ *  comparison ended before they came. The status leaves some out: the key of a backup that was deleted or replaced, those of rooms, and
+ *  that of a dehydrated device. Whoever would get them has to show the same emoji first. */
+export const lacksKeys = ({verification, cross_signing_ready, backup_unlocked, signing_keys, account_data_key}: EncryptionStatusView): boolean =>
+  !cross_signing_ready && (verification === 'unverified' || (verification === 'verified' && !backup_unlocked && !account_data_key && !Object.values(signing_keys).some(Boolean)))
+
 /** What the engine says about this device's keys, now and whenever it changes. */
 export const watchEncryption = (engine: Engine, report: (status: EncryptionStatusView) => void): (() => void) => {
   let told = false

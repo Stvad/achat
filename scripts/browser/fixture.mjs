@@ -103,7 +103,8 @@ export const startGate = async homeserver => {
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
-    gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    const token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    gate.token = token
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -130,7 +131,7 @@ export const startGate = async homeserver => {
     const body = gate.meddle && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token: gate.token, ended})
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld

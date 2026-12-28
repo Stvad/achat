@@ -1,0 +1,66 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {keepVerificationOrder} from './verificationOrder'
+
+const at = (what: string, id: string) => `https://x.org/_matrix/client/v3/sendToDevice/${what}/${id}`
+const [MAC, DONE] = ['m.key.verification.mac', 'm.key.verification.done']
+let sent: string[]
+let answers: Map<string, {resolve: (response: Response) => void; reject: (error: Error) => void}>
+let ask: typeof fetch
+const settle = () => vi.advanceTimersByTimeAsync(0)
+beforeEach(() => {
+  vi.useFakeTimers()
+  ;[sent, answers] = [[], new Map()]
+  ask = keepVerificationOrder((input => {
+    const name = String(input instanceof Request ? input.url : input).split('/').slice(-2).map(part => part.replace('m.key.verification.', '')).join(' ')
+    sent.push(name)
+    return new Promise<Response>((resolve, reject) => answers.set(name, {resolve, reject}))
+  }))
+})
+afterEach(() => void vi.useRealTimers())
+const send = (what: string, id: string) => void ask(at(what, id), {method: 'PUT', body: '{}'}).catch(() => {})
+const say = async (name: string, status = 200) => {
+  answers.get(name)!.resolve(new Response('{}', {status}))
+  await settle()
+}
+
+it('sends the end of a comparison only once the server has the confirmation before it', async () => {
+  send(MAC, '1')
+  send(DONE, '2')
+  await settle()
+  expect(sent).toEqual(['mac 1'])
+  await say('mac 1')
+  expect(sent).toEqual(['mac 1', 'done 2'])
+})
+
+it.each(['refused', 'broken off'])('goes on once the confirmation was %s, because the engine sends no other', async how => {
+  send(MAC, '1')
+  send(DONE, '2')
+  if (how === 'broken off') answers.get('mac 1')!.reject(new TypeError('offline'))
+  else await say('mac 1', 502)
+  await settle()
+  expect(sent).toEqual(['mac 1', 'done 2'])
+  send(MAC, '3')
+  send(DONE, '4')
+  await settle()
+  expect(sent).toEqual(['mac 1', 'done 2', 'mac 3'])
+  await say('mac 3')
+  expect(sent.at(-1)).toBe('done 4')
+})
+
+it('waits only so long, or no other messages would come', async () => {
+  send(MAC, '1')
+  send(DONE, '2')
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(sent).toEqual(['mac 1'])
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(sent).toEqual(['mac 1', 'done 2'])
+})
+
+it('lets everything else through at once', async () => {
+  send(MAC, '1')
+  send('m.key.verification.cancel', '2')
+  send('m.room.encrypted', '3')
+  send(MAC, '4')
+  await settle()
+  expect(sent).toEqual(['mac 1', 'cancel 2', 'm.room.encrypted 3', 'mac 4'])
+})

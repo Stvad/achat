@@ -6,20 +6,21 @@ import {Sheet} from '@/app/Sheet'
 import {When} from '@/app/When'
 import type {Device, DeviceList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
-import {Comparing} from './Comparing'
+import {Comparing, DEVICES, type ComparingWords} from './Comparing'
 import './devices.css'
 
 const AT_FIRST = 5
 
-/** Read again on coming back, for example from the server's page, and when `verified` changes. */
-const useDevices = (verified: boolean): DeviceList | 'failed' | null => {
+/** Read again on coming back, for example from the server's page, and when `verified` changes or another device asks. `for`: the
+ *  request that was there when it was read. */
+const useDevices = (verified: boolean, asked: string | null): (DeviceList & {for: string | null}) | 'failed' | null => {
   const {devices} = useChat()
-  const [list, setList] = useState<DeviceList | 'failed' | null>(null)
+  const [list, setList] = useState<ReturnType<typeof useDevices>>(null)
   useEffect(() => {
     let latest = 0
     const load = () => {
       const mine = ++latest
-      devices.list().then(found => mine === latest && setList(found), error => {
+      devices.list().then(found => mine === latest && setList({...found, for: asked}), error => {
         console.warn('Your devices', error)
         // Not the last list: what it offers may no longer be safe.
         if (mine === latest) setList('failed')
@@ -34,7 +35,7 @@ const useDevices = (verified: boolean): DeviceList | 'failed' | null => {
       stop()
       document.removeEventListener('visibilitychange', lookAgain)
     }
-  }, [devices, verified])
+  }, [devices, verified, asked])
   return list
 }
 
@@ -43,7 +44,7 @@ const PageLink = ({href, className, children}: {href: string; className?: string
 
 const nameOf = ({name}: Device) => name || 'Unnamed device'
 
-const Row = ({device, onVerify}: {device: Device; onVerify: () => void}) => {
+const Row = ({device, again, onVerify}: {device: Device; again: boolean; onVerify: () => void}) => {
   const {lastSeen, current, verified, canVerify, signOutPage} = device
   const name = nameOf(device)
   const [asked, setAsked] = useState(false)
@@ -56,7 +57,7 @@ const Row = ({device, onVerify}: {device: Device; onVerify: () => void}) => {
           {verified === false && <small className="error">Not verified</small>}
         </span>
         <span className="choices">
-          {canVerify && <button className="chip" aria-label={`Verify ${name}`} onClick={onVerify}>Verify</button>}
+          {canVerify && (again || !verified) && <button className="chip" aria-label={verified ? `Verify ${name} again` : `Verify ${name}`} onClick={onVerify}>{verified ? 'Verify again' : 'Verify'}</button>}
           {signOutPage && !asked && <button className="chip" aria-label={`Sign out ${name}`} onClick={() => setAsked(true)}>Sign out</button>}
         </span>
       </div>
@@ -85,6 +86,9 @@ const WhyNot = ({hasKeys, page}: DeviceList) => {
   )
 }
 
+/** On the device that has the keys, and can tell which others are verified. */
+const WORDS: ComparingWords = {...DEVICES, why: {...DEVICES.why, failed: 'That didn’t finish. The other device can still count as verified: “Your devices” says so. If you’re not sure about it, sign it out.'}}
+
 /** Compares emoji with one device, until the sheet is closed. */
 const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
   const {verification} = useChat()
@@ -100,7 +104,7 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
   return (
     <Sheet label={`Verify ${name}`} onClose={onClose}>
       {close => (now ? (
-        <Comparing now={now} again={start} close={close} done={`“${name}” is yours, and gets your keys from this device.`}
+        <Comparing words={WORDS} now={now} again={start} close={close} done={`“${name}” is yours, and gets your keys from this device.`}
           waiting={<><h3 role="status">Waiting for “{name}”</h3><p>Go on there. If it’s not a device that you have with you, cancel this and sign it out.</p></>} />
       ) : error && <div className="comparing"><p className="error" role="alert">{error}</p><button className="secondary" onClick={start}>Try again</button></div>)}
     </Sheet>
@@ -109,15 +113,25 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
 
 export const YourDevices = () => {
   const [verifying, setVerifying] = useState<Device | null>(null)
-  const list = useStill(useDevices(useChatData(chat => chat.verification.current()?.step === 'done', [])))
+  const asked = useStill(useChatData(chat => {
+    const request = chat.verification.asked()
+    return request?.canVerify ? request.id : null
+  }, []))
+  const list = useStill(useDevices(useChatData(chat => chat.verification.current()?.step === 'done', []), asked))
   const [all, setAll] = useState(false)
+  /** The request that isn't by any device that was never verified. */
+  const [other, setOther] = useState<string | null>(null)
   if (!list) return null
   const sheet = verifying && <Verify key={verifying.id} device={verifying} onClose={() => setVerifying(null)} />
   if (list === 'failed') return <SettingsSection title="Your devices"><p className="quiet">Your devices can’t be shown right now. They need a connection.</p>{sheet}</SettingsSection>
   const {devices} = list
+  // The one that asks can be verified already, if its keys never came. Nothing says which one it is, but it's probably new.
+  const isAsked = asked !== null && list.for === asked
+  const again = isAsked && (other === asked || !devices.some(({canVerify, verified}) => canVerify && !verified))
   return (
     <SettingsSection title="Your devices">
-      <ul className="devices">{(all ? devices : devices.slice(0, AT_FIRST)).map(device => <Row key={device.id} device={device} onVerify={() => setVerifying(device)} />)}</ul>
+      <ul className="devices">{(all ? devices : devices.slice(0, AT_FIRST)).map(device => <Row key={device.id} device={device} again={again} onVerify={() => setVerifying(device)} />)}</ul>
+      {isAsked && !again && devices.some(({canVerify, verified}) => canVerify && verified) && <button className="secondary" onClick={() => setOther(asked)}>It’s one that’s verified already</button>}
       {!all && devices.length > AT_FIRST && <button className="secondary" onClick={() => setAll(true)}>Show all {devices.length}</button>}
       {devices.length > 1 && <WhyNot {...list} />}
       {sheet}

@@ -13,6 +13,7 @@ const words = (name: string): ComparingWords => ({
   question: `Does ${name} see the same?`,
   look: 'In the same order. Look at each other’s screen, or read them out on a call where you know the voice. Don’t compare them in a chat: whoever is in between could change that too.',
   almost: `${name} has to say so too.`,
+  slow: `This takes longer than usual. ${name} may still be looking. If it says there that you’re verified already, the answer may have got lost on the way: start again.`,
   why: {
     declined: `${name} said no, it took too long, or you both asked at the same moment, which calls off both. If so, one of you tries again and the other waits.`,
     stopped: `It was stopped by ${name}, or took longer than a minute. Nothing was verified.`,

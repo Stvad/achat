@@ -454,7 +454,7 @@ export interface Device {
   current: boolean
   /** Null as long as this device isn't verified itself, because then it can't tell. */
   verified: boolean | null
-  /** Whether `verification.start` can compare emoji with it. */
+  /** Whether `verification.start` can compare emoji with it. Also with one that's verified, which may never have got the keys. */
   canVerify: boolean
   /** Where the server signs it out. Null if there's no such page, for this device, and unless this one `hasKeys`. */
   signOutPage: string | null
@@ -476,11 +476,13 @@ export type Comparison =
   | {step: 'waiting'; asked: boolean}
   /** `emoji` is empty if the other device can only show numbers. */
   | {step: 'compare'; emoji: readonly {symbol: string; name: string}[]; numbers: readonly number[]}
-  /** Waits for the other device to say the same. */
-  | {step: 'matched'}
+  /** Waits for the other device to say the same. `isSlow`: for so long that its answer may have got lost. `isKeyless`: this device
+   *  counts as verified by now, and didn't get the keys. */
+  | {step: 'matched'; isSlow: boolean; isKeyless?: boolean}
   | {step: 'done'}
-  /** Nothing was verified, unless it `failed`, which can be half-way. `both`: each asked the other person at the same moment. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
+  /** Nothing was verified, unless it `failed`, which can be half-way. `keyless`: this device counts as verified, and didn't get the
+   *  keys. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
@@ -748,8 +750,10 @@ export interface ChatApi {
     current(): Comparison | null
     /** Another of your devices wants to compare. Only one at a time, by the id of its request. */
     asked(): {id: string; canVerify: boolean} | null
-    /** Whether this device lacks the keys, and so can `join`. */
+    /** Whether this device lacks the keys, and so can `join`. Also one that another device has verified without giving it any. */
     canJoin(): boolean
+    /** Whether it counts as verified all the same, because its keys never came. */
+    isKeyless(): boolean
     /** From a device that has the keys, with exactly that one. */
     start(deviceId: string): Promise<void>
     /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */

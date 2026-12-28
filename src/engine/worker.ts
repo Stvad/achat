@@ -10,12 +10,13 @@ import {replaceWorker} from './soleTab'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
+import {keepVerificationOrder} from './verificationOrder'
 
 const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-const watched = watchDeletions(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(self.fetch.bind(self))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
