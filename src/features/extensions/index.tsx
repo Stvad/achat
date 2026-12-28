@@ -88,7 +88,6 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         </div>
       ) : <>
         {source !== null && !isOn && <><Danger /><p>It runs only as you see it here. A new version asks again.</p></>}
-        {isOn && <OnlyHere />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
           {state.kind !== 'off' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{state.kind === 'stuck' ? 'Turn off on all devices' : isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
@@ -102,6 +101,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
           && void attempt(() => chat.roomExtensions.remove(roomId, extension.id))}>Remove for everyone</button>
       </div>}
+      {isOn && <OnlyHere />}
     </section>
   )
 }
@@ -141,7 +141,8 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
 
 const RoomExtensions = ({roomId}: {roomId: string}) => {
   const chat = useChat()
-  const {safe} = useExtensions()
+  const extensions = useExtensions()
+  const {safe} = extensions
   const carried = useStill(useCarried(roomId))
   const inOrder = useOrder(carried)
   const [may, setMayChange] = useState(false)
@@ -154,7 +155,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (
     <div className="extensions">
-      <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
+      <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!extensions.own.asking() && ' Your yes or no counts on all of your devices.'}{!carried.length && ' This one has none.'}</p>
       {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}

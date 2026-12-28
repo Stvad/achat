@@ -68,7 +68,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await tablet.goto(`${app}/#/room/${encodeURIComponent(picnic)}/extensions`)
   const there = tablet.getByRole('region', {name: 'Extensions'})
   await there.getByRole('button', {name: 'Turn on'}).click()
-  await there.getByText('It’s on only on this device.').scrollIntoViewIfNeeded()
+  await there.getByText('Your yes counts only on this device for now.').scrollIntoViewIfNeeded()
   await shot('only-here', tablet)
   await there.getByRole('link', {name: 'Look at your extensions'}).click()
   await mine(tablet).getByRole('heading', {name: 'Use your extensions on this device too?'}).waitFor()

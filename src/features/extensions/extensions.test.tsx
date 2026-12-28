@@ -114,6 +114,19 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
 })
 
+it('says that a yes counts only here while the device doesn’t follow the person’s list, and leads to it', async () => {
+  await press('Turn on')
+  expect(page.textContent).toContain('counts on all of your devices')
+  expect(page.textContent).not.toContain('counts only on this device')
+  vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'elsewhere', revision: 1, items: []})
+  await roomHas(...list) // draws it again
+  expect(page.textContent).toContain('Your yes counts only on this device for now.')
+  expect(page.textContent).not.toContain('counts on all of your devices')
+  expect([...page.querySelectorAll('a')].find(({textContent}) => textContent === 'Look at your extensions')!.getAttribute('href')).toBe('#/screen/extensions')
+  await press('Turn off')
+  expect(page.textContent).not.toContain('Your yes counts only')
+})
+
 it('puts another one below, whatever its id', async () => {
   await roomHas(one('a', '$3'), one('b', '$1'))
   expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”', '“Other”'])

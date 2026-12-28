@@ -122,7 +122,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   return (
     <div className="asked">
       <h3>Use your extensions on this device too?</h3>
-      <p><b>Each device asks this once.</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. Until then it runs only what you’ve turned on here.</p>
+      <p><b>{own.hasFollowed() ? 'The list of your extensions is a new one, so this device asks again.' : 'Each device asks this once.'}</b> If you say yes, this one has all of these, and from then on follows what you turn on, change or turn off on any of your devices. Until then it runs none that you haven’t said yes to here.</p>
       <p>It can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, look at the other device first.</p>
       {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
@@ -364,7 +364,7 @@ export const OwnExtensions = () => {
   }} />
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
-      {add || <p>An extension is a small program that changes achat. What you turn on here is on for you, on all of your devices.{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
+      {add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {!unsent && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
       {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
@@ -390,21 +390,23 @@ export const OwnSetting = () => {
   )
 }
 
-/** Under one that was just turned on in a conversation, on a device that doesn't follow the person's list. Their yes was for that one only: they
- *  haven't seen the code of the others. */
+/** Under one that's on in a conversation, on a device that doesn't follow the person's list. Their yes was for that one only: they haven't
+ *  seen the code of the others. Below the buttons, because the list can arrive late. Said to screen readers, who hear nothing else of it. */
 export const OnlyHere = () => {
   const {asking} = useOwn()
-  return asking && (
-    <Settled>
-      <div className="asked">
-        <p><b>It’s on only on this device.</b> This one doesn’t follow your extensions yet. Look at them once, and from then on all of your devices have the same.</p>
-        <a className="chip" href={screenHref(SCREEN)}>Look at your extensions</a>
-      </div>
-    </Settled>
+  return (
+    <div aria-live="polite">
+      {asking && <Settled>
+        <div className="asked">
+          <p><b>Your yes counts only on this device for now.</b> It doesn’t follow your extensions yet. Look at them once, and from then on it does.</p>
+          <a className="chip" href={screenHref(SCREEN)}>Look at your extensions</a>
+        </div>
+      </Settled>}
+    </div>
   )
 }
 
 export const OwnNotice = () => {
-  const {asking, isPutOff} = useOwn()
-  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>This device doesn’t have your extensions yet<b>Look at them once</b></a>
+  const {own, asking, isPutOff} = useOwn()
+  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>{own.hasFollowed() ? 'You have other extensions by now' : 'This device doesn’t have your extensions yet'}<b>Look at them once</b></a>
 }
