@@ -4,7 +4,7 @@
 //
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
-import type {Approved, By} from '../../merge/door'
+import type {Approved, By, Order} from '../../merge/door'
 import {mention, quotedBy, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import {approvalOf, askedOf, end, hasObjection, isUnsettled, keyOf, onlyWaitsForChecks, showOffer, whyOver, type State} from './early'
 import type {Changes, Checks, Merge, Pull} from './github'
@@ -516,68 +516,116 @@ export const answerTick = async (desk: Desk, {id, sender}: MatrixEvent, target: 
   if (message?.sender === settings.claude) await say(desk, threadOf(message), `approval-${id}`, await whatInstead(desk, message), [sender])
 }
 
-const CHANGED = 'It has changed since you opened this page, so I didn’t merge it. Please read it again when its checks are done.'
-/** Looks up whether merging still does exactly what was approved.
+const CHANGED = 'It has changed since you opened the page, so I didn’t merge it. Please read it again when its checks are done.'
+type Seen = {problem: string} | {problem: null; found: Case; pull: Pull; changes: Changes; isRunning: boolean; description: string}
+/** Looks up whether merging still does exactly what was approved. 'merged' if that is in the main branch already.
  *  `mayRun`: the checks may still run. */
-const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promise<{problem: string} | {problem: null; found: Case; pull: Pull; changes: Changes; isRunning: boolean; description: string}> => {
+const seeIfSame = async (desk: Desk, approved: Approved, mayRun: boolean): Promise<Seen | 'merged'> => {
   const {github, runs, proposals} = desk
-  const known = await proposals.byNumber(approved.pull)
-  if (known?.run_id && ((await runs.byId(known.run_id))?.pull_number ?? 0) > approved.pull) return {problem: 'I didn’t merge that one, because there’s a newer pull request for this.'}
-  const pull = await github.pull(approved.pull)
-  if (!pull) throw new Error('GitHub no longer shows the pull request')
-  if (pull.state !== 'open') return {problem: 'It was merged or closed already.'}
-  const found = await find(desk, pull)
-  if (!found) return {problem: 'It isn’t one that I follow.'}
-  if (pull.sha !== approved.sha) return {problem: CHANGED}
-  if (!pull.isOurs) return {problem: 'It no longer goes into the main branch, so I didn’t merge it.'}
-  const description = await sha256(wordsOf(pull))
-  const review = found.run && await reviewed(desk, found.run, found.proposal, pull, description)
-  if (review && (review.isAtIt || review.canBeTold)) return {problem: `I didn’t merge it, because ${FOUND}, and its session has to look into that. I’ll ask you again after that.`}
-  if (review?.isMissing) return {problem: 'I can’t read right now what an automatic review found in it, so I didn’t merge it. Please try again in a few minutes. If that goes on for half an hour, I’ll ask you without it.'}
-  const checks = await github.checks(pull)
-  const isRunning = onlyWaitsForChecks(pull, checks)
-  if (isRunning && !mayRun) return {problem: 'I can’t merge it now, because its checks are running again. Please try once more when they’ve passed.'}
-  if (!isRunning && outcomeOf(pull, checks) !== 'passed') return {problem: 'I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since.'}
-  const changes = await github.changes(pull)
-  if (changes === 'conflict') return {problem: 'It doesn’t fit with other changes made since, so I didn’t merge it.'}
-  if (changes.fingerprint !== approved.changes) return {problem: 'The main branch has changed, and merging this would now do something else than you read, so I didn’t merge it. Please read it again.'}
-  const mark = review ? review.mark : ''
-  if (approved.words !== description + mark && approved.words.startsWith(description)) return {problem: `I didn’t merge it, because what I know of an automatic review of it has changed since you opened this page. Please read it again.`}
-  if (approved.words !== description + mark) return {problem: 'Its title or description has changed since you opened this page, so I didn’t merge it. Please read it again.'}
-  return {problem: null, found, pull, changes, isRunning, description}
+  // What takes the longest, at the same time as the rest. It's for the commit that was approved, and nothing counts
+  // unless the pull request is still at that one.
+  const merging = github.changes({number: approved.pull, sha: approved.sha})
+  const isThrough = merging.then(() => {}, () => {}) // what it throws counts only for whoever gets to need it
+  try {
+    const [known, pull] = await Promise.all([proposals.byNumber(approved.pull), github.pull(approved.pull)])
+    if (pull?.state === 'merged' && pull.isOurs) return pull.sha === approved.sha ? 'merged' : {problem: 'It was merged already, but with another commit than the one you approved.'}
+    if (known?.run_id && ((await runs.byId(known.run_id))?.pull_number ?? 0) > approved.pull) return {problem: 'I didn’t merge that one, because there’s a newer pull request for this.'}
+    if (!pull) throw new Error('GitHub no longer shows the pull request')
+    if (pull.state !== 'open') return {problem: 'It was merged or closed already.'}
+    const found = await find(desk, pull)
+    if (!found) return {problem: 'It isn’t one that I follow.'}
+    if (pull.sha !== approved.sha) return {problem: CHANGED}
+    if (!pull.isOurs) return {problem: 'It no longer goes into the main branch, so I didn’t merge it.'}
+    const description = await sha256(wordsOf(pull))
+    const [review, checks] = await Promise.all([found.run && reviewed(desk, found.run, found.proposal, pull, description), github.checks(pull)])
+    if (review && (review.isAtIt || review.canBeTold)) return {problem: `I didn’t merge it, because ${FOUND}, and its session has to look into that. I’ll ask you again after that.`}
+    if (review?.isMissing) return {problem: 'I can’t read right now what an automatic review found in it, so I didn’t merge it. Please try again in a few minutes. If that goes on for half an hour, I’ll ask you without it.'}
+    const isRunning = onlyWaitsForChecks(pull, checks)
+    if (isRunning && !mayRun) return {problem: 'I can’t merge it now, because its checks are running again. Please try once more when they’ve passed.'}
+    if (!isRunning && outcomeOf(pull, checks) !== 'passed') return {problem: 'I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since.'}
+    const changes = await merging
+    if (changes === 'conflict') return {problem: 'It doesn’t fit with other changes made since, so I didn’t merge it.'}
+    if (changes.fingerprint !== approved.changes) return {problem: 'The main branch has changed, and merging this would now do something else than you read, so I didn’t merge it. Please read it again.'}
+    const mark = review ? review.mark : ''
+    if (approved.words !== description + mark && approved.words.startsWith(description)) return {problem: `I didn’t merge it, because what I know of an automatic review of it has changed since you opened the page. Please read it again.`}
+    if (approved.words !== description + mark) return {problem: 'Its title or description has changed since you opened the page, so I didn’t merge it. Please read it again.'}
+    return {problem: null, found, pull, changes, isRunning, description}
+  } finally {
+    await isThrough // it tidies up after itself
+  }
 }
 
 const REFUSED = 'GitHub refused to merge it. Either the pull request says why, or my app isn’t allowed into the main branch.'
+const REMOVED = 'The device that approved it was removed, so I didn’t merge it.'
+const INTERRUPTED = 'I was interrupted right after you approved it, and can’t tell whether somebody wrote something about it since, so I didn’t merge it. Please approve it once more.'
+const WRITTEN = 'I couldn’t merge it at once, and something was written about it since, so I didn’t merge it. Please approve it once more if that’s still right.'
 /** Merges what the owner signed with a passkey, or says why not. Everything is looked up anew. If its checks still
  *  run, and the chat has asked about it already, it's kept, and merges once they've passed. */
-export const mergeSigned = async (desk: Desk, approved: Approved, by: By, isLastTry = false): Promise<string | null> => {
-  const {offer_id: offer = null, ended_because: ended = null} = await desk.proposals.byNumber(approved.pull) ?? {}
-  const mayRun = offer !== null && ended === null
+export const mergeSigned = async (desk: Desk, approved: Approved, by: By | null, order: Order): Promise<string | null> => {
   // Asked first, so that whatever is written from now on counts as written after it. But waited for only if it's
   // needed: the homeserver mustn't be able to keep the owner from merging.
-  const last = mayRun ? desk.matrix.messages(null).then(({events}) => events[0]?.id, () => undefined) : null
-  const seen = await seeIfSame(desk, approved, mayRun)
+  const last = order.isLate ? Promise.resolve(order.after) : desk.matrix.messages(null).then(async ({events: [latest]}) => {
+    if (latest) await order.noteAfter(latest.id)
+    return latest?.id ?? null
+  }).catch(() => null)
+  const isMerged = await mergeOnce(desk, approved, by, order, last)
+  // Usually because something else was merged at the same moment. If merging still does the same, nobody has to press again.
+  const outcome = isMerged === 'changed' ? await mergeOnce(desk, approved, by, order, last) : isMerged
+  return outcome === 'changed' ? CHANGED : outcome && outcome.why
+}
+
+/** `last`: what was written last when it was approved, if that's known. */
+const mergeOnce = async (desk: Desk, approved: Approved, by: By | null, order: Order, last: Promise<string | null>): Promise<'changed' | {why: string} | null> => {
+  const proposal = await desk.proposals.byNumber(approved.pull)
+  const {offer_id: offer = null, ended_because: ended = null} = proposal ?? {}
+  // Approved twice. The other one waits for the checks, and the chat says what becomes of it.
+  if (order.isLate && proposal && await approvalOf(desk.proposals, proposal, approved)) return null
+  const seen = await seeIfSame(desk, approved, offer !== null && ended === null)
   // So that the page shows how it is now. A failure is made up for later.
   const lookNow = () => look(desk, approved.pull).catch(error => console.error('Couldn’t look again', error))
+  // Also by us, in a call that was cut off right after that.
+  if (seen === 'merged') {
+    await lookNow()
+    return null
+  }
   if (seen.problem !== null) {
     await lookNow()
-    return seen.problem
+    return {why: seen.problem}
   }
+  if (!by) return {why: REMOVED}
   const {found, pull, changes, isRunning, description} = seen
   const problem = whyNoButton(changes)
-  if (problem) return problem
+  if (problem) return {why: problem}
+  if (order.isLate) {
+    // Nobody can write in between when it merges at once. After a minute somebody may have, and it may be a no.
+    if (order.after === null) return {why: INTERRUPTED}
+    const thread = found.run?.thread_id ?? found.proposal.message_id
+    if (thread && await hasObjection(desk, thread, order.after)) return {why: WRITTEN}
+  }
   if (isRunning) {
     const after = await last
     if (!after) throw new Error('The homeserver doesn’t show the room')
-    const isKept = await desk.proposals.keepSignature({pull: pull.number, message_id: offer!, passkey: by.id, about: keyOf(approved), after_id: after})
+    const isKept = await desk.proposals.keepSignature({pull: pull.number, message_id: offer!, passkey: by.id, about: keyOf(approved), after_id: after}, order.once, desk.now)
     await lookNow() // also merges it if they have passed by now: whoever noticed that may not have seen this
-    return isKept ? null : CHANGED
+    return isKept ? null : {why: CHANGED}
   }
-  const kept = await merge(desk, found, pull, changes, by.name, async () => await desk.github.mainCommit() === changes.main && await desk.proposals.mayMerge(by.id)
-    && !(found.run && await isBeingFixed(desk, found.run, pull.number, {sha: pull.sha, description})))
-  // Usually because something else was merged at the same moment. If merging still does the same, nobody has to press again.
-  if (kept === 'changed' && !isLastTry) return mergeSigned(desk, approved, by, true)
-  return kept && {changed: CHANGED, refused: REFUSED, 'not allowed': `I didn’t merge it, because ${NOT_ALLOWED}. It also takes that if only the main branch has changed one since this began. On GitHub, its permission “Workflows” has to be “Read and write”, and the owner has to accept that for this repository.`}[kept]
+  const counts = async () => (await Promise.all([
+    desk.github.mainCommit().then(main => main === changes.main), order.counts(),
+    found.run ? isBeingFixed(desk, found.run, pull.number, {sha: pull.sha, description}).then(isIt => !isIt) : true,
+  ])).every(Boolean)
+  const kept = await merge(desk, found, pull, changes, by.name, counts)
+  if (kept === null || kept === 'changed') return kept
+  return {why: {refused: REFUSED, 'not allowed': `I didn’t merge it, because ${NOT_ALLOWED}. It also takes that if only the main branch has changed one since this began. On GitHub, its permission “Workflows” has to be “Read and write”, and the owner has to accept that for this repository.`}[kept]}
+}
+
+/** Tells the owner in the thread about a pull request, or in the room if it has none, why their approval came to nothing. */
+export const sayRefused = async (desk: Desk, number: number, once: string, why: string): Promise<void> => {
+  const {settings: {owner}, proposals, runs, matrix, mergePage} = desk
+  const proposal = await proposals.byNumber(number)
+  const thread = proposal?.run_id ? (await runs.byId(proposal.run_id))?.thread_id : proposal?.message_id
+  const body = `You approved this on the page for merging, but it isn’t merged. ${why}\n${mergePage}${number}`
+  if (thread) await say(desk, thread, `refused-${once}`, body, [owner])
+  else await matrix.send(`claude-refused-${once}`, {msgtype: 'm.text', body, 'm.mentions': {user_ids: [owner]}})
 }
 
 /** Shows when a merged change is live, or says once that it isn't though it should be. */

@@ -45,10 +45,12 @@ fuzz('does only what a device that’s in has signed, once and in time', 30, fc.
   }
   const main: Main = {
     show: async pull => ({view: {state: 'open', change: null}, approve: {pull, sha: 'a', changes: 'c', words: 'w'}}),
-    merge: async () => { merged++; return null }, tell: async () => void told++,
+    merge: async () => { merged++; return null }, tell: async () => void told++, refused: async () => {},
   }
   const call = async (path: string, body: object) => {
-    const {status, body: answer} = await knock({page: `${PLACE.origin}/`, db, main, now}, path, new Request(`https://x.example/${path}`, {method: 'POST', body: JSON.stringify(body), headers: {origin: PLACE.origin}}))
+    const work: Promise<unknown>[] = []
+    const {status, body: answer} = await knock({page: `${PLACE.origin}/`, db, main, now, later: one => void work.push(one)}, path, new Request(`https://x.example/${path}`, {method: 'POST', body: JSON.stringify(body), headers: {origin: PLACE.origin}}))
+    await Promise.all(work)
     return {status, answer: answer as {challenge?: string; link?: string; invite?: string; devices?: {remove: string}[]}}
   }
   const letter = async (by: number, action: Letter['action'], challenge: string, more: Partial<Letter> = {}) =>
@@ -91,7 +93,7 @@ fuzz('does only what a device that’s in has signed, once and in time', 30, fc.
     const isRight = !sent.isUsed && now < sent.until && (sent.path === 'act' ? isIn.has(sender) : sent.code!.code === sent.target && isOpen(sent.code!))
     const [mergedBefore, toldBefore, removes] = [merged, told, sent.action === 'remove' && isIn.has(sent.target!)]
     const {status, answer} = await call(sent.path, sent.body)
-    expect([sent.action, status]).toEqual([sent.action, isRight ? 200 : 403])
+    expect([sent.action, status]).toEqual([sent.action, !isRight ? 403 : sent.action === 'merge' ? 202 : 200])
     if (isRight) sent.isUsed = true
     if (isRight && sent.action === 'add') {
       isIn.add(sender)
@@ -155,10 +157,12 @@ fuzz('and so when several come at the same moment, sent twice perhaps, and GitHu
     const merged: boolean[] = []
     const send = async (path: string, body: object, wait: Wait = act => act()) => {
       const main: Main = {
-        show: async pull => ({view: {state: 'open', change: null}, approve: {pull, sha: 'a', changes: 'c', words: 'w'}}), tell: () => wait(async () => {}),
+        show: async pull => ({view: {state: 'open', change: null}, approve: {pull, sha: 'a', changes: 'c', words: 'w'}}), tell: () => wait(async () => {}), refused: async () => {},
         merge: () => wait(async () => (merged.push(merged.length !== refused), merged.at(-1) ? null : 'It has changed.')),
       }
-      const {status, body: answer} = await knock({page: `${PLACE.origin}/`, db: waiting(db, wait), main, now}, path, new Request(`https://x.example/${path}`, {method: 'POST', body: JSON.stringify(body), headers: {origin: PLACE.origin}}))
+      const work: Promise<unknown>[] = []
+      const {status, body: answer} = await knock({page: `${PLACE.origin}/`, db: waiting(db, wait), main, now, later: one => void work.push(one)}, path, new Request(`https://x.example/${path}`, {method: 'POST', body: JSON.stringify(body), headers: {origin: PLACE.origin}}))
+      await Promise.all(work)
       return {status, answer: answer as {challenge: string; link: string; invite: string; devices: {remove: string}[]}}
     }
     const sign = async (by: number, challenge: string) => devices[by].sign(fromBase64Url(challenge) as Bytes)
@@ -197,7 +201,9 @@ fuzz('and so when several come at the same moment, sent twice perhaps, and GitHu
       if (removed.includes(one.id)) expect(works, 'a link from one that was removed').toBe(false)
       else if (!removed.length) expect(works).toBe(true)
     }
-    expect(answers.filter((_, i) => sent[i].do === 'merge').map(({status}) => status).filter(status => status !== 403).sort()).toEqual(merged.map(isMerged => (isMerged ? 200 : 409)).sort())
+    expect(answers.filter((_, i) => sent[i].do === 'merge' && answers[i].status === 202)).toHaveLength(merged.length)
+    const refusals = rows('SELECT words FROM merge_used WHERE approved IS NOT NULL AND ended_at IS NOT NULL').map(({words}) => words)
+    expect(refusals.sort()).toEqual(merged.map(isMerged => (isMerged ? null : 'It has changed.')).sort())
     for (const [i, code] of codes.entries()) {
       const added = done.filter(one => one.do === 'add' && one.code === i)
       const [asked, count] = [added.length, added.filter(one => one.answers.length).length]

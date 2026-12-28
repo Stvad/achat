@@ -4,6 +4,8 @@ import {createTestDatabase} from '../database.testing'
 import {vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import worker from '../index'
+import {connectOrders} from '../../merge/orders'
+import {connectStore} from '../../merge/store'
 import {connectButton} from './button'
 import {openDesk} from './index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
@@ -429,13 +431,25 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const button = () => connectButton(openDesk(env)!)
   /** What there is to sign now on the page for merging. Null if there's nothing. */
   const openPage = async (number = world.pull!.number as number) => (await button().show(number))?.approve ?? null
-  /** The owner signs with a passkey: that, or what the page shows now. What they're told if it wasn't merged or kept.
+  /** The owner signs with a passkey: that, or what the page shows now. What the page tells them if it wasn't merged or kept.
    *  That a signature is needed for this, merge/door.test.ts checks. */
+  let signatures = 0
   const sign = async (approved?: Approved, device = 'iPhone'): Promise<string | null> => {
     const approve = approved ?? await openPage()
     if (!approve) return 'nothing to sign'
     rows(`INSERT INTO merge_passkeys (id, key, name, added_at) VALUES ('id-${device}', 'key', '${device}', 0) ON CONFLICT DO NOTHING RETURNING id`)
-    return button().merge(approve, {id: `id-${device}`, name: device})
+    // As merge/door.ts and the page do it for somebody who stays on the page and reads what comes of it.
+    const [store, main, now] = [connectStore(db), button(), Date.now()]
+    const row = (await store.use(`once-${signatures++}`, now, now, {approved: approve, passkey: `id-${device}`}))!
+    const why = await main.merge(approve, {id: `id-${device}`, name: device}, connectOrders({db, main, now}).orderOf(row, false)).catch(async (error: unknown) => {
+      await store.release(row)
+      throw error
+    })
+    await store.end(row, why, now)
+    await store.heard(row.once, now)
+    const {ended_at: ended, words} = (await store.approval(row.once))!
+    if (ended === null) throw new Error('Somebody else has it now')
+    return words
   }
 
   const webhook = async (event: string, payload: object, signature?: string) => {
