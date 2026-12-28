@@ -5,7 +5,7 @@ export interface SheetAction {
   id: string
   label: string
   destructive?: boolean
-  /** The keys that do the same without the sheet. */
+  /** The keys that do the same. This only shows them: `shortcuts/menu.ts` is what makes them work in a message's menu. */
   keys?: string
   /** The sheet closes afterwards. `close` is for what has to happen once it's gone. */
   run(close: () => void): void | Promise<void>
