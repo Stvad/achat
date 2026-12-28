@@ -112,7 +112,7 @@ it('offers somebody you know although the server says there’s nobody, without 
 it.each(['found', 'not known'])('says that somebody is in it already, and doesn’t offer them again: %s', async is => {
   await type('@in:x')
   await act(async () => (is === 'found' ? lookUps.get('@in:x')!.resolve(person('in')) : lookUps.get('@in:x')!.reject(new Error('no answer'))))
-  expect([offered(), said()]).toEqual([[], '@in:x is in it already.'])
+  expect([offered(), said()]).toEqual([[], '@in:x is already added.'])
 })
 
 it('keeps what was typed if nothing came of the choice', async () => {

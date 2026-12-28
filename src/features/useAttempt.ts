@@ -4,12 +4,13 @@ import {useState} from 'react'
 export const useAttempt = () => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  /** Resolves to whether it worked. `act` gives false if it was given up. */
-  const attempt = async (act: () => Promise<void | boolean>): Promise<boolean> => {
+  /** Resolves to whether it worked. */
+  const attempt = async (act: () => Promise<void>): Promise<boolean> => {
     setBusy(true)
     setError('')
     try {
-      return await act() !== false
+      await act()
+      return true
     } catch (e) {
       setError((e as Error).message || 'It didn’t work.')
       return false

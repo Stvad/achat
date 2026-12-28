@@ -22,7 +22,7 @@ export const PersonRow = ({person, onPick, disabled, children}: {person: Person;
 )
 
 interface PersonSearchProps {
-  /** False, once that's known, keeps what was typed, for another try. */
+  /** What was typed goes once that has worked, and stays for another try until then. */
   onPick: (person: Person) => void | Promise<boolean>
   exclude?: readonly string[]
   disabled?: boolean
@@ -90,7 +90,7 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
         {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => void pick(person)} />)}
       </ul>
       {asks && answer.for !== wanted && <p className="quiet pad">Searching…</p>}
-      {missing && <p className="pad about-address">{isIn ? `${missing} is in it already.` : answer.failed ?? nobodyAt(missing)}</p>}
+      {missing && <p className="pad about-address">{isIn ? `${missing} is already added.` : answer.failed ?? nobodyAt(missing)}</p>}
       {unsure && <ul className="people"><PersonRow person={unsure} disabled={disabled} onPick={() => void pick(unsure)} /></ul>}
       {isAnswered && !personId && !offered.length && (
         <p className="quiet pad">{answer.failed ? 'The server couldn’t be asked.' : 'Nobody found.'} You can also enter a full Matrix id, such as @name:matrix.org.</p>
