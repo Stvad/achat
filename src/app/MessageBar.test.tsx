@@ -87,7 +87,8 @@ it('comes only when a hand moves the mouse there, or a double click could be for
 
 it('goes when the mouse is elsewhere, also if nothing said that it left', async () => {
   await point('[data-id=one] .bubble')
-  expect(inBar()[0]).toBe('one')
+  await point('[data-id=one] .bubble', {still: true})
+  expect(inBar()[0], 'the message moved under it').toBe('one')
   await point('.timeline')
   expect(inBar()).toEqual([])
 })

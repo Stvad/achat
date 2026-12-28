@@ -564,6 +564,7 @@ it.each<[string, Extension, string]>([
   ['a change to such a point', ({noticesFacet, change}) => change(noticesFacet, 'reminder-due', () => null), 'Only your own extensions can use noticesFacet'],
   ['a point that’s closed', ({unlockWaysFacet}) => unlockWaysFacet.of({id: 'n', label: '', href: '', applies: () => true}), 'No extension can use unlockWaysFacet'],
   ['an icon that isn’t one', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'a', label: 'A', inBar: {path: 7}, run: () => {}} as never), 'actionsFacet: “inBar” “path” should be text'],
+  ['a part that an icon doesn’t have', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'a', label: 'A', inBar: {path: 'M1 2z', size: 9}, run: () => {}} as never), 'actionsFacet: “inBar” “size” isn’t a part of this'],
   ['a part that isn’t what it should be', ({actionsFacet: actions}) => actions.of({about: 'message', id: 'a', label: 7, run: () => {}} as never), 'actionsFacet: “label” should be text'],
   ['a missing part', ({messageExtrasFacet: extras}) => extras.of({id: 'a', Component: () => null} as never), '“place” should be one of top, bottom, below'],
   ['making it fixed', ({roomBannersFacet}) => roomBannersFacet.of({id: 'a', fixed: true, Component: () => null}), '“fixed” is only for achat itself'],

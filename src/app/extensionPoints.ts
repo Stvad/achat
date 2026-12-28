@@ -225,9 +225,9 @@ interface WithKeys {
 type Named<Of extends About> = Omit<ActionOn<Of>, 'label'> & {label: string}
 /** The outline of an icon, filled in the colour of the text: the `d` of an SVG path in a square of 24 by 24. */
 export interface BarIcon {
-  path: string
+  readonly path: string
 }
-const characterOrIcon: Check<string | BarIcon> = (value, guard) => (typeof value === 'object' ? shape<BarIcon>({path: text}) : text)(value, guard)
+const characterOrIcon: Check<string | BarIcon> = (value, guard) => (typeof value === 'object' ? exactly<BarIcon>({path: text}) : text)(value, guard)
 export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
