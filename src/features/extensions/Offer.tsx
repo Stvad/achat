@@ -15,7 +15,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const extensions = useExtensions()
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId) ?? null), [chat, roomId])
   const about = {id: roomId ?? '', name: room ? plainName(room.name) : ''}
-  const asked = roomId !== null && offered ? JSON.stringify([nth, roomId, offered.name, offered.source]) : null
+  const asked = roomId !== null && offered ? JSON.stringify([nth, roomId, offered.name, offered.source, offered.insteadOf?.id]) : null
   const [found, setFound] = useState<{asked: string; there: There; offered: Offered} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)

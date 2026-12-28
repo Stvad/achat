@@ -355,3 +355,16 @@ it('moves only one that’s on', async () => {
   expect(button('For everybody in a conversation').disabled).toBe(true)
   expect(button('For everybody in a conversation').textContent).toContain('Turn it on for yourself first.')
 })
+
+it('leaves the one they have if they want another one beside it, also if they say so last', async () => {
+  await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// old`, rooms: null}))
+  await openSent('!a:x')
+  await choose('For everybody in a conversation')
+  await until(() => expect(page.textContent).toContain('The one that’s only yours goes'))
+  await choose('Another one beside it')
+  await until(() => expect(button('Offer it').disabled).toBe(false))
+  expect(page.textContent).not.toContain('The one that’s only yours goes')
+  await press('Offer it')
+  await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
+  expect(extensions.own.list()).toMatchObject([{name: 'Quiet'}])
+})
