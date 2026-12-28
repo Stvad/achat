@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSyn
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {fetchRoom, openFolder, parseLink, parseSince, report, savePictures} from './chat-read.mjs'
+import {fetchRoom, openFolder, parseLink, parseSince, readArguments, report, savePictures} from './chat-read.mjs'
 
 const HOUR = 60 * 60 * 1000
 const NOW = Date.parse('2026-12-25T12:00:00Z')
@@ -150,7 +150,7 @@ describe('a link to a message', () => {
 
   it('is understood as apps write it, and nothing else is', () => {
     for (const text of ['https://matrix.to/#/!room:x/$a_b-c?via=x', ' https://matrix.to/#/%21room%3Ax/%24a_b-c?via=x&via=y\n']) expect(parseLink(text)).toEqual({room: ROOM, message: '$a_b-c'})
-    for (const text of ['', '$a', 'https://matrix.to/#/!room:x', 'https://matrix.to/#/!room:x/?via=x', 'https://matrix.to/#/@anna:x/$a', 'https://matrix.to.evil/#/!room:x/$a', 'https://matrix.to/#/!room:x/%E0%A4%A']) expect(() => parseLink(text)).toThrow(/single quotes/)
+    for (const text of ['', '$a', 'https://matrix.to/#/!room:x', 'https://matrix.to/#/!room:x/?via=x', 'https://matrix.to/#/#room:x/$a', 'https://matrix.to/#/@anna:x/$a', 'https://matrix.to.evil/#/!room:x/$a', 'https://matrix.to/#/!room:x/%E0%A4%A']) expect(() => parseLink(text)).toThrow(/single quotes/)
   })
 
   it('prints its whole thread and nothing else, however old, and marks the message', async () => {
@@ -167,8 +167,8 @@ describe('a link to a message', () => {
   it('leads to no other room', async () => {
     const seen = []
     vi.stubGlobal('fetch', serve(seen))
-    for (const room of ['!other:x', '#room:x']) await expect(read({room, message: linked.id})).rejects.toThrow(/another room/)
-    expect(seen).toHaveLength(2)
+    await expect(read({room: '!other:x', message: linked.id})).rejects.toThrow(/another room/)
+    expect(seen).toHaveLength(1)
     vi.stubGlobal('fetch', serve([], {room: undefined}))
     await expect(read(linkTo(linked.id))).rejects.toThrow(/once this change is live/)
   })
@@ -178,7 +178,20 @@ describe('a link to a message', () => {
     const show = async (id, more) => report(await read(linkTo(id), more), {since: NOW - HOUR, link: linkTo(id)})
     expect(await show('$gone')).toMatch(/isn’t in the chat. It may have been deleted/)
     expect(await show(linked.id, {maxPages: 1})).toMatch(/isn’t in the chat, as far back/)
-    expect(await show(linked.id, {maxPages: 2})).toMatch(/only the latest part[^]*\(began earlier\)[^]*│ in bold/)
+    expect(await show(linked.id, {maxPages: 2})).toMatch(/its first message was deleted, or is further back[^]*│ in bold/)
+  })
+})
+
+describe('what the command is given', () => {
+  const LINK = 'https://matrix.to/#/!room:x/$a'
+  it('is the same for all that takes part: what to read, which pictures to save, and what to print', () => {
+    expect(readArguments([], NOW)).toEqual({isForKey: false, pictures: null, which: {since: NOW - 24 * HOUR, pull: null, link: null}})
+    expect(readArguments(['--thread', '#7'], NOW).which).toEqual({since: NOW - 30 * 24 * HOUR, pull: 7, link: null})
+    expect(readArguments([LINK, '--pictures', 'x'], NOW)).toMatchObject({pictures: 'x', which: {link: {room: '!room:x', message: '$a'}}})
+  })
+
+  it.each([[LINK, LINK], [LINK, '--since', '2h'], [LINK, '--thread', '7'], ['--thread', 'x'], ['--sinc', '2h'], ['weekdays']])('is refused when it makes no sense: %s %s %s', (...args) => {
+    expect(() => readArguments(args.filter(Boolean), NOW)).toThrow()
   })
 })
 
