@@ -151,6 +151,16 @@ describe('several pictures with one caption', () => {
     expect(passedOn()).toEqual(['one', 'two'])
   })
 
+  it('all go along then, too, when the first one answers somebody else', async () => {
+    const {id} = await world.write(OWNER, '@Claude show the weekday')
+    await world.session({state: 'leaving'})
+    const {id: idea} = await world.write(FRIEND, 'like this?', inThread(id))
+    await world.push(show('one', {'m.relates_to': {rel_type: 'm.thread', event_id: id, 'm.in_reply_to': {event_id: idea}}}))
+    await ask('two', inThread(id))
+    expect(passedOn()).toEqual(['one', 'two'])
+    expect(world.briefs[1]).toMatchObject({refers_to: ['@Claude show the weekday', '(by somebody else) like this?']})
+  })
+
   it('are looked for again if the homeserver fails, and no session starts before that', async () => {
     show('one')
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.includes('/context/') ? Promise.resolve(new Response('{}', {status: 500})) : world.fakeFetch(url, init)))
