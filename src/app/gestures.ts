@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type PointerEvent} from 'react'
+import {useEffect, useEffectEvent, useRef, useState, type PointerEvent} from 'react'
 import {SECOND_TAP_MS} from './settled'
 
 const HOLD_MS = 450
@@ -59,8 +59,12 @@ export const useHold = (onHold: (() => void) | null) => {
 const SWIPE_PX = 56
 /** An iPhone goes back when a swipe starts at the edge of the screen. */
 const SCREEN_EDGE_PX = 24
-/** These move sideways themselves. Anything else that does can stop `pointerdown` from bubbling. */
-const OWN_GESTURES = 'input, textarea, pre, table, audio, video'
+/** These move sideways themselves, or lie over what's swiped. Anything else that does can stop `pointerdown` and `wheel` from bubbling. */
+const OWN_GESTURES = 'input, textarea, pre, table, audio, video, dialog'
+/** Farther than with a finger: a touchpad speeds up, and there the swipe counts at once, without letting go. */
+const TOUCHPAD_PX = 100
+/** Nothing says when fingers leave a touchpad. After this long without a `wheel`, the next one begins something new. */
+const QUIET_MS = 150
 
 /** How far a swipe to the right has pulled something: with the finger at first, then less and less. */
 export const pull = (dragged: number): number => {
@@ -68,16 +72,92 @@ export const pull = (dragged: number): number => {
   return distance <= SWIPE_PX ? distance : SWIPE_PX + 24 * (1 - Math.exp((SWIPE_PX - distance) / 40))
 }
 
-/** Props for an element that does something when a finger swipes it to the right. Its style follows
- *  through `--swipe`, in pixels, and `data-swipe`, which is `ready` once letting go will do it. */
+const isSideways = (right: number, down: number) => right >= Math.abs(down) * 1.5
+
+/** What two fingers on a touchpad are doing. One for the whole page, because it belongs to what it began `on`:
+ *  while a conversation scrolls, other messages come to be under the mouse. */
+let wheeling = {on: [] as readonly EventTarget[], last: -Infinity, right: 0, down: 0, is: 'new' as 'new' | 'swiping' | 'far' | 'over'}
+// `deltaMode` is read first, or Firefox says that the wheel of a mouse counts pixels too.
+addEventListener('wheel', event => {
+  const {deltaMode, deltaX, deltaY, ctrlKey, shiftKey, target, timeStamp} = event as WheelEvent
+  if (timeStamp - wheeling.last > QUIET_MS) {
+    const isFree = target instanceof Element && !target.closest(OWN_GESTURES)
+    wheeling = {on: isFree ? event.composedPath() : [], last: timeStamp, right: 0, down: 0, is: 'new'}
+  }
+  wheeling.last = timeStamp
+  wheeling.right -= deltaX
+  wheeling.down += deltaY
+  const {right, down, is} = wheeling
+  // Pinching comes with Ctrl, and Shift turns the wheel of a mouse sideways.
+  if (ctrlKey || shiftKey || deltaMode !== WheelEvent.DOM_DELTA_PIXEL) wheeling.is = 'over'
+  else if (is === 'new') {
+    // Never far with the first event: a mouse whose wheel tilts sends this much at once.
+    if (Math.hypot(right, down) > MOVED_PX) wheeling.is = isSideways(right, down) ? 'swiping' : 'over'
+  } else if (is !== 'over') {
+    const isScrolling = Math.abs(down) > Math.max(MOVED_PX, Math.abs(right))
+    wheeling.is = isScrolling ? 'over' : right >= TOUCHPAD_PX ? 'far' : 'swiping'
+  }
+}, {capture: true, passive: true})
+
+/** The same swipe with two fingers on a touchpad. */
+const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
+  const ref = useRef<HTMLLIElement>(null)
+  const swiped = useEffectEvent(() => onSwipe?.())
+  const canSwipe = !!onSwipe
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !canSwipe) return
+    let quiet: ReturnType<typeof setTimeout> | undefined
+    const end = () => {
+      clearTimeout(quiet)
+      showSwipe(element, null)
+    }
+    const onWheel = (event: WheelEvent) => {
+      const {on, is, right} = wheeling
+      if (!on.includes(element)) return
+      // Or Safari may go back a page. It has to be the first one already, which can be a little slanted, and what still rolls on afterwards.
+      const mayBeginSwipe = is === 'new' && -event.deltaX > 0 && -event.deltaX >= Math.abs(event.deltaY)
+      if (is === 'swiping' || is === 'far' || mayBeginSwipe || isSideways(-event.deltaX, event.deltaY)) event.preventDefault()
+      if (is === 'far') {
+        wheeling.is = 'over'
+        swiped()
+      }
+      if (is !== 'swiping') return end()
+      showSwipe(element, 'pulling', right * SWIPE_PX / TOUCHPAD_PX)
+      clearTimeout(quiet)
+      quiet = setTimeout(end, QUIET_MS)
+    }
+    // Not through React, whose wheel listeners can't keep the page from going back.
+    element.addEventListener('wheel', onWheel, {passive: false})
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      end()
+    }
+  }, [canSwipe])
+  return ref
+}
+
+const showSwipe = (element: HTMLElement, state: 'pulling' | 'ready' | null, dragged = 0) => {
+  if (!state) {
+    element.style.removeProperty('--swipe')
+    delete element.dataset.swipe
+    return
+  }
+  element.dataset.swipe = state
+  element.style.setProperty('--swipe', `${pull(dragged)}px`)
+}
+
+/** Props for an element that does something when a finger swipes it to the right, or two on a touchpad. Its style
+ *  follows through `--swipe`, in pixels, and `data-swipe`, which is `ready` once letting go will do it. */
 export const useSwipe = (onSwipe: (() => void) | null) => {
+  const ref = useTouchpadSwipe(onSwipe)
   const start = useRef<{pointerId: number; x: number; y: number; swiping: boolean} | null>(null)
   const end = (element: HTMLElement) => {
     start.current = null
-    element.style.removeProperty('--swipe')
-    delete element.dataset.swipe
+    showSwipe(element, null)
   }
   return {
+    ref,
     onPointerDown: ({pointerId, pointerType, clientX: x, clientY: y, target, currentTarget, isPrimary}: PointerEvent<HTMLElement>) => {
       end(currentTarget) // A second finger ends the swipe of the first.
       const mine = onSwipe && isPrimary && pointerType !== 'mouse' && x > SCREEN_EDGE_PX && !(target as Element).closest(OWN_GESTURES)
@@ -86,16 +166,15 @@ export const useSwipe = (onSwipe: (() => void) | null) => {
     onPointerMove: ({pointerId, clientX, clientY, currentTarget}: PointerEvent<HTMLElement>) => {
       const from = start.current
       if (from?.pointerId !== pointerId) return
-      const [right, down] = [clientX - from.x, Math.abs(clientY - from.y)]
+      const [right, down] = [clientX - from.x, clientY - from.y]
       if (!from.swiping) {
         if (Math.hypot(right, down) <= MOVED_PX) return
-        if (right < down * 1.5) return end(currentTarget)
+        if (!isSideways(right, down)) return end(currentTarget)
         from.swiping = true
       }
       const ready = right >= SWIPE_PX
       if (ready && currentTarget.dataset.swipe !== 'ready') navigator.vibrate?.(10)
-      currentTarget.dataset.swipe = ready ? 'ready' : 'pulling'
-      currentTarget.style.setProperty('--swipe', `${pull(right)}px`)
+      showSwipe(currentTarget, ready ? 'ready' : 'pulling', right)
     },
     onPointerUp: ({currentTarget}: PointerEvent<HTMLElement>) => {
       const ready = currentTarget.dataset.swipe === 'ready'
