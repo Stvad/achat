@@ -1,16 +1,29 @@
 import {useEffect, useState} from 'react'
 import {useExtensions} from '@/app/context'
 
-/** The person's own code by its hash, with null for what isn't on this device. Undefined until all of it is read. */
-export const useCodes = (hashes: readonly string[]): ReadonlyMap<string, string | null> | undefined => {
-  const {own} = useExtensions()
-  const [read, setRead] = useState<ReadonlyMap<string, string | null>>(new Map())
-  const wanted = hashes.join(' ')
+/** Reads something about each of these, again when one of them is another. Undefined until all of it is there. */
+const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promise<Read | null>): ReadonlyMap<string, Read | null> | undefined => {
+  const [found, setFound] = useState<ReadonlyMap<string, Read | null>>(new Map())
+  const all = JSON.stringify(wanted)
   useEffect(() => {
     let isOver = false
-    const all = wanted ? wanted.split(' ') : []
-    void Promise.all(all.map(async hash => [hash, await own.code(hash).catch(() => null)] as const)).then(codes => { if (!isOver) setRead(new Map(codes)) })
+    void Promise.all((JSON.parse(all) as string[]).map(async one => [one, await read(one).catch(() => null)] as const)).then(each => { if (!isOver) setFound(new Map(each)) })
     return () => { isOver = true }
-  }, [own, wanted])
-  return hashes.every(hash => read.has(hash)) ? read : undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all])
+  return wanted.every(one => found.has(one)) ? found : undefined
+}
+
+/** The person's own code by its hash, with null for what isn't on this device. */
+export const useCodes = (hashes: readonly string[]) => {
+  const {own} = useExtensions()
+  return useEach(hashes, own.code)
+}
+/** The code that they agreed to of one of their own, to compare another version with. Null if there's none here. */
+export const useAgreed = (extension: {id: string; hash: string} | undefined): string | null | undefined => {
+  const {own} = useExtensions()
+  const isWaiting = extension && own.state(extension.id).kind === 'new'
+  const key = extension && JSON.stringify([extension.id, extension.hash, isWaiting])
+  const read = useEach(key === undefined ? [] : [key], one => own.agreedCode((JSON.parse(one) as [string])[0]))
+  return read && (key === undefined ? null : read.get(key))
 }

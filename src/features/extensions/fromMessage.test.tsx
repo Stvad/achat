@@ -152,7 +152,7 @@ it('says that a new version is from somebody else than the one it’s for, but n
   await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
   await press('Turn on')
   await show(block(CODE.replace('[]', '[1]')), {senderName: 'Ann (new phone)', senderId: '@ann:x'})
-  expect(page.textContent).toContain('A new version of the one you have.')
+  expect(page.textContent).toContain('This takes the place of the version you have')
   expect(page.textContent).not.toContain('from somebody else')
   await show(block(CODE.replace('[]', '[2]')), {senderName: 'Ann', senderId: '@evil:x'})
   const warning = [...page.querySelectorAll('p')].find(({textContent}) => textContent!.includes('from somebody else'))!
@@ -264,6 +264,16 @@ describe('a new version', () => {
     expect(isBrief()).toBe(false)
   })
 
+  it('compares with nothing that the person never looked at on this device', async () => {
+    await have()
+    const agreed = vi.spyOn(extensions.own, 'agreedCode').mockResolvedValue(null)
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    expect(isBrief()).toBe(false)
+    expect(page.textContent).toContain('All of its code')
+    expect(page.textContent).not.toContain('What changed')
+    agreed.mockRestore()
+  })
+
   it('says what it ends: the person’s own changes, and answering by itself', async () => {
     await have()
     const [{id, from}] = extensions.own.list()
@@ -280,7 +290,7 @@ describe('a new version', () => {
     await have()
     await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
     await show(block(NEWER), {...ANN, sentAt: 9})
-    expect(page.textContent).toContain('This version is older than the one you have.')
+    expect(page.textContent).toContain('Its message is older than that of the one you have.')
     await press('Use this one and turn on')
     expect(extensions.own.isOn(extensions.own.list()[0])).toBe(true)
   })

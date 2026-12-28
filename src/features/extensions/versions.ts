@@ -8,7 +8,7 @@ type Sent = Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>
 export type Standing = 'same' | 'changed' | 'older' | 'newer' | 'another'
 
 /** `have` is the code that the person has, or null if it isn't on this device. Only for what's said below the message: the
- *  sender says when it was sent. */
+ *  server says when it was sent. */
 export const standingOf = (source: string, {senderId, mine, sentAt, edited}: Sent, {from}: Pick<OwnExtension, 'from'>, have: string | null): Standing => {
   if (have !== null && isSameCode(have, source)) return 'same'
   if (from && !mine && from.id !== senderId) return 'another'

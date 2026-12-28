@@ -232,6 +232,16 @@ export const setUpRecovery = async (client, user) => {
   return key.encodedPrivateKey
 }
 
+/** On Alice's other device. The browser hears of it from the server. Comparing emojis isn't what this is about, and two clients that
+ *  do it now and then wait for each other for ever. So it signs Bob's identity, as it does at the end of that. */
+export const verify = async (alice, bob) => {
+  const [mine, his] = [alice.getCrypto(), bob.getCrypto()]
+  await until('Alice’s other device to know him', () => mine.userHasCrossSigningKeys(bob.getUserId(), true))
+  const identity = await mine.olmMachine.getIdentity(his.olmMachine.userId)
+  await mine.outgoingRequestProcessor.makeOutgoingRequest(await identity.verify())
+  await until('him to count as verified there', async () => (await mine.getUserVerificationStatus(bob.getUserId())).isCrossSigningVerified())
+}
+
 const WAVEFORM = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))
 /** Eight seconds of a humming sound, the way Element sends a recording. */
 export const sendVoice = async (client, roomId, file = readFileSync(new URL('tone.ogg', import.meta.url))) => {

@@ -12,7 +12,8 @@ export const NoAnswersThen = ({id}: {id: string}) => {
   return own.answers.rooms(id).length > 0 && <p>The one you have may answer messages by itself. New code may not, until you allow it again.</p>
 }
 
-/** A new version of one that the person has, surely from the same person: what changed, and one button. It stays where it is. */
+/** Another version of one that the person has, surely from the same person: what changed, and one button. It stays where it is.
+ *  It never says that it's newer, because the server says when a message was sent. */
 export const Update = ({extension: {id, rooms, from}, source, have, sentAt, besides, heading, whose, busy, error, onUpdate, onCancel, onChange, onBeside}: {
   extension: OwnExtension
   source: string
@@ -37,17 +38,18 @@ export const Update = ({extension: {id, rooms, from}, source, have, sentAt, besi
   return (
     <section>
       {heading}
-      <p>{isOlder ? <b>This version is older than the one you have.</b> : 'A new version of the one you have.'} It works at once, and on all of your devices.</p>
+      <p>This takes the place of the version you have, at once and on all of your devices.{isOlder && <b> Its message is older than that of the one you have.</b>}</p>
       {description && <Claim title="What its author says">{description}</Claim>}
       {whose}
       {besides && <Claim title="What else that message says"><Theirs text={besides} /></Claim>}
       <Where rooms={rooms} />
       {from?.isChanged && <p><b>You changed the one you have.</b> Your changes aren’t in this version.</p>}
       <NoAnswersThen id={id} />
-      <WhatChanged before={have} now={source}>
+      <WhatChanged before={have} now={source} />
+      <div className="choices">
         <button className="chip" onClick={onChange}>Change the code</button>
         <button className="chip" onClick={onBeside}>Add it as another one</button>
-      </WhatChanged>
+      </div>
       <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">

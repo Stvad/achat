@@ -382,6 +382,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     hasRun: (id: string) => runner.hasRun(keyOf(id)),
     hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
     code: async (hash: string): Promise<string | null> => (copy.code[hash] ? readCode(copy.code[hash]) : null),
+    /** The code of one that they agreed to, for comparing. Null also for what's here but waits for them to look at it: what
+     *  stays the same in the next version is something that they never saw, then. */
+    agreedCode: async (id: string): Promise<string | null> => {
+      const extension = copy.extensions.find(each => each.id === id)
+      return extension && hasAgreedCode(extension) && !extension.unseen && copy.code[extension.hash] ? readCode(copy.code[extension.hash]) : null
+    },
     /** Resolves once this device and the account have told each other what they could. */
     settled: async () => { while (going || fetching.size) await Promise.all([going, ...fetching.values()]) },
     /** Null when there's nothing to agree to. */

@@ -17,7 +17,7 @@ import {isMuchLeft} from './code'
 import {compare} from './compare'
 import {Changes} from './Changes'
 import {NoAnswersThen, Update} from './Update'
-import {useCodes} from './useCodes'
+import {useAgreed} from './useCodes'
 import {useOrder} from './useOrder'
 import {isFromSame} from './versions'
 
@@ -203,8 +203,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const before = own.list().find(({id}) => id === replacing)
   const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
-  const code = useCodes(before ? [before.hash] : [])
-  const have = code && (before ? code.get(before.hash) ?? null : null)
+  const have = useAgreed(before)
   /** One step, with only what changed, is for a new version as it was sent, surely from whom the one before is. */
   const mayBeOneStep = !!before && isSent && unsent.from?.original === source && !from?.isMessageChanged && sameName.length === 1
   const isOneStep = mayBeOneStep && isFromSame(before.from, whose)

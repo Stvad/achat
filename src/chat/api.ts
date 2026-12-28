@@ -315,7 +315,7 @@ export interface OwnExtension {
   name: string
   /** Who sent the message that this code is from, as they were called then, and whether the person changed the code since. Not
    *  sure if somebody else could have made that message, such as the server. Null if it isn't from one, or that isn't known.
-   *  `sentAt` is when that was, as the sender said. Only to tell older versions from newer ones: earlier entries don't have it. */
+   *  `sentAt` is when that was, as the server said. Only to tell older versions from newer ones: earlier entries don't have it. */
   from: {id: string; name: string; isChanged: boolean; isSure: boolean; sentAt?: number} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string

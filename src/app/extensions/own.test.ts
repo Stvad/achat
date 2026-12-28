@@ -849,3 +849,17 @@ it('keeps what was decided on a device before that counted for all', async () =>
   }
   expect([...device.kept.values()]).toEqual(['first'])
 })
+
+it('gives only code that the person agreed to for comparing the next version with', async () => {
+  const phone = account.createDevice()
+  const {own} = await phone.open()
+  await own.put(put('code'), 'one')
+  await settle()
+  expect([await own.agreedCode('one'), await own.agreedCode('other')]).toEqual(['code', null])
+  const tablet = await account.createDevice().open()
+  await tablet.own.accept(tablet.own.asking()!, new Set())
+  await settle()
+  expect([await tablet.own.code(shownIn(tablet).hash), tablet.own.state('one').kind, await tablet.own.agreedCode('one')]).toEqual(['code', 'new', null])
+  tablet.own.turnOn(shownIn(tablet), shownIn(tablet).hash)
+  expect(await tablet.own.agreedCode('one')).toBe('code')
+})

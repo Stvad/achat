@@ -1,4 +1,4 @@
-import {useMemo, useState, type ReactNode} from 'react'
+import {useMemo, useState} from 'react'
 import {compare, nearChanges, type Part} from './compare'
 import {Code, Theirs} from './Shown'
 
@@ -24,16 +24,13 @@ export const Changes = ({parts}: {parts: readonly Part[]}) => (
 )
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
-export const WhatChanged = ({before, now, children}: {before: string; now: string; children?: ReactNode}) => {
+export const WhatChanged = ({before, now}: {before: string; now: string}) => {
   const parts = useMemo(() => compare(before, now), [before, now])
   const [isAll, setAll] = useState(false)
   return (
     <>
       {!parts && <p>Too much is different for showing only what changed, so here’s all of it.</p>}
-      <div className="choices">
-        {parts && <button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button>}
-        {children}
-      </div>
+      {parts && <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div>}
       {parts && !isAll ? <Changes parts={parts} /> : <Code source={now} />}
     </>
   )
