@@ -215,7 +215,8 @@ describe('notifications about reactions', () => {
     reactions.isFailing = true
     await act(async () => box()!.click())
     await settle()
-    expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, 'no connection'])
+    expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, expect.stringContaining('isn’t your mistake')])
+    expect(page.querySelector('.reaction-notifications .push-failure > .quiet')?.textContent).toContain('no connection')
   })
 
   it('say why they can’t be turned on where the account has rules that this would change', async () => {
@@ -556,6 +557,19 @@ describe('without Settings open', () => {
     expect(banners(), 'someone who turned them on sees that it worked').toEqual(['Notifications are on. They also come while achat is closed.'])
     await press('OK')
     expect(banners()).toEqual([])
+  })
+
+  it.each([
+    ['above the list of chats', '', () => page.querySelector('.banner')],
+    ['in Settings', '#/screen/settings', () => page.querySelector('[aria-label="Notifications"]')],
+  ])('says in plain words why they can’t be turned on, with the browser’s own below: %s', async (_, hash, place) => {
+    await open(hash)
+    vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch') })
+    await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
+    await act(async () => [...place()!.querySelectorAll('button')].find(({textContent}) => textContent === 'Turn on')!.click())
+    await settle()
+    expect(place()!.querySelector('[role=alert]')!.textContent).toMatch(/achat’s server didn’t answer/)
+    expect(place()!.querySelector('.push-failure .quiet')!.textContent).toContain('Failed to fetch')
   })
 
   it('keeps no names while notifications are off, and has them as soon as they’re on', async () => {

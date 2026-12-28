@@ -3,6 +3,7 @@ import type {BackgroundWork} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
 import {useChat, useChatData} from '@/app/context'
 import {messagePushState, subscribeToState, turnOffMessagePush} from './messagePush'
+import {PushFailure} from './PushFailure'
 import {useAttempt} from './useAttempt'
 
 /** Sets them up for as long as this device has notifications on, once each time that achat runs. */
@@ -42,7 +43,7 @@ export const AboutReactions = () => {
   const {reactionNotifications} = useChat()
   const isOn = useChatData(chat => chat.reactionNotifications.isOn(), [])
   const isBlocked = useChatData(chat => chat.reactionNotifications.isBlocked(), [])
-  const {busy, error, attempt} = useAttempt()
+  const {busy, failure, attempt} = useAttempt()
   if (!isOn && messagePushState().kind !== 'on') return null
   return (
     <div className="reaction-notifications">
@@ -50,7 +51,7 @@ export const AboutReactions = () => {
         Reactions to your messages</label>
       <p className="quiet">{isBlocked && !isOn ? 'Not possible yet, because this account has its own notification rules from another app, and this could change what they do.'
         : 'On all your devices, and in other apps with this account, such as Element. Only for reactions sent with achat.'}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <PushFailure failure={failure} />
     </div>
   )
 }

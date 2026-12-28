@@ -2,7 +2,7 @@
 // it works under any interface. The server hears random ids and times (worker/reminders.ts); what a
 // reminder is about stays in the browser's storage on this device, for the service worker.
 import {messagePushState, registeredKey} from './messagePush'
-import {closeNotifications, exclusively, pushManager} from './pushSubscription'
+import {closeNotifications, exclusively, inTime, pushManager} from './pushSubscription'
 
 /** What this needs to know about a person's reminders. */
 export interface PlannedReminders {
@@ -55,12 +55,6 @@ const post = async (path: string, body: object): Promise<Response> => {
   return response
 }
 
-/** The engine waits for the homeserver without end, and what comes after waits in `exclusively`. */
-const inTime = <T>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
-  const limit = setTimeout(() => reject(new Error('The homeserver didn’t answer in time')), 15_000)
-  answer.then(resolve, reject).finally(() => clearTimeout(limit))
-})
-
 const NOTES = 'achat-reminders-v1'
 /** Before the name of a notification, which for messages is the room's id. Also in public/sw.js. */
 const TAG = 'reminder:'
@@ -106,7 +100,8 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
     // Only once the homeserver has its key: another device would take it for one that was signed out.
     const own = ownKey && subscription?.keys?.p256dh === ownKey ? subscription : undefined
     const others = async () => {
-      const keys = await inTime(homeserver.registeredKeys())
+      // The engine waits for the homeserver without end, and what comes after waits in `exclusively`.
+      const keys = await inTime(15_000, homeserver.registeredKeys(), 'The homeserver didn’t answer in time')
       if (own && !keys.includes(ownKey!)) throw new Error('The homeserver doesn’t list this device, so its list isn’t one to go by')
       return keys.filter(key => key !== ownKey)
     }

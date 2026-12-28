@@ -57,6 +57,9 @@ const spelledOutIn = (text: string): string => {
 /** The indent, the marks, the language and the code of each block. Everything else that looks like one is words. */
 export const BLOCK_OF_CODE = /^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm
 
+/** Take out the blocks of code first: this would match inside them, too. */
+export const CODE_IN_LINE = /`([^`\n]+)`/g
+
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
  *  shelved before may be in an address: put back, it would be HTML inside an attribute. */
 const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => text
@@ -64,7 +67,7 @@ const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => te
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
   })
-  .replace(/`([^`\n]+)`/g, (_, code: string, at: number, all: string) => {
+  .replace(CODE_IN_LINE, (_, code: string, at: number, all: string) => {
     const isInTable = /^\s*\|/.test(all.slice(all.lastIndexOf('\n', at) + 1, at))
     return shelf.put(`<code>${escape(isInTable ? code.replaceAll('\\|', '|') : code)}</code>`)
   })
