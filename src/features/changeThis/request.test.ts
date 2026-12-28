@@ -39,6 +39,7 @@ it('takes the names from the stylesheets', () => {
 it('takes no names that an extension made up, for its elements or in a style of its own', () => {
   const page = draw('<div class="room"><ann-smith class="chip about-ann"></ann-smith></div>')
   expect(placeOf(page.querySelector('ann-smith')!, known, new Set())).toBe('div.room > element.chip')
+  expect(placeOf(draw('<ann></ann>').firstElementChild!, known, new Set())).toBe('element')
   const style = document.head.appendChild(document.createElement('style'))
   style.textContent = '.about-ann {}'
   vi.stubEnv('DEV', false)

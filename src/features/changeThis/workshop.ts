@@ -61,6 +61,8 @@ const ask = async () => {
 export const workshop = {
   /** For as long as somebody is signed in. */
   start: (whole: ChatApi) => {
+    // Before 28 December 2026, the conversation that somebody had picked was kept for each person.
+    for (const key of Object.keys(localStorage)) if (key.startsWith(`${KEY} `)) localStorage.removeItem(key)
     const kept = localStorage.getItem(KEY)
     ;[chat, marks, seen, hasLooked, mark] = [whole, new Map(), new Set(), false, isMark(kept) ? kept : undefined]
     const [mine, known] = [marks, seen] // hashes can come after whoever is next has signed in
@@ -103,5 +105,5 @@ export const workshop = {
     return () => void listeners.delete(listener)
   },
 }
-/** For signing out. Before 28 December 2026, there was a key for each person, with the conversation that they had picked. */
-export const forgetWorkshop = async () => Object.keys(localStorage).filter(key => key.startsWith(KEY)).forEach(key => localStorage.removeItem(key))
+/** For signing out. */
+export const forgetWorkshop = async () => localStorage.removeItem(KEY)
