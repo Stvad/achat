@@ -1403,6 +1403,17 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(rest()).toEqual(before)
   })
 
+  it('ask if one has code that achat got stuck in here before', async () => {
+    const {device} = await taking()
+    const page = await device.open({stuckIn: `own ${ROOM} x`})
+    account.server.inRoom.set('$3', code(1))
+    await enter(page, 2)
+    await agreeTo(page, 2)
+    device.ran.clear()
+    await enter(page, 3)
+    expect([page.runs(ROOM), state(page, 3), device.ran.has(code(1))]).toEqual([[], 'changed', false])
+  })
+
   it('ask after ten that nobody has looked at', async () => {
     const {page} = await taking()
     for (let n = 2; n <= 13; n++) {
