@@ -434,6 +434,55 @@ describe('what a review found', () => {
     expect(shown()).toMatch(/^Not ready for review right now/)
   })
 
+  it('nor when the look that said so got its answer only after the slow edit', async () => {
+    await early()
+    world.checks = 'success'
+    const [isShown, mayGoOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let [isFirst, second] = [true, Promise.resolve() as Promise<unknown>]
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = String(init?.body)
+      if (isFirst && body.includes('m.replace') && body.includes('The checks passed')) {
+        isFirst = false
+        pass(1)
+        world.pull!.draft = true
+        second = look()
+        await isShown.promise
+        const response = await world.fakeFetch(url, init)
+        setTimeout(mayGoOn.resolve, 0)
+        return response
+      }
+      const response = await world.fakeFetch(url, init)
+      if (body.includes('m.replace') && body.includes('Not ready')) {
+        isShown.resolve()
+        await mayGoOn.promise
+        for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)) // the slow one is through by then
+      }
+      return response
+    })
+    await look()
+    await second
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await minutes(3)
+    expect(shown()).toMatch(/^Not ready for review right now/)
+  })
+
+  it('a slow edit doesn’t hide that the thread was told that it can’t go in', async () => {
+    await enter(null)
+    world.rows("UPDATE claude_proposals SET reported = 'aaa-gave-up' RETURNING number")
+    await openDesk(world.env)!.proposals.unshow(12, 5)
+    expect(world.rows('SELECT reported FROM claude_proposals')).toEqual([{reported: 'aaa-gave-up'}])
+  })
+
+  it('the message stops asking when the pull request goes somewhere else and has a conflict there', async () => {
+    world = createWorld()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.write(OWNER, '@Claude show the weekday')
+    world.checks = 'success'
+    await world.openPull()
+    await change({base: {ref: 'other'}, mergeable: false})
+    expect(shown()).toMatch(/^Not ready for review right now: the pull request no longer goes into the main branch/)
+  })
+
   it('the owner hears of their lost approval also after somebody else’s “stop”', async () => {
     await early(FRIEND)
     await approve()

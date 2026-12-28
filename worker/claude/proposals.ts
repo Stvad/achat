@@ -121,8 +121,8 @@ export const connectProposals = (db: Database) => {
     beginMessage: async ({number, message_id: old}: Proposal, message: string, reported: string): Promise<boolean> => await first(
       "UPDATE claude_proposals SET message_id = ?1, reported = CASE WHEN message_id IS ?1 THEN reported ELSE ?2 END WHERE number = ?3 AND (message_id IS ?4 OR message_id = ?1) AND state = 'open' RETURNING *", message, reported, number, old) !== null,
     /** Has what the message about it says be said again at the next look, and any look that's changing it notice: an edit of a
-     *  slower one may have come after the last. */
-    unshow: (number: number, now: number) => db.prepare(`UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open' AND ${NOT_MERGED}`).bind(`${UNSHOWN}${now}`, number).run(),
+     *  slower one may have come after the last. Not once the thread was told that it can't go in: what's noted of that has to stay. */
+    unshow: (number: number, now: number) => db.prepare(`UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open' AND ${NOT_MERGED} AND coalesce(reported, '') NOT LIKE '%-gave-up'`).bind(`${UNSHOWN}${now}`, number).run(),
     endOffer: async ({number, offer_id: offer, asks}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NULL RETURNING *', why, number, offer, asks) !== null,
     /** Null if another look has done it, and perhaps asked anew since, or if it's merged. */
@@ -136,7 +136,8 @@ export const connectProposals = (db: Database) => {
         // The same message may ask anew by now, and have another approval.
         db.prepare('DELETE FROM claude_signed WHERE pull = ?1 AND message_id IS ?2 AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id IS ?2 AND asks = ?3 AND ended_because IS NOT NULL)').bind(number, offer, asks),
       ])
-      return first(`UPDATE claude_proposals SET result_id = coalesce(offer_id, result_id), offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NOT NULL AND ${NOT_MERGED} RETURNING *`, number, offer, asks)
+      // The mark of a slow edit stays (`unshow`).
+      return first(`UPDATE claude_proposals SET result_id = coalesce(offer_id, result_id), offer_id = NULL, ended_because = NULL, reported = CASE WHEN reported LIKE '%${UNSHOWN}%' THEN substr(reported, instr(reported, '${UNSHOWN}')) END WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NOT NULL AND ${NOT_MERGED} RETURNING *`, number, offer, asks)
     },
     /** Takes back an approval whose device was removed, and notes that for the owner. */
     dropRemoved: (number: number, now: number) => db.batch([

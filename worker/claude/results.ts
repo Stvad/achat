@@ -512,7 +512,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     if (run) await announce(desk, {...found, proposal: (await proposals.byNumber(number))!}, pull)
     return
   }
-  if (!pull.isOurs) return
+  if (!pull.isOurs) return seeIfOutdated(desk, found.proposal, pull)
   if (run && state !== 'passed') {
     await haveRepaired(desk, {...found, run}, pull, state, checks.url)
     return seeIfMissing()
