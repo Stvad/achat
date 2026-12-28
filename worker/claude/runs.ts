@@ -76,6 +76,11 @@ const BY_WEIGHT = [NOT_ALL, A_PICTURE, A_LINK, OTHERS_WORDS]
 export const BY_ANOTHER = '(by somebody else) '
 export const BY_A_FRIEND = '(by somebody else who may steer) '
 
+/** What `in_passing` is for a session's words that weren't posted. */
+const WITHHELD = 2
+/** Before them, for the next session: its people don't know what they say. */
+const UNREAD = '(not posted, so nobody here has read it) '
+
 /** Of a message that somebody answers among the people there. It's among what was said, too, and may not crowd out the rest. */
 const MAX_QUOTED = 500
 
@@ -166,10 +171,13 @@ export const connectRuns = (db: Database) => {
       AND (settled_at IS NULL AND id <= ?2 OR settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing AND NOT goes_on))
     `, id, seen)).map(({sender}) => sender),
 
-    /** Whether a person has written something that the session got after `since`, and after the last words with which it was done with a turn. */
+    /** Whether what a person has written waits for the session's last words. It does if the session got it after `since`, and after the last words with
+     *  which it was done with a turn. What it got before `since` does if the session has said nothing to people after that, not even while it went on. */
     hasWritten: async ({id}: Run, seen: number, since: number): Promise<boolean> => await first(`
       SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
-      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= max(?3, (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing AND NOT goes_on)))
+      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= min(
+        max(?3, (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing AND NOT goes_on)),
+        (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT goes_on)))
     `, id, seen, since) !== null,
 
     // From here on: talking with its session.
@@ -204,12 +212,15 @@ export const connectRuns = (db: Database) => {
     keepAside: ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at}: NewFollowUp, now: number) => run(`
       INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, is_aside, settled_at, was_lost)
       VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1) ON CONFLICT (event_id) DO NOTHING`, id, event, sender, text, others, at, now),
-    /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. Returns
-     *  when they were first said: again, because our answer got lost, they're no word on what came in between. `goesOn`: they end a turn, but not its work. */
-    keepWords: async ({id}: Run, saidId: string, text: string, {inPassing, goesOn}: {inPassing: boolean; goesOn: boolean}, now: number): Promise<number> => (await first<{said_at: number}>(
-      'INSERT INTO claude_said (run_id, said_id, text, in_passing, goes_on, said_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, goesOn ? 1 : 0, now))!.said_at,
-    /** Whether these words were kept before, and as what. Null if they weren't. */
-    keptAs: async ({id}: Run, saidId: string): Promise<{in_passing: number} | null> => first('SELECT in_passing FROM claude_said WHERE run_id = ? AND said_id = ?', id, saidId),
+    /** `inPassing`: they aren't what it ended a turn with. `withheld`: nor were they posted. `goesOn`: they end a turn, but not its work.
+     *  Returns when they were first said: again, because our answer got lost, they're no word on what came in between. */
+    keepWords: async ({id}: Run, saidId: string, text: string, {inPassing, withheld, goesOn}: {inPassing: boolean; withheld: boolean; goesOn: boolean}, now: number): Promise<number> => (await first<{said_at: number}>(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, goes_on, said_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, withheld ? WITHHELD : inPassing ? 1 : 0, goesOn ? 1 : 0, now))!.said_at,
+    /** What became of these words if they were kept before. Null if they weren't. */
+    keptAs: async ({id}: Run, saidId: string): Promise<'posted' | 'withheld' | null> => {
+      const kept = await first<{in_passing: number}>('SELECT in_passing FROM claude_said WHERE run_id = ? AND said_id = ?', id, saidId)
+      return kept && (kept.in_passing === WITHHELD ? 'withheld' : 'posted')
+    },
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id, asker: askedThen}: Run, asker: string, owner: string) => {
       // Unmarked, it was by whoever asked then. A quoted one is Claude's.
@@ -218,7 +229,7 @@ export const connectRuns = (db: Database) => {
         SELECT who, text, refers_to, is_aside, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' WHEN sender = ?3 THEN 'the owner' ELSE 'somebody else' END AS who,
             text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, is_aside, written_at AS at,
             (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
-          UNION ALL SELECT 'session', text, '[]', 0, said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
+          UNION ALL SELECT 'session', CASE in_passing WHEN ${WITHHELD} THEN '${UNREAD}' ELSE '' END || text, '[]', 0, said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
       `, id, asker, owner)
       return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures}) => ({
         isAside: isAside === 1,

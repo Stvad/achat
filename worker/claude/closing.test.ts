@@ -170,11 +170,11 @@ describe('once the thread has the message about its pull request, a session’s 
     expect(world.rows('SELECT said_at IS NOT NULL AS has FROM claude_runs')).toEqual([{has: 1}])
   })
 
-  it('are known to the next session in the thread', async () => {
+  it('are known to the next session in the thread, which hears that nobody has read them', async () => {
     await says('Short names it is.')
     await world.session({state: 'leaving'})
     await write(OWNER, '@Claude and the month')
-    expect(JSON.stringify(world.briefs.at(-1))).toContain('Short names it is.')
+    expect(world.briefs.at(-1)).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'session', text: '(not posted, so nobody here has read it) Short names it is.'}]}]})
   })
 
   it('come again when the homeserver was away, and aren’t taken for told by mistake', async () => {
@@ -188,6 +188,45 @@ describe('once the thread has the message about its pull request, a session’s 
     await says(READY)
     pass(1)
     expect(await says('It’s merged.', {}, {asked: false})).toEqual({follow_ups: [], stop: false})
+  })
+})
+
+describe('what a person wrote before the thread had the message about the pull request', () => {
+  const before = async (who = FRIEND) => {
+    await write(who, 'on tablets, too?')
+    await world.session({seen: 99})
+    pass(1)
+  }
+  const opens = async () => {
+    await world.openPull()
+    pass(5)
+  }
+
+  it.each([OWNER, FRIEND])('is still answered by the last words after it, and %s is notified', async who => {
+    await before(who)
+    await opens()
+    expect(await posted(async () => expect(await says('No, tablets don’t show it.')).not.toHaveProperty('withheld'))).toEqual([['│ No, tablets don’t show it.', who === OWNER ? [OWNER] : [OWNER, FRIEND]]])
+    pass(1)
+    expect(await posted(async () => expect(await says(READY)).toMatchObject({withheld: true})), 'that was the answer').toEqual([])
+  })
+
+  it.each<[string, object, object]>([
+    ['with an answer while it went on', {state: 'busy'}, {midway: true}],
+    ['with its last words then', {}, {}],
+  ])('needs nothing more if it was answered %s', async (_, more, said) => {
+    await before()
+    await says('No, tablets don’t show it.', more, said)
+    pass(1)
+    await opens()
+    expect(await posted(async () => expect(await says(READY)).toMatchObject({withheld: true}))).toEqual([])
+  })
+
+  it('isn’t answered by words that only say it goes on with something', async () => {
+    await before()
+    await says('I’m trying that.', {}, {goes_on: true})
+    pass(1)
+    await opens()
+    expect(await posted(() => says('No, tablets don’t show it.'))).toHaveLength(1)
   })
 })
 

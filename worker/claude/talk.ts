@@ -86,7 +86,7 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
 /** Nobody would hear that a session needs an answer. But in a turn that nobody started it often says again that it waits for one. */
 const asksNow = async ({runs, now}: Desk, run: Run, words: string, asked: unknown) => endsInQuestion(words) && (asked !== false || await runs.openQuestion(run.thread_id, now) === null)
 
-/** Whether the thread has the message about the session's pull request, or will get it, and nobody has written to the session since. That
+/** Whether the thread has the message about the session's pull request, or will get it, and nobody who has written to the session waits for its words. That
  *  message goes on saying how it is, so what the session says about its change is there already. Not with a draft: with one, a turn ends
  *  only if it can't go on by itself. */
 const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean> => {
@@ -113,9 +113,9 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   // No other message has a question of its, nor the code of an extension.
   const isNew = !isMidway && (await asksNow(desk, run, words, asked) || extensionsIn(quote(words)).length > 0)
   if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
-  const isWithheld = !isMidway && (kept ? kept.in_passing === 1 : !isNew && await isInMessage(desk, run, seen))
+  const isWithheld = !isMidway && (kept ? kept === 'withheld' : !isNew && await isInMessage(desk, run, seen))
   if (!isWithheld) await post(desk, run, id, words, isMidway, seen)
-  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway || isWithheld, goesOn: goesOn === true}, desk.now)
+  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
   if (isMidway) return false // or it would count as done with what a review found
   await desk.proposals.lookAfterReview(run.id, desk.now)
   await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
