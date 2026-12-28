@@ -3,7 +3,7 @@ import {useAnswering, useChat} from '@/app/context'
 import {GoesAsTyped} from '@/app/Instead'
 import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
-import {dropSecondTap, useSettled} from '@/app/settled'
+import {dropSecondTap, SECOND_TAP_MS, useSettled} from '@/app/settled'
 import {useSuggestions} from '@/app/useSuggestions'
 import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
@@ -100,12 +100,17 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const suggestions = useSuggestions(roomId, captionBox, {
     text: caption, setText: text => staging.setCaption(roomId, text), mention: staging.mention, readOnly: sending,
   })
+  const {leave} = suggestions
+  /** When Enter or Tab took a suggestion, if no other key came since. */
+  const tookAt = useRef(-Infinity)
   const open = items.length > 0
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
-    if (!open) dialog.current?.close()
-    // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
-    else if (!dialog.current?.open) {
+    if (!open) {
+      dialog.current?.close()
+      leave() // or the next caption would have the cursor of this one
+    } else if (!dialog.current?.open) {
+      // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
       dialog.current?.showModal()
       // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
       if (touch.matches) return sendButton.current?.focus()
@@ -113,7 +118,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
     }
-  }, [open, sending])
+  }, [open, sending, leave])
 
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
@@ -159,10 +164,14 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
-    if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
-    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
+    if (isComposing(event.nativeEvent)) return
+    if (event.key === 'Escape' && event.repeat) return event.preventDefault() // held down since it put the suggestions away
+    const isSecond = event.timeStamp - tookAt.current < SECOND_TAP_MS
+    const isTaken = suggestions.onKey(event)
+    tookAt.current = isTaken ? event.timeStamp : -Infinity
+    if (isTaken || event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()
-    if (!event.repeat) send() // it may have been pressed to choose the file
+    if (!event.repeat && !isSecond) send() // it may have been pressed to choose the file
   }
   return (
     <>
@@ -170,7 +179,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        if (!underway) staging.clear(roomId)
+        // Also with the focus elsewhere in here, or by a phone's own way back.
+        if (!underway && !suggestions.putAway()) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()

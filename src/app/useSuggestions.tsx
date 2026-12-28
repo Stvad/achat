@@ -124,6 +124,14 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       },
       onSelect: ({currentTarget: {selectionStart: at}}: SyntheticEvent<HTMLTextAreaElement>) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null})),
     },
+    /** Whether there was something to put away. */
+    putAway: (): boolean => {
+      if (!offer || readOnly) return false
+      setOffer(null)
+      return true
+    },
+    /** Offers nothing until the cursor is in the box again. */
+    leave: useCallback(() => setCursor({at: 0, typed: null}), []),
     list: offer && !readOnly && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">
         {offer.suggestions.map((suggestion, i) => (

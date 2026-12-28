@@ -106,8 +106,8 @@ const write = (words: string) => act(async () => {
   captionBox().setSelectionRange(words.length, words.length)
   captionBox().dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: words.at(-1)}))
 })
-const pressIn = async (key: string) => {
-  const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+const pressIn = async (key: string, more: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', {...more, key, bubbles: true, cancelable: true})
   await act(async () => void captionBox().dispatchEvent(event))
   return event.defaultPrevented
 }
@@ -122,6 +122,9 @@ it('offers people in a caption, and Enter takes one instead of sending', async (
   expect(stagingOf(chat).of('!r')).toMatchObject({caption: 'look @Bob ', mentions: [{userId: '@Bob:x', text: '@Bob'}]})
   expect(options()).toEqual([])
   await pressIn('Enter')
+  expect(send, 'the second of a double Enter').not.toHaveBeenCalled()
+  await pressIn('x')
+  await pressIn('Enter')
   expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({caption: 'look @Bob', mentions: [{userId: '@Bob:x', text: '@Bob'}]}))
 })
 
@@ -129,8 +132,34 @@ it('Escape puts away what’s offered in a caption, and only the next one is for
   await open({more: people})
   await write('@')
   expect(await pressIn('Escape')).toBe(true)
+  expect(await pressIn('Escape', {repeat: true}), 'while it’s held down').toBe(true)
   expect(options()).toEqual([])
   expect(await pressIn('Escape')).toBe(false)
+})
+
+it('puts away what’s offered before the files, also when Escape isn’t pressed in the caption', async () => {
+  const {chat} = await open({more: people})
+  await write('@')
+  const cancel = () => act(async () => void page.querySelector('dialog')!.dispatchEvent(new Event('cancel', {cancelable: true})))
+  await cancel()
+  expect([options().length, stagingOf(chat).of('!r').items.length]).toEqual([0, 1])
+  await cancel()
+  expect(stagingOf(chat).of('!r').items).toEqual([])
+})
+
+it('offers nothing for the next files until someone goes to their caption', async () => {
+  const {chat} = await open({more: people})
+  await write('hello @bo')
+  await act(async () => stagingOf(chat).clear('!r'))
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')], {body: 'hello @bo'}))
+  expect([captionBox().value, options()]).toEqual(['hello @bo', []])
+})
+
+it('a tap in the caption keeps no other from working', async () => {
+  const {chat} = await open({more: people})
+  await act(async () => captionBox().click())
+  await act(async () => button('Cancel').click())
+  expect(stagingOf(chat).of('!r').items).toEqual([])
 })
 
 it('offers nothing while the caption goes out, and Escape is for the files then', async () => {
