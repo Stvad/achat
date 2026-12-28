@@ -33,7 +33,7 @@ export const startAuthServer = ({gate, token: real}) => {
   const others = gate.meddle
   gate.meddle = async request => {
     const {path, body, token} = request
-    if (server.slowMs) await new Promise(resolve => setTimeout(resolve, server.slowMs)) // eslint-disable-line tests/no-waiting -- as far away as a phone's server
+    if (server.slowMs) await new Promise(resolve => setTimeout(resolve, server.slowMs))
     if (path.includes('/auth_metadata') || path.includes('/auth_issuer')) {
       return {status: 200, json: {issuer: `${gate.url}/`, authorization_endpoint: `${gate.url}/authorize`, token_endpoint: `${gate.url}/oauth2/token`, revocation_endpoint: `${gate.url}/oauth2/revoke`,
         registration_endpoint: `${gate.url}/oauth2/register`, response_types_supported: ['code'], response_modes_supported: ['query', 'fragment'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256']}}
