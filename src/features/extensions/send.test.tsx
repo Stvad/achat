@@ -125,3 +125,11 @@ it.each([['left', () => rooms.filter(({id}) => id !== '!ann:x')], ['replaced', (
   await press('Send')
   expect(sent).not.toHaveBeenCalled()
 })
+
+it('begins at the top, however far down the list the conversation was', async () => {
+  await show(async () => CODE)
+  const sheet = page.querySelector('dialog')!
+  sheet.scrollTop = 500
+  await press('Ann')
+  expect(sheet.scrollTop).toBe(0)
+})
