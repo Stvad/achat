@@ -91,7 +91,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
 const respond = async (request: Request, env: Env, context: Context): Promise<Response> => {
   const url = new URL(request.url)
   if (url.pathname.startsWith(MERGE)) {
-    const door = openDoor(env)
+    const door = openDoor(env, work => context.waitUntil(work))
     return door && url.host === new URL(door.page).host ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
   }
   if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {

@@ -68,7 +68,7 @@ export interface GitHub {
   /** The commit that the main branch is at. */
   mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. */
-  changes(pull: Pull): Promise<Changes | 'conflict'>
+  changes(pull: Pick<Pull, 'number' | 'sha'>): Promise<Changes | 'conflict'>
   /** `isApproved`: with the owner's passkey. Only then `mayChangeWorkflows` can be true. That takes a token of its own,
    *  and so some time, so then `counts` is asked right before merging: whether it's all as it was approved. */
   merge(pull: Pull, how: {isApproved: boolean; mayChangeWorkflows: boolean; counts: () => Promise<boolean>}): Promise<Merge>

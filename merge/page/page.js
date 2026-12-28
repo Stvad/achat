@@ -12,6 +12,9 @@ const CLOSED = 'This was closed without merging.'
 const MERGED_OTHER = 'This is merged, but it had changed since you last read it here.'
 const CHANGED = 'It has changed since you opened this. Please read it again.'
 const NO_ANSWER = 'achat doesn’t answer. Please try again in a minute.'
+const MAY_CLOSE = 'You can close this page. If it doesn’t work out, the chat says so.'
+const ON_ITS_WAY = `It’s on its way. ${MAY_CLOSE}`
+const SECOND = 1000
 
 const say = text => { said.textContent = text }
 /** Everything on the page is made by this, so that no text can be more than text. */
@@ -25,11 +28,11 @@ const show = (...parts) => main.replaceChildren(...parts.filter(part => part !==
 const fromBase64Url = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
 const toBase64Url = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 
-/** Throws what to say. */
+/** Throws what to say, with the `status` of the answer, or 0 if there was none. It's sent also if the page is closed right after. */
 const call = async (path, body) => {
-  const response = await fetch(path, {method: 'POST', body: JSON.stringify(body), redirect: 'error'}).catch(() => null)
+  const response = await fetch(path, {method: 'POST', body: JSON.stringify(body), redirect: 'error', keepalive: true}).catch(() => null)
   const answer = await response?.json().catch(() => null)
-  if (!response?.ok) throw new Error(answer?.problem ?? NO_ANSWER)
+  if (!response?.ok) throw Object.assign(new Error(answer?.problem ?? NO_ANSWER), {status: response?.status ?? 0})
   return answer
 }
 
@@ -41,6 +44,30 @@ const sign = async challenge => {
   const {id, response} = await navigator.credentials.get({publicKey: {challenge: fromBase64Url(challenge), rpId: location.hostname, userVerification: 'required'}})
     .catch(cancelled('this device has no passkey for this page yet. The owner lets one in with pnpm merge:device on their Mac'))
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+/** What has become of an approval: false if the server has none, null if it doesn't say. Asked again until `isEnough`, or for `patience`. */
+const follow = async (challenge, patience, isEnough) => {
+  for (const end = Date.now() + patience; ; await wait(SECOND)) {
+    const answer = await call('how', {challenge}).catch(({status}) => (status === 404 ? false : null))
+    if (answer === false || (answer && isEnough(answer)) || Date.now() > end) return answer
+  }
+}
+/** Has the owner approve what `challenge` stands for, and stays until it's done. Once the server has it, it goes on whatever
+ *  becomes of this page. Returns why nothing was merged, or null, and whether that's for sure what came of it. */
+const approve = async challenge => {
+  try {
+    await sign(challenge)
+  } catch (error) {
+    // Maybe only the answer got lost, now or the last time that this was pressed.
+    if (error.status === undefined || !await follow(challenge, MINUTE / 2, () => true)) throw error
+  }
+  say(ON_ITS_WAY)
+  // It's over within six minutes, one way or the other. The version before this one has nothing to ask, and was done by now.
+  const answer = await follow(challenge, 7 * MINUTE, ({isOver}) => isOver)
+  if (answer?.isOver) return [answer.problem, true]
+  return [answer === false ? null : 'I can’t see how it ended. The chat shows it.', false]
 }
 
 /** A button that works once at a time, and says what went wrong. Nor does it work while it's on `hold`, and a press
@@ -127,7 +154,7 @@ const warningsFor = (parts, workflows) => {
 }
 
 const showPull = async number => {
-  let [seen, openedAt] = [null, 0]
+  let [seen, openedAt, isStaying, watching] = [null, 0, false, 0]
   // Also when the page is opened again, from the chat or after reading on GitHub. Code in achat can open it too, and so
   // use this up. That's why the page also says how old the change is.
   const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(localStorage.getItem(`read-${number}`))]
@@ -148,6 +175,18 @@ const showPull = async number => {
     seen = {view, challenge}
     if (view.change) localStorage.setItem(note, view.change.version)
     if (isNew) draw(view)
+    // It was approved before this page was opened, or in another one.
+    clearTimeout(watching)
+    if (view.isGoing) watching = setTimeout(watch, 2 * SECOND)
+  }
+  const watch = async () => {
+    if (isStaying) return
+    try {
+      await load()
+      if (!seen.view.isGoing) say(seen.view.state === 'merged' || seen.view.change?.isApproved ? done(seen.view) : 'It isn’t merged. The chat says why.')
+    } catch {
+      watching = setTimeout(watch, 5 * SECOND)
+    }
   }
   const merge = async () => {
     // Compared with this after each wait, because the page can load anew by itself at the same time.
@@ -155,15 +194,20 @@ const showPull = async number => {
     // What there is to sign lasts five minutes. If the change is still the same, there's nothing new to read.
     if (Date.now() - openedAt > 4 * MINUTE) await load()
     if (!isShown(read)) return say(changed(read))
-    const problem = await sign(seen.challenge).then(() => null, error => error.message)
+    const {challenge} = seen
+    isStaying = true
+    const [problem, isKnown] = await approve(challenge).catch(error => [error.message, false])
+    isStaying = false
     await load().catch(() => {})
-    if (problem === null) say(done(seen.view))
-    else if (isShown(read)) say(problem)
-    // Only the answer got lost, so there's nothing to try again.
+    if (problem === null) return say(done(seen.view))
+    if (isShown(read)) say(problem)
+    // It was merged some other way, so there's nothing to try again.
     else say(problem === NO_ANSWER && seen.view.state === 'merged' ? changed(read) : `${problem} ${changed(read)}`)
+    // Otherwise the chat says it, too.
+    if (isKnown && document.visibilityState === 'visible') await call('how', {challenge, isRead: true}).catch(() => {})
   }
   const done = ({state, change}) => (state === 'merged' ? 'Merged. The chat shows when it’s live.' : change?.isApproved ? 'Approved.' : 'It isn’t merged yet. The chat says what comes of it.')
-  const draw = ({state, change}) => {
+  const draw = ({state, change, isGoing}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
     const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
@@ -187,7 +231,8 @@ const showPull = async number => {
       link,
       review ? make('p', {}, `Note that ${review}.`) : null,
       isRunning ? make('p', {}, isApproved ? 'You approved this. It merges once its checks have passed, and the chat says so. To stop that, write something in its thread.' : 'Its checks are still running.') : null,
-      problem ? make('p', {}, problem) : isApproved || !isOpen ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
+      isGoing ? make('p', {}, `You approved this, and it’s being merged. ${MAY_CLOSE}`) : null,
+      problem ? make('p', {}, problem) : isApproved || isGoing || !isOpen ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.
         make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
         warningsFor(parts, workflows)),

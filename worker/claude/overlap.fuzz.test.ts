@@ -28,10 +28,11 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       }
       const asking = world.sent.findLast(({id}) => ASKS.test(world.shown(id)))
       const page = await world.openPage()
+      let refused = null as string | null
       world.checks = 'success'
       const calls = {
         hint: () => world.webhook('pull_request', about), checks: () => world.finishChecks('success'), minute: () => world.nextMinute(),
-        owner: async () => page && world.sign(page),
+        owner: async () => { if (page) refused = await world.sign(page).catch(() => 'Somebody else has it now') },
       }
       await run([calls.owner, calls.checks, ...others.map(other => calls[other])], picks)
       // Afterwards it's quiet, and everything answers.
@@ -40,7 +41,9 @@ fuzz('merges what’s approved once, and then asks for none and says no longer t
       await world.checkUp()
       const said = world.sent.map(({id}) => world.shown(id))
       const {mergedAfter} = world
-      expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
+      // The minute passes while the owner's call hangs. Then it's somebody else's, who can't tell what was written since.
+      const isTakenOver = others.includes('minute') && world.merges.length === 0 && [refused, ...said].some(text => text?.includes('I was interrupted, and can’t tell'))
+      expect([world.merges.length, mergedAfter !== null], said.join('\n---\n')).toEqual([(page && !isTakenOver) || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (mergedAfter === null) return
       expect(said.slice(mergedAfter).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
       if (kind !== 'merges by itself') expect(said.some(text => /(It’s|was) merged\. The owner approved it with their passkey on iPhone\./.test(text)), said.join('\n---\n')).toBe(true)
