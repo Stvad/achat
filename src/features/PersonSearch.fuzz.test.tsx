@@ -3,6 +3,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {typeInto} from '@/app/typing.testing'
 import {addressIn} from '@/chat/address'
 import type {Person} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -61,8 +62,7 @@ fuzz('goes by what’s typed now, in whatever order the answers come', 60, fc.as
   let typed = ''
   const type = (now: string, pauses: boolean) => act(async () => {
     typed = now
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box(), now)
-    box().dispatchEvent(new Event('input', {bubbles: true}))
+    typeInto(box(), now)
     await vi.advanceTimersByTimeAsync(pauses ? 1000 : 10)
   })
   const check = () => {
@@ -91,5 +91,41 @@ fuzz('goes by what’s typed now, in whatever order the answers come', 60, fc.as
   const isMissing = last !== '' && last !== THERE
   expect(offered()).toEqual(last === '' ? [KNOWN] : isMissing && works ? [] : [last])
   if (isMissing) expect(page.querySelector('p')!.textContent).toMatch(works ? /^Nobody has the address/ : WHY)
+  await act(async () => root.unmount())
+}))
+
+const NAMES = ['kim', 'Kim', 'kimberly', 'old.kim', 'kimono']
+const someone = fc.record({name: fc.constantFrom(...NAMES), server: fc.constantFrom('a', 'b')}).map(({name, server}): Person => ({id: `@${name}:${server}`, name: 'Kim', me: false, picture: null}))
+const some = fc.uniqueArray(someone, {maxLength: 6, selector: ({id}) => id})
+const turn = fc.oneof(
+  fc.record({word: fc.constantFrom('ki', 'kim', '@kim', 'kimo', '')}),
+  fc.record({fromEnd: nth, people: some}),
+)
+const isExact = (id: string, word: string) => id.toLowerCase().startsWith(`@${word.replace('@', '')}:`)
+
+fuzz('puts nobody before those who are there already, except while somebody types', 60, fc.asyncProperty(some, some, fc.array(turn, {maxLength: 15}), async (known, met, turns) => {
+  const open: ((people: Person[]) => void)[] = []
+  const later = () => new Promise<Person[]>(resolve => open.push(resolve))
+  const chat = standIn({joining: {addressIn}, people: {known: async () => known, met: () => later().then(() => met.map(person => ({...person, roomIds: []}))), find: later}})
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><PersonSearch onPick={() => {}} /></AppProvider>))
+  const offered = () => [...page.querySelectorAll('.person-row small')].map(({textContent}) => textContent)
+  const strangers = (ids: string[]) => ids.filter(id => ![...known, ...met].some(person => person.id === id))
+  for (const one of turns) {
+    const before = offered()
+    if ('word' in one) {
+      if (one.word === page.querySelector('input')!.value) continue // nothing is typed then
+      await act(async () => {
+        typeInto(page.querySelector('input')!, one.word)
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      const exact = strangers(offered()).map(id => isExact(id, one.word))
+      expect(exact, 'the exact ones first').toEqual(exact.toSorted((a, b) => Number(b) - Number(a)))
+    } else {
+      await act(async () => take(open, one.fromEnd)?.(one.people))
+      expect(offered().slice(0, before.length)).toEqual(before)
+    }
+  }
   await act(async () => root.unmount())
 }))

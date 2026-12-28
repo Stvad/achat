@@ -1,5 +1,6 @@
 // Writing to an address with a mistake in it: one that nobody has, and one on a server that doesn't exist.
 import assert from 'node:assert/strict'
+import {shotInBothColours} from './fixture.mjs'
 
 export const run = async ({page, app, bob, signIn, unlock, step, shot}) => {
   const bobId = bob.getUserId()
@@ -9,12 +10,7 @@ export const run = async ({page, app, bob, signIn, unlock, step, shot}) => {
   const unsure = `The server nowhere.invalid doesn’t say whether ${nowhere} exists. Check the spelling before you try it.`
   const box = page.getByLabel('Find a person')
   const people = page.locator('.people .person-row').filter({hasText: '@'})
-  const inBothColours = async name => {
-    for (const colorScheme of ['dark', 'light']) {
-      await page.emulateMedia({colorScheme})
-      await shot(`${name}-${colorScheme}`)
-    }
-  }
+  const inBothColours = name => shotInBothColours(page, shot, name)
   await page.goto(app)
   await signIn()
   await unlock()

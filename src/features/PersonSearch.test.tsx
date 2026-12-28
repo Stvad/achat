@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import type {Person} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {typeInto} from '@/app/typing.testing'
 import {addressIn} from '@/chat/address'
 import {PersonSearch} from './PersonSearch'
 
@@ -41,8 +42,7 @@ afterEach(async () => {
 })
 const type = (text: string) => act(async () => {
   const box = page.querySelector('input')!
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text)
-  box.dispatchEvent(new Event('input', {bubbles: true}))
+  typeInto(box, text)
   await vi.advanceTimersByTimeAsync(1000)
 })
 const answer = (text: string, ...people: Person[]) => act(async () => answers.get(text)!(people))
@@ -155,4 +155,44 @@ it('empties the box after a choice that can’t fail', async () => {
   await type('ann')
   await tap()
   expect(box().value).toBe('')
+})
+
+const at = (server: string, name = 'kim') => person('Kim', `@${name}:${server}`)
+it('puts whose address is exactly what was typed before the others that the server found', async () => {
+  await type('kim')
+  await answer('kim', at('a', 'kimberly'), at('b', 'old-kim'), at('c'), at('d', 'Kim'))
+  expect(offered()).toEqual(['@kim:c', '@Kim:d', '@kimberly:a', '@old-kim:b'])
+})
+
+it('puts them in order anew only while somebody types, with those you know first', async () => {
+  await type('ki')
+  await answer('ki', at('a', 'kimberly'), at('c'))
+  await act(async () => meet([at('x', 'kimono')]))
+  expect(offered(), 'nobody moves').toEqual(['@kimberly:a', '@kim:c', '@kimono:x'])
+  await type('@kim')
+  expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a'])
+  await answer('@kim', at('b'))
+  expect(offered()).toEqual(['@kimono:x', '@kim:c', '@kimberly:a', '@kim:b'])
+})
+
+it.each(['@kim:example.com', 'https://matrix.to/#/@kim:example.com'])('puts a whole address before those that only begin that way: %s', async typed => {
+  await type('@kim')
+  await answer('@kim', at('example.community'), at('example.com'))
+  await type(typed)
+  expect(offered()).toEqual(['@kim:example.com', '@kim:example.community'])
+})
+
+it('doesn’t mind capitals or spaces around it', async () => {
+  await type('ki')
+  await answer('ki', at('a', 'kimberly'), at('b'))
+  await type(' Kim ')
+  expect(offered()).toEqual(['@kim:b', '@kimberly:a'])
+})
+
+it('has the people you know in their usual order again after a search', async () => {
+  await act(async () => meet([person('bob'), person('kim')]))
+  await type('kim')
+  await type('bob')
+  await type('')
+  expect(offered()).toEqual(['@ann:x', '@bob:x', '@kim:x'])
 })
