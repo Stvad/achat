@@ -26,7 +26,7 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
   let leftForAsides = MAX_ASIDE
   const fits = new Set(newest.filter(({isAside, words}) => {
     const {length} = JSON.stringify(words)
-    if (!isAside) return (left -= length) >= 0
+    if (!isAside || words.who !== 'somebody else') return (left -= length) >= 0
     if (length > leftForAsides) return false // only that one: it mustn't take what others said before it along
     leftForAsides -= length
     return true
@@ -211,7 +211,6 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const history = await runs.inThread(thread)
   const earlier = history.filter(run => Math.min(run.asked_at ?? run.created_at, run.created_at) <= event.sentAt)
   const isTheirs = owner || history.every(run => run.asker === event.sender)
-  const NOT_YOURS = 'Nobody is at work in this thread. The next session here gets what you wrote, but only whoever asked and the owner can start one. If you want something else, please start your own request with @Claude in the room.'
   const latest = earlier.findLast(({state}) => state !== 'failed')
   const there = whoIsThere(earlier, addressed && isTheirs, now)
   // Only what was written after it can answer it, also if somebody has us look at an old message again.
@@ -221,11 +220,14 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     if (latest) await overhear(desk, latest, there, event, request, others)
   }
   if (!isTheirs) {
+    const hasAsked = history.some(run => run.asker === event.sender)
+    const notYours = `${hasAsked ? 'The owner has gone on with this. ' : ''}Nobody is at work in this thread. ${latest ? 'The next session here gets what you wrote, but only' : 'Only'} ${hasAsked ? 'the owner' : 'whoever asked and the owner'} can start one. If you want something else, please start your own request with @Claude in the room.`
     if (await runs.byEvent(event.id) || await runs.hasFollowUp(event.id)) return
-    if (addressed && !there) await refuse(NOT_YOURS)
+    // A silent one may still call, and then gets it. But they shouldn't wait for that.
+    if (addressed && !(there && isListening(there, now))) await refuse(notYours)
     // Whoever began it, and may not know that the owner has gone on with it. Once for each session.
-    else if (!there && isOpen && history.some(run => run.asker === event.sender))
-      await say(desk, thread, `theirs-${history.at(-1)!.id}-${event.sender}`, `The owner has gone on with this. ${NOT_YOURS}`, [event.sender])
+    else if (!addressed && !there && isOpen && hasAsked)
+      await say(desk, thread, `theirs-${history.at(-1)!.id}-${event.sender}`, notYours, [event.sender])
     return listenIn()
   }
   if (!addressed) {

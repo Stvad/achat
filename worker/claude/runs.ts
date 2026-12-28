@@ -64,6 +64,9 @@ export const A_PICTURE = 'a picture came with the request, and somebody else’s
 export const BY_ANOTHER = '(by somebody else) '
 export const BY_A_FRIEND = '(by somebody else who may steer) '
 
+/** Of a message that somebody answers among the people there. It's among what was said, too, and may not crowd out the rest. */
+const MAX_QUOTED = 500
+
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
 
@@ -173,7 +176,7 @@ export const connectRuns = (db: Database) => {
       `, id, asker, owner)
       return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures}) => ({
         isAside: isAside === 1,
-        words: {who, text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(asTheyKnow)}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})},
+        words: {who, text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(text => asTheyKnow(isAside && text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}…` : text))}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})},
       }))
     },
     /** What the last session in this thread asked at the end, before `at`, if that's still open: it's at most three days old, nobody has told it to stop,

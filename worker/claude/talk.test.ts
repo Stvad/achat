@@ -298,6 +298,21 @@ describe('a message in the thread', () => {
       expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'never show the year'}, {text: `${theirs}in red`}]}]})
     })
 
+    it('leaves room for what the asker answers them, too', async () => {
+      await world.session({state: 'leaving'})
+      await toFriend('x'.repeat(7990), 'never show the year')
+      await add(STRANGER, 'y'.repeat(7900))
+      await add(OWNER, '@Claude go on')
+      expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: expect.arrayContaining([expect.objectContaining({who: 'they', text: 'never show the year', refers_to: [`${theirs}${'x'.repeat(500 - theirs.length)}…`]})])}]})
+    })
+
+    it('isn’t promised to the next session where it can’t be kept', async () => {
+      world.starts = [new Response('{}', {status: 400})]
+      thread = (await world.write(OWNER, '@Claude show dates')).id
+      await add(FRIEND, '@Claude in red')
+      expect(world.last().body).toMatch(/^Nobody is at work in this thread. Only whoever asked/)
+    })
+
     it('doesn’t pass for the asker’s once they aren’t invited any more, also when they answer somebody', async () => {
       world.invited.set(FRIEND, OWNER)
       thread = (await world.write(FRIEND, '@Claude show dates')).id
@@ -321,7 +336,9 @@ describe('a message in the thread', () => {
     it('with @Claude, gets the way to ask only when nobody is there, and not when it’s pushed again', async () => {
       const {id} = await add(FRIEND, '@Claude in red')
       pass(30)
+      const {length} = world.sent
       await add(FRIEND, '@Claude in blue') // it’s silent, but may call again
+      expect(world.sent.slice(length)).toEqual([expect.objectContaining({body: expect.stringContaining('Nobody is at work')})])
       expect(texts(await world.session())).toEqual([`${theirs}@Claude in red`, `${theirs}@Claude in blue`])
       await world.session({seen: 2})
       await world.session({seen: 2, state: 'leaving'})
