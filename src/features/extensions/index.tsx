@@ -191,7 +191,7 @@ export const extensionsFeature = [
   roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
   messageExtrasFacet.of({fixed: true, id: 'extension-in-message', place: 'bottom', Component: InMessage}),
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
-  screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', Component: OwnExtensions}),
+  screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', wide: true, Component: OwnExtensions}),
   noticesFacet.of({fixed: true, id: 'extensions-elsewhere', Component: OwnNotice}),
   panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, beside: true, Component: RoomExtensions}),
   roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),

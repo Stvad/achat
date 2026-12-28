@@ -4,6 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -57,6 +59,7 @@ const roomHas = async (...next: RoomExtension[]) => {
 }
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const press = async (name: string) => {
+  passTime(SECOND_TAP_MS)
   await act(async () => button(name)!.click())
   await settle()
 }
@@ -76,6 +79,7 @@ beforeEach(async () => {
     try { return await digest(...what) } finally { hashing-- }
   })
   vi.spyOn(console, 'warn').mockImplementation(() => {})
+  stopClock()
   localStorage.clear()
   drafts = createDevice().reopen()
   version = 0
@@ -146,7 +150,6 @@ it('makes one of a conversation the person’s own, and turns that one off for t
   await press('Make it yours')
   expect(location.hash).toContain('#/screen/extensions')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('From a message ofAnn@ann:x')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
   expect(page.textContent).toContain('is turned off for you then')
@@ -160,7 +163,6 @@ it('goes by how the conversation was when its code came, not by what it is since
   await roomHas(...list)
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
 })
 
@@ -182,7 +184,6 @@ it('turns off what’s on there by then, also a newer version, and no other one'
   await press('Make it yours')
   await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('is turned off for you then')
   await press('Turn on')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
@@ -192,7 +193,6 @@ it('turns off what another device turned on there while one’s own was being sa
   await press('Turn on')
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   const put = extensions.own.put
   vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
     await put(...given)
@@ -210,6 +210,7 @@ it('turns nothing off once there’s other code in its place', async () => {
   await press('Turn on')
   await press('Make it yours')
   await goToOwn()
+  await press('Change the code')
   await type(code('Weather', '\nforecast()'))
   await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
@@ -225,7 +226,6 @@ it('takes the warning about its message along', async () => {
   await showPanel()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).toContain('Sent from a device its owner hasn’t verified. Someone else could have made this')
   expect(page.textContent).not.toContain('can’t tell who wrote this')
 })
@@ -233,7 +233,6 @@ it('takes the warning about its message along', async () => {
 it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
   await press('Turn on')
   expect(extensions.state(ROOM, one('b', '$1')).kind, 'they never said no to it').toBe('new')
@@ -243,7 +242,6 @@ it('leaves the conversation’s one on if one’s own isn’t for there, and say
   await settle()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent).not.toContain('is turned off for you then')
   await press('Turn on')
   expect(extensions.own.ofRooms.on()).toHaveLength(1)
@@ -252,7 +250,6 @@ it('leaves the conversation’s one on if one’s own isn’t for there, and say
   await showPanel()
   await press('Make it yours')
   await goToOwn()
-  await press('Next')
   expect(page.textContent, 'it counts there by now').toContain('is turned off for you then')
 })
 

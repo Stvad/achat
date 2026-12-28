@@ -54,6 +54,9 @@ const Ready = ({roomId, name, load, onOther, onSent}: {roomId: string; name: str
 }
 
 /** Puts an extension of one's own into a conversation, where each person decides about it. */
-export const Offer = ({name, load, onClose}: {name: string; load: () => Promise<string | null>; onClose: () => void}) => (
-  <InSteps title="Offer it to a conversation" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} name={name} load={load} onOther={onOther} onSent={close} />}</InSteps>
+export const Offer = ({name, load, onSent, onClose}: {name: string; load: () => Promise<string | null>; onSent?: () => void; onClose: () => void}) => (
+  <InSteps title="Offer it to a conversation" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} name={name} load={load} onOther={onOther} onSent={() => {
+    close()
+    onSent?.()
+  }} />}</InSteps>
 )

@@ -126,7 +126,6 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await shot('may-be-yours')
   await panelOf(page).getByRole('button', {name: 'Make it yours'}).click()
   const own = page.getByRole('region', {name: 'Your extensions'})
-  await own.getByRole('button', {name: 'Next'}).click()
   await own.getByText('is turned off for you then').scrollIntoViewIfNeeded()
   await shot('becoming-yours')
   await own.getByRole('button', {name: 'Turn on'}).click()

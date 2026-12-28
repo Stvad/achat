@@ -73,7 +73,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `roomLinesFacet` | A line under the room's header that stays and takes room from the conversation, such as what's pinned |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`), or which page it belongs to, so that closing it leads back there (`under`) |
-| `screensFacet` | The same over the room list, such as starting a chat |
+| `screensFacet` | The same over the room list, such as starting a chat. With `wide` it has the place of a conversation, beside the list, for what needs room to read or to work on |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
@@ -174,6 +174,8 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 6. **It can use more points** than one of a room, and reads all conversations. If it's only for some, it gets only those, and nothing that leads to others or is about all (`SCOPE`, beside `ACCESS`). What it may have of `ChatApi` is a list (`ACCESS` in `src/chat/oneRoom.ts`): open, only with a tap, or closed, such as extensions, notifications, verifying and devices. It gets files and pictures only for what the chat gave out (`src/chat/handedOut.ts`), because the homeserver contacts whatever server an address names. Nothing it gets can be changed. A tap is only what the browser says a person did, so `button.click()` isn't one. Nor are `onSubmit`, `onChange` and `onInput`, because the browser says that of them also when code caused them (measured in Chromium and WebKit). What's new in `ChatApi` is a type error until somebody decides in both lists. When it calls achat's own actions through `change`, the same holds for them. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.
+
+**The page** (`src/features/extensions/Own.tsx`) begins with what an extension is where a message led there: its name, what its author says, who it's from, and all of its code, with the warnings before the button. Changing the code is a button there. Who pastes code gets the text box first. "For whom?" is asked once (`ForWhom.tsx`): for oneself in all of achat, for oneself in one conversation, or for everybody in a conversation. The last one turns nothing on. It puts the code into the conversation, where each person is asked.
 
 ### After a gap in syncing
 

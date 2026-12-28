@@ -4,6 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
 import type {Identity, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -24,6 +26,7 @@ const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 /** Until what it does is done: a button can't be pressed meanwhile. */
 const press = async (name: string) => {
+  passTime(SECOND_TAP_MS)
   const pressed = button(name)!
   await act(async () => pressed.click())
   await vi.waitFor(async () => {
@@ -33,6 +36,7 @@ const press = async (name: string) => {
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  stopClock()
   localStorage.clear()
   ;[encrypted, trust] = [true, 'verified']
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
@@ -45,6 +49,7 @@ afterEach(async () => {
   page.remove()
   location.hash = ''
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 const keepCopies = () => {
   const kept = new Map<string, string>()
@@ -55,7 +60,7 @@ const type = (code: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, code)
   field.dispatchEvent(new Event('input', {bubbles: true}))
 })
-/** Draws the message, and after its button the page about the code, up to where it can be turned on. */
+/** Draws the message, and after its button the page about the code. */
 const show = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
     rooms: () => [], room: () => ({encrypted}), ownExtensions: {list: () => null},
@@ -68,7 +73,6 @@ const show = async (body: string, over: Partial<Message> = {}) => {
   await press('Look at this extension')
   await draw(<Page argument={null} />)
   await settle()
-  await press('Next')
   return page
 }
 
@@ -129,7 +133,7 @@ it('remembers whether the code was changed, and no half of a character in a long
   await press('Turn on')
   expect(extensions.own.list()[0].from).toEqual({id: '@claude:x', name: `${'a'.repeat(59)}👍`, isChanged: false, isSure: true})
   await show(block(CODE))
-  await press('Back')
+  await press('Change the code')
   await type(`${CODE}\n// mine`)
   await press('Next')
   await press('Turn on')
@@ -161,7 +165,7 @@ it.each([
 ])('says whose it was after changes only while much of it is left: %s', async (_, changed, isTheirs) => {
   keepCopies()
   await show(block(LONG), {senderName: 'Ann', senderId: '@ann:x'})
-  await press('Back')
+  await press('Change the code')
   await type(changed)
   await press('Next')
   expect(page.textContent!.includes('You changed what was in a message of')).toBe(isTheirs)
@@ -172,7 +176,7 @@ it.each([
 it('takes a small change to code on one line for a small one', async () => {
   const line = `/** @name Quiet */ export default () => [${'"x",'.repeat(50)}]`
   await show(block(`${line}\n// End`), {senderName: 'Ann', senderId: '@ann:x'})
-  await press('Back')
+  await press('Change the code')
   await type(`${line.replace('"x"', '"y"')}\n// End`)
   await press('Next')
   expect(page.textContent).toContain('You changed what was in a message of')
