@@ -85,7 +85,10 @@ export const serveApp = async homeserver => {
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
+  return {url: `http://localhost:${port}`,
+    /** Where achat behaves as on its own address: only on `localhost` can the name of a server be typed (src/engine/servers.ts). */
+    asLive: `http://127.0.0.1:${port}`,
+    stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -311,7 +314,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, newsForBob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
+  const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const context = await openAgain()
   // Desktop WebKit plays through the speakers, even without a window.
@@ -359,7 +362,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, asLive, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,
     /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
     openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),

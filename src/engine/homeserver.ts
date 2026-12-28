@@ -5,15 +5,12 @@ export type SignInMethod =
   | {kind: 'password'; homeserver: string}
 
 /** Null for any other answer. Many sites answer every address with a page of theirs. */
-const getJson = async (url: string): Promise<Record<string, unknown> | null> => {
-  try {
-    const response = await fetch(url)
-    const answer: unknown = response.ok ? await response.json() : null
-    return typeof answer === 'object' ? answer as Record<string, unknown> | null : null
-  } catch {
-    return null
-  }
+const readJson = async (response: Response): Promise<Record<string, unknown> | null> => {
+  const answer: unknown = response.ok ? await response.json().catch(() => null) : null
+  return typeof answer === 'object' ? answer as Record<string, unknown> | null : null
 }
+
+const getJson = async (url: string) => fetch(url).then(readJson).catch(() => null)
 
 const isLocal = (server: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(server)
 
@@ -28,11 +25,15 @@ const resolve = async (typed: string): Promise<string> => {
 
 /** OAuth wins whenever the server offers it, so achat doesn't handle the password at all. */
 export const discoverSignIn = async (typed: string): Promise<SignInMethod> => {
+  const unreachable = `Couldn’t reach a Matrix server at ${typed.trim()}.`
   const homeserver = await resolve(typed)
-  const server = await getJson(`${homeserver}/_matrix/client/v1/auth_metadata`)
+  // A server that's in trouble hasn't said that it has no OAuth. Taken for that, it would have people type their password here.
+  const metadata = await fetch(`${homeserver}/_matrix/client/v1/auth_metadata`).catch(() => null)
+  if (!metadata || metadata.status === 429 || metadata.status >= 500) throw new Error(unreachable)
+  const server = await readJson(metadata)
   if (isAuthServer(server)) return {kind: 'oauth', homeserver, server}
   const login = await getJson(`${homeserver}/_matrix/client/v3/login`)
-  if (!login) throw new Error(`Couldn’t find a Matrix server at ${typed.trim()}.`)
+  if (!login) throw new Error(unreachable)
   const flows = Array.isArray(login.flows) ? login.flows as ({type?: unknown} | null)[] : []
   if (flows.some(flow => flow?.type === 'm.login.password')) return {kind: 'password', homeserver}
   throw new Error('This server has no sign-in method achat supports.')

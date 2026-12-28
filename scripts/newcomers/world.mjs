@@ -140,7 +140,7 @@ const build = async ({photo, newHere = false, only = Object.keys(ROOMS)}, stops)
       const response = await fetch(url, {headers: {authorization: `Bearer ${CLOCK.as_token}`}})
       return response.ok ? response.json() : null
     },
-    recoveryKey: keys.sam, app: app.url, frontPort: front.port,
+    recoveryKey: keys.sam, app: app.asLive, frontPort: front.port,
     /** A friend answers what Sam writes to them alone, and the football group never stops. */
     comeAlive: () => {
       const cheers = ['GOAL', 'No way', 'Did you see that??', 'Ref!!', 'Two more for Sunday, anyone?', 'I’m calling it, we win this', '😂']

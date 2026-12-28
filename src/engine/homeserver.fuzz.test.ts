@@ -29,7 +29,7 @@ fuzz('finds a way to sign in or says in words that there is none, and asks nobod
     })
     try {
       const found = await discoverSignIn(address).catch((error: Error) => error)
-      if (found instanceof Error) expect([`Couldn’t find a Matrix server at ${address.trim()}.`, 'This server has no sign-in method achat supports.']).toContain(found.message)
+      if (found instanceof Error) expect([`Couldn’t reach a Matrix server at ${address.trim()}.`, 'This server has no sign-in method achat supports.']).toContain(found.message)
       else {
         expect(['https://real.example', 'https://example.org']).toContain(found.homeserver.toLowerCase())
         // Only what the server says, not a page about an error.

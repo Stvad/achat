@@ -397,7 +397,7 @@ The engine keeps an index of message text on the device, because no server can s
 ## Security boundaries
 
 - **Its own origin.** Browsers isolate storage by origin, so anything served from the same one could read the keys. Nothing else may be hosted beside achat, previews included.
-- **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there.
+- **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there and to `src/engine/servers.ts`, which is what the sign-in screen offers. A test holds the two together. Only on `localhost` can any server be typed, for the tests, which serve the build with a rule of their own.
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
 - **The recovery key** is held in memory only while an unlock runs or asks about the backup, or while a new one is on the screen. It goes to the clipboard, a file or the password manager only on a tap. `localStorage` notes that one was made and nobody has shown yet that they saved it, never the key.
 - **An account's keys are never replaced by setting up** ([decision 14](decisions/0014-recovery-keys.md)). Entering the recovery key doesn't replace the backup either, without asking. `src/engine/recovery.ts` is the only place that makes any. For this it asks the server directly, with the engine's token.

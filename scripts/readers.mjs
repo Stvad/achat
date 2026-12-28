@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 
 const READERS = [
   [/^public\//, ['manifest', 'service-worker', 'message-notification', 'reaction-notification', 'start', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^public\/_headers$/, ['src/engine/servers.test.ts']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],

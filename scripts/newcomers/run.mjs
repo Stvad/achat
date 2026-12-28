@@ -17,7 +17,7 @@ import {openDevice} from './device.mjs'
 import {GOALS} from './goals.mjs'
 import {letLoose, personFor} from './person.mjs'
 import {drawPhotos} from './photos.mjs'
-import {buildWorld} from './world.mjs'
+import {buildWorld, SERVER} from './world.mjs'
 
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   people: {type: 'string', default: '2'}, first: {type: 'string', default: '0'}, 'at-once': {type: 'string', default: '3'}, out: {type: 'string'},
@@ -41,7 +41,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () =>
 const STEPS = 60
 
 const signIn = async ({page}, {recoveryKey}) => {
-  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByRole('button', {name: `Sign in with ${SERVER}`}).click()
   await page.getByLabel('Username').fill('sam')
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()

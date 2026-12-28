@@ -1,9 +1,45 @@
 // Coming back from the server's own sign-in page, which is how matrix.org signs people in. The
 // test server has no such page, so its three answers are faked. The tokens and the rest are real.
 import assert from 'node:assert/strict'
-import {inConversation, openSettings, PASSWORD, post} from './fixture.mjs'
+import {inConversation, openSettings, PASSWORD, post, shotInBothColours} from './fixture.mjs'
+import {notePageErrors} from './problems.mjs'
 
-export const run = async ({page, app, gate, homeserver, me, unlock, step}) => {
+/** Nothing here may reach the real matrix.org. WebKit's requests go around this once a service worker has the page,
+ *  so this page gets none. */
+const pretendMatrixOrg = async page => {
+  await page.addInitScript(() => delete Navigator.prototype.serviceWorker)
+  const [server, account] = ['https://matrix-client.matrix.org', 'https://account.matrix.org']
+  const json = {
+    'https://matrix.org/.well-known/matrix/client': {'m.homeserver': {base_url: server}},
+    [`${server}/_matrix/client/v1/auth_metadata`]: {authorization_endpoint: `${account}/authorize`, token_endpoint: `${account}/token`, registration_endpoint: `${account}/register`},
+    [`${account}/register`]: {client_id: 'client'},
+  }
+  await page.route(/^https:/, route => {
+    const url = route.request().url()
+    if (url.startsWith(`${account}/authorize?`)) return route.fulfill({contentType: 'text/html', body: 'The page of matrix.org'})
+    if (!json[url]) return route.abort()
+    return route.fulfill({json: json[url], headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+  })
+}
+
+const fromTheLiveAddress = async ({context, asLive, problems, shot, step}) => {
+  const page = await context.newPage()
+  notePageErrors(page, problems)
+  await pretendMatrixOrg(page)
+  await page.goto(asLive)
+  const button = page.getByRole('button', {name: 'Sign in with matrix.org'})
+  await button.waitFor()
+  assert.equal(await page.getByRole('textbox').count(), 0, 'there’s nothing to type')
+  await shotInBothColours(page, name => shot(name, page), 'sign-in')
+  await button.click()
+  await page.getByText('The page of matrix.org').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('redirect_uri'), `${asLive}/`)
+  await page.close()
+  step('one button leads to the page of matrix.org, with the rules of the live app')
+}
+
+export const run = async ({context, page, app, asLive, gate, homeserver, me, unlock, problems, shot, step}) => {
+  await fromTheLiveAddress({context, asLive, problems, shot, step})
   const login = await (await post(`${homeserver}/_matrix/client/v3/login`, null,
     {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD})).json()
   await page.goto(app)
