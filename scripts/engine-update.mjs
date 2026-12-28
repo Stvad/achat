@@ -11,6 +11,7 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
+import {addsOnlyTypes, bringAlong} from './engine-types.mjs'
 import {quote} from './quote.mjs'
 import {inputsHash, LIBRARY_PATCHES, LOCAL, LOCK, main, PATCHES, patchFiles, readJson} from './engine-bundle.mjs'
 
@@ -200,7 +201,8 @@ export const clone = (name, url) => {
 }
 
 /** Our patches on top of `to`. Where one no longer fits as it is, Git merges it with what changed `from` there, and what
- *  comes out is the new patch. The types are never merged: that part of a patch goes, and the build writes them again. */
+ *  comes out is the new patch. The types are never merged: that part of a patch goes, and the build writes them again. Only the
+ *  patch that has nothing else is brought along as text, or left out if that isn't enough. */
 export const movePatches = (repository, from, to, patches) => {
   const index = resolve(repository, 'update-index')
   const inIndex = (...args) => git(repository, args, {env: {GIT_INDEX_FILE: index}})
@@ -219,28 +221,38 @@ export const movePatches = (repository, from, to, patches) => {
   const unmerged = () => [...new Set(inIndex('ls-files', '--unmerged').split('\n').filter(Boolean).map(line => line.split('\t')[1]))]
   try {
     // Git finds what a patch was made for by the files as they were then, so they have to exist.
-    let old = `${from}^{tree}`
-    for (const {text} of patches) old = apply(old, text) ?? old
+    const olds = [`${from}^{tree}`]
+    for (const {text} of patches) olds.push(apply(olds.at(-1), text) ?? olds.at(-1))
     let tree = git(repository, ['rev-parse', `${to}^{tree}`]).trim()
     const moved = []
-    for (const {path, text} of patches) {
+    for (const [i, {path, text}] of patches.entries()) {
+      const typesAt = at => git(repository, ['show', `${at}:${TYPES}`])
       const asIs = apply(tree, text)
-      if (asIs) {
+      if (asIs && (path !== TYPES_PATCH || addsOnlyTypes(typesAt(tree), typesAt(asIs)))) {
         moved.push({path, text, outcome: 'fits'})
         tree = asIs
         continue
       }
-      if (path === TYPES_PATCH) continue
+      const about = text.slice(0, text.search(/^diff --git /m))
+      // Without the lines of Sable's that Git writes behind each @@.
+      const patchTo = next => about + git(repository, ['diff', '--text', '--full-index', tree, next]).replace(/^(@@ -\S+ \+\S+ @@)[^\n]*/gm, '$1')
+      if (path === TYPES_PATCH) {
+        const brought = bringAlong(text, typesAt(olds[i]), typesAt(tree))
+        const applied = brought && apply(tree, brought.patch)
+        const next = applied && addsOnlyTypes(typesAt(tree), typesAt(applied)) ? applied : null
+        moved.push(next ? {path, text: patchTo(next), outcome: 'carried', added: brought.added, removed: brought.removed} : {path, text, outcome: 'left', said})
+        tree = next ?? tree
+        continue
+      }
       const without = apply(tree, text, `--exclude=${TYPES}`)
       const next = without ?? apply(tree, text, '--3way', `--exclude=${TYPES}`)
-      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged(), said}]}
+      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged(), said}, ...patches.slice(i + 1).filter(patch => patch.path === TYPES_PATCH).map(patch => ({...patch, outcome: 'left', isUntried: true}))]}
       // They have the same now.
       if (next === tree) {
         moved.push({path, text, outcome: 'taken'})
         continue
       }
-      const about = text.slice(0, text.search(/^diff --git /m))
-      moved.push({path, text: about + git(repository, ['diff', '--full-index', tree, next]), outcome: without ? 'types' : 'merged'})
+      moved.push({path, text: patchTo(next), outcome: without ? 'types' : 'merged'})
       tree = next
     }
     return {tree, patches: moved}
@@ -263,8 +275,6 @@ const writeInputs = inputs => {
     writeFileSync(path, text)
   }
 }
-const withoutTypes = inputs => Object.fromEntries(Object.entries(inputs).filter(([path]) => path !== TYPES_PATCH))
-const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort())
 
 /** What else of Sable's gets into the engine, or decides what's built. */
 const ALSO = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain.toml', TYPES]
@@ -342,9 +352,9 @@ const makePlan = (before, patches, after) => {
 /** The engine that a plan makes. Of patches after one that doesn't fit, nothing is known, so they stay as they were. */
 const inputsOf = ({pins, core, library}, patches) => {
   const all = [...core.patches, ...library.patches]
-  const planned = all.filter(({outcome}) => outcome !== 'taken')
+  const planned = all.filter(({outcome}) => outcome !== 'taken' && outcome !== 'left')
   const isStuck = planned.some(({outcome}) => outcome === 'conflict')
-  const kept = isStuck ? patches.filter(({path}) => path !== TYPES_PATCH && !all.some(patch => patch.path === path)) : []
+  const kept = isStuck ? patches.filter(({path}) => !all.some(patch => patch.path === path)) : []
   return Object.fromEntries([[UPSTREAM, `${JSON.stringify(pins.after, null, 2)}\n`], ...[...planned, ...kept].map(({path, text}) => [path, text])])
 }
 
@@ -395,14 +405,14 @@ const update = () => {
   range('Sable', plan.core)
   range('matrix-rust-sdk', plan.library)
   if (head) console.log(`engine: the branch ${BRANCH} is at ${head}, ${!offer ? 'without an open pull request' : offer.isSomebodys ? 'with somebody’s commits, which stay' : 'made by this workflow'}`)
-  if (offer && (offer.isSomebodys || isSame(withoutTypes(inputs), withoutTypes(offer.inputs)))) inputs = offer.inputs
+  if (offer?.isSomebodys) inputs = offer.inputs
   plan.types = typesOf(inputs)
   const old = inputsHash()
   writeInputs(inputs)
   const hash = inputsHash()
   if (hash === old) return {...plan, state: offer ? 'gone' : 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
   if (offer?.isOpen && hash === offer.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
-  const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict')
+  const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict' || outcome === 'left')
   return {...plan, state: isStuck ? 'conflict' : 'build', why: isStuck ? 'A patch no longer fits.' : 'There is a new engine to build.'}
 }
 
@@ -414,7 +424,7 @@ if (import.meta.main) await main(() => {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${plan.state}\n`)
   console.log(`engine: ${plan.why}`)
   for (const {path, outcome, files, said} of [...plan.core?.patches ?? [], ...plan.library?.patches ?? []]) {
-    const words = {fits: 'fits', taken: 'Sable has the same now, so it goes', merged: 'fits after a merge; read it', types: 'fits, but for the generated types, which have to be written anew', conflict: `DOESN’T FIT ANY MORE${files?.length ? `, in ${files.map(file => quote(file)).join(', ')}` : ''}. The ones after it weren’t tried. Git says:`}
+    const words = {fits: 'fits', taken: 'Sable has the same now, so it goes', merged: 'fits after a merge; read it', types: 'fits, but for the generated types, which have to be written anew', carried: 'fits, with the fields that Sable’s events have now', left: 'LEFT OUT, because it doesn’t fit by a change of field names alone, or one before it doesn’t fit. Without it, a build can’t succeed.', conflict: `DOESN’T FIT ANY MORE${files?.length ? `, in ${files.map(file => quote(file)).join(', ')}` : ''}. The ones after it weren’t tried. Git says:`}
     console.log(`  ${path}: ${words[outcome]}`)
     for (const line of said?.trim().split('\n') ?? []) console.log(`    ${quote(line, 300)}`)
   }

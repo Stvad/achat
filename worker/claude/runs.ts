@@ -101,9 +101,13 @@ export const connectRuns = (db: Database) => {
       'SELECT thread_id FROM claude_runs WHERE event_id = ?1 OR id = (SELECT run_id FROM claude_follow_ups WHERE event_id = ?1 AND NOT is_aside)', eventId))?.thread_id ?? null,
     /** Those that there are among these. */
     among: (ids: string[]) => all('SELECT * FROM claude_requests WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)),
-    /** Those that may still need something: an answer, or a pull request. */
-    open: (now: number) => all(
-      "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
+    /** Those that may still need something: an answer, or a pull request. If its session said its last words, and nothing has reached it since,
+     *  they're what came of it. Decided here, because one query for each of those would use up the 50 that Cloudflare allows a call. */
+    open: (now: number) => all(`
+      SELECT * FROM claude_requests c WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ? AND (said_at IS NULL
+        OR EXISTS (SELECT 1 FROM claude_said s WHERE s.run_id = c.id AND s.said_at = c.said_at AND s.goes_on)
+        OR EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = c.id AND f.settled_at > c.said_at AND NOT f.was_lost)))
+    `, now - 7 * DAY),
 
     /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
@@ -192,9 +196,9 @@ export const connectRuns = (db: Database) => {
       INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, is_aside, settled_at, was_lost)
       VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1) ON CONFLICT (event_id) DO NOTHING`, id, event, sender, text, others, at, now),
     /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. Returns
-     *  when they were first said: again, because our answer got lost, they're no word on what came in between. */
-    keepWords: async ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number): Promise<number> => (await first<{said_at: number}>(
-      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, now))!.said_at,
+     *  when they were first said: again, because our answer got lost, they're no word on what came in between. `goesOn`: they end a turn, but not its work. */
+    keepWords: async ({id}: Run, saidId: string, text: string, {inPassing, goesOn}: {inPassing: boolean; goesOn: boolean}, now: number): Promise<number> => (await first<{said_at: number}>(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, goes_on, said_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, goesOn ? 1 : 0, now))!.said_at,
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id, asker: askedThen}: Run, asker: string, owner: string) => {
       // Unmarked, it was by whoever asked then. A quoted one is Claude's.

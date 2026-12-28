@@ -7,7 +7,7 @@ import {createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.tes
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't. What somebody else writes there reaches it or the next one,
 // and does nothing else. What ends a turn is posted if and only if something had reached the session since the last such words, or it asks
-// something new.
+// something new. That nothing came of the request is said if and only if its session went silent before such words.
 
 const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
@@ -36,6 +36,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     let question: number | null = null
     let isStopped = false // the latest session
     let isAwaited = true // what ends its turn
+    let goesOn = false // after its last words
     const isLost = (text: string) => world.bodies().some(body => body.includes(`“${text}${isPicture(text) ? ' (a picture)' : ''}” didn’t reach`))
     /** Until something that a person wrote after it has reached a session. */
     const isOpen = () => question !== null && got.every(text => Number(/\d+/.exec(text)?.[0]) < question! || isLost(text))
@@ -72,8 +73,14 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       expect(world.briefs.length - briefs).toBeLessThanOrEqual(1)
       if (hasStarted && !text.startsWith('@Claude')) expect(wasOpen, 'started without @Claude, though nothing was asked').toBe(true)
       if (isGone && wasOpen && text !== 'stop') expect(hasStarted, 'an answer to an open question').toBe(true)
-      if (hasStarted) [seen, isGone, question, isStopped, isAwaited] = [0, false, null, false, true] // the new session counts anew
+      if (hasStarted) [seen, isGone, question, isStopped, isAwaited, goesOn] = [0, false, null, false, true, false] // the new session counts anew
       return briefs
+    }
+    const isOverdue = () => (world.rows('SELECT overdue_at FROM claude_runs ORDER BY created_at DESC, rowid DESC LIMIT 1') as {overdue_at: number | null}[])[0].overdue_at !== null
+    const checkUp = async () => {
+      const wasOverdue = isOverdue()
+      await world.checkUp()
+      if (!isAwaited && !goesOn && !wasOverdue) expect(isOverdue(), 'after its last words').toBe(false)
     }
     for (const [i, {act, minutes, pick}] of steps.entries()) {
       vi.setSystemTime(Date.now() + 1000) // no two at the same moment
@@ -97,7 +104,7 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       else if (act === 'wait') vi.setSystemTime(Date.now() + minutes * MINUTE)
       else if (act === 'hourly') {
         vi.setSystemTime(Date.now() + minutes * MINUTE)
-        await world.checkUp()
+        await checkUp()
       } else if (act === 'pushedAgain') {
         // Our answer to the homeserver got lost.
         const briefs = world.briefs.length
@@ -109,11 +116,11 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const wasAwaited: boolean = isAwaited
         const wasGone = isGone
         isAwaited = false // unless its answer brings something
-        if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.', asked: false}})
+        if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.', asked: false, goes_on: pick < 3}})
         const isPosted = world.sent.slice(before).some(({body}) => body.startsWith('│ '))
         // A new question is, too. Whether one is open by the database depends on what's on its way.
         if (!wasGone && !fails && !(act === 'asks' && !wasAwaited && question !== null)) expect(isPosted, 'what ends a turn').toBe(wasAwaited || act === 'asks')
-        if (isPosted) question = act === 'asks' && !isStopped ? i : null
+        if (isPosted) [question, goesOn] = [act === 'asks' && !isStopped ? i : null, pick < 3]
         else isAwaited ||= wasAwaited
       }
       else if (act === 'answers') {
@@ -124,8 +131,11 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     }
     // Everybody goes away, and the hourly check comes.
     world.refusesMessages = 0
-    vi.setSystemTime(Date.now() + 60 * MINUTE)
-    await world.checkUp()
+    vi.setSystemTime(Date.now() + 4 * 60 * MINUTE)
+    await checkUp()
+    // If our Worker didn't hear in time that the session had it, its sender was told that instead.
+    const wasGivenUp = world.rows(`SELECT 1 FROM claude_follow_ups WHERE id = ${seen} AND was_lost`).length > 0
+    if ((isAwaited || goesOn) && !isStopped && !wasGivenUp) expect(isOverdue(), 'silent before its last words').toBe(true)
     expect(new Set(got).size).toBe(got.length)
     for (const [i, {text, wasThere}] of written.entries()) {
       const isAsked = world.briefs.some(({request}) => request === text)

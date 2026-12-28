@@ -64,10 +64,11 @@ const post = (path, body, seconds, ...options) => {
 }
 const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
- *  `midway`: they're an answer, and Claude goes on. `asked`: whether we know that somebody asked for the turn that they end. */
-const answer = (text, {midway, asked} = {}) => {
+ *  `midway`: they're an answer, and Claude goes on. `asked`: whether we know that somebody asked for the turn that they end.
+ *  `goesOn`: they end a turn, but something in the background will wake Claude. */
+const answer = (text, {midway, asked, goesOn} = {}) => {
   const id = randomUUID()
-  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked}))
+  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked, goes_on: goesOn}))
   rmSync(file('owes-an-answer'), {force: true})
 }
 
@@ -279,7 +280,7 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
     const owesAnswer = existsSync(file('owes-an-answer'))
     if (words && owesAnswer) {
-      answer(words)
+      answer(words, {goesOn: true})
       writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
     }
     const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})

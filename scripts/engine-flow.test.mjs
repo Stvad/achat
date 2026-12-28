@@ -6,6 +6,8 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {BEFORE, event, protocolOf, SHARES, withOurs} from './engine-types.testing.mjs'
+import {ROBOT} from './engine-update.mjs'
 import {archiveOf, entriesOf, entry, FILES} from './engine-bundle.testing.mjs'
 
 vi.setConfig({testTimeout: 30_000, hookTimeout: 30_000}) // many small programs, on a busy machine
@@ -305,6 +307,69 @@ it('expects the types that our patches make', () => {
   look()
   expect(offer().said).toContain('protocol.ts isn’t the one')
   expect(offer(bundle({'protocol.ts': 'with ours'}))).toMatchObject({status: 0})
+})
+
+const TYPES = 'src/generated/protocol.ts'
+const TYPES_PATCH = 'engine/patches/9999-generated-types.patch'
+/** Our patch of the types as Sable has them until now, in what's live. */
+const haveTypes = () => {
+  commit('sable', {[TYPES]: protocolOf(BEFORE)})
+  write('sable', {[TYPES]: protocolOf(withOurs(BEFORE))})
+  const patch = `${git('sable', 'diff')}\n`
+  git('sable', 'checkout', '--quiet', '.')
+  const pins = JSON.parse(git('origin', 'show', 'main:engine/upstream.json'))
+  commit('ours', {[TYPES_PATCH]: patch, 'engine/upstream.json': JSON.stringify({...pins, commit: git('sable', 'rev-parse', 'HEAD')})})
+  git('ours', 'push', '--quiet', at('origin'), 'main')
+}
+const NOW = BEFORE.toSpliced(1, 0, SHARES)
+
+it('brings the types patch along by itself, which doesn’t count as changed by hand', () => {
+  haveTypes()
+  commit('sable', {[TYPES]: protocolOf(NOW)})
+  expect(look()).toMatchObject({state: 'build', core: {patches: [{outcome: 'fits'}, {outcome: 'carried', added: ['shares']}]}})
+  // What was built still has to be Sable's with our patches, byte for byte.
+  expect(offer(bundle({'protocol.ts': protocolOf(withOurs(BEFORE))}))).toMatchObject({status: 1, said: expect.stringContaining('protocol.ts isn’t the one')})
+  const built = bundle({'protocol.ts': protocolOf(withOurs(NOW))})
+  expect(offer(built)).toMatchObject({status: 0})
+  expect(did().at(-1).input.body).toMatch(/^\*\*This may go live without asking the owner\*\*/)
+  expect(inBranch(TYPES_PATCH)).toContain('shares?: never')
+  pulls({})
+  expect(look()).toMatchObject({state: 'nothing', byHand: null})
+  // Somebody else's commit counts, also for that very file.
+  push({[TYPES_PATCH]: `${inBranch(TYPES_PATCH)}\n\n`})
+  expect(look()).toMatchObject({state: 'build', byHand: [TYPES_PATCH, 'engine/upstream.json']})
+  offer(built)
+  expect(did().at(-1).input.body).toMatch(/^\*\*The owner has to agree[^]*?somebody else’s commits are in here/)
+})
+
+it('brings the types patch along also when what it offered before has none', () => {
+  haveTypes()
+  commit('sable', {[TYPES]: protocolOf(NOW)})
+  look()
+  offer(null)
+  pulls({})
+  git('work', 'fetch', '--quiet', 'origin', 'engine-update')
+  git('work', 'read-tree', 'FETCH_HEAD')
+  git('work', 'rm', '--quiet', '--cached', TYPES_PATCH)
+  const without = git('work', '-c', `user.email=${ROBOT}`, 'commit-tree', git('work', 'write-tree'), '-p', 'main', '-m', 'x')
+  git('work', 'push', '--quiet', '--force', 'origin', `${without}:refs/heads/engine-update`)
+  expect(look()).toMatchObject({state: 'build', byHand: null})
+  expect(readFileSync(at('work', TYPES_PATCH), 'utf8')).toContain('shares?: never')
+})
+
+it('builds nothing when it leaves the types patch out, until somebody has repaired it', () => {
+  haveTypes()
+  const now = NOW.map(each => (each.type === 'space_sidebar_changed' ? event(each.type, {...each.fields, more: 'string'}) : each))
+  commit('sable', {[TYPES]: protocolOf(now)})
+  expect(tryLook()).toMatchObject({status: 0, said: expect.stringMatching(/9999-generated-types\.patch: LEFT OUT/)})
+  expect(readFileSync(at('output'), 'utf8')).toMatch(/state=conflict\n$/)
+  expect(offer(null, {storedLogin: 'skipped '}).said).toContain('without an engine')
+  expect(did().at(-1).input.body).toMatch(/^\*\*Not ready\.\*\* Our patch `9999-generated-types\.patch` was left out[^]*\*\*The owner has to agree/)
+  expect(() => inBranch(TYPES_PATCH)).toThrow('does not exist')
+  pulls({})
+  push({'engine/x.md': 'x'})
+  // Then it builds without it: that fails, and has the types written.
+  expect(look().state).toBe('build')
 })
 
 it('looks at crates wherever they are', () => {
