@@ -215,7 +215,8 @@ describe('notifications about reactions', () => {
     reactions.isFailing = true
     await act(async () => box()!.click())
     await settle()
-    expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, 'no connection'])
+    expect([box()!.checked, page.querySelector('.reaction-notifications .error')?.textContent]).toEqual([false, expect.stringContaining('isn’t your mistake')])
+    expect(page.querySelector('.reaction-notifications .push-failure > .quiet')?.textContent).toContain('no connection')
   })
 
   it('say why they can’t be turned on where the account has rules that this would change', async () => {
