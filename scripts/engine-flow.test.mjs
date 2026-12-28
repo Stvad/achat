@@ -179,6 +179,10 @@ it('says once that somebody’s commits make the live engine, and that Sable has
   // Nobody reads a comment there. A run that fails gets an issue.
   pulls({state: 'closed'})
   expect(night()).toMatchObject({status: 1, said: expect.stringContaining('Nothing newer is offered while these commits are here'), did: then})
+  // Nor may it end without a word if they put back what's live.
+  rmSync(at('theirs'), {recursive: true})
+  push(Object.fromEntries(['engine/upstream.json', PATCH].map(path => [path, `${git('origin', 'show', `main:${path}`)}\n`])))
+  expect(look().state).toBe('gone')
 })
 
 it('asks the owner unless a stored login was tried with this very engine', () => {

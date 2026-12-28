@@ -34,6 +34,7 @@ const STATES: readonly {begins: string; then?: string; state: State; label: stri
   {begins: 'The pull request was closed without merging', state: 'stopped', label: 'Closed'},
   {begins: 'This no longer counts', state: 'stopped', label: 'Out of date'},
   {begins: 'This doesn’t count', state: 'stopped', label: 'Out of date'},
+  // Only in messages from before 2026-12-28.
   {begins: 'There’s a newer result for this one', state: 'stopped', label: 'Out of date'},
   {begins: MERGED, state: 'merged', label: 'Merged'},
 ]

@@ -18,6 +18,11 @@ const shown = async (number = 12) => (await world.button().show(number))!
 const read = async () => (await shown()).approve!
 const press = (approved?: Approved, device?: string) => world.sign(approved, device)
 
+const mergedElsewhere = async () => {
+  Object.assign(world.pull!, MERGED)
+  await world.webhook('pull_request', {pull_request: {number: 12}})
+}
+
 /** The main branch moves each time that a token for workflows has been asked for, so right before the merge. */
 const moving = () => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
   const response = await world.fakeFetch(url, init)
@@ -115,10 +120,64 @@ describe('what the page shows', () => {
     expect(await tryWith([picture], [picture], 'd4')).toEqual(yes)
   })
 
-  it('says that it was merged or closed', async () => {
+  it('still is all of that once it’s merged, with nothing to approve', async () => {
+    world.files = SERVER
+    await ready()
+    const {view} = await shown()
+    await press()
+    expect(await shown()).toEqual({view: {...view, state: 'merged'}, approve: null})
+  })
+
+  it('is what was merged, also if that was done elsewhere because the button couldn’t', async () => {
+    world.files = OWNERS
+    await ready()
+    expect((await shown()).view.change!.problem).not.toBeNull()
+    await mergedElsewhere()
+    expect(await shown()).toMatchObject({view: {state: 'merged', change: {commit: 'aaa', files: [{path: '.github/CODEOWNERS'}], problem: null, isRunning: false}}, approve: null})
+  })
+
+  it.each([['commit', () => { world.pull!.head.sha = 'bbb' }], ['description', () => { world.pull!.body = '## What changed\nSomething else.' }]])('is only that it was merged if that had another %s than the last look saw', async (_, change) => {
+    await ready()
+    change()
+    await mergedElsewhere()
+    expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+
+  it('is only that it was merged if an older version noted that, and its last look saw another commit', async () => {
     await ready()
     await press()
+    await world.env.DB.prepare("UPDATE claude_proposals SET seen_sha = 'bbb'").bind().run()
     expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+
+  it('isn’t changed by a slower look that ends after it was merged', async () => {
+    await world.openPull()
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && init?.method === 'DELETE' && url.includes('/git/refs/')) {
+        isFirst = false
+        world.pull!.body = '## What changed\nSomething else.'
+        await mergedElsewhere()
+      }
+      return world.fakeFetch(url, init)
+    })
+    await world.finishChecks('success')
+    expect(isFirst).toBe(false)
+    expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+
+  it('is still there if a review had left a mark', async () => {
+    await ready()
+    await world.env.DB.prepare("UPDATE claude_proposals SET found = json_set(found, '$.approve.words', json_extract(found, '$.approve.words') || '+a mark')").bind().run()
+    await mergedElsewhere()
+    expect((await shown()).view.change).not.toBeNull()
+  })
+
+  it('is only that it was closed, if it was', async () => {
+    await ready()
+    Object.assign(world.pull!, {state: 'closed'})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(await shown()).toEqual({view: {state: 'closed', change: null}, approve: null})
   })
 })
 

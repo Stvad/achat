@@ -7,7 +7,11 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
 ## What happens
 
 - **Once a day a workflow moves the engine to Sable's newest commit**, builds it, has it checked and offers it as one pull request. It never merges.
-- **A scheduled task of Claude in the cloud starts it**, and looks after it: it waits for the run, repairs what broke or says what's needed, reads what changed, and leaves one comment with the exact commit. Either that's fine, or it says why the owner has to be asked. It merges nothing, and it runs nothing that was built. GitHub's machines do that, without anybody's identity. Until that task exists, somebody starts the workflow by hand, which does all the same.
+- **A scheduled task of Claude in the cloud starts it**, daily at 5:00 Pacific, and looks after it: it waits for the run, repairs what broke or says what's needed, reads what changed, and leaves one comment with the exact commit. Either that's fine, or it says why the owner has to be asked. It merges nothing, and it runs nothing that was built. GitHub's machines do that, without anybody's identity.
+- **Then it marks the pull request as ready**, once the workflow has ended, unless it advises against the update. That starts the checks that a merge needs. Two things nobody else does:
+  - If it has a reason of its own to ask the owner, that also goes to the very top of the description, before it marks it. The chat quotes what stands there, and no comments.
+  - If those checks fail, or the pull request no longer fits with `main`, it makes it a draft again, also on a later day. Otherwise the workflow leaves it as it is, no newer engine is offered, and nobody hears of it.
+- **Claude posts it in the group chat** once those checks have passed. The message begins with whether the owner has to agree, and why, as the description says it ([how](../asking-claude.md#pull-requests-that-started-elsewhere)). The owner decided that on 2026-12-28. Merging it from there takes their fingerprint, whatever it says. Nothing else that GitHub's own account opens is posted.
 - **It may go live without asking the owner** once every check has passed and a Claude session has read what changed. The pull request says first whether that's so.
 - **The owner is asked** if:
   - one of our patches no longer fits, or fits only after a merge by Git and is about keys, encryption or who a message goes to
@@ -19,7 +23,7 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
   - Rust files changed that aren't compared and that the engine could be made of, or code that's compared may take in files from elsewhere since then. Crates that the engine does without don't count, such as Sable's desktop app: it changed on most days, and those would all have been a reason to ask. Whoever writes there on purpose can still find a way past this, so it's no substitute for reading
   - the one who reads it finds something odd, or isn't sure
 - **It stops at names and manifests that aren't written plainly**, instead of trying to understand them, and says so in an issue. Then somebody has to look.
-- **If Sable goes back to what's live**, an update that's still a draft is closed, with a comment.
+- **If Sable goes back to what's live**, an update that's still a draft is closed, with a comment. With somebody's commits in it, it stays open, and a comment says that nothing newer is offered until it's closed and its branch deleted.
 - **It's read and tested in a cloud session, never on the owner's Mac.** Such a session has no key to `main` and none of the owner's logins, and is thrown away afterwards. On the Mac such an update is only merged, by its exact commit and without running it before: `pnpm merge <number> --yes <commit>`. Not with `pnpm deploy`, which runs all checks right there.
 - **Changes to the engine of our own** wait for the owner, as before. So does everything that changes this rule, the workflow or its scripts.
 

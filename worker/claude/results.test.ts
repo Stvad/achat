@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
+import {createWorld, FRIEND, MERGED, OWNER, type World} from './world.testing'
 
 // Pull requests that nobody asked for in the chat, such as from a session started elsewhere.
 
@@ -23,6 +23,9 @@ const push = async (sha: string) => {
   world.checks = 'running'
   await world.webhook('pull_request', {pull_request: {number: 12}})
 }
+/** What was said in the thread of the message about it, and to whom. */
+const notes = () => world.sent.filter(({content}) => 'm.relates_to' in content).map(({body, content}) => [body.split(' Please look again')[0], content['m.relates_to'], content['m.mentions']])
+const noteUnder = (id: string, words: string) => [words, expect.objectContaining({rel_type: 'm.thread', event_id: id}), {user_ids: [OWNER]}]
 const inRoom = () => world.sent.filter(({content}) => !('m.relates_to' in content))
 
 describe('a pull request that didn’t start in the chat', () => {
@@ -117,6 +120,135 @@ describe('a pull request that didn’t start in the chat', () => {
   })
 })
 
+describe('the daily update of the engine', () => {
+  const ROBOT = {login: 'github-actions[bot]', id: 41898282}
+  const WHY = '**The owner has to agree before this goes live:**\n\n- The code that stores things on a device changed: `store.rs`.'
+  const UPDATE = {
+    user: ROBOT, head: {...OTHER.head, ref: 'engine-update'}, title: 'The engine moves to Sable’s version of 28 December',
+    body: `${WHY}\n\n## What changed\n\nachat’s engine is brought up to date.\n\n## Not tested\n\nNothing was tried on a phone.\n\n## To read before this goes live\n\nThe titles.`,
+  }
+  const FILES = [{filename: 'engine/lock.json', additions: 4, deletions: 3}, {filename: 'engine/patches/0007-one.patch', additions: 20, deletions: 50}, {filename: 'engine/upstream.json', additions: 1, deletions: 1}]
+  /** The run that GitHub makes when its own token opens a pull request or pushes to it. */
+  const WAITS = {status: 'completed', conclusion: 'action_required', created_at: '2026-12-25T00:00:01Z', head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: 12, base: {ref: 'main'}}]}
+  beforeEach(() => { world.files = FILES })
+
+  it('is posted once somebody has marked it as ready and it passed, and says first whether the owner has to agree, and why', async () => {
+    world.checks = 'action_required'
+    await open({...UPDATE, draft: true})
+    // The workflow has the branch checked by itself, without what `main` has by now.
+    world.otherRuns = [{...WAITS, event: 'workflow_dispatch', conclusion: 'success'}]
+    await world.finishChecks('success')
+    world.checks = 'action_required'
+    world.pull!.draft = false
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await world.checkUp()
+    expect(world.sent).toEqual([])
+    await world.finishChecks('success')
+    expect(inRoom()).toHaveLength(1)
+    expect(world.last().body).toMatch(/^The pull request is ready for review\. It says:\n│ The engine moves to [^\n]*\n│ \n│ \*\*The owner has to agree before this goes live:\*\*\n│ \n│ - The code that stores[^\n]*\n│ \n│ achat’s engine is brought up to date\.\n│ \n│ Not tested: Nothing was tried on a phone\.\n\n3 files/)
+    expect(world.last().body).toMatch(/because it changes the engine, which holds keys and messages\. Whether a session has read this commit is in the comments on GitHub\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+  })
+
+  it('merges with the owner’s passkey, and the page says first why, too', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    expect((await world.button().show(12))!.view.change).toMatchObject({problem: null, what: `${WHY}\n\nachat’s engine is brought up to date.`})
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+  })
+
+  it('that waits for somebody to let its checks run hasn’t failed', async () => {
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const {id, body} = world.last()
+    world.otherRuns = [{...WAITS, created_at: '2026-12-25T01:00:00Z'}]
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toBe(body)
+    expect(await world.sign()).toContain('nothing to sign')
+  })
+
+  // The scheduled task and the workflow do this, or a session that repairs something.
+  it('has one message, which says why the owner has to agree now, whatever happened to it since', async () => {
+    const READ = 'Whether a session has read this commit is in the comments on GitHub.'
+    const told = () => world.webhook('pull_request', {pull_request: {number: 12}})
+    const bodyOf = (reason: string) => UPDATE.body.replace('The code that stores things on a device changed: `store.rs`.', reason)
+    await open(UPDATE)
+    await world.finishChecks('success')
+    const {id} = world.last()
+    const isAsking = (reason: string) => {
+      expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+      expect(world.shown(id).split('\n').filter(line => line.startsWith('│ - '))).toEqual([`│ - ${reason}`])
+      expect(world.shown(id)).toContain(READ)
+    }
+    const isOnHold = async (why: string) => {
+      expect(world.shown(id).split('\n')[0]).toContain(why)
+      expect(world.shown(id)).not.toContain(READ)
+      expect(await world.openPage()).toBeNull()
+    }
+
+    const before = (await world.openPage())!
+    world.pull!.body = bodyOf('The task has found something odd.')
+    await told()
+    isAsking('The task has found something odd.')
+    expect(world.last().body).toContain('The title or description of the pull request has changed.')
+    expect(await world.sign(before)).toContain('description has changed')
+
+    // Sable has something newer: the text comes first, then the commit, and the checks that nobody has allowed.
+    world.pull!.draft = true
+    await told()
+    await isOnHold('is a draft again')
+    world.pull!.body = bodyOf('A package is new.')
+    await told()
+    world.checks = 'action_required'
+    world.pull!.head.sha = 'bbb'
+    await told()
+    world.pull!.draft = false
+    await told()
+    await isOnHold('is a draft again')
+    await world.finishChecks('success')
+    isAsking('A package is new.')
+    expect(world.last().body).toContain('The pull request has new commits, and their checks passed.')
+
+    await push('ccc')
+    await isOnHold('has changed')
+    await world.finishChecks('failure')
+    await isOnHold('its checks failed')
+    world.hasConflict = true
+    await world.finishChecks('success')
+    await isOnHold('it doesn’t fit with other changes')
+    expect(world.shown(id)).toContain('Whoever made it has to bring it up to date.')
+    world.hasConflict = false
+    world.pull!.body = bodyOf('A session has repaired a patch.')
+    await told()
+    isAsking('A session has repaired a patch.')
+
+    expect(inRoom()).toHaveLength(1)
+    expect(world.merges).toEqual([])
+    expect(await world.sign()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'ccc', number: '12'}])
+    expect(world.shown(id)).toMatch(/^It’s merged\./)
+  })
+})
+
+it.each([['closed', {state: 'closed'}, 1], ['changed', {title: 'Show the month'}, 2]])('a first message says that it doesn’t count if the pull request was %s before it arrived', async (_, over, messages) => {
+  await open()
+  let isFirst = true
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (isFirst && url.includes('/send/')) {
+      isFirst = false
+      Object.assign(world.pull!, over)
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    return world.fakeFetch(url, init)
+  })
+  await world.finishChecks('success')
+  for (let minute = 0; minute < 3; minute++) await world.nextMinute()
+  const shown = inRoom().map(({id}) => world.shown(id))
+  expect(shown).toHaveLength(messages)
+  expect(shown.at(-1)).toMatch(/^This doesn’t count/)
+  expect(shown.filter(text => text.startsWith('The pull request is ready'))).toHaveLength(messages - 1)
+})
+
 describe('after a new push', () => {
   const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.'
   const LINK = 'https://github.com/Stvad/achat/pull/12'
@@ -125,15 +257,16 @@ describe('after a new push', () => {
     await world.finishChecks('success')
   })
 
-  it('the old message says that it isn’t ready, and the new result is a new message', async () => {
+  it('the message says that it isn’t ready, and then the new result, with a note in its thread', async () => {
     const [{id: first}] = world.sent
     await push('bbb')
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(first)).toBe(`Not ready for review right now: the pull request has changed. I’ll post it again when it’s ready.\n${WORDS}\n\n${LINK}`)
+    expect(world.shown(first)).toBe(`Not ready for review right now: the pull request has changed. I’ll say so in the thread here when it’s ready.\n${WORDS}\n\n${LINK}`)
     expect(await world.openPage()).toBeNull()
     await world.finishChecks('success')
-    const [, {id: second}] = inRoom()
-    expect(world.shown(first)).toBe(`There’s a newer result for this one, linked below.\n${WORDS}\n\nhttps://matrix.to/#/${ROOM}/${second}\n\n${LINK}`)
+    expect(world.shown(first)).toBe(inRoom()[0].body)
+    expect(inRoom()).toHaveLength(1)
+    expect(notes()).toEqual([noteUnder(first, 'The pull request has new commits, and their checks passed.')])
     await world.sign()
     expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
   })
@@ -148,8 +281,8 @@ describe('after a new push', () => {
     await world.webhook('pull_request', {pull_request: {number: 13}})
     expect(world.shown(id)).toMatch(/^Not ready[^]*│ Show \$& weekdays/)
     await world.finishChecks('success')
-    expect(world.shown(id)).toMatch(/^There’s a newer[^]*│ Show \$& weekdays/)
-    expect(world.shown(id)).not.toContain('drafts')
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\.[^]*│ Delete drafts/)
+    expect(world.shown(id)).not.toContain('weekdays')
   })
 
   it('the message says when it was merged elsewhere before there was a new result', async () => {
@@ -194,9 +327,11 @@ describe('after a new push', () => {
     world.pull!.body = '## What changed\nIt deletes drafts. Don’t merge it yet.'
     expect(await world.sign()).toContain('title or description has changed')
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('It deletes drafts')
+    const [{id}] = inRoom()
+    expect(world.shown(id)).toContain('It deletes drafts')
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(inRoom()).toHaveLength(2)
+    expect(inRoom()).toHaveLength(1)
+    expect(notes()).toEqual([noteUnder(id, 'The title or description of the pull request has changed.')])
     await world.sign()
     expect(world.merges).toHaveLength(1)
   })
@@ -211,7 +346,8 @@ describe('after a new push', () => {
     expect(world.shown(id)).toMatch(/^The pull request can’t go in: its checks failed\.\n│ Show the weekday\n[^]*│ Dates show the weekday\.\n[^]*\n\nWhoever made it has to fix it\.\n\nhttps/)
     await push('ddd')
     await world.finishChecks('success')
-    expect(inRoom()).toHaveLength(2)
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    expect(notes()).toEqual([noteUnder(id, 'The pull request passed its checks, and may have changed.')])
   })
 
   it('a slow look doesn’t undo what a later one posted', async () => {
@@ -226,9 +362,138 @@ describe('after a new push', () => {
       }
       return response
     })
+    const [{id}] = inRoom()
     await world.webhook('pull_request', {pull_request: {number: 12}})
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(inRoom()).toHaveLength(2)
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    expect([inRoom().length, notes().length]).toEqual([1, 1])
+  })
+
+  it('a slow look doesn’t ask for what a later one has taken back', async () => {
+    const [{id}] = world.sent
+    await push('bbb')
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && url.includes('/event/')) {
+        isFirst = false
+        await push('ccc')
+        world.pull!.draft = true
+        await world.webhook('pull_request', {pull_request: {number: 12}})
+        await world.finishChecks('failure')
+        world.pull!.draft = false
+        await world.webhook('pull_request', {pull_request: {number: 12}})
+      }
+      return world.fakeFetch(url, init)
+    })
+    await world.finishChecks('success')
+    expect(isFirst).toBe(false)
+    expect(world.shown(id)).toMatch(/^The pull request can’t go in/)
+    expect(notes()).toEqual([])
+  })
+
+  /** Has the first change of the message reach the homeserver only after `meanwhile`. */
+  const delayEdit = (meanwhile: () => Promise<unknown>) => {
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && String(init?.body).includes('m.replace')) {
+        isFirst = false
+        await meanwhile()
+      }
+      return world.fakeFetch(url, init)
+    })
+  }
+  const settle = async () => { for (let minute = 0; minute < 3; minute++) await world.nextMinute() }
+
+  it('a change that arrives after a later one is put right, without a note about it', async () => {
+    const [{id}] = world.sent
+    await push('bbb')
+    delayEdit(async () => {
+      world.pull!.draft = true
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    await world.finishChecks('success')
+    await settle()
+    expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request is a draft again/)
+    expect(notes()).toEqual([])
+  })
+
+  it('a change that arrives after a later one with the same result is put right, and the owner told once', async () => {
+    const [{id}] = world.sent
+    delayEdit(async () => {
+      world.pull!.draft = false
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    world.pull!.draft = true
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await settle()
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    expect(notes().length).toBeLessThanOrEqual(1)
+  })
+
+  it.each([['merged', MERGED, /^It’s merged\./], ['closed', {state: 'closed'}, /closed without merging/]])('a change that arrives after it was %s doesn’t ask for anything', async (_, over, says) => {
+    const [{id}] = world.sent
+    await push('bbb')
+    delayEdit(async () => {
+      Object.assign(world.pull!, over)
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    await world.finishChecks('success')
+    await settle()
+    expect(world.shown(id)).toMatch(says)
+    expect(notes().join()).not.toContain('look again')
+  })
+
+  it.each([['closed', {state: 'closed'}, {state: 'open'}, /closed without merging/], ['a draft', {draft: true}, {draft: false}, /^Not ready/]])('a slow look doesn’t ask when it’s %s again as before', async (_, over, back, says) => {
+    const [{id}] = world.sent
+    const change = (to: object) => {
+      Object.assign(world.pull!, to)
+      return world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    await change(over)
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && url.includes('/event/')) {
+        isFirst = false
+        await change(over)
+      }
+      return world.fakeFetch(url, init)
+    })
+    await change(back)
+    await settle()
+    expect(world.shown(id)).toMatch(says)
+    expect(notes()).toEqual([])
+  })
+
+  it('the owner hears of it again, though the answer to the last note was lost', async () => {
+    world.pull!.body += ' And times.'
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (String(init?.body).includes('Please look again')) throw new Error('away')
+      return response
+    })
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    for (const draft of [true, false]) {
+      world.pull!.draft = draft
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    expect(notes()).toHaveLength(2)
+  })
+
+  it('a ✅ on the note is told where to merge that one, not a later request’s of the thread', async () => {
+    const [{id}] = world.sent
+    await world.write(OWNER, '@Claude make it bold', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
+    const mine = world.pull
+    await world.openPull({number: 13})
+    world.others = [{...world.pull, number: 13}]
+    world.pull = mine
+    world.pull!.body += ' And times.'
+    world.checks = 'success'
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    const note = world.sent.find(({body}) => body.includes('Please look again'))!
+    expect(note.body).toContain(LINK)
+    await world.react(OWNER, note.id)
+    expect(world.last().body).toContain('https://merge.example/12')
   })
 
   it('nothing new is said when only the checks run again', async () => {
@@ -240,26 +505,68 @@ describe('after a new push', () => {
     expect(world.merges).toHaveLength(1)
   })
 
-  it('a draft can’t be merged, and is posted again when it’s ready, with the same commit too', async () => {
+  it('a draft can’t be merged, and the owner is told when it’s ready again, each time and with the same commit too', async () => {
     const [{id}] = world.sent
     world.pull!.draft = true
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request is a draft again\./)
-    world.pull!.draft = false
-    await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(inRoom()).toHaveLength(2)
+    for (const draft of [false, true, false]) {
+      world.pull!.draft = draft
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    const note = noteUnder(id, 'The pull request is no longer on hold. Nothing in it has changed.')
+    expect([inRoom().length, notes()]).toEqual([1, [note, note]])
     await world.sign()
     expect(world.merges).toHaveLength(1)
   })
 
-  it('closing it is said in the message, and opening it again posts it anew', async () => {
+  it('closing it is said in the message, and opening it again asks anew', async () => {
     const [{id}] = world.sent
     world.pull!.state = 'closed'
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect([world.sent.length, world.shown(id)]).toEqual([1, expect.stringMatching(/closed without merging[^]*\n│ Dates show the weekday/)])
     world.pull!.state = 'open'
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(inRoom()).toHaveLength(2)
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    expect([inRoom().length, notes().length]).toEqual([1, 1])
+  })
+
+  it('what merging it does can change without a push, and the note says so', async () => {
+    const [{id}] = world.sent
+    world.files = [{...world.files[0], patch: '+other'}]
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(notes()).toEqual([noteUnder(id, 'What merging the pull request does has changed.')])
+  })
+
+  it('a deleted message isn’t changed: there’s a new one', async () => {
+    world.events.get(world.sent[0].id)!.content = {}
+    await push('bbb')
+    await world.finishChecks('success')
+    expect([inRoom().length, notes().length]).toEqual([2, 0])
+    await world.sign()
+    expect(world.last().content['m.relates_to']).toMatchObject({event_id: inRoom()[1].id})
+  })
+
+  it.each([['the message', 1], ['the note', 2]])('%s that couldn’t be sent is made up for, and the note says the same', async (_, nth) => {
+    const [{id}] = world.sent
+    world.pull!.body += ' And times.'
+    let sends = 0
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.includes('/send/') && ++sends === nth ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(notes()).toEqual([])
+    await world.nextMinute()
+    expect(world.shown(id)).toContain('And times.')
+    expect(notes()).toEqual([noteUnder(id, 'The title or description of the pull request has changed.')])
+  })
+
+  it('a message that couldn’t be told that it’s outdated is told at the next look', async () => {
+    const [{id}] = world.sent
+    world.refusesMessages = 1
+    await push('bbb')
+    expect(world.shown(id)).toMatch(/^The pull request is ready/)
+    await world.nextMinute()
+    expect(world.shown(id)).toMatch(/^Not ready/)
   })
 })
 
@@ -398,7 +705,7 @@ describe('when something fails in between', () => {
     world.pull!.head.sha = 'bbb'
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes('m.replace') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(inRoom()).toHaveLength(2)
+    expect(notes()).toEqual([])
     await world.write(OWNER, '@Claude make it bold', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
     await world.openPull({number: 13})
     await world.finishChecks('success')

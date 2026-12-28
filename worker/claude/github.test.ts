@@ -27,3 +27,16 @@ it('asks only for tokens that open this one repository, whatever they may do the
     {repositories: ['achat'], permissions: {contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}},
   ])
 })
+
+it('follows only what the owner’s account opened, and what GitHub’s own opened from the branch of the engine’s update', async () => {
+  const [owner, robot] = [{login: 'Stvad', id: 1}, {login: 'github-actions[bot]', id: 41898282}]
+  const users = [owner, robot, {...robot, id: 5}, {...robot, login: 'github-actions'}, {login: 'dependabot[bot]', id: 49699333}, {login: 'stranger', id: 6}, null]
+  const [branches, homes, bases] = [['engine-update', 'engine-update-2', 'Engine-Update', 'claude/engine-update', 'main'], ['Stvad/achat', 'stranger/achat', null], ['main', 'engine-update']]
+  const github = connectGitHub({everyday: () => Promise.resolve('a'), forWorkflows: () => Promise.resolve('b')}, 'https://github.example')
+  const followed: string[] = []
+  for (const user of users) for (const ref of branches) for (const home of homes) for (const base of bases) {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({number: 1, user, head: {ref, sha: 'a', repo: home && {full_name: home}}, base: {ref: base}})))
+    if ((await github.pull(1))!.isOurs) followed.push([user?.login, user?.id, ref, home, base].join(' '))
+  }
+  expect(followed).toEqual([...branches.map(ref => `Stvad 1 ${ref} Stvad/achat main`), 'github-actions[bot] 41898282 engine-update Stvad/achat main'])
+})

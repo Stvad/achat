@@ -10,7 +10,7 @@ import {connectStore, type Device} from './store'
 export type Approved = Omit<Action & {do: 'merge'}, 'do'>
 export interface View {
   state: 'open' | 'merged' | 'closed'
-  /** What there is to read. Null if nothing is ready. */
+  /** What there is to read, also once it's merged. Null if nothing is ready, or nobody noted what was merged. */
   change: null | {
     commit: string
     /** When the server first saw that commit. Nothing on the device can make it look older. */
