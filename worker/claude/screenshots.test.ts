@@ -10,7 +10,11 @@ const drawn = (...what: number[]) => Uint8Array.from([...PNG, ...what])
 let world: World
 let thread: string
 const pass = (ms: number) => vi.setSystemTime(Date.now() + ms)
-const show = () => world.session({state: 'busy', seen: 9, show: true})
+/** After a while, because a session can't have us look all the time. */
+const show = () => {
+  pass(5000)
+  return world.session({state: 'busy', seen: 9, show: true})
+}
 /** What was posted since. */
 const since = async (act: () => Promise<unknown>) => {
   const before = world.sent.length
@@ -60,7 +64,7 @@ describe('pictures of a change that isn’t done', () => {
   })
 
   it('come once when two calls are at it, and the rest after a failure, under the same words again', async () => {
-    expect(await since(() => Promise.all([show(), show()]))).toHaveLength(3)
+    expect(await since(() => Promise.all([1, 2].map(() => world.session({state: 'busy', show: true}))))).toHaveLength(3)
     expect(await since(show)).toEqual([])
     await enter()
     for (const refused of ['so far', '1-before.png', '2-after.png']) {
@@ -215,6 +219,20 @@ describe('pictures of a change that isn’t done', () => {
   it('aren’t posted for a session that was told to stop', async () => {
     await world.write(OWNER, 'stop', inThread(thread))
     expect(await since(show)).toEqual([])
+  })
+
+  it('are looked for once in a few seconds, and what isn’t one is read once', async () => {
+    world.screenshots = {'1.png': new TextEncoder().encode('no picture, but long enough for one')}
+    const asked: string[] = []
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => { asked.push(url); return world.fakeFetch(url, init) })
+    const count = (what: string) => asked.filter(url => url.includes(what)).length
+    await show()
+    for (let i = 0; i < 9; i++) await world.session({state: 'busy', show: true})
+    expect([count('/contents/'), count('/git/blobs/')]).toEqual([1, 1])
+    await show()
+    expect([count('/contents/'), count('/git/blobs/')]).toEqual([2, 1])
+    world.screenshots = {'1.png': drawn(1)}
+    expect(await since(show)).toHaveLength(2)
   })
 
   it('aren’t looked for unless it says so', async () => {

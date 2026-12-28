@@ -23,7 +23,13 @@ export const showScreenshots = async ({github, matrix, runs}: Desk, run: Run, be
     if (last?.blob === blob) continue
     const file = await read()
     const size = pngSize(file)
-    if (!size) continue
+    if (!size) {
+      // Noted all the same, or it would be read each time.
+      const one = {name, blob, nth: last?.nth ?? 0}
+      await runs.beginShowing(run, one)
+      await runs.wasShown(run, one)
+      continue
+    }
     // The same one again is the same transaction, and any other a new one.
     const nth = !last ? 1 : last.blob === `?${blob}` ? last.nth : last.nth + 1
     fresh.push({name, blob, nth, content: {url: await matrix.upload(file, 'image/png'), info: {mimetype: 'image/png', size: file.length, ...size}}})
@@ -44,7 +50,7 @@ const canBeApproved = (run: Run) => run.state === 'working' && run.pull_number !
 /** For a change that isn't done. */
 export const showSoFar = async (desk: Desk, run: Run, seen: number): Promise<number> => {
   const count = (await desk.runs.shown(run)).reduce((sum, {nth}) => sum + nth, 0)
-  if (canBeApproved(run) || count >= MANY) return 0
+  if (canBeApproved(run) || count >= MANY || !await desk.runs.mayLook(run, desk.now)) return 0
   return showScreenshots(desk, run, async first => {
     const now = (await desk.runs.byId(run.id))! // that took a while
     if (canBeApproved(now) || now.stop_at !== null) return false

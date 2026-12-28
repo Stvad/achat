@@ -23,7 +23,7 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## Rules
 
-- Your result is one pull request against `main`. Never merge, never push to a branch other than your own (named below), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
+- Your result is one pull request against `main`. Never merge, push only to `claude/ask-<request_id>` (`show`, below, takes care of the branch for pictures), never deploy or start a workflow, and never change a pull request, branch, setting or release that isn't yours.
 - It may be merged and go live without anyone reading it, or wait for somebody who relies on what you wrote. So test it as if nobody else will, and be exact about what you didn't test. Never arrange a change so that it looks like less than it is.
 - Never weaken encryption, sign-in, the trust warnings, the security headers, or who may approve changes.
 - Don't change `.github/`, and don't make a test weaker to get it to pass. If the request needs either, say so in the pull request instead. Change a test that's there only if what it checks should really change, and say so.
