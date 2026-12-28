@@ -1,0 +1,102 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {startTapping} from '@/app/settled.testing'
+import type {Person} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {Invite} from './people'
+
+const person = (name: string): Person => ({id: `@${name}:x`, name, me: false, picture: null})
+const invite = vi.fn<(roomId: string, id: string) => Promise<void>>()
+const readHistory = vi.fn<() => Promise<boolean>>()
+let page: HTMLElement
+let root: Root
+let clock: ReturnType<typeof startTapping>
+beforeEach(async () => {
+  clock = startTapping()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  invite.mockReset().mockResolvedValue()
+  readHistory.mockReset().mockResolvedValue(false)
+  const chat = standIn({
+    identities: {of: () => null}, joining: {addressIn: () => null}, roomSettings: {newcomersReadHistory: readHistory},
+    people: {inRoom: async () => [], known: async () => [person('ann'), person('bea')], met: async () => [], invite},
+  })
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite roomId="!r" /></AppProvider>))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+const row = (name: string) => [...page.querySelectorAll('.person-row')].find(({textContent}) => textContent!.includes(`@${name}:x`))
+const question = () => page.querySelector('dialog')
+const button = (words: string) => [...page.querySelectorAll('dialog button')].find(({textContent}) => textContent === words)
+const pick = async (name: string) => {
+  await clock.tap(row(name))
+  await clock.pass(1000)
+}
+const press = async (words: string) => {
+  await clock.tap(button(words))
+  await clock.pass(1000)
+}
+
+it('invites only after a Yes, and whoever was asked about', async () => {
+  await pick('ann')
+  expect(question()!.textContent).toContain('@ann:x')
+  await press('Cancel')
+  expect(question()).toBeNull()
+  expect(invite).not.toHaveBeenCalled()
+  await pick('bea')
+  await press('Invite')
+  expect(question()).toBeNull()
+  expect(invite).toHaveBeenCalledExactlyOnceWith('!r', '@bea:x')
+  expect(row('bea')).toBeUndefined()
+})
+
+it('doesn’t take the second half of a double tap on somebody for the answer', async () => {
+  await clock.tap(row('ann'))
+  await clock.pass(150)
+  await clock.tap(button('Invite'))
+  expect(invite).not.toHaveBeenCalled()
+  await clock.pass(1000)
+  await press('Invite')
+  expect(invite).toHaveBeenCalledOnce()
+})
+
+it('puts nobody else in the place of whoever is asked about', async () => {
+  const {promise, resolve} = Promise.withResolvers<boolean>()
+  readHistory.mockReturnValueOnce(promise)
+  await pick('ann')
+  await pick('bea')
+  await act(async () => resolve(false))
+  expect(question()!.textContent).toContain('@bea:x')
+  expect(question()!.textContent).not.toContain('@ann:x')
+})
+
+it('says that newcomers can read the history, also when that isn’t known', async () => {
+  const says = async () => {
+    await pick('ann')
+    const words = question()!.textContent
+    await press('Cancel')
+    return words.includes('can also read what was written here before')
+  }
+  expect(await says()).toBe(false)
+  readHistory.mockResolvedValueOnce(true)
+  expect(await says()).toBe(true)
+  readHistory.mockRejectedValueOnce(new Error('offline'))
+  expect(await says()).toBe(true)
+})
+
+it('offers somebody again when inviting them failed, and says why', async () => {
+  invite.mockRejectedValueOnce(new Error('Not allowed'))
+  await pick('ann')
+  await press('Invite')
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('Not allowed')
+  expect(row('ann')).toBeDefined()
+})

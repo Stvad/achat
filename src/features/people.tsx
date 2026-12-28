@@ -7,6 +7,7 @@ import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
+import {InviteQuestion} from './InviteQuestion'
 import {onPlainClick} from './onPlainClick'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
@@ -243,19 +244,28 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   useEffect(() => {
     chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
   }, [chat, roomId])
-  const invite = async (person: Person) => {
-    // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
+  const [asked, setAsked] = useState<{person: Person; readsHistory: boolean} | null>(null)
+  const ask = async (person: Person) => {
+    // Unknown counts as yes.
     const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
-    if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
-    setSaid({text: `Inviting ${person.name}…`})
-    await chat.people.invite(roomId, person.id)
-    setThere(now => [...now, person.id])
-    setSaid({text: `${person.name} is invited.`})
+    setAsked(now => now ?? {person, readsHistory}) // nobody else may take the place of whoever is asked about
+  }
+  const invite = async (person: Person) => {
+    setSaid({text: `Inviting ${plainName(person.name)}…`})
+    setThere(now => [...now, person.id]) // at once, so that nobody is invited twice
+    try {
+      await chat.people.invite(roomId, person.id)
+      setSaid({text: `${plainName(person.name)} is invited.`})
+    } catch (e) {
+      setThere(now => now.filter(id => id !== person.id))
+      setSaid({text: (e as Error).message, error: true})
+    }
   }
   return (
     <div>
       {said && <p className={said.error ? 'error pad' : 'pad'} role={said.error ? 'alert' : 'status'}>{said.text}</p>}
-      <PersonSearch exclude={there} onPick={person => void invite(person).catch((e: Error) => setSaid({text: e.message, error: true}))} />
+      <PersonSearch exclude={there} onPick={person => void ask(person)} />
+      {asked && <InviteQuestion {...asked} onInvite={() => void invite(asked.person)} onClose={() => setAsked(null)} />}
     </div>
   )
 }
