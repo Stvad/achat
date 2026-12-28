@@ -12,6 +12,8 @@ export interface Offered {
   isOn: boolean
   /** The one of their own that moves there. It goes, or they'd have it twice. */
   insteadOf: Pick<OwnExtension, 'id' | 'hash'> | null
+  /** Whose message it's from, for telling older versions from newer ones later. */
+  from?: OwnExtension['from']
 }
 /** What a conversation has that matters for offering one there. */
 export interface There {
@@ -49,10 +51,10 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
 })())
 
 /** `there` is what the person was told. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, isOn, insteadOf}: Offered, there: There): Promise<void> => {
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, isOn, insteadOf, from}: Offered, there: There): Promise<void> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id))) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
   const extension = there.same?.extension ?? await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
-  if (isOn) return own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, insteadOf ?? undefined)
+  if (isOn) return own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, {insteadOf: insteadOf ?? undefined, from})
   own.ofRooms.turnOff(room.id, extension) // or it would ask about what they have off
   if (insteadOf) own.remove(insteadOf.id)
 }

@@ -47,14 +47,16 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   }
 
   const adding = await openPanel(bobs)
-  const put = async (button, code) => {
+  const put = async (button, code, last) => {
     await adding.getByRole('button', {name: button}).click()
     await adding.getByLabel('Its code').fill(code)
-    await adding.getByRole('button', {name: 'Add', exact: true}).click()
+    await adding.getByRole('button', {name: 'Next'}).click()
+    if (last) await adding.getByRole('button', {name: last, exact: true}).click()
   }
   await put('Add an extension', 'export default 1')
   await adding.getByRole('alert').getByText('has no name').waitFor()
   await adding.getByLabel('Its code').fill(CODE)
+  await adding.getByRole('button', {name: 'Next'}).click()
   await adding.getByRole('button', {name: 'Add', exact: true}).click()
   await adding.getByRole('heading', {name: 'GitHub issue links'}).waitFor()
   step('someone who may change the room adds it')
@@ -95,7 +97,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await until('the link after starting again', async () => (await links()).length === 1)
   step('?safe starts without it, and the next start has it again')
 
-  await put('New version', NEXT)
+  await put('New version', NEXT, 'Update')
   await ask('An extension of this conversation has changed').waitFor()
   await until('the old version to stop', async () => (await links()).length === 0)
   await ask('An extension of this conversation has changed').click()

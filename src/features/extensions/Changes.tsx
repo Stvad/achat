@@ -8,7 +8,7 @@ const SPOKEN = {same: 'Stays:', gone: 'Gone:', new: 'New:'}
 const Lines = ({parts}: {parts: readonly Part[]}) => (
   <pre>{parts.map(({kind, lines}, i) => {
     const Tag = TAGS[kind]
-    return lines.map((line, nth) => <Tag key={`${i} ${nth}`}>{nth === 0 && <span className="unseen">{SPOKEN[kind]} </span>}<Theirs text={line} />{'\n'}</Tag>)
+    return lines.map((line, nth) => <Tag key={`${i} ${nth}`}>{nth === 0 && <span className="unseen">{SPOKEN[kind]} </span>}<Theirs text={line} /></Tag>)
   })}</pre>
 )
 

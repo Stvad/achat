@@ -11,7 +11,7 @@ import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {BACK, Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -19,6 +19,7 @@ import {compare} from './compare'
 import {Changes} from './Changes'
 import {EndsThen, Update} from './Update'
 import {useAgreed} from './useCodes'
+import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {isFromSame} from './versions'
 
@@ -57,7 +58,7 @@ const Heading = ({isNext = false, children}: {isNext?: boolean; children: ReactN
   useEffect(() => { if (isNext) heading.current!.focus() }, [isNext])
   return <h3 ref={heading} tabIndex={isNext ? -1 : undefined}>{children}</h3>
 }
-const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Heading isNext={isNext}>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</Heading>
+export const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Heading isNext={isNext}>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</Heading>
 
 /** Its id is on a line of its own, where no name can pass for it. */
 const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
@@ -102,6 +103,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
+        {own.canGoBack(id) && <button className="chip" disabled={busy} onClick={() => void attempt(() => own.goBack(id))}>{BACK}{!isOn && ', and turn on'}</button>}
         <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
@@ -147,12 +149,12 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 }
 
 /** Opens the page with this code filled in, and who it's from. Nothing is on until the person has seen it there. */
-export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here'>) => {
+export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here, updating}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here' | 'updating'>) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
-  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here} satisfies Unsent)
+  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 
@@ -169,22 +171,11 @@ interface Unsent {
   insteadOf?: {roomId: string; id: string}
   /** The conversation that the person came from. */
   here?: string | null
+  /** The one of a conversation that this is a new version of, by the id of what the person decided about it. */
+  updating?: {roomId: string; id: string; hash: string}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
-
-/** Unlike below a message, it counts here for everybody who isn't verified, also while that isn't known: what's at stake is more
- *  than one message. */
-const useIsUnverified = (from: Unsent['from']): {isUnverified: boolean; isLooking: boolean} => {
-  const chat = useWholeChat()
-  const id = from && !from.mine ? from.id : null
-  const trust = useStill(useChatData(c => (id === null ? 'verified' : c.identities.of(id)?.trust), [id]))
-  const [looked, setLooked] = useState<string | null>(null)
-  useEffect(() => {
-    if (id !== null) void chat.identities.look(id).catch(error => console.warn('Who sent this extension couldn’t be checked', error)).then(() => setLooked(id))
-  }, [chat, id])
-  return {isUnverified: trust !== 'verified', isLooking: trust === undefined && looked !== id}
-}
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: (added: string | null) => void}) => {
   const {own} = useExtensions()
@@ -217,13 +208,15 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const before = own.list().find(({id}) => id === replacing)
   const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
-  const have = useAgreed(before)
+  /** Only as long as it goes there. */
+  const updating = !before && forWhom === 'all' && rooms?.[0] === unsent.updating?.roomId ? unsent.updating : undefined
+  const have = useAgreed(before ?? updating)
   /** One step, with only what changed, is for a new version as it was sent, surely from whom the one before is. */
   const mayBeOneStep = !!before && isSent && unsent.from?.original === source && !from?.isMessageChanged && sameName.length === 1
   const isOneStep = mayBeOneStep && isFromSame(before.from, whose)
   const isWaiting = mayBeOneStep && (have === undefined || (isLooking && isFromSame(before.from, whose && {...whose, isSure: true})))
-  const changes = before && typeof have === 'string' ? compare(have, source) : null
-  const offered = looking && forWhom === 'all' && name !== null ? {name, source, isOn: true, insteadOf: before ? {id: before.id, hash: before.hash} : null} : null
+  const changes = (before ?? updating) && typeof have === 'string' ? compare(have, source) : null
+  const offered = looking && forWhom === 'all' && name !== null ? {name, source, isOn: true, insteadOf: before ? {id: before.id, hash: before.hash} : null, from: whose} : null
   const offering = useOffer(rooms?.[0] ?? null, offered, nth)
   /** What's being done goes by what was chosen before. */
   const isBusy = busy || offering.isSending
@@ -289,7 +282,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
       <div className="answers">
         {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
-        {forWhom === 'all' ? <OfferButton offering={offering} onSent={() => onDone(null)} />
+        {forWhom === 'all' ? <OfferButton offering={offering} label={updating && offering.there?.before ? 'Update' : undefined} onSent={() => onDone(null)} />
           : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={event => void turnOn(event)}>{before ? 'Update' : 'Turn on'}</button>}
       </div>
     </section>

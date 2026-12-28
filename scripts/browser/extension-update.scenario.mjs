@@ -42,7 +42,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const mine = page.getByRole('region', {name: 'Your extensions'})
   const said = words => page.locator('.message', {hasText: words})
   const under = words => said(words).locator('.extension-version')
-  const background = () => page.evaluate(() => getComputedStyle(document.querySelector('.room')).getPropertyValue('--bg').trim())
+  const background = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--bg'))
   const isUsable = () => until('what has just come to take taps', async () => await page.locator('[data-settling]').count() === 0)
   const inAll = async (label, bring = async () => {}) => {
     for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]]) {
@@ -104,6 +104,16 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   assert.deepEqual((await page.evaluate(() => window.seen)).map(colour => /#\w+/.exec(colour)?.[0]), ['#f3e9dc', '#e4eadb'], 'and had no other colours in between')
   await inAll('updated', () => under('Greener').scrollIntoViewIfNeeded())
   step('one press updates it, leads back to the conversation, and the new colours are there at once')
+
+  const back = under('Greener').getByRole('button', {name: 'Back to the one you had before'})
+  await back.scrollIntoViewIfNeeded()
+  await back.click()
+  await until('the colours of before', async () => (await background()).includes('#f3e9dc'))
+  await under('as you asked').getByText('You have this version.').waitFor()
+  await update.click()
+  await mine.getByRole('button', {name: 'Update', exact: true}).click()
+  await until('the new colours again', async () => (await background()).includes('#e4eadb'))
+  step('one press under the message brings back the version before, and the button to update is there again')
 
   await bob.sendTextMessage(ideas, inMessage('Redder, from a chat that isn’t encrypted.', THIRD))
   await page.goto(`${app}/#/room/${encodeURIComponent(ideas)}`)

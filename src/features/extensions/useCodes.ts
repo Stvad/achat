@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {useExtensions} from '@/app/context'
+import {useExtensions, useWholeChat} from '@/app/context'
 
 /** Reads something about each of these, again when one of them is another. Undefined until all of it is there. */
 const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promise<Read | null>): ReadonlyMap<string, Read | null> | undefined => {
@@ -26,4 +26,10 @@ export const useAgreed = (extension: {id: string; hash: string} | undefined): st
   const key = extension && JSON.stringify([extension.id, extension.hash, isWaiting])
   const read = useEach(key === undefined ? [] : [key], one => own.agreedCode((JSON.parse(one) as [string])[0]))
   return read && (key === undefined ? null : read.get(key))
+}
+/** Whether they may change what this conversation has. Not knowing isn't a no: the server has the last word anyway. */
+export const useMayChange = (roomId: string | null): boolean | undefined => {
+  const chat = useWholeChat()
+  const read = useEach(roomId === null ? [] : [roomId], chat.roomExtensions.mayChange)
+  return read && (roomId === null || (read.get(roomId) ?? true))
 }

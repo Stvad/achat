@@ -20,6 +20,9 @@ export const EndsThen = ({id}: {id: string}) => {
   )
 }
 
+/** The warning for somebody who said yes to the version before, from the same person. */
+export const DangerAsBefore = () => <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
+
 /** Another version of one that the person has, surely from the same person: what changed, and one button. It stays where it is.
  *  It never says that it's newer, because the server says when a message was sent. */
 export const Update = ({extension: {id, rooms, from}, source, have, sentAt, besides, heading, whose, busy, error, onUpdate, onCancel, onChange, onBeside}: {
@@ -58,7 +61,7 @@ export const Update = ({extension: {id, rooms, from}, source, have, sentAt, besi
         <button className="chip" onClick={onChange}>Change the code</button>
         <button className="chip" onClick={onBeside}>Add it as another one</button>
       </div>
-      <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
+      <DangerAsBefore />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onCancel}>Cancel</button>

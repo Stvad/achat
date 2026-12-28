@@ -45,6 +45,8 @@ export const Claim = ({title, children}: {title: string; children: ReactNode}) =
 /** `isNewer` if it's on, but the version before it ran here, too. */
 export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
 
+/** To the version that the person had before, which can also be a newer one that they went back from. */
+export const BACK = 'Back to the one you had before'
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (

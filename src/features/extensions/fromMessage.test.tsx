@@ -61,9 +61,12 @@ const type = (code: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, code)
   field.dispatchEvent(new Event('input', {bubbles: true}))
 })
+const GARDEN = {id: '!g:x', name: 'Garden club', encrypted: true, invited: false}
+const mayChange = vi.fn(async () => true)
 const showMessage = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
-    rooms: () => [], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
+    roomExtensions: {mayChange, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
+    rooms: () => [GARDEN], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
   })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body, ...over} as Message
@@ -234,7 +237,7 @@ describe('a new version', () => {
     const [{id}] = extensions.own.list()
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(isBrief()).toBe(true)
-    expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New: export default () => [0]\n', 'Gone: export default () => []\n'])
+    expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New: export default () => [0]', 'Gone: export default () => []'])
     await press('Show all of its code')
     expect(page.querySelector('pre')!.textContent).toBe(`${NEWER}\n`)
     await press('Update')
@@ -302,5 +305,44 @@ describe('a new version', () => {
     expect(button('Update')).toBeUndefined()
     await press('Turn on')
     expect(extensions.own.list()).toHaveLength(2)
+  })
+  it('leads back to the one before in one step, right there', async () => {
+    await have()
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    await press('Update')
+    expect(await draw(NEWER, {sentAt: 11})).toBe('You have this version.Your extensionsBack to the one you had before')
+    await press('Back to the one you had before')
+    expect(words()).toBe('Update “Quiet”')
+    expect(await draw(CODE)).toBe('You have this version.Your extensionsBack to the one you had before')
+  })
+
+  describe('of one that a conversation has', () => {
+    const there = {id: 'x', eventId: '$1', addedBy: '@me:x'}
+    const from = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true, sentAt: 10}
+    beforeEach(async () => {
+      keepCopies()
+      mayChange.mockResolvedValue(true)
+      extensions.follow(GARDEN.id, [there])
+      await extensions.own.ofRooms.turnOn(GARDEN.id, there, CODE, {from})
+    })
+
+    it('says so, with where it is', async () => {
+      expect(await draw(CODE)).toBe('You have this version in “Garden club”.Its extensions')
+      expect(await draw(NEWER, {sentAt: 11})).toBe('Update “Quiet” in “Garden club”')
+      expect(await draw(NEWER, {sentAt: 9})).toBe('You have a newer version in “Garden club”.Look at this one')
+      expect(await draw(NEWER, {sentAt: 11, senderId: '@bob:x'})).toBe('Look at this extension')
+      mayChange.mockResolvedValue(false)
+      expect(await draw(NEWER, {sentAt: 11}), 'only who may change it can update it').toBe('Look at this extension')
+      await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null}))
+      expect(await draw(NEWER, {sentAt: 11}), 'their own comes first').toBe('Update “Quiet”')
+    })
+
+    it('leads to what will happen there, with what changed and all of the code', async () => {
+      await show(block(NEWER), {...ANN, sentAt: 11})
+      await vi.waitFor(async () => { await settle(); expect(button('Update')?.disabled).toBe(false) })
+      expect(page.textContent).toContain('It takes the place of the one with this name that’s there')
+      expect(page.querySelector('ins')!.textContent).toContain('[0]')
+      for (const words of ['All of its code', 'This code can do everything that you can do in achat']) expect(page.textContent).toContain(words)
+    })
   })
 })
