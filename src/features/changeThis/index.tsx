@@ -1,9 +1,9 @@
 import {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
-import {runAction, useActions, useMeans} from '@/app/actions'
+import {doesApply, runAction, useActions, useMeans} from '@/app/actions'
 import {useChatData, useFacet, useIsOfPerson, useKept, useSheets, useStill, useWholeChat} from '@/app/context'
 import {actionsFacet, backgroundFacet, keyOf, listHeaderFacet, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
-import {readRoute, roomHref, roomListHref} from '@/app/route'
+import {readRoute, roomHref, roomListHref, useRoute} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
@@ -12,7 +12,7 @@ import {keyboards} from '../keyboards'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {isLooking, isPointing, pointing, type Picked} from './pointing'
+import {canBegin, isLooking, isPointing, pointing, type Picked} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
@@ -181,10 +181,12 @@ const ChangeThis = () => {
     <OverSheets>
       {over && <div className="change-this-frame" style={{left: over.left, top: over.top, width: over.width, height: over.height}} />}
       <aside className="change-this" role="status" data-pointing={isPointing(now) || undefined} {...settledBar}>
-        <span>{now === 'ready' ? 'Go to what you’d like to change.' : now === 'there' ? 'Now tap it.' : `${keyboards.matches ? 'Click' : 'Tap'} what to change.`}</span>
+        <span>{now === 'ready' ? 'Go to what you’d like to change.' : now === 'there' ? `Now ${keyboards.matches ? 'click' : 'tap'} it.` : `${keyboards.matches ? 'Click' : 'Tap'} what to change.`}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('there')}>I’m there</button>}
-        {/* With keys they can go there first, and press them there. Once they have been somewhere, it would only be in the way. */}
-        {now === 'pointing' && !keyboards.matches && <button className="chip" onClick={() => pointing.set('ready')}>Go elsewhere</button>}
+        {now === 'pointing' && <button className="chip" onClick={event => {
+          dropSecondTap(event)
+          pointing.set('ready')
+        }}>Go elsewhere</button>}
         <button className="chip" onClick={event => {
           dropSecondTap(event)
           stop()
@@ -196,15 +198,17 @@ const ChangeThis = () => {
 
 /** Beside the settings wheel. It does what the keys do. */
 const Pen = () => {
-  const [chat, sheets, meansNow] = [useWholeChat(), useSheets(), useMeans()]
+  const [chat, sheets, meansNow, {roomId, threadId}] = [useWholeChat(), useSheets(), useMeans(), useRoute()]
   const action = useActions('app').find(({id}) => id === POINT)
   const keys = useKeysOf()('app', POINT)
   const canAsk = useStill(useWhere()) === 'in'
-  if (!canAsk || !action) return null
+  const isBusy = !canBegin(useSyncExternalStore(pointing.subscribe, pointing.read)) // then a sheet lies over it, and it stays where it is
+  const at = {chat, roomId, threadId, rooms: []}
+  if (!canAsk || !action || !(isBusy || doesApply(action, at))) return null
   const title = keyboards.matches && keys ? `${action.label} (${showCombination(keys)})` : action.label
   return (
     <button className="icon-button change-this-pen" aria-label={action.label} title={title}
-      onClick={() => void runAction(action, {chat, roomId: null, threadId: null, rooms: [], ...meansNow()}).catch(sheets.failed)}>
+      onClick={() => void runAction(action, {...at, ...meansNow()}).catch(sheets.failed)}>
       <svg viewBox="0 0 24 24" aria-hidden><path d="M4 20l1-4.500L15.500 5a2.100 2.100 0 0 1 3 0l.500.500a2.100 2.100 0 0 1 0 3L8.500 19zM13.500 7l3.500 3.500" /></svg>
     </button>
   )
@@ -243,7 +247,7 @@ export const changeThisFeature = [
   backgroundFacet.of({id: 'change-this-presses', start: notePresses}),
   actionsFacet.of({
     about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: ['Mod+\'', 'F2'], overSheets: true,
-    applies: () => pointing.read() === 'off' || isLooking(pointing.read()), // not while they say what should be different
+    applies: () => canBegin(pointing.read()),
     run: () => pointing.set(isPointing(pointing.read()) ? 'off' : 'pointing'),
   }),
   // Last of what's harmless in each menu, because it's for now and then.

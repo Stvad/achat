@@ -45,6 +45,7 @@ afterEach(async () => {
   })
   pointing.set('off')
   page.remove()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -368,6 +369,10 @@ it('goes on telling somebody that they can’t ask, until they close it, also wh
   expect(page.querySelector('pre')).toBeNull()
 })
 
+const pressKeys = () => {
+  const action = resolveFacetRuntimeSync([changeThisFeature]).read(actionsFacet).find(({about}) => about === 'app') as AppAction
+  return act(async () => { if (action.applies!({} as Subjects['app'])) await action.run({} as Place<'app'>) })
+}
 /** What's beside the settings wheel. */
 const Header = () => <Contributions items={useFacet(listHeaderFacet)} props={{}} />
 const pen = () => page.querySelector<HTMLButtonElement>('button[aria-label="Point at something to change it"]')
@@ -388,22 +393,46 @@ it.each(['!not-mine:x', null])('has no pen for others: %s', async others => {
   expect(pen()).toBeNull()
 })
 
-it('lets somebody without a mouse or keys go elsewhere first, and doesn’t offer it again once they’re there', async () => {
-  const touch = vi.spyOn(keyboards, 'matches', 'get').mockReturnValue(false)
+it('lets somebody go elsewhere first, and doesn’t offer it again once they’re there', async () => {
   await draw(<><Header /><button id="here" /></>)
-  expect(pen()!.title).toBe('Point at something to change it')
+  const here = page.querySelector('#here')!
+  const used = vi.fn()
+  here.addEventListener('click', used)
   await tapOn(pen()!)
   await tapOn(barButton('Go elsewhere'))
-  const used = vi.fn()
-  page.querySelector('#here')!.addEventListener('click', used)
-  await tapOn(page.querySelector('#here')!)
+  await tapOn(here, {isDouble: true})
+  expect(used, 'the second half of a double tap is for nothing that was under the bar').not.toHaveBeenCalled()
+  await tapOn(here)
   expect(used, 'meanwhile achat works as always').toHaveBeenCalledOnce()
   await tapOn(barButton('I’m there'))
   expect(barButton('Go elsewhere')).toBeUndefined()
-  await tapOn(page.querySelector('#here')!)
+  await pressKeys()
+  expect(pointing.read(), 'the keys end that, too').toBe('off')
+  await act(async () => pointing.set('there'))
+  await tapOn(here)
   expect(used).toHaveBeenCalledOnce()
   expect(pointedAt()).toBe('button')
-  touch.mockRestore()
+})
+
+it.each([[true, 'Click what to change.', 'Now click it.'], [false, 'Tap what to change.', 'Now tap it.']])('says what to do with a mouse, or without one: %s', async (hasMouse, first, there) => {
+  vi.spyOn(keyboards, 'matches', 'get').mockReturnValue(hasMouse)
+  await draw(<button id="here" />)
+  const said = async (now: 'pointing' | 'there') => {
+    await act(async () => pointing.set(now))
+    return bar()!.querySelector('span')!.textContent
+  }
+  expect([await said('pointing'), await said('there')]).toEqual([first, there])
+})
+
+it('has no pen where somebody has switched off what it does, and keeps it while they say what should be different', async () => {
+  await draw(<><Header /><button id="here" /></>)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  expect(page.querySelector('pre')).not.toBeNull()
+  expect(pen()).not.toBeNull()
+  await act(async () => pointing.set('off'))
+  await draw(<Header />, [], ({change, actionsFacet: actions}) => change(actions, 'point-to-change', action => ({...action, applies: () => false})))
+  expect(pen()).toBeNull()
 })
 
 /** The menu of something, as the shell draws it. */
@@ -464,15 +493,13 @@ it('isn’t in any menu for those whom Claude doesn’t listen to, nor at an inv
 
 it('starts and ends pointing with the same keys, and leaves somebody alone who is saying what should be different', async () => {
   await draw(<button id="here" />)
-  const action = resolveFacetRuntimeSync([changeThisFeature]).read(actionsFacet).find(({about}) => about === 'app') as AppAction
-  const press = () => act(async () => { if (action.applies!({} as Subjects['app'])) await action.run({} as Place<'app'>) })
-  await press()
+  await pressKeys()
   expect(pointing.read()).toBe('pointing')
-  await press()
+  await pressKeys()
   expect(pointing.read()).toBe('off')
-  await press()
+  await pressKeys()
   await tapOn(page.querySelector('#here')!)
   await write('bigger')
-  await press()
+  await pressKeys()
   expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
 })

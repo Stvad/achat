@@ -87,6 +87,7 @@ it('knows it without a connection from the time before, and not after signing ou
   signIn([room(REAL)])
   expect(await settled()).toBe('in')
   ends.splice(0).forEach(end => end())
+  localStorage.setItem('achat.asks-claude-in @me:x', FRIENDS) // of an achat that never ran since
   await forgetWorkshop()
   expect(localStorage).toHaveLength(0)
   signIn([room(REAL)])

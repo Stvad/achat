@@ -8,6 +8,8 @@ export interface Picked {
 export type Pointing = 'off' | 'ready' | 'pointing' | 'there' | 'refused' | Picked
 export const isPointing = (now: Pointing) => now === 'pointing' || now === 'there'
 export const isLooking = (now: Pointing) => now === 'ready' || isPointing(now)
+/** Not while they say what should be different, or are told why they can't. */
+export const canBegin = (now: Pointing) => now === 'off' || isLooking(now)
 
 let now: Pointing = 'off'
 let take: ((element: Element) => void) | null = null

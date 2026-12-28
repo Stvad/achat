@@ -6,8 +6,9 @@ const isOwn = ({href}: CSSStyleSheet) => !!href || import.meta.env.DEV
 export const ownNames = (sheets: Iterable<CSSStyleSheet> = [...document.styleSheets].filter(isOwn)): ReadonlySet<string> =>
   new Set([...sheets].flatMap(sheet => [...sheet.cssRules].flatMap(rule => [...rule.cssText.matchAll(/\.([a-z][a-z0-9-]*)/g)].map(([, name]) => name))))
 const MOST_STEPS = 9
-/** An extension can make elements of any name, which says anything. HTML has none with a hyphen. */
-const kindOf = (element: Element) => (element.localName.includes('-') || element instanceof HTMLUnknownElement ? 'element' : element.localName)
+/** An extension can make elements of any name, which says anything. Those of HTML have no hyphen. */
+const isKnown = (element: Element) => element.localName === 'svg' || (element instanceof HTMLElement && !(element instanceof HTMLUnknownElement) && !element.localName.includes('-'))
+const kindOf = (element: Element) => (isKnown(element) ? element.localName : 'element')
 
 /** What someone pointed at, by the names of the elements around it, and the ids of achat's own `actions`: in a menu, one looks like the other. Nothing
  *  that's written there, not even in labels. */
