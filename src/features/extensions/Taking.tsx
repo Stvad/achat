@@ -1,14 +1,16 @@
 import {useEffect, useState} from 'react'
-import {useChat, useExtensions, useWholeChat} from '@/app/context'
+import {useChat, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {Settled} from '@/app/settled'
-import type {RoomExtension, RoomPerson} from '@/chat/api'
+import type {CameVersion, RoomExtension, RoomPerson} from '@/chat/api'
+import {readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
 import {Changes} from './Changes'
 import {inTime, SOON_MS} from './inTime'
-import {Theirs} from './Shown'
+import {Code, Theirs} from './Shown'
 import {useCodes} from './useCodes'
 
+type Own = ReturnType<typeof useExtensions>['own']
 interface About {
   roomId: string
   extension: RoomExtension
@@ -55,18 +57,20 @@ const Question = ({roomId, extension, offered: {name, source, version}, onDone}:
     onDone()
   })
   if (who === undefined) return <p className="quiet">Loading…</p> // or the buttons would move under a finger
-  const isPossible = who !== null && who.verified.length > 0
+  const isKnown = own.ofRooms.taking.isVersion(roomId, extension, version)
+  const isPossible = isKnown && who !== null && who.verified.length > 0
   return (
     <div className="asked" role="group" aria-label="Take new versions without asking?">
       <h3>Take new versions of “<Theirs text={name} />” in “<Theirs text={room} />” without asking?</h3>
       {isPossible ? <>
-        <p><b>New code then runs before you’ve seen it,</b> on all of your devices, as soon as you open this conversation. It can do everything that you can do in achat: read all of your chats and what you type, pass it on, and write as you. Going back to an older version doesn’t undo what it did.</p>
+        <p><b>New code then runs before you’ve seen it,</b> on all of your devices, whenever achat is open and you’ve opened this conversation since it started. It can do everything that you can do in achat: read all of your chats and what you type, pass it on, and write as you. Going back to an older version doesn’t undo what it did.</p>
         <p>That goes for new versions by:</p>
         <People all={who.verified} />
         <p>They may change what this conversation has, and you’ve verified them. Whoever gets into one of their accounts can do the same.</p>
         {who.others.length > 0 && <><p>Versions by these people go on asking, because you haven’t verified them:</p><People all={who.others} /></>}
-        <p className="quiet">Everybody else’s ask, too, also of people who may change it only later. achat tells you of each version that came, with what changed and a way back. Turning this extension off ends it.</p>
-      </> : who === null ? <p>achat couldn’t find out who may change what this conversation has. Try again later.</p>
+        <p className="quiet">Everybody else’s ask, too, also of people who may change it only later. achat tells you afterwards what came and what changed, unless that code hides it. Turning this extension off ends it.</p>
+      </> : !isKnown ? <p>Turn this extension off and on again first. Then achat knows for sure which version you have.</p>
+        : who === null ? <p>achat couldn’t find out who may change what this conversation has. Try again later.</p>
         : who.others.length ? <><p>That works only for people whom you’ve verified. You haven’t verified those who may change what this conversation has:</p><People all={who.others} /></>
           : <p>Nobody but you may change what this conversation has.</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -109,24 +113,48 @@ export const Taking = ({offered, ...about}: About & {offered: Offered | null}) =
   )
 }
 
-/** A version that came without asking: what changed since the one that the person knows, and the way back. */
-export const Came = ({roomId, extension, name, source}: About & Omit<Offered, 'version'>) => {
-  const {own: {ofRooms: {taking}}} = useExtensions()
-  const news = taking.news(roomId, extension)
-  const codes = useCodes(news?.before ? [news.before] : [])
+type News = ReturnType<Own['ofRooms']['taking']['news']>[number]
+/** One that came before the last. Its code ran, too. */
+const Between = ({roomId, id, version}: {roomId: string; id: string; version: CameVersion}) => {
+  const {own} = useExtensions()
+  const [source, setSource] = useState<string | null>(null)
   const {busy, error, attempt} = useAttempt()
-  if (!news) return null
-  const before = news.before && codes?.get(news.before)
   return (
-    <div className="asked" role="group" aria-label="A new version came">
-      <p><b>This version came without asking, as you wanted.</b> It’s by <Theirs text={news.from?.name ?? ''} /> <small><Theirs text={news.from?.id ?? ''} /></small></p>
-      {before && <Changes before={before} now={source} since="the one you had before" />}
-      {before && <p className="quiet">If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.</p>}
+    <>
+      <button className="chip" disabled={busy} onClick={() => (source === null ? void attempt(async () => setSource(await own.ofRooms.taking.codeOf(roomId, {id}, version))) : setSource(null))}>{source === null ? 'Show its code' : 'Hide its code'}</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      {source !== null && <Code source={source} />}
+    </>
+  )
+}
+/** What came of one extension: whose, what changed since the last version that they know, and the way back to that. */
+const Came = ({roomId, news: {id, came, known, hash, isOn, isWaiting, isOwn}}: {roomId: string; news: News}) => {
+  const {own: {ofRooms: {taking}}} = useExtensions()
+  const codes = useCodes([...new Set([...(known ? [known] : []), hash])])
+  const {busy, error, attempt} = useAttempt()
+  if (!codes) return <p className="quiet">Loading…</p>
+  const [before, now] = [known && codes.get(known), codes.get(hash)]
+  const {name} = readClaims(now ?? before ?? '')
+  return (
+    <section className="asked" aria-label="New versions came">
+      <p><b>{came.length === 1 ? 'A new version' : `${came.length} new versions`} of {name ? <>“<Theirs text={name} />”</> : 'an extension'} came without asking, as you had chosen.</b>{isWaiting && ' The last one doesn’t run on this device yet, because you’ve said since then that they have to ask.'}</p>
+      <ol className="people-told">{came.map((version, i) => (
+        <li key={version.eventId}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{i < came.length - 1 && <Between roomId={roomId} id={id} version={version} />}</li>
+      ))}</ol>
+      {!before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
+        : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" />}
+      {before && isOn && known !== hash && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
+        : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {before ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, extension, name))}>Back to the one before</button> : <span />}
-        <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, extension, news.hash))}>All right</button>
+        {before && isOn && known !== hash ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}))}>Back to the one before</button> : <span />}
+        {!isWaiting && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>All right</button>}
       </div>
-    </div>
+    </section>
   )
+}
+/** It goes by what the person's devices keep, so it's there also once the conversation has no such extension any more. */
+export const AllThatCame = ({roomId}: {roomId: string}) => {
+  const news = useStill(useExtensions().own.ofRooms.taking.news(roomId))
+  return news.map(each => <Settled key={`${each.id} ${each.eventId}`}><Came roomId={roomId} news={each} /></Settled>)
 }

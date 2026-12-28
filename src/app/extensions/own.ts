@@ -1,95 +1,25 @@
-import type {ChatApi, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {CameVersion, ChatApi, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
-import {beginningOf} from '../../../shared/extension'
 import {checkLength} from '@/chat/ownExtensions'
-import {within} from '@/chat/until'
-import {dropCode, keepCode, PREFIX, readCode} from './code'
+import {beginningOf, readClaims} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {isOn, isSame, isTaking, merge, switchedOff, switchedOn, wasSwitchedOffSince} from './merge'
+import {dropCode, keepCode, PREFIX, readCode} from './code'
+import {hasAgreedCode, hasNews, idOf, isOwn, isThere, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, UNKNOWN, type Copy, type InsteadOf, type Kept} from './kept'
+import {createLooks} from './looks'
+import {askedAgain, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
 import type {Runner, Wanted} from './runner'
 import type {ExtensionState} from './running'
-import {readTaken, type Asked, type Takes} from './taking'
+import {readTaken, type Asked} from './taking'
+
+export type {InsteadOf} from './kept'
 
 /** How long until a device tries again to get or tell something. Twice as long each time. */
 const TRY_AGAIN_MS = 5000
 const LONGEST_WAIT_MS = 10 * 60_000
-/** For finding out about a new version. After that it asks. */
-const READ_MS = 30_000
 const MOST_OF_NAME = 60
-
-interface Kept extends OwnExtension {
-  /** achat got stuck while it ran, on this device. */
-  stuck: boolean
-  /** Its code wasn't there to look at when the person agreed to the others. */
-  unseen: boolean
-  /** Where it may answer by itself, on this device only: with several, each would answer. Null once it's off or its code
-   *  is another. `name` is what the person was asked about. For `open`, they were told that anyone may come in. */
-  answers: {hash: string; name: string; rooms: readonly string[]; open: readonly string[]} | null
-  /** The version before, which they had agreed to as well, as long as this device has its code. For one of a room only once a version
-   *  came without asking. Then it's the last one that they were told about. */
-  previous: Pick<OwnExtension, 'hash' | 'name' | 'from'> | null
-  /** The hash of code that came without asking, once the person has been told on this device. */
-  told: string | null
-}
-interface Copy {
-  /** This device's name among the person's devices, for what's switched off here. */
-  device: string
-  /** The account's list that the person agreed to follow on this device, or that this device made, as it was last seen. The revision
-   *  is 0 until the account is known to have it. */
-  follows: Pick<OwnExtensionList, 'id' | 'revision'> | null
-  /** One that they don't want to be asked about. */
-  notNow: string | null
-  extensions: readonly Kept[]
-  /** Where this device's copies of the code are, by hash. */
-  code: Readonly<Record<string, string>>
-  /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
-   *  then: at once, it could be what another device is just starting to use. */
-  leftOver: readonly string[]
-}
-const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, leftOver: []}
-
-const read = (key: string): Copy => {
-  const none = {...NOTHING, device: crypto.randomUUID().slice(0, 8)}
-  try {
-    const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
-    // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: each.previous ?? null, told: each.told ?? null}))} : none
-  } catch {
-    return none
-  }
-}
-const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs, takes, asks}: OwnExtension): OwnExtension =>
-  ({id, carried, name, from, hash, at, rooms, removed, changes, offs, ...(takes && {takes}), ...(asks && {asks})})
-const isThere = ({removed}: OwnExtension) => !removed
-const isOwn = ({carried}: OwnExtension) => carried === null
-/** Whether they agreed to any code of it, though it may be off now. */
-const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
-const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen
-/** One of a room that's off leaves no copy here. The room has the code. */
-const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
-/** Where it may still answer by itself, after something was decided. */
-const stillAnswering = (extension: Kept): Kept['answers'] => {
-  const {answers, hash, rooms} = extension
-  if (!answers || !mayRunHere(extension) || answers.hash !== hash) return null
-  const left = answers.rooms.filter(roomId => rooms === null || rooms.includes(roomId))
-  return left.length === answers.rooms.length ? answers : left.length ? {...answers, rooms: left} : null
-}
-/** One that goes because another takes its place, and the hash of its code as the person saw it. */
-export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
-const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, unseen: false, answers: null, previous: null, told: null}
-/** Whether its code came without asking, because the person chose that. */
-const hasCome = ({takes, hash}: OwnExtension) => !!takes && takes.came === hash
-/** And they haven't been told here yet. */
-const isNews = (extension: Kept) => hasCome(extension) && mayRunHere(extension) && extension.told !== extension.hash
-/** What becomes the version before once there's other code. Never code that they hadn't agreed to. */
-const previousFor = (now: Kept, next: Pick<OwnExtension, 'hash' | 'takes' | 'carried'>): Kept['previous'] => {
-  if (next.carried && !(next.takes && next.takes.came === next.hash)) return null
-  return now.hash === next.hash || !hasAgreedCode(now) || now.unseen || isNews(now) ? now.previous : {hash: now.hash, name: now.name, from: now.from}
-}
-/** The id of what the person decided about a room's extension. Their own have a random one without a space. */
-const idOf = (roomId: string, {id}: Pick<RoomExtension, 'id'>) => `${roomId} ${id}`
+/** After so many versions that nobody looked at, the next one asks. */
+const MOST_UNTOLD = 10
 
 /**
  * The person's own extensions on this device, and what they decided about those of rooms. That counts here at once,
@@ -110,7 +40,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     .filter(extension => mayRunHere(extension) && copy.code[extension.hash]).map(({id, hash, rooms}) => [keyOf(id), {address: copy.code[hash], reach: {kind, rooms}}]))
   const lastDecision = (roomId: string, extension: Pick<RoomExtension, 'id'>) => copy.extensions.find(({id}) => id === idOf(roomId, extension))
   /** What they decided about exactly this version. */
-  const decisionOnVersion = (roomId: string, extension: RoomExtension) => {
+  const decisionOnVersion = (roomId: string, extension: Pick<RoomExtension, 'id' | 'eventId'>) => {
     const decision = lastDecision(roomId, extension)
     return decision?.carried!.eventId === extension.eventId ? decision : undefined
   }
@@ -118,7 +48,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   const decidedIn = (roomId: string) => carriedBy.get(roomId)?.flatMap(extension => decisionOnVersion(roomId, extension) ?? []) ?? []
   /** Whether the person's own of exactly this code works there. Then the room's one waits, or they'd have everything twice. */
-  const isOwnThere = (roomId: string, {hash}: OwnExtension) =>
+  const isOwnThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
     copy.extensions.some(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
   /** Those of rooms that are on and have the same code there as one of the person's own, which is then for `rooms`. */
   const waitingFor = (own: OwnExtension | undefined, rooms: readonly string[] | null) => copy.extensions.filter(({carried, hash, offs}) =>
@@ -174,13 +104,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isNew = both.hash !== mine.hash
       const wasShown = !!seen?.has(mine.id) && both.hash === theirs?.hash
       // Other code doesn't make up for not having looked. The server could show one old list after the other.
-      // It came to another device while the person said on one that new versions have to ask.
-      const isTooLate = isNew && hasCome(both) && !isTaking(both)
-      return {...both, stuck: mine.stuck && !isNew, unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || isTooLate || (isNew && (isOld || isUnseen(both)))), answers: wasSwitchedOffSince(mine, both) ? null : mine.answers, previous: both.removed ? null : previousFor(mine, both), told: mine.told}
+      return {
+        ...both, stuck: mine.stuck && !isNew, unseen: !wasShown && hasAgreedCode(both) && (mine.unseen || (isNew && (isOld || isUnseen(both)))), answers: wasSwitchedOffSince(mine, both) ? null : mine.answers,
+        previous: both.removed ? null : previousFor(mine, both), waits: isNew && hasNews(both) && !isTaking(both) ? both.hash : mine.waits,
+      }
     })
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
-    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, told: null}))
+    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, waits: null}))
     const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: [...known, ...more]}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
@@ -265,7 +196,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
 
   /** From the room, if it's still what the person agreed to. */
-  const loadCarried = async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, {carried, hash}: OwnExtension) => {
+  const loadCarried = async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, {carried, hash}: Pick<OwnExtension, 'carried' | 'hash'>) => {
     const {source} = await roomExtensions.load(carried!.roomId, {...carried!, addedBy: ''})
     if (await hashOf(source) !== hash) throw new Error('The server has other code than what was turned on.')
     return source
@@ -289,6 +220,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const list = account()
     if (!own || list === undefined || asking() || isOver()) return
     if (list) takeIn(list)
+    hasHeard = true
+    lookForTaken()
     if (!looked) {
       looked = true
       await dropLost()
@@ -330,7 +263,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const after = {...now, ...change(now)}
       // In its place, because the page shows them in this order, and another would come under the finger.
       const rest = copy.extensions.map(each => (each.id === insteadOf?.id && each.hash === insteadOf.hash ? {...each, ...gone(each)} : offToo.includes(each) ? {...each, ...off(each)} : each))
-      set({code: {...copy.code, ...code}, extensions: known ? rest.map(each => (each.id === id ? after : each)) : [...rest, after]}, keepFirst)
+      const extensions = known ? rest.map(each => (each.id === id ? after : each)) : [...rest, after]
+      if (keepFirst) checkLength(extensions.map(plain))
+      set({code: {...copy.code, ...code}, extensions}, keepFirst)
     } finally {
       void sync()
     }
@@ -338,51 +273,57 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const on = (now: Kept) => ({offs: switchedOn(now)})
   /** Also if it's off already: someone may have turned it on elsewhere, and that can come later. */
   const off = (now: Kept) => ({offs: switchedOff(now, copy.device)})
-  const gone = (now: Kept) => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, previous: null, takes: null, changes: now.changes + 1, ...off(now)})
+  const gone = (now: Kept) => ({name: '', from: null, hash: '', at: '', rooms: null, removed: true, previous: null, changes: now.changes + 1, ...off(now)})
 
-  /** Counted like an off, so that nothing older brings it back. Also if this device doesn't know that they needn't ask: another one
-   *  can have been told so, and that can come later. */
-  const askingAgain = (now: Kept): Partial<Kept> => ({asks: switchedOff({offs: now.asks ?? {}}, copy.device), ...(now.takes && {takes: null, changes: now.changes + 1})})
+  /** Once they've been told of these. */
+  const toldOf = (now: Kept, shown = now.came): Partial<Kept> => {
+    const rest = now.came?.filter(({eventId}) => !shown?.some(each => each.eventId === eventId))
+    return {came: rest?.length ? rest : undefined, previous: rest?.length || isOwn(now) ? now.previous : null, changes: now.changes + 1}
+  }
 
-  /** By decision: the version that may come without asking, and whether that's still being found out. */
-  const looking = new Map<string, {eventId: string; isOver: boolean; failed: boolean; done: Promise<void>}>()
+  /** Whether the account's list was there since achat started. Before that, somebody may have said on another device that new versions ask. */
+  let hasHeard = false
   const hasVersion = (roomId: string, {id, eventId}: RoomExtension) => !!carriedBy.get(roomId)?.some(each => each.id === id && each.eventId === eventId)
-  const take = async (roomId: string, extension: RoomExtension, before: Kept) => {
-    const code = await within(READ_MS, readTaken(chat!, roomId, extension, before.takes!), 'The new version couldn’t be read in time.')
+  /** Whether the next version of this needn't ask, as far as that depends on what was decided. */
+  const mayTake = (decision: Kept): decision is Kept & Required<Pick<Kept, 'takes' | 'version'>> => isTaking(decision) && mayRunHere(decision) && !!decision.version && (decision.came?.length ?? 0) < MOST_UNTOLD
+  /** What the account has by now, asked of the server. Rejects if that can't be known. */
+  const hearNewest = async () => {
+    let isOurs = false
+    await chat!.ownExtensions.update(now => {
+      isOurs = now !== null && now.id === copy.follows?.id
+      if (isOurs && !isOver()) takeIn(now!)
+      return null
+    })
+    if (!isOurs) throw new Error('What was decided on other devices isn’t known.')
+  }
+  const take = async (roomId: string, extension: RoomExtension, before: Kept, isLate: () => boolean) => {
+    if (!mayTake(before)) return
+    const {people} = before.takes!
+    const code = await readTaken(chat!, roomId, extension, {people, version: before.version})
     if (!code) return
-    const {source, version, writer, writtenBy} = code
-    await withCopy(source, (hash, address) => {
+    // To say what changed. It isn't here if the conversation wasn't opened on this device since that was turned on elsewhere.
+    if (!copy.code[before.hash]) await loadCarried(chat!, before).then(source => withCopy(source, addCopy)).catch(() => {})
+    await hearNewest()
+    await withCopy(code.source, (hash, address) => {
       const now = lastDecision(roomId, extension)
-      const isSo = now?.hash === before.hash && isTaking(now) && mayRunHere(now) && JSON.stringify(now.takes) === JSON.stringify(before.takes) && hasVersion(roomId, extension)
+      const isSo = !!now && !isLate() && mayTake(now) && now.version === before.version && now.takes!.people.includes(code.writer.id) && hasVersion(roomId, extension)
       if (!isSo) return // decided meanwhile, or there's another one by now
-      const next = {
-        carried: {roomId, id: extension.id, eventId: extension.eventId}, hash, takes: {people: now.takes!.people, version, came: hash},
-        from: {id: writer.id, name: beginningOf(writtenBy, MOST_OF_NAME), isChanged: false, isSure: true}, changes: now.changes + 1,
-      }
-      checkLength(copy.extensions.map(each => plain(each === now ? {...each, ...next} : each)))
+      const {id, eventId} = extension
+      const [by, name] = [code.writer.id, beginningOf(code.writtenBy, MOST_OF_NAME)]
+      const next = {carried: {roomId, id, eventId}, hash, version: code.version, came: [...now.came ?? [], {hash, eventId, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}
       decide(now.id, () => ({...next, previous: previousFor(now, next)}), {[hash]: address}, {keepFirst: true})
     })
   }
-  /** Looks once at each new version that needn't ask, in the rooms that were opened. If it isn't certain, it asks. */
+  const looks = createLooks(() => { if (!isOver()) run() })
+  /** Looks at each new version that needn't ask, in the rooms that were opened. If it isn't certain, it asks. */
   const lookForTaken = () => {
-    if (safe || !chat || isOver()) return
+    if (safe || !chat || !hasHeard || isOver()) return
     for (const [roomId, carried] of carriedBy) for (const extension of carried) {
       const decision = lastDecision(roomId, extension)
-      const {eventId} = extension
-      if (!decision || decision.carried!.eventId === eventId || !isTaking(decision) || !mayRunHere(decision) || looking.get(decision.id)?.eventId === eventId) continue
-      const look = {eventId, isOver: false, failed: false, done: Promise.resolve()}
-      looking.set(decision.id, look)
-      look.done = take(roomId, extension, decision).catch(error => {
-        look.failed = true
-        console.warn('A new version of an extension couldn’t be looked at, so it asks', error)
-      }).finally(() => {
-        look.isOver = true
-        if (!isOver()) run()
-      })
+      if (!decision || decision.carried!.eventId === extension.eventId || !mayTake(decision)) continue
+      looks.start(decision.id, extension.eventId, decision.version, isLate => take(roomId, extension, decision, isLate))
     }
   }
-  /** After what may have been only the connection. */
-  const lookAgain = () => looking.forEach(({failed}, id) => { if (failed) looking.delete(id) })
 
   /** Where one may answer now. Not where anyone can come in by now, unless the person was told so. */
   const answersIn = (id: string): readonly string[] => {
@@ -437,7 +378,25 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return previous && copy.code[previous.hash] ? previous : null
   }
 
-  const own = {
+  /** The code of the version before, which they had agreed to. */
+  const sourceBefore = async (id: string) => {
+    const previous = previousOf(id)
+    const source = previous && await codeOf(previous.hash)
+    if (!source || await hashOf(source) !== previous.hash) throw new Error('The version before isn’t on this device any more.')
+    return {...previous, source}
+  }
+  /** Also for one that was never on, so that it isn't asked about again. Without a hash if they never agreed to
+   *  this version, or code that they refused could be on by another device's word. */
+  const turnOffIn = (roomId: string, extension: Pick<RoomExtension, 'id' | 'eventId'>) => {
+    const {id, eventId} = extension
+    const isDecided = !!decisionOnVersion(roomId, extension)
+    decide(idOf(roomId, extension), now => ({
+      carried: {roomId, id, eventId}, rooms: [roomId], stuck: false, unseen: false,
+      ...off(now), ...(!isDecided && {from: null, hash: '', version: undefined, takes: null, changes: now.changes + 1}),
+    }))
+  }
+
+  return {
     connect: (connected: Pick<ChatApi, 'ownExtensions' | 'roomSettings' | 'subscribe'> & Asked) => {
       chat = connected
       run() // from the copy, before the account's list is there
@@ -452,7 +411,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       }
       const onOnline = () => {
         waits = 0
-        lookAgain()
+        looks.again()
         lookForTaken()
         void sync()
       }
@@ -487,16 +446,16 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
     code: codeOf,
     hasCode: (hash: string) => hash in copy.code,
-    /** The hash of the code that they agreed to, if it's here, for comparing. Null also for what's here but waits for them to look
-     *  at it: what stays the same in the next version is something that they never saw, then. */
+    /** The hash of the last code that they know, if it's here, for comparing. */
     agreedHash: (id: string): string | null => {
       const extension = copy.extensions.find(each => each.id === id)
-      return extension && hasAgreedCode(extension) && !extension.unseen && extension.hash in copy.code ? extension.hash : null
+      const hash = extension ? knownHash(extension) : null
+      return hash !== null && hash in copy.code ? hash : null
     },
     /** Resolves once this device and the account have told each other what they could. */
     settled: async () => {
-      const isLooking = () => [...looking.values()].some(({isOver: isDone}) => !isDone)
-      while (going || fetching.size || isLooking()) await Promise.all([going, ...fetching.values(), ...[...looking.values()].map(({done}) => done)])
+      do await Promise.all([going, ...fetching.values(), looks.settled()])
+      while (going || fetching.size)
     },
     /** Null when there's nothing to agree to. */
     asking,
@@ -509,6 +468,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const list = account()
       if (!list || JSON.stringify(asking()) !== JSON.stringify(shown)) throw new Error('This has changed meanwhile. Look at it again.')
       takeIn(list, seen)
+      if (copy.extensions.some(each => seen.has(each.id) && hasNews(each))) set({extensions: copy.extensions.map(each => (seen.has(each.id) && hasNews(each) ? {...each, ...toldOf(each)} : each))})
       await sync()
     },
     /** Whether the other devices don't know yet of something that was decided here. */
@@ -518,10 +478,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     previousHash: (id: string): string | null => previousOf(id)?.hash ?? null,
     /** Puts the version before in the place of the one that's there, which is the one before then. */
     goBack: async (id: string) => {
-      const [previous, now] = [previousOf(id), copy.extensions.find(each => each.id === id)]
-      const source = previous && await readCode(copy.code[previous.hash])
-      if (!now || !source || await hashOf(source) !== previous.hash) throw new Error('The version before isn’t on this device any more.')
-      await put({name: previous.name, source, rooms: now.rooms, from: previous.from}, id, now)
+      const now = copy.extensions.find(each => each.id === id)
+      const {source, name, from} = await sourceBefore(id)
+      await put({name, source, rooms: now!.rooms, from}, id, now)
     },
     /** The rooms where one of the room's goes off with the next version of this, if that's for `rooms`. */
     waitingIn: (id: string, rooms: readonly string[] | null = null): readonly string[] => waitingFor(copy.extensions.find(each => each.id === id), rooms).map(({carried}) => carried!.roomId),
@@ -566,12 +525,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       state: (roomId: string, extension: RoomExtension): ExtensionState => {
         const decision = lastDecision(roomId, extension)
         if (!decision) return {kind: 'new'}
-        if (decision.carried!.eventId !== extension.eventId) {
-          const look = looking.get(decision.id)
-          return {kind: look?.eventId === extension.eventId && !look.isOver ? 'starting' : 'changed'}
-        }
+        if (decision.carried!.eventId !== extension.eventId) return {kind: looks.isGoing(decision.id, extension.eventId) ? 'starting' : 'changed'}
         if (!isOn(decision) || !hasAgreedCode(decision)) return {kind: 'off'}
-        if (decision.unseen) return {kind: 'new'}
+        if (decision.unseen || isWaiting(decision)) return {kind: 'new'}
         if (decision.stuck) return {kind: 'stuck'}
         if (!copy.code[decision.hash]) return {kind: 'missing'}
         if (safe) return {kind: 'safe'}
@@ -583,19 +539,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       /** Runs what the room carries and the person agreed to, and nothing else there. */
       run: (roomId: string, carried: readonly RoomExtension[]) => {
         carriedBy.set(roomId, carried)
-        lookAgain()
+        looks.again()
         run()
         if (!missingInRooms().length) return
         waits = 0
         void sync()
       },
-      /** What they had on until the room got this version, to compare it with. Null if that was off, or they never looked at it.
-       *  `isOwn` if their own of that code works there, and goes on. */
-      agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; isOwn: boolean} | null> => {
+      /** What they had on until the room got this version, to compare it with: the last code that they know. Null if that was off, or they
+       *  never looked at it. `isOwn` if their own of that code works there, and goes on. `isLast` unless others came since. */
+      agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; isOwn: boolean; isLast: boolean} | null> => {
         const decision = lastDecision(roomId, extension)
         if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision)) return null
-        const source = await codeOf(decision.hash)
-        return source === null ? null : {eventId: decision.carried!.eventId, source, isOwn: isOwnThere(roomId, decision)}
+        const hash = knownHash(decision)
+        const source = hash && await codeOf(hash)
+        return source ? {eventId: decision.carried!.eventId, source, isOwn: isOwnThere(roomId, {hash: hash!}), isLast: !hasNews(decision)} : null
       },
       /** Whether they said no to it, or had turned it off, in any version. */
       isRefused: (roomId: string, extension: Pick<RoomExtension, 'id'>): boolean => {
@@ -603,25 +560,17 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return !!decision && (!isOn(decision) || !hasAgreedCode(decision))
       },
       /** `source` is what the person was shown. `insteadOf` is one of their own that moves there, and `from` whose message they took it from.
-       *  Without its `version` (`ExtensionCode`), the next one asks again. */
+       *  Without its `version` (`ExtensionCode`), the next one asks again. So it does once it was off. */
       turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {insteadOf, from = null, version}: {insteadOf?: InsteadOf; from?: OwnExtension['from']; version?: string} = {}): Promise<void> => withCopy(source, (hash, address) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
-        checkLength([...copy.extensions.map(plain), {...UNKNOWN, ...about, from}])
-        decide(about.id, now => ({
-          ...about, stuck: false, unseen: false, ...on(now),
-          ...(now.hash !== hash || now.carried?.eventId !== eventId) && {from, takes: now.takes && version ? {people: now.takes.people, version} : null, previous: null, changes: now.changes + 1},
-        }), {[hash]: address}, {keepFirst: true, insteadOf})
+        decide(about.id, now => {
+          const isSame = now.hash === hash && now.carried?.eventId === eventId
+          const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || version) ? now.takes ?? null : null}
+          const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null) || hasNews(now)
+          return {...about, stuck: false, unseen: false, ...on(now), ...(!isSame && {from}), ...(isChanged && {...next, ...toldOf(now)})}
+        }, {[hash]: address}, {keepFirst: true, insteadOf})
       }),
-      /** Also for one that was never on, so that it isn't asked about again. Without a hash if they never agreed to
-       *  this version, or code that they refused could be on by another device's word. */
-      turnOff: (roomId: string, extension: RoomExtension) => {
-        const {id, eventId} = extension
-        const isDecided = !!decisionOnVersion(roomId, extension)
-        decide(idOf(roomId, extension), now => ({
-          carried: {roomId, id, eventId}, rooms: [roomId], stuck: false, unseen: false,
-          ...off(now), ...askingAgain(now), previous: null, ...(!isDecided && {from: null, hash: '', changes: now.changes + 1}),
-        }))
-      },
+      turnOff: turnOffIn,
       /** New versions that needn't ask, for one that's on. */
       taking: {
         /** Whose those are, by their ids. Null if they all ask. */
@@ -629,31 +578,36 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           const decision = lastDecision(roomId, extension)
           return decision && isTaking(decision) && mayRunHere(decision) ? decision.takes!.people : null
         },
+        /** Whether this is the version that they turned on. With code that was used before, the server could say it's an older one. */
+        isVersion: (roomId: string, extension: RoomExtension, version: string): boolean => decisionOnVersion(roomId, extension)?.version === version,
         /** `source`, `version` and `people` are what the person was shown. */
-        allow: async (roomId: string, extension: RoomExtension, {source, version, people}: {source: string} & Pick<Takes, 'version' | 'people'>) => {
+        allow: async (roomId: string, extension: RoomExtension, {source, version, people}: {source: string; version: string; people: readonly string[]}) => {
           const hash = await hashOf(source)
           const now = decisionOnVersion(roomId, extension)
-          if (!now || now.hash !== hash || !mayRunHere(now) || !people.length || !hasVersion(roomId, extension)) throw new Error('This has changed meanwhile. Look at it again.')
-          const takes = {people: [...people].sort(), version}
-          checkLength(copy.extensions.map(each => plain(each === now ? {...each, takes} : each)))
-          decide(now.id, () => ({takes, asks: switchedOn({offs: now.asks ?? {}}), changes: now.changes + 1}), {}, {keepFirst: true})
+          if (!now || now.hash !== hash || now.version !== version || !mayRunHere(now) || !people.length || !hasVersion(roomId, extension)) throw new Error('This has changed meanwhile. Look at it again.')
+          const takes = {people: [...people].sort(), offs: timesOf(now.offs), asks: now.asks ?? {}}
+          decide(now.id, () => ({takes, changes: now.changes + 1}), {}, {keepFirst: true})
         },
-        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), askingAgain) },
-        /** One that came like that, until they've been told on this device. */
-        news: (roomId: string, extension: RoomExtension): {hash: string; from: OwnExtension['from']; before: string | null} | null => {
-          const now = decisionOnVersion(roomId, extension)
-          return now && isNews(now) ? {hash: now.hash, from: now.from, before: previousOf(now.id)?.hash ?? null} : null
-        },
-        told: (roomId: string, extension: RoomExtension, hash: string) => set({extensions: copy.extensions.map(each => (each.id === idOf(roomId, extension) && each.hash === hash ? {...each, told: hash} : each))}),
-        /** To the version that they had before. The room has the new one, so theirs becomes one of their own, only for there, and the room's
+        stop: (roomId: string, extension: Pick<RoomExtension, 'id'>) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => ({asks: askedAgain(now, copy.device)})) },
+        /** What came like that and nobody has been told yet, also if the room has none any more. `known` is the hash of the last code that
+         *  they know, and `isWaiting` if it doesn't run here because they had said on another device that it has to ask. */
+        news: (roomId: string): readonly {id: string; eventId: string; came: readonly CameVersion[]; known: string | null; hash: string; isOn: boolean; isWaiting: boolean; isOwn: boolean}[] =>
+          copy.extensions.filter(each => each.carried?.roomId === roomId && hasNews(each)).map(each => {
+            const known = previousOf(each.id)?.hash ?? null
+            return {id: each.carried!.id, eventId: each.carried!.eventId, came: each.came!, known, hash: each.hash, isOn: isOn(each) && hasAgreedCode(each), isWaiting: isOn(each) && isWaiting(each), isOwn: known !== null && isOwnThere(roomId, {hash: known})}
+          }),
+        /** `shown` is what they were told. */
+        told: (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]) => { if (lastDecision(roomId, extension)) decide(idOf(roomId, extension), now => toldOf(now, shown)) },
+        /** The code of one that came, if the room still has it. */
+        codeOf: (roomId: string, {id}: Pick<RoomExtension, 'id'>, {eventId, hash}: CameVersion) => loadCarried(chat!, {carried: {roomId, id, eventId}, hash}),
+        /** To the last version that they know. The room has another one, so theirs becomes one of their own, only for there, and the room's
          *  one is off for them. */
-        goBack: async (roomId: string, extension: RoomExtension, name: string): Promise<void> => {
-          const now = decisionOnVersion(roomId, extension)
-          const previous = now && previousOf(now.id)
-          const source = previous && await codeOf(previous.hash)
-          if (!source || await hashOf(source) !== previous.hash) throw new Error('The version before isn’t on this device any more.')
-          await put({name, source, rooms: [roomId], from: previous.from})
-          own.ofRooms.turnOff(roomId, extension)
+        goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>): Promise<void> => {
+          const now = lastDecision(roomId, extension)
+          const {source, hash, from} = await sourceBefore(now?.id ?? '')
+          if (!isOwnThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from})
+          turnOffIn(roomId, {id: extension.id, eventId: now!.carried!.eventId})
+          if (now!.came) decide(now!.id, each => toldOf(each, now!.came))
         },
       },
       /** The code that they agreed to, for as long as it's on. */
@@ -673,5 +627,4 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (copy.extensions.some(isStuck)) set({extensions: copy.extensions.map(each => (isStuck(each) ? {...each, stuck: true} : each))})
     },
   }
-  return own
 }

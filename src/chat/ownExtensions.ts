@@ -1,4 +1,4 @@
-import type {ChatApi, OwnExtension} from './api'
+import type {CameVersion, ChatApi, OwnExtension} from './api'
 import type {ChatCore} from './core'
 import {hashOf} from './hash'
 import {createSealedList} from './sealedList'
@@ -35,25 +35,32 @@ const parseFrom = (value: unknown): OwnExtension['from'] => {
   const {id, name, isChanged, isSure, sentAt} = (value ?? {}) as Record<string, unknown>
   return isText(id) && typeof name === 'string' && typeof isChanged === 'boolean' && typeof isSure === 'boolean' ? {id, name, isChanged, isSure, ...(isCount(sentAt) && {sentAt})} : null
 }
-/** What makes no sense is left out, and then new versions ask. */
-const parseTakes = (value: unknown): Pick<OwnExtension, 'takes'> => {
-  const {people, version, came} = (value ?? {}) as Record<string, unknown>
-  if (!Array.isArray(people) || !people.length || !people.every(isText) || !isText(version)) return {}
-  return {takes: {people, version, ...(isText(came) && {came})}}
+const parseCounts = (value: unknown): Readonly<Record<string, number>> | undefined =>
+  (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(isCount) ? value as Record<string, number> : undefined)
+const isCame = (value: unknown): value is CameVersion => {
+  const {hash, eventId, by, name} = (value ?? {}) as Record<string, unknown>
+  return isText(hash) && isText(eventId) && isText(by) && typeof name === 'string'
+}
+/** What's only about one of a room. What makes no sense in `takes` is left out, and then new versions ask. Undefined if it isn't known how
+ *  often they had to, or what came: it could run without anybody hearing of it. */
+const parseOfRoom = ({version, takes, asks: askedAgain = {}, came = []}: Partial<Record<keyof OwnExtension, unknown>>): Pick<OwnExtension, 'version' | 'takes' | 'asks' | 'came'> | undefined => {
+  const asks = parseCounts(askedAgain)
+  if (!asks || !Array.isArray(came) || !came.every(isCame)) return undefined
+  const {people, ...counts} = (takes ?? {}) as Record<string, unknown>
+  const [offs, asked] = [parseCounts(counts.offs), parseCounts(counts.asks)]
+  const isWhole = Array.isArray(people) && people.length > 0 && people.every(isText) && offs && asked
+  return {...(isText(version) && {version}), ...(isWhole && {takes: {people, offs, asks: asked}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}
 }
 const parseItem = (value: unknown): OwnExtension | null => {
-  const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff, takes, asks: askedAgain} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
+  const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
   if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof at !== 'string' || typeof removed !== 'boolean' || !isCount(changes)) return null
   // Which rooms it was for decides what it may reach, so one that says something else doesn't run everywhere instead.
   if (rooms !== null && !(Array.isArray(rooms) && rooms.every(isText))) return null
   const carried = parseCarried(about)
   if (carried === undefined) return null // or one of a room could run as the person's own
   const offs = parseOffs(switchedOff)
-  const asks = askedAgain === undefined ? {} : parseOffs(askedAgain)
-  return offs === undefined ? null : {
-    id, carried, name, from: parseFrom(from), hash, at, rooms, removed, changes, offs,
-    ...(carried && asks && parseTakes(takes)), ...(asks && Object.keys(asks).length > 0 && {asks}),
-  }
+  const ofRoom = carried ? parseOfRoom(value as object) : {}
+  return offs === undefined || ofRoom === undefined ? null : {id, carried, name, from: parseFrom(from), hash, at, rooms, removed, changes, offs, ...ofRoom}
 }
 
 /** In the account's data, encrypted like reminders. The server can neither read nor make them, so what is in the list

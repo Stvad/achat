@@ -65,4 +65,3 @@
 .changes del::before { content: '−'; }
 .taking { display: grid; gap: .3rem; }
 .people-told { margin: 0; padding-left: 1.2rem; }
-.settled:empty { display: none; }

@@ -69,6 +69,19 @@ it('leaves out entries it can’t make sense of, above all about where they may 
   expect((await read(device()))?.items).toEqual([extension(), ofRoom])
 })
 
+it('reads what’s said of a conversation’s one, lets new versions ask if that makes no sense, and takes none that hides what came', async () => {
+  const [version, takes, came] = ['v', {people: ['@ann:x'], offs: {}, asks: {phone: 1}}, [{hash: 'h', eventId: '$1', by: '@ann:x', name: 'Ann'}]]
+  const ofRoom = extension({carried: {roomId: '!a:x', id: 'poll', eventId: '$1'}, rooms: ['!a:x'], version, asks: {phone: 1}, came})
+  const read1 = async (over: object) => {
+    const {device} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, extensions: [{...ofRoom, ...over}]}}]]))
+    return (await read(device()))?.items[0]
+  }
+  expect(await read1({takes})).toEqual({...ofRoom, takes})
+  for (const odd of [undefined, null, 'x', {...takes, people: []}, {...takes, people: [7]}, {...takes, offs: {phone: 'x'}}, {people: takes.people}, {...takes, asks: [1]}]) expect((await read1({takes: odd}))?.takes, JSON.stringify(odd)).toBeUndefined()
+  for (const odd of [{asks: {phone: -1}}, {asks: 'x'}, {came: 'x'}, {came: [{hash: 'h'}]}]) expect(await read1({takes, ...odd}), JSON.stringify(odd)).toBeUndefined()
+  expect(await read1({takes, carried: null}), 'nothing of that is for one’s own').toEqual(extension({rooms: ['!a:x']}))
+})
+
 it('keeps an extension whatever is said of whose it was, and that only if it makes sense', async () => {
   const from = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
   const items = [from, undefined, 'Ann', {id: '@ann:x'}, {...from, id: ''}, {...from, isChanged: 'no'}, {...from, isSure: undefined}, {...from, more: 1}, {...from, sentAt: 7}, {...from, sentAt: 'then'}].map(from => ({...extension(), from}))

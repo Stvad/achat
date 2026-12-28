@@ -1,9 +1,8 @@
-import type {ChatApi, ExtensionCode, OwnExtension, RoomExtension} from '@/chat/api'
+import type {ChatApi, ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
 
 /** What it takes to find out about a new version. */
 export type Asked = Pick<ChatApi, 'roomExtensions' | 'identities'>
-export type Takes = NonNullable<OwnExtension['takes']>
 
 /** How many versions may have come since this device last looked. Each is read. */
 const MOST_BETWEEN = 20
@@ -26,7 +25,7 @@ const comesAfter = async (read: (eventId: string) => Promise<ExtensionCode>, now
  * The new version of a conversation's extension, if the person said that it needn't ask, and it's surely by somebody they were told
  * about. Null if any of that isn't certain, so that it asks as always. Rejects if it couldn't be found out.
  */
-export const readTaken = async ({roomExtensions, identities}: Asked, roomId: string, extension: RoomExtension, {people, version}: Takes): Promise<ExtensionCode | null> => {
+export const readTaken = async ({roomExtensions, identities}: Asked, roomId: string, extension: RoomExtension, {people, version}: {people: readonly string[]; version: string}): Promise<ExtensionCode | null> => {
   const read = (eventId: string) => roomExtensions.load(roomId, {...extension, eventId})
   const code = await read(extension.eventId)
   const {source, writer, encrypted, trustIssue, addedBy, mayStillChange} = code

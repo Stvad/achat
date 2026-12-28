@@ -119,7 +119,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
-          {isOn && whose && <p><b>New versions run without asking you,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
+          {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
         </section>
       ))}
@@ -227,7 +227,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       const id = replacing ?? newId
       await own.put({name, source, rooms: isOneStep ? before.rooms : rooms, from: whose}, id, before)
       const now = findTwice() // another device can have decided about it meanwhile
-      if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
+      if (now) own.ofRooms.turnOff(now.roomId, now)
       onDone(id)
       if (goesBack) leaveScreen(isByKey)
     })

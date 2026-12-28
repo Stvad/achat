@@ -2,14 +2,17 @@ import fc from 'fast-check'
 import {expect, it} from 'vitest'
 import type {OwnExtension} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
-import {isOn, isSame, isTaking, merge, switchedOff, switchedOn} from './merge'
+import {askedAgain, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf} from './merge'
 
 const count = fc.nat(2)
 const offs = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, count).map(([a, b]) => [Math.max(a, b), Math.min(a, b)] as const))
+const counts = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.integer({min: 1, max: 2}))
 const state: fc.Arbitrary<OwnExtension> = fc.record({
   id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), from: fc.constantFrom(null, {id: '@a:x', name: 'A', isChanged: false, isSure: true}, {id: '@a:x', name: 'A', isChanged: false, isSure: true, sentAt: 7}, {id: '@a:x', name: 'A', isChanged: true, isSure: false}), hash: fc.constantFrom('x', 'y'), at: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs,
-  takes: fc.constantFrom(null, {people: ['@a:x'], version: 'v'}, {people: ['@a:x'], version: 'v', came: 'x'}), asks: offs,
-}).map(({takes, asks, ...rest}) => ({...rest, ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks})}))
+  version: fc.constantFrom(undefined, 'v', 'w'), people: fc.constantFrom(null, ['@a:x'], ['@a:x', '@b:x']), knew: counts, asks: counts, came: fc.constantFrom(undefined, [{hash: 'x', eventId: '$1', by: '@a:x', name: 'A'}]),
+}).map(({version, people, knew, asks, came, ...rest}) => ({
+  ...rest, ...(version && {version}), ...(people && {takes: {people, offs: timesOf(rest.offs), asks: knew}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came && {came}),
+}))
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {
   expect(merge(a, b)).toEqual(merge(b, a))
@@ -38,12 +41,17 @@ fuzz('an off holds until someone who knew of it switches it on, however often it
   expect(isOn(merge({...both, offs: switchedOn(both)}, off))).toBe(true)
 }))
 
-fuzz('new versions ask again until somebody who knew of that said otherwise', 200, fc.property(state, state, (a, b) => {
-  const {asks = {}} = a
-  const asking = {...a, asks: switchedOff({offs: asks}, 'phone')}
-  const {asks: theirs = {}} = b
-  const there = {...b, asks: Object.fromEntries(Object.entries(theirs).filter(([device]) => device !== 'phone'))}
-  const both = merge(asking, there)
-  expect(isTaking(both)).toBe(false)
-  expect(isTaking(merge(both, asking))).toBe(false)
+fuzz('an off or “ask again” ends a choice made without knowing of it, whatever else happened and whoever hears of it when', 300, fc.property(state, state, fc.boolean(), fc.nat(3), (a, b, isOff, more) => {
+  const known = {...b, changes: b.changes + more, offs: {...b.offs, phone: a.offs.phone ?? [0, 0]}, asks: {...b.asks, phone: a.asks?.phone ?? 0}}
+  const there = {...known, ...(known.takes && {takes: {...known.takes, offs: timesOf(known.offs), asks: known.asks}})}
+  const ended = isOff ? {...a, offs: switchedOff(a, 'phone')} : {...a, asks: askedAgain(a, 'phone')}
+  const both = merge(ended, there)
+  const ofBoth = {...both, offs: switchedOn(both)}
+  if (both.takes?.asks === there.takes?.asks) expect([isTaking(both), isTaking(ofBoth), isTaking(merge(ofBoth, there))]).toEqual([false, false, false])
 }))
+it('brings what an achat doesn’t know that has only seen the rest back to it', () => {
+  const theirs: OwnExtension = {id: 'one', carried: {roomId: '!a', id: 'x', eventId: '$1'}, name: 'a', from: null, hash: 'x', at: '', rooms: ['!a'], removed: false, changes: 1, offs: {}}
+  const mine: OwnExtension = {...theirs, version: 'v', takes: {people: ['@a:x'], offs: {}, asks: {phone: 1}}, asks: {phone: 1}, came: [{hash: 'x', eventId: '$1', by: '@a:x', name: 'A'}]}
+  for (const both of [merge(mine, theirs), merge(theirs, mine)]) expect(both).toEqual(mine)
+  expect([isTaking(mine), isSame(mine, theirs)]).toEqual([true, false])
+})

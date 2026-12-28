@@ -1,6 +1,7 @@
 import type {OwnExtension} from '@/chat/api'
 
 type Offs = OwnExtension['offs']
+type Counts = NonNullable<OwnExtension['asks']>
 export const isOn = ({offs}: Pick<OwnExtension, 'offs'>) => Object.values(offs).every(([times, takenBack]) => times === takenBack)
 /** `device` is a name that no other device has. */
 export const switchedOff = ({offs}: Pick<OwnExtension, 'offs'>, device: string): Offs => {
@@ -10,20 +11,27 @@ export const switchedOff = ({offs}: Pick<OwnExtension, 'offs'>, device: string):
 export const switchedOn = ({offs}: Pick<OwnExtension, 'offs'>): Offs => Object.fromEntries(Object.entries(offs).map(([device, [times]]) => [device, [times, times]]))
 
 /** Each device counts its own, so the higher number is the newer one. */
-const mergeOffs = (a: Offs = {}, b: Offs = {}): Offs => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].sort().map(device => {
+const mergeOffs = (a: Offs, b: Offs): Offs => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].sort().map(device => {
   const [ofA, ofB] = [a, b].map(offs => offs[device] ?? [0, 0])
   return [device, [Math.max(ofA[0], ofB[0]), Math.max(ofA[1], ofB[1])] as const]
 }))
-/** Whether new versions needn't ask. Saying that they have to is counted like an off, so it holds in the same way. */
-export const isTaking = ({takes, asks = {}}: Pick<OwnExtension, 'takes' | 'asks'>) => !!takes && isOn({offs: asks})
+/** How often it was switched off on each device. */
+export const timesOf = (offs: Offs): Counts => Object.fromEntries(Object.entries(offs).map(([device, [times]]) => [device, times]))
+const mergeCounts = (a: Counts = {}, b: Counts = {}): Counts => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].sort().map(device => [device, Math.max(a[device] ?? 0, b[device] ?? 0)]))
+const inOrder = (counts: Counts) => JSON.stringify(Object.entries(counts).filter(([, times]) => times > 0).sort(([a], [b]) => (a < b ? -1 : 1)))
+/** Whether new versions needn't ask. Any off and any "ask again" that the choice didn't know of ends it, on whichever device that was
+ *  and however late it's heard. So does one by an achat that knows nothing of such choices. */
+export const isTaking = ({takes, offs, asks = {}}: Pick<OwnExtension, 'takes' | 'offs' | 'asks'>) =>
+  !!takes && inOrder(takes.offs) === inOrder(timesOf(offs)) && inOrder(takes.asks) === inOrder(asks)
+export const askedAgain = ({asks = {}}: Pick<OwnExtension, 'asks'>, device: string): Counts => ({...asks, [device]: (asks[device] ?? 0) + 1})
 
 /** Whether it was off in between, though it may be on again. */
 export const wasSwitchedOffSince = (before: OwnExtension, after: OwnExtension) => Object.entries(after.offs).some(([device, [times]]) => times > (before.offs[device]?.[0] ?? 0))
 
 /** `from` is last, and with one this comes first in `merge`: an achat that doesn't know of it yet gives the rest back without it.
- *  The same goes for `sentAt` in there, and for `takes` after it. */
-export const contentOf = ({carried, name, from, hash, at, rooms, removed, takes}: OwnExtension) =>
-  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(takes ? [[takes.people, takes.version, takes.came ?? null]] : [])])
+ *  The same goes for `sentAt` in there, and for what's only about one of a room, after it. */
+export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes, came}: OwnExtension) =>
+  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes || came ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null, came ?? null]] : [])])
 
 /**
  * One extension as two devices have it, each perhaps with changes that the other doesn't know. Whatever the order in
@@ -37,10 +45,10 @@ export const contentOf = ({carried, name, from, hash, at, rooms, removed, takes}
  * the person didn't agree to, or that came without asking because they chose that (`takes`).
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, from, hash, at, rooms, removed, changes, takes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
-  const asks = mergeOffs(a.asks, b.asks)
-  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks})}
+  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes, came} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
+  const asks = mergeCounts(a.asks, b.asks)
+  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came && {came})}
 }
 
-const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), ...[extension.offs, extension.asks ?? {}].map(offs => Object.entries(offs).sort(([a], [b]) => (a < b ? -1 : 1)))])
+const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), Object.entries(extension.offs).sort(([a], [b]) => (a < b ? -1 : 1)), inOrder(extension.asks ?? {})])
 export const isSame = (a: OwnExtension | undefined, b: OwnExtension | undefined) => a === b || (!!a && !!b && allOf(a) === allOf(b))

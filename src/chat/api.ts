@@ -330,11 +330,23 @@ export interface OwnExtension {
   /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
    *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
   offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
-  /** Only for one of a room, if the person said that new versions needn't ask: whose, as they were told, and the `version` that they
-   *  have (`ExtensionCode`). `came` is the hash of code that came like that, for telling them. */
-  takes?: {people: readonly string[]; version: string; came?: string} | null
-  /** By device, like `offs`: how often they said that new versions have to ask again. While there's one left, they do. */
-  asks?: OwnExtension['offs']
+  /** Of one of a room, all of the below. Which version it is (`ExtensionCode`), as the person's device read it when they agreed. */
+  version?: string
+  /** If they said that new versions needn't ask: whose, as they were told, and how often it had been switched off, and made to ask
+   *  again, on each device until then. It ends once either is more (`isTaking` in src/app/extensions/merge.ts). */
+  takes?: {people: readonly string[]; offs: Counts; asks: Counts} | null
+  /** By device: how often they said that new versions have to ask again. */
+  asks?: Counts
+  /** What came without asking, until they've been told on some device. The newest is last. */
+  came?: readonly CameVersion[]
+}
+type Counts = Readonly<Record<string, number>>
+export interface CameVersion {
+  hash: string
+  eventId: string
+  /** Who wrote it, and what they were called. */
+  by: string
+  name: string
 }
 export interface OwnExtensionList {
   /** Random, and stays the same. */
