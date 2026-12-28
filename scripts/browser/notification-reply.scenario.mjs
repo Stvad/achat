@@ -52,6 +52,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
     self.dispatchEvent(Object.assign(new Event('notificationclick'), {action: given.action, notification: {close: () => {}, data: given.data}, waitUntil: promise => { done = promise }}))
     await done.catch(() => {}) // only a real tap may bring the window to the front
   }, {action, data: {roomId: id, ...data}})
+  await worker.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/show', Response.json({show: 'message'}))) // as with notifications on
   await tap('reply', {threadId: null, arrived: root})
   await hasCursor(inRoom)
   await isAt()
@@ -80,4 +81,17 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await isAt()
   assert.equal(await isWriting(), false)
   step('a tap on the notification itself doesn’t ask for the keyboard')
+
+  const noted = await worker.evaluate(async () => (await (await caches.open('achat-room-names-v1')).match('/taps')).json())
+  assert.deepEqual(noted.map(({up}) => up), noted.map(() => true))
+  assert.ok(noted.length >= 6 && !JSON.stringify(noted).includes(id), 'each tap is noted, without where it led')
+  step('what each tap led to is noted on the device')
+
+  // A real tap would have it opened by the browser. The note about that is all that the new window goes by.
+  await worker.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/taps', Response.json([{at: Date.now(), tried: [{did: 'open'}]}])))
+  const opened = await context.newPage()
+  await opened.goto(`${app}/${address('arrived', answer)}`)
+  await opened.getByRole('region', {name: 'Thread', exact: true}).getByText('I do').waitFor()
+  await page.getByText('achat moved to another tab').waitFor()
+  step('a window that a tap opened takes over from the one before without asking')
 }
