@@ -57,7 +57,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
 | `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
-| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, and with `inBar`, a character or the outline of an icon, it's in the bar at a message under a mouse |
+| `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too, with a finger or with two on a touchpad, and with `inBar`, a character or the outline of an icon, it's in the bar at a message under a mouse |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `messageBarFacet` | Something at the beginning of the bar at a message under a mouse, for what an action can't be, such as a few emoji that depend on the message |
 | `composerActionsFacet` | A control beside the text box |
@@ -219,6 +219,16 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
 
 It says nothing either when the server wouldn't delete a message: that just shows again. The worker watches for that, too (`src/engine/refusedDeletions.ts`), and achat says so wherever the person is by then. It doesn't for a deletion from before achat was closed.
+
+## Chats that couldn't be started
+
+A server makes a room first and invites last. If somebody's server doesn't answer then, the room stays, with nobody else in it. `src/chat/unstarted.ts` deals with it, for chats and groups:
+
+- **Trying again goes on in that room**, also after achat was closed, unless something was written there, or somebody who was tried isn't wanted any more: the server may still be inviting them. Each try is noted on the device before the request is sent, and signing out deletes the notes.
+- **It isn't in the list, and achat leaves it 10 minutes after the last try**, or when it's next opened after that. Not sooner: Synapse goes on inviting for some minutes when nobody waits for its answer any more.
+- **Only if the server confirms that it's a leftover**: this account made it at the time of a noted try, for the same person or with the same name, nobody else was ever in it or invited, and there's no message in it. Anything else, or no answer, keeps the room.
+- **Never one that was opened on this device**, for good: there may be a draft in it, or a message that wasn't sent. After some restarts the engine doesn't say that one waits.
+- Other apps, and achat on another device, show the room until it's left.
 
 ## Rooms that were replaced
 

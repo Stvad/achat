@@ -87,6 +87,26 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
 
+  // Two fingers on a touchpad. A phone's WebKit has no real ones to send.
+  const asked = row('are you coming tonight?').locator('.bubble')
+  const roll = dx => browserName === 'chromium' ? page.mouse.wheel(-dx, 0) : asked.dispatchEvent('wheel', {deltaX: -dx, bubbles: true, cancelable: true})
+  // The way it looks on the way there lasts only while fingers move, so the page itself remembers it.
+  await asked.evaluate(bubble => new MutationObserver(() => { document.body.dataset.pulled ??= bubble.parentElement.dataset.swipe }).observe(bubble.parentElement, {attributeFilter: ['data-swipe']}))
+  await page.evaluate(() => addEventListener('wheel', ({defaultPrevented}) => { if (!defaultPrevented) document.body.dataset.unprevented = '' }, {passive: true}))
+  await page.getByText(/^Replying to/).waitFor({state: 'detached'})
+  await until('the reply', async () => {
+    await asked.hover()
+    // Together, because after a pause it's another swipe.
+    await Promise.all([30, 30, 30, 30].map(roll))
+    return page.getByText(/^Replying to bob/).isVisible()
+  })
+  assert.equal(await page.evaluate(() => document.body.dataset.pulled), 'pulling', 'the message must follow the fingers')
+  await shot('swiped-on-touchpad')
+  assert.equal(await page.evaluate(() => document.body.dataset.unprevented), undefined, 'or Safari may go back a page')
+  await page.locator('.message[data-swipe]').waitFor({state: 'detached'})
+  await page.getByRole('button', {name: 'Cancel'}).click()
+  step('so do two fingers on a touchpad')
+
   const {content_uri: url} = await bob.uploadContent(readFileSync('public/icon-192.png'), {type: 'image/png'})
   const {event_id: photoId} = await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'IMG_2041.png', url, info: {mimetype: 'image/png', w: 192, h: 192}})
   await (await pressLong(page, page.locator(`[data-event="${photoId}"] .bubble`))).getByRole('button', {name: 'Reply', exact: true}).click()
