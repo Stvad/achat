@@ -98,12 +98,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   let shownRooms: readonly RoomSummary[] | null = null
   /** Whether the engine has said which rooms it had kept, and whether it has been in touch with the server or can't be. */
   let [isListed, hasSynced] = [false, false]
-  let listedResolved = () => {}
-  const listed = new Promise<void>(resolve => { listedResolved = resolve })
-  const noteListed = () => {
-    isListed = true
-    listedResolved()
-  }
+  const isReady = () => rooms.length > 0 || (isListed && hasSynced)
+  let resolveListed = () => {}
+  const listed = new Promise<void>(resolve => { resolveListed = resolve })
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
   const roomsChanged = (messagesIn?: string) => {
@@ -119,18 +116,21 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     if (isLive && !wasLive) open.forEach(timeline => timeline.catchUp())
     wasLive = isLive
     hasSynced = true
+    if (isReady()) resolveListed()
     void changed()
   })
 
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
-    noteListed()
+    isListed = true
+    if (isReady()) resolveListed()
     roomsChanged()
   })
   roomList.started.catch(error => {
     console.error('The room list didn’t load', error)
-    noteListed()
+    isListed = true
+    resolveListed()
     void changed()
   })
 
@@ -340,7 +340,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     live: live.isLive,
-    ready: () => rooms.length > 0 || (isListed && hasSynced),
+    ready: isReady,
     rooms: () => shownRooms ??= handOut(rooms.filter(room => isShown(room) && !unstarted.isUnstarted(room)).map(summaryOf)),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
