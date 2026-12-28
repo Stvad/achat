@@ -447,3 +447,13 @@ it('says before it’s added that they have one with this name on another device
   await openSent()
   expect(warning(), 'beside the button, or “To the end” would lead past it').toBe(true)
 })
+
+it('says that the version before was off, and leaves it off', async () => {
+  await extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'one')
+  extensions.own.turnOff('one')
+  await extensions.own.put({name: 'Quiet', source: `${CODE}\n// better`, rooms: null}, 'one')
+  await open()
+  await press('Back to the one you had before, which was off')
+  await until(() => expect(page.textContent).toContain('That’s the one you had before.'))
+  expect(extensions.own.isOn(extensions.own.list()[0])).toBe(false)
+})
