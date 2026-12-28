@@ -35,4 +35,4 @@ const canChromeDoMore = () => !isAppleTouch() && !(navigator as Browser).userAge
 /** Chromium on Android has the same words for each reason: no Google services on the phone, a network that blocks them, or a passing failure. */
 export const noPushService = (cause: unknown): PushTrouble => new PushTrouble(hasBraveSetting()
   ? 'You did nothing wrong: Brave keeps these notifications off until you allow them. In Brave’s settings, under “Privacy and security”, turn on “Use Google services for push messaging”. Then restart Brave and try again. If it’s on already, try another network.'
-  : `You did nothing wrong: your browser couldn’t reach the service that delivers notifications. Try again in a moment, or on another network, with any VPN or ad blocker off.${canChromeDoMore() ? ' If that doesn’t help, another browser may, such as Chrome.' : ''}`, {cause})
+  : `You did nothing wrong: your browser couldn’t reach the service that delivers notifications. Try again in a moment, or on another network, with any VPN or ad blocker off.${canChromeDoMore() ? ' If that doesn’t help, try another browser, such as Chrome.' : ''}`, {cause})

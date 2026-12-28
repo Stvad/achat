@@ -14,6 +14,7 @@ let answer: () => Promise<Response>
 const use = (userAgent: string, {touch = 0, brands = [] as string[], brave = false} = {}) =>
   vi.stubGlobal('navigator', {userAgent, platform: '', maxTouchPoints: touch, userAgentData: {brands: brands.map(brand => ({brand}))}, ...(brave && {brave: {}})})
 const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36'
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15'
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36'
 
 beforeEach(() => {
@@ -52,7 +53,7 @@ it('says what helps if the push service can’t be reached twice, with the brows
   subscribe.mockImplementation(async () => { throw aborted() })
   const {words, raw} = await failure()
   expect(subscribe).toHaveBeenCalledTimes(2)
-  expect(words).toMatch(/did nothing wrong.*another network.*another browser may, such as Chrome/)
+  expect(words).toMatch(/did nothing wrong.*another network.*try another browser, such as Chrome/)
   expect(words).not.toContain('Registration')
   expect(raw).toContain(PUSH_SERVICE_ERROR)
 })
@@ -61,6 +62,7 @@ it.each([
   ['Brave on a computer', () => use(WINDOWS, {brave: true}), true],
   ['Brave on a phone, which has no such setting', () => use(ANDROID, {touch: 5, brave: true}), false],
   ['Brave on a tablet, which says it’s a computer', () => use('Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0.0.0', {touch: 5, brave: true}), false],
+  ['Brave on an iPhone', () => use(IPHONE, {touch: 5, brave: true}), false],
   ['another browser', () => use(WINDOWS, {brands: ['Chromium', 'Microsoft Edge']}), false],
 ])('names Brave’s setting only where it is: %s', async (_, open, isNamed) => {
   open()
@@ -70,7 +72,7 @@ it.each([
 
 it.each([
   ['Chrome', () => use(ANDROID, {touch: 5, brands: ['Chromium', 'Google Chrome']})],
-  ['an iPhone, where others can’t do more', () => use('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', {touch: 5})],
+  ['an iPhone, where others can’t do more', () => use(IPHONE, {touch: 5})],
 ])('doesn’t send people to Chrome from %s', async (_, open) => {
   open()
   subscribe.mockImplementation(async () => { throw aborted() })
