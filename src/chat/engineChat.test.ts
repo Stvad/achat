@@ -262,10 +262,10 @@ it('asks to verify somebody where the engine does, and writes to them where they
 })
 
 describe('starting a chat before the engine has said which rooms there are', () => {
-  const begin = (rooms: object[]) => {
+  const begin = (rooms: object[], subscribeRoomList = async () => ({subscription: 1})) => {
     const createDm = vi.fn(async () => '!new:x')
     const {engine, emit} = fakeEngine({
-      timeline: {subscribeRoomList: async () => ({subscription: 1})}, rooms: {createDm},
+      timeline: {subscribeRoomList}, rooms: {createDm},
       account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => [{room_id: '!theirs:x', inviter: '@b:x'}]},
       room_state: {fullState: async () => ['@me:x', '@b:x'].map(state_key => ({type: 'm.room.member', state_key, content: {membership: 'join'}}))},
     })
@@ -281,5 +281,13 @@ describe('starting a chat before the engine has said which rooms there are', () 
     list()
     expect(await opened).toBe(room.room_id)
     expect(createDm).not.toHaveBeenCalled()
+  })
+  it('waits for nothing if the engine can’t say', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const {createDm} = begin([], async () => { throw new Error('broken') })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(createDm).toHaveBeenCalledOnce()
   })
 })
