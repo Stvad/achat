@@ -65,7 +65,7 @@ const RefusedDeletion = () => {
 
 export const messageActionsFeature = [
   actionsFacet.of({
-    about: 'writing', id: 'edit-last', label: 'Edit your last message', listedAs: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
+    about: 'writing', id: 'edit-last', label: 'Edit your last message', listedAs: 'Edit your last message, while the text box is empty', keys: 'Mod+ArrowUp',
     applies: at => at.writing.text === '' && at.writing.mode === null && lastWritten(at) !== null,
     run: at => {
       const {message, editing} = lastWritten(at)!

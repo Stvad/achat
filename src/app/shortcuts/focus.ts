@@ -104,12 +104,13 @@ export const letGoOfRows = () => document.querySelectorAll(`${ROW}[tabindex]`).f
   row.removeAttribute('aria-label')
 })
 
-/** The one that had the focus last, or the last one in sight. */
-const rowToStartAt = (timeline: Element) => {
+export const lastRowInSight = (timeline: Element) => {
   const rows = rowsIn(timeline)
   const {bottom} = timeline.getBoundingClientRect()
-  return rows.find(row => row.hasAttribute('tabindex')) ?? rows.findLast(row => row.getBoundingClientRect().top < bottom) ?? rows.at(-1)
+  return rows.findLast(row => row.getBoundingClientRect().top < bottom) ?? rows.at(-1)
 }
+/** The one that had the focus last, or the last one in sight. */
+const rowToStartAt = (timeline: Element) => rowsIn(timeline).find(row => row.hasAttribute('tabindex')) ?? lastRowInSight(timeline)
 
 export const roomLinks = () => [...document.querySelectorAll<HTMLElement>('nav .rooms a[href]')]
 

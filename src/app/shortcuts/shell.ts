@@ -3,7 +3,7 @@ import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {hasJustLeft, leaveScreen, wayBack} from '../leave'
 import {roomHref, routeNow, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, lastRowInSight, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -51,6 +51,10 @@ const isInFilledField = () => {
 }
 /** Not by its button, which extensions can take away. */
 const timelineHere = () => conversationAt(document.activeElement)?.querySelector('.timeline')
+const lastMessageHere = () => {
+  const timeline = timelineHere()
+  return timeline ? lastRowInSight(timeline) : undefined
+}
 const showNewest = () => timelineHere()?.dispatchEvent(new Event(GO_TO_NEWEST))
 const isInTextBox = () => {
   const field = document.activeElement
@@ -84,8 +88,11 @@ export const shellShortcuts = [
   moving({id: 'previous-unread', label: 'Previous unread conversation', keys: 'Alt+Shift+ArrowUp', run: stepToNews(-1)}),
   moving({id: 'next-part', notIn: ['jump'], label: 'Next part of the window: conversations, messages, text box', keys: 'F6', run: () => focusSection(1)}),
   moving({id: 'previous-part', notIn: ['jump'], label: 'Previous part of the window', keys: 'Shift+F6', run: () => focusSection(-1)}),
-  // F6 takes two hands on a Mac's own keyboard.
-  actionsFacet.of({fixed: true, about: 'writing', group: MOVING, notIn: ['jump'], id: 'to-messages', label: 'From an empty text box to the messages', keys: 'Mod+ArrowUp', applies: ({writing}) => writing.text === '', run: () => focusSection(-1)}),
+  actionsFacet.of({
+    fixed: true, about: 'writing', group: MOVING, notIn: ['jump'], id: 'to-messages', label: 'Select the last message, while the text box is empty', keys: 'ArrowUp',
+    applies: ({writing: {text, mode}}) => text === '' && mode === null && lastMessageHere() !== undefined,
+    run: () => focusRow(lastMessageHere()!),
+  }),
   moving({id: 'list-down', label: 'Next in the list of conversations', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(1)}),
   moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
   moving({id: 'settings', label: 'Settings', keys: 'Mod+,', run: ({open}) => open(settingsHref)}),
