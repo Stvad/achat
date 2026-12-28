@@ -351,9 +351,10 @@ export interface ExtensionCode {
   /** Whether both may still add extensions to the room. */
   mayStillChange: boolean
   trustIssue: TrustIssue | null
-  /** Stands for this code and all that came before it, by hashes. The same for whoever reads the message. */
+  /** Stands for this code, the extension it's for, and all that came before it, by hashes. The same for whoever reads the message. */
   version: string
-  /** The `version` that this one took the place of, as its message says. Null for the first, and where nobody could say. */
+  /** The `version` that this one took the place of, as its message says. Null for the first, where nobody could say, and if the
+   *  message is about another extension. */
   after: string | null
 }
 
