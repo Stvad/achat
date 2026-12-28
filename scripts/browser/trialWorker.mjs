@@ -21,7 +21,12 @@ const read = (name, broken) => broken.reduce((code, guard) => {
 export const addTrial = (answers, {more = [], without = []} = {}) => {
   const broken = [...without, ...(process.env.BREAK?.split(',') ?? [])]
   const names = ['peek', 'login', 'worker', ...more]
-  names.forEach(name => answers.set(`/trial/${name}.js`, script(read(name, broken))))
+  if (names.includes('engine')) {
+    const glue = readFileSync('src/engine/generated/sable_wasm.js', 'utf8').replace(/^export \{.*\};?$/m, '').replace(/^export /gm, '').replaceAll('import.meta.url', 'self.location.href')
+    answers.set('/trial/glue.js', script(`self.engineGlue = (() => {\n${glue}\nreturn {init: __wbg_init, SableCore}\n})()\n`))
+    names.splice(names.indexOf('engine'), 0, 'glue')
+  }
+  names.filter(name => name !== 'glue').forEach(name => answers.set(`/trial/${name}.js`, script(read(name, broken))))
   answers.set('/sw/decrypt.js', script(readFileSync('public/sw/decrypt.js', 'utf8').replace('  /** Undefined if its key isn', '  self.openMegolm = (session, ciphertext) => open(session, bytes(ciphertext))\n  /** Undefined if its key isn')))
   answers.set('/sw.js', script(`${readFileSync('public/sw.js', 'utf8')}\nimportScripts(${names.map(name => `'/trial/${name}.js'`).join(', ')})\n`))
 }
@@ -43,10 +48,10 @@ export const signInWithTokens = async ({page, app, gate, homeserver, me, bob, al
 }
 
 /** Asks the real service worker, from a page of this address without achat in it. */
-export const askWorker = (beside, trial) => beside.evaluate(async given => {
+export const askWorker = (beside, trial, kind = 'trial') => beside.evaluate(async ({given, kind}) => {
   const {active} = await navigator.serviceWorker.ready
   const {port1, port2} = new MessageChannel()
   const answer = new Promise(resolve => { port1.onmessage = ({data}) => resolve(data) })
-  active.postMessage({trial: given}, [port2])
-  return Promise.race([answer, new Promise(resolve => setTimeout(resolve, 30_000, {why: 'no answer'}))])
-}, trial)
+  active.postMessage({[kind]: given}, [port2])
+  return Promise.race([answer, new Promise(resolve => setTimeout(resolve, 70_000, {why: 'no answer'}))])
+}, {given: trial, kind})

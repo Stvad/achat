@@ -50,8 +50,12 @@
     transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up'))
   }))
 
+  /** For the refresh token. Unencrypted only to this computer, as in the tests. */
+  const isSafe = address => typeof address === 'string' && URL.canParse(address) && (new URL(address).protocol === 'https:' || new URL(address).hostname === 'localhost')
   const renew = async ({session: {resolved_homeserver: server, homeserver, credentials}, tokens}, signal) => {
-    const {token_endpoint: endpoint} = await (await fetch(new URL('/_matrix/client/v1/auth_metadata', server ?? homeserver), {signal})).json()
+    const about = await fetch(`${(server ?? homeserver).replace(/\/+$/, '')}/_matrix/client/v1/auth_metadata`, {signal})
+    const {token_endpoint: endpoint} = about.ok ? await about.json() : {}
+    if (!isSafe(endpoint)) return null
     const response = await fetch(endpoint, {method: 'POST', signal, body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: credentials.client_id})})
     if (!response.ok) return null // the engine will find out by itself, and says so
     const {access_token, refresh_token} = await response.json()

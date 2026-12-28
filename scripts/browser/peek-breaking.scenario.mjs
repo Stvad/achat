@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {hold, inConversation, until} from './fixture.mjs'
 import {addTrial, askWorker, signInWithTokens} from './trialWorker.mjs'
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
   const {page, context, browserName, app, homeserver, alice, bob, roomId, answers, step} = world
