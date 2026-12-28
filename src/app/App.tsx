@@ -25,7 +25,7 @@ import {passOnArrivals} from './arrivals'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
-import {noticesFacet, overlaysFacet, screensFacet} from './extensionPoints'
+import {listHeaderFacet, noticesFacet, overlaysFacet, screensFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
@@ -57,6 +57,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 const Overlays = () => <Contributions items={useFacet(overlaysFacet)} props={{}} />
+const ListHeaderControls = () => <Contributions items={useFacet(listHeaderFacet)} props={{}} />
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'nothing-encrypted': '',
@@ -177,7 +178,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         <nav>
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !beside}>
-            <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
+            <header className="bar"><h1>achat</h1><ListHeaderControls /><SettingsLink open={screen === SETTINGS} /></header>
             <Settled>
               {update === 'no-room' && <aside className="banner"><span>There isn’t enough room on this device for the new version of achat.</span></aside>}
             {update === 'ready' && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}

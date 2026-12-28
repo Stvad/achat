@@ -54,11 +54,19 @@ shortcutKeysFacet.of({id: 'edit-last', keys: 'ArrowUp'}),
 shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
 ```
 
-## F2 points at something to change
+## ⌘' and F2 point at something to change
 
-Since 2026-12-28, asked for by the owner ([decision 18](0018-everything-can-be-changed.md#change-this)). It works anywhere, also with a menu or a sheet open, which stays: that's what somebody may want to point at. F2 again or Escape ends it.
+Since 2026-12-28, asked for by the owner ([decision 18](0018-everything-can-be-changed.md#change-this)). They work anywhere, also with a menu or a sheet open, which stays: that's what somebody may want to point at. The same again or Escape ends it.
 
-F2 is what Excel and Windows use for changing what's selected. It isn't in the lists of keys of Chrome, Edge and Safari, nor among the main keys in Firefox's source (read 2026-12-28). Not tried with real key presses in each browser. With ⌘⇧ or Ctrl+Shift, nearly each letter is taken by one of them, by Linux or by achat. The price: on a Mac's own keyboard it's fn with F2, unless its settings say otherwise, as with F1 and F6. Who wants another one can have it, with `shortcutKeysFacet.of({id: 'point-to-change', keys: '…'})` in an extension of their own.
+F2 is what Excel and Windows use for changing what's selected. On a Mac's own keyboard it's fn with F2, unless its settings say otherwise, as with F1 and F6. So the owner also wanted a key without fn, and chose ⌘' (Ctrl+'). Neither is in the lists of keys of Chrome, Edge, Safari and macOS, nor among the main keys in Firefox's source (read 2026-12-28). Not tried with real key presses in each browser. With ⌘⇧ or Ctrl+Shift, nearly each letter is taken by one of them, by Linux or by achat.
+
+**Where ' is somewhere else,** the key left of Return does it by its place: ä on a German keyboard, ù on a French one. So does the sign itself, also with Shift, as on a German one. Checked with achat's rule against the 264 keyboard layouts of macOS 27, on 2026-12-28:
+
+- With ⌘ held, it works on all but Turkish Q and Albanian, which have another plain letter or sign there.
+- On a French one, the sign is on the 4, and ⌘4 goes to the fourth conversation. The ù does it.
+- On Windows with a Hebrew keyboard, the sign is where W is, and Ctrl+W closes the tab (reasoned, not tried).
+
+F2 works on all of them. Who wants another key can have it, with `shortcutKeysFacet.of({id: 'point-to-change', keys: '…'})` in an extension of their own.
 
 ## A letter alone works only on a message that has the focus
 

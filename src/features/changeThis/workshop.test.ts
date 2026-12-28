@@ -87,7 +87,7 @@ it('knows it without a connection from the time before, and not after signing ou
   signIn([room(REAL)])
   expect(await settled()).toBe('in')
   ends.splice(0).forEach(end => end())
-  localStorage.setItem('achat.asks-claude-in @me:x', FRIENDS)
+  localStorage.setItem('achat.asks-claude-in @me:x', FRIENDS) // of an achat that never ran since
   await forgetWorkshop()
   expect(localStorage).toHaveLength(0)
   signIn([room(REAL)])
@@ -138,4 +138,11 @@ it('asks again once there’s a connection', async () => {
   answer = async () => ({room: await markOfRoom(REAL)})
   dispatchEvent(new Event('online'))
   expect(await settled()).toBe('in')
+})
+
+it('drops what was picked by hand before achat could find it', async () => {
+  localStorage.setItem('achat.asks-claude-in @me:x', FRIENDS)
+  signIn([room(REAL)])
+  await settled()
+  expect(Object.keys(localStorage)).toEqual(['achat.asks-claude-in'])
 })

@@ -50,3 +50,18 @@ it('editing your last message never begins over what’s in the text box', () =>
   const applies = (text: string, mode: string | null) => editLast.applies!({writing: {text, start: 0, end: 0, mode}, roomId: '!a:x', threadId: null, chat})
   expect([applies('', null), applies('a draft', null), applies('', 'reply')]).toEqual([true, false, false])
 })
+
+it.each([
+  ['American', "'", 'Quote', false, 'point-to-change'],
+  ['German, on the same key', 'ä', 'Quote', false, 'point-to-change'],
+  ['German, by the sign', "'", 'Backslash', true, 'point-to-change'],
+  ['French, on the same key', 'ù', 'Quote', false, 'point-to-change'],
+  ['French, where the sign is on the 4', "'", 'Digit4', false, 'chat-4'],
+  ['Spanish', "'", 'Minus', false, 'point-to-change'],
+  ['Russian', 'э', 'Quote', false, 'point-to-change'],
+  ['an accent that waits for its letter', 'Dead', 'Quote', false, 'point-to-change'],
+  ['Turkish, where that key is the i', 'i', 'Quote', false, 'italic'],
+])('⌘’ points at something on a keyboard that’s %s', (_, key, code, shiftKey, expected) => {
+  const bound = bind({actions: runtime.read(actionsFacet), keys: []}, {actions: [], keys: []}, true)
+  expect(pressed(bound, {key, code, metaKey: true, ctrlKey: false, altKey: false, shiftKey}, true)[0]?.action.id).toBe(expected)
+})
