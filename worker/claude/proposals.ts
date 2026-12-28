@@ -11,11 +11,12 @@ export interface Proposal {
   run_id: string | null
   state: 'open' | 'merged' | 'closed'
   looked_at: number | null
-  /** For one without a request: the latest message about it in the room. */
+  /** For one without a request: the message about it in the room. */
   message_id: string | null
   /** Why it waits for the owner whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
-  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. */
+  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. For one without a request:
+   *  differs each time that the message about it was changed. */
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
@@ -85,6 +86,8 @@ export const connectProposals = (db: Database) => {
     /** For the message about one without a request. False if another look has changed something in the meantime. */
     moveReported: async ({number, message_id: message, reported: old}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
       "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state != 'merged' RETURNING *", reported, announcedAt, number, message, old) !== null,
+    /** Has what the message about it says be said again at the next look, and any look that's changing it notice. */
+    unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
     /** Null if another look has done it, and perhaps asked anew since. */

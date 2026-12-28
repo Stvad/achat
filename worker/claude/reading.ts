@@ -22,7 +22,7 @@ export interface Message extends Writer {
   unsure?: true
   /** The first message of the thread it's in, or itself. */
   thread: string
-  /** The pull requests that thread is about. For an older result, which a newer one has replaced, only the
+  /** The pull requests that thread is about. For a result that another message has replaced, only the
    *  result itself has it, and not what was written in its thread. */
   pulls: number[]
   answers: string | null

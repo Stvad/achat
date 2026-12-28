@@ -218,7 +218,7 @@ describe('after a new push', () => {
     await push('ddd')
     await world.finishChecks('success')
     expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
-    expect(notes()).toEqual([noteUnder(id, 'The pull request is ready for review again, and may have changed.')])
+    expect(notes()).toEqual([noteUnder(id, 'The pull request passed its checks, and may have changed.')])
   })
 
   it('a slow look doesn’t undo what a later one posted', async () => {
@@ -262,6 +262,90 @@ describe('after a new push', () => {
     expect(notes()).toEqual([])
   })
 
+  /** Has the first change of the message reach the homeserver only after `meanwhile`. */
+  const delayEdit = (meanwhile: () => Promise<unknown>) => {
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && String(init?.body).includes('m.replace')) {
+        isFirst = false
+        await meanwhile()
+      }
+      return world.fakeFetch(url, init)
+    })
+  }
+  const settle = async () => { for (let minute = 0; minute < 3; minute++) await world.nextMinute() }
+
+  it('a change that arrives after a later one is put right, without a note about it', async () => {
+    const [{id}] = world.sent
+    await push('bbb')
+    delayEdit(async () => {
+      world.pull!.draft = true
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    await world.finishChecks('success')
+    await settle()
+    expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request is a draft again/)
+    expect(notes()).toEqual([])
+  })
+
+  it('a change that arrives after a later one with the same result is put right, and the owner told once', async () => {
+    const [{id}] = world.sent
+    delayEdit(async () => {
+      world.pull!.draft = false
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    world.pull!.draft = true
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await settle()
+    expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
+    expect(notes().length).toBeLessThanOrEqual(1)
+  })
+
+  it.each([['merged', MERGED, /^It’s merged\./], ['closed', {state: 'closed'}, /closed without merging/]])('a change that arrives after it was %s doesn’t ask for anything', async (_, over, says) => {
+    const [{id}] = world.sent
+    await push('bbb')
+    delayEdit(async () => {
+      Object.assign(world.pull!, over)
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    })
+    await world.finishChecks('success')
+    await settle()
+    expect(world.shown(id)).toMatch(says)
+    expect(notes().join()).not.toContain('look again')
+  })
+
+  it('the owner hears of it again, though the answer to the last note was lost', async () => {
+    world.pull!.body += ' And times.'
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (String(init?.body).includes('Please look again')) throw new Error('away')
+      return response
+    })
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    for (const draft of [true, false]) {
+      world.pull!.draft = draft
+      await world.webhook('pull_request', {pull_request: {number: 12}})
+    }
+    expect(notes()).toHaveLength(2)
+  })
+
+  it('a ✅ on the note is told where to merge that one, not a later request’s of the thread', async () => {
+    const [{id}] = world.sent
+    await world.write(OWNER, '@Claude make it bold', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
+    const mine = world.pull
+    await world.openPull({number: 13})
+    world.others = [{...world.pull, number: 13}]
+    world.pull = mine
+    world.pull!.body += ' And times.'
+    world.checks = 'success'
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    const note = world.sent.find(({body}) => body.includes('Please look again'))!
+    expect(note.body).toContain(LINK)
+    await world.react(OWNER, note.id)
+    expect(world.last().body).toContain('https://merge.example/12')
+  })
+
   it('nothing new is said when only the checks run again', async () => {
     world.checks = 'running'
     await world.webhook('pull_request', {pull_request: {number: 12}})
@@ -281,7 +365,7 @@ describe('after a new push', () => {
       await world.webhook('pull_request', {pull_request: {number: 12}})
     }
     expect(world.shown(id)).toMatch(/^The pull request is ready for review\./)
-    const note = noteUnder(id, 'The pull request is ready for review again. Nothing in it has changed.')
+    const note = noteUnder(id, 'The pull request is no longer on hold. Nothing in it has changed.')
     expect([inRoom().length, notes()]).toEqual([1, [note, note]])
     await world.sign()
     expect(world.merges).toHaveLength(1)
