@@ -868,6 +868,74 @@ describe('while somebody was away', () => {
     await find('$old')
     expect(opening.line).toBe('$newer')
   })
+  it('goes by the last time they were away, also when nothing more came after the first part', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    say('$new')
+    isBehind = true
+    await act(async () => {
+      missed!.resolve(true)
+      missed = Promise.withResolvers()
+    })
+    await draw()
+    await find('$old')
+    expect(opening.line).toBe('$new')
+    isBehind = false
+    await act(async () => {
+      missed!.resolve(false)
+      missed = null
+    })
+    await draw()
+    say('$seen')
+    await draw()
+    above = 500
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$newer')
+  })
+  it('isn’t over while they’re still away, also when nothing has come', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    await act(async () => {
+      missed!.resolve(false)
+      missed = Promise.withResolvers()
+    })
+    say('$new')
+    await draw()
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
+  it('isn’t over when a thread is behind again at once', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    say('$new')
+    isBehind = true
+    const next = async (hasMore: boolean) => {
+      await act(async () => {
+        missed!.resolve(hasMore)
+        missed = Promise.withResolvers()
+      })
+      await draw()
+      await find('$old')
+    }
+    await draw()
+    await next(true)
+    await next(false)
+    say('$newer')
+    search = Promise.withResolvers()
+    above = 500 // the line is out of sight, so it can change
+    await next(true)
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
   it('goes by the first time when the view hasn’t gone there yet', async () => {
     await open()
     await leave()
