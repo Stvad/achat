@@ -16,7 +16,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId) ?? null), [chat, roomId])
   const about = {id: roomId ?? '', name: room ? plainName(room.name) : ''}
   const asked = roomId !== null && offered ? JSON.stringify([nth, roomId, offered.name, offered.source]) : null
-  const [found, setFound] = useState<{asked: string; there: There} | null>(null)
+  const [found, setFound] = useState<{asked: string; there: There; offered: Offered} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)
   useEffect(() => {
@@ -25,7 +25,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
     void attempt(async () => {
       try {
         const there = await lookIn(chat, about, offered!)
-        if (!left) setFound({asked, there})
+        if (!left) setFound({asked, there, offered: offered!})
       } catch (failure) {
         if (!left) throw failure
       }
@@ -40,7 +40,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
       const from = hrefNow()
       setSending(true)
       await attempt(async () => {
-        await offer(chat, extensions, about, offered!, there!)
+        await offer(chat, extensions, about, found!.offered, there!) // as it was when they were told what happens
         onSent()
         if (hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })
@@ -51,7 +51,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
 type Offering = ReturnType<typeof useOffer>
 
 /** `writer` is somebody else whose code it is, as far as achat knows. */
-export const WhatHappens = ({offering: {room, there, error}, offered: {isOn, insteadOf}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
+export const WhatHappens = ({offering: {room, there, error}, offered: {insteadOf}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
   if (!there || !room) return !error && <p className="quiet" role="status">Looking at what this conversation has…</p>
   const {same, before, isAnother, unread} = there
   return (
@@ -59,7 +59,7 @@ export const WhatHappens = ({offering: {room, there, error}, offered: {isOn, ins
       <p>{same ? 'This conversation has exactly this one already, so nothing is sent.'
         : before ? <><b>It takes the place of the one with this name that’s there</b>{before.by !== null && <>, by <Theirs text={before.by} /></>}. Whoever turned that on is asked again.</>
           : 'A line in the chat says that it’s there. Everyone can look at it, and turns it on for themselves or doesn’t.'}</p>
-      <p>{isOn ? 'For you it’s on at once, and works only there.' : 'For you it stays off.'}{insteadOf && ' The one that’s only yours goes, on all of your devices.'}</p>
+      <p>For you it’s on at once, and works only there.{insteadOf && ' The one that’s only yours goes, on all of your devices.'}</p>
       {isAnother && <p>This conversation has several with this name already. Yours is added as another one.</p>}
       {unread > 0 && <p>{unread === 1 ? 'One extension' : `${unread} extensions`} of this conversation couldn’t be read. If one of those has this name, there will be two.</p>}
       <p className="quiet">In a conversation an extension can do less than one that’s only yours. Its page there says what has no effect.</p>
@@ -99,7 +99,7 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
       {offered && offering.there && <Code source={offered.source} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button className="secondary" onClick={onOther}>Another conversation</button>
+        <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another conversation</button>
         <OfferButton offering={offering} onSent={onSent} />
       </div>
     </>

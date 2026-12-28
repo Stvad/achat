@@ -4,12 +4,10 @@ import {readClaims} from '../../../shared/extension'
 
 type Chat = Pick<ChatApi, 'roomExtensions'>
 type Room = Readonly<{id: string; name: string}>
-/** What goes into a conversation. */
+/** What goes into a conversation. The person has seen this code, or it's on for them already, so it's on for them there. */
 export interface Offered {
   name: string
   source: string
-  /** Whether it's on for the person themselves there. They've seen this code, or it's on for them already. */
-  isOn: boolean
   /** The one of their own that moves there. It goes, or they'd have it twice. */
   insteadOf: Pick<OwnExtension, 'id' | 'hash'> | null
 }
@@ -49,10 +47,8 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
 })())
 
 /** `there` is what the person was told. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, isOn, insteadOf}: Offered, there: There): Promise<void> => {
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf}: Offered, there: There): Promise<void> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id))) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
   const extension = there.same?.extension ?? await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
-  if (isOn) return own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, insteadOf ?? undefined)
-  own.ofRooms.turnOff(room.id, extension) // or it would ask about what they have off
-  if (insteadOf) own.remove(insteadOf.id)
+  await own.ofRooms.turnOn(room.id, extension, there.same?.source ?? source, insteadOf ?? undefined)
 }

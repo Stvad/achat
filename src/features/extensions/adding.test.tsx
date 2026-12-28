@@ -334,3 +334,24 @@ it('moves one that’s there into a conversation and leads there, unless the per
   await until(() => expect(extensions.own.list()).toEqual([]))
   expect(location.hash).toBe('#/room/!b:x')
 })
+
+it('starts anew for a new version of one in the list, and asks before it forgets other code', async () => {
+  const asks = vi.fn(() => false)
+  vi.stubGlobal('confirm', asks)
+  await act(async () => extensions.own.put({name: 'Other', source: CODE.replace('Quiet', 'Other'), rooms: null}))
+  await openSent()
+  await press('New version')
+  expect([asks.mock.calls.length, page.querySelector('h3')!.textContent]).toEqual([1, '“Quiet”'])
+  asks.mockReturnValue(true)
+  await press('New version')
+  expect([page.querySelector('textarea')!.value, button('Turn on')]).toEqual(['', undefined])
+})
+
+it('moves only one that’s on', async () => {
+  await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}))
+  await open()
+  await press('Turn off')
+  await press('Change for whom')
+  expect(button('For everybody in a conversation').disabled).toBe(true)
+  expect(button('For everybody in a conversation').textContent).toContain('Turn it on for yourself first.')
+})

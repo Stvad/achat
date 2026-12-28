@@ -88,7 +88,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
       <Notes state={state} />
       {!isOn && hasRun && <StillRuns />}
       <Whose from={from} isAdded />
-      <ChangeForWhom rooms={rooms} disabled={busy} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
+      <ChangeForWhom rooms={rooms} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -101,7 +101,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
       {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
-      {offering && <Offer name={name} writer={from?.name ?? null} isOn={isOn} insteadOf={{id, hash}} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
+      {offering && <Offer name={name} writer={from?.name ?? null} insteadOf={{id, hash}} load={() => own.code(hash)} onClose={() => setOffering(false)} />}
     </section>
   )
 }
@@ -218,7 +218,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const before = own.list().find(({id}) => id === replacing)
   const isFromAnother = !!whose && !from?.mine && before?.from?.id !== whose.id
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
-  const offered = looking && forWhom === 'all' && name !== null ? {name, source, isOn: true, insteadOf: before ? {id: before.id, hash: before.hash} : null} : null
+  const offered = looking && forWhom === 'all' && name !== null ? {name, source, insteadOf: before ? {id: before.id, hash: before.hash} : null} : null
   const offering = useOffer(rooms?.[0] ?? null, offered, nth)
   /** What's being done goes by what was chosen before. */
   const isBusy = busy || offering.isSending
@@ -231,12 +231,14 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const findTwice = () => own.ofRooms.on().find(({roomId, id}) => roomId === insteadOf?.roomId && id === insteadOf.id && (rooms === null || rooms.includes(roomId)))
   const isTwice = findTwice()
   const turnOn = () => attempt(async () => {
+    if (!name) throw new Error(NO_NAME)
     const id = replacing ?? newId
-    await own.put({name: name!, source, rooms, from: whose}, id)
+    await own.put({name, source, rooms, from: whose}, id)
     const now = findTwice() // another device can have decided about it meanwhile
     if (now) own.ofRooms.turnOff(now.roomId, {...now, addedBy: ''})
     onDone(id)
   })
+  const decision = useRef<HTMLDivElement>(null)
   const cancel = (event: MouseEvent) => {
     onDone(null)
     if (!isSent || routeBefore().roomId === null) return
@@ -266,15 +268,27 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       }} />
       {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={from && !from.mine ? whose!.name : null} />}
       {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
-      <Code source={source} />
-      {isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={change}>Change the code</button></div>}
-      {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
-      <Danger />
-      {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
-      <div className="answers">
-        {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
-        {forWhom === 'all' ? <OfferButton offering={offering} onSent={() => onDone(null)} />
-          : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={() => void turnOn()}>Turn on</button>}
+      <div className="to-read">
+        <Code source={source} />
+        <div className="then-decide">
+          <span>Read it all, then decide.</span>
+          <button className="chip" onClick={event => {
+            dropSecondTap(event) // “Turn on” can come right under it
+            decision.current!.focus()
+            decision.current!.scrollIntoView()
+          }}>To the end</button>
+        </div>
+      </div>
+      <div className="decision" tabIndex={-1} ref={decision}>
+        {isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={change}>Change the code</button></div>}
+        {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The conversation it’s from isn’t encrypted, so its server could have changed the code, or sent all of it. Read it before you turn it on, also if it looks like the answer you asked for.</p>}
+        <Danger />
+        {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
+        <div className="answers">
+          {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
+          {forWhom === 'all' ? <OfferButton offering={offering} onSent={() => onDone(null)} />
+            : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={() => void turnOn()}>Turn on</button>}
+        </div>
       </div>
     </section>
   )
@@ -333,11 +347,15 @@ export const OwnExtensions = () => {
   const roomsInOrder = useOrder(inRooms.map(carried => ({id: own.ofRooms.idOf(carried.roomId, carried), carried})))
   /** What takes the focus once somebody is done: the one they've added, or the button for adding if they didn't. */
   const [next, setNext] = useState<{added: string | null} | null>(null)
+  /** Counts, because each starts anew, with nothing of the one before. */
+  const [nth, setNth] = useState(0)
   const begin = (started: Unsent) => {
+    if (unsent && isWritten(unsent) && !confirm('Forget the code that you haven’t added yet?')) return
     setNext(null)
+    setNth(nth + 1)
     setUnsent(started)
   }
-  const add = unsent && <Add unsent={unsent} onChange={setUnsent} onDone={added => {
+  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onDone={added => {
     setNext({added})
     const kept = drafts.saved(PART).get(PLACE)
     if (kept === undefined || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
