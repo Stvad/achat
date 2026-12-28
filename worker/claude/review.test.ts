@@ -226,7 +226,7 @@ describe('approving', () => {
     expect(lost()).toEqual([])
     await push('bbb')
     await world.finishChecks('success')
-    expect(lost()).toEqual([expect.stringContaining('because an automatic review found something in it. It takes another one now.')])
+    expect(lost()).toEqual([expect.stringContaining('because an automatic review found something in it. It has also changed since you approved it, so please read it again. It takes another one now.')])
   })
 
   it('is always needed for a pull request whose session has read such words', async () => {

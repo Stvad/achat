@@ -3,7 +3,8 @@
 // again, so that it's one message, at the moment when they can do something about it.
 import {say, type Desk} from './desk'
 import {foundIn, type Found} from './found'
-import {approvalOf} from './early'
+import type {Approved} from '../../merge/door'
+import {approvalOf, CHANGES, contentOf, keyOf} from './early'
 import {isMerged, type Proposal} from './proposals'
 import {linkTo, readAndMerge} from './report'
 import {UNSEEN} from './touched'
@@ -24,6 +25,18 @@ export const whoWaits = ({settings}: Desk, {owed_at: at}: Proposal): string[] =>
 /** To add to such a message. Empty if they aren't. */
 export const lostApproval = ({owed_because: because}: Proposal): string => (because === null ? '' : `The owner’s approval no longer counts, because ${because}.`)
 
+const ALSO = 't has also changed since you approved it, so please read it again'
+/** `isOther`: what they had approved is something else by now. `isSaid`: the reason says so. */
+const compare = ({owed_because: because, owed_about: about}: Proposal, now: Approved) => ({
+  isOther: about !== null && contentOf(about) !== contentOf(keyOf(now)), isSaid: CHANGES.some(one => one === because),
+})
+
+/** For a message that's new and asks the owner, so that they needn't get another one about their last approval. */
+export const withOwed = (proposal: Proposal, reasons: string[], now: Approved): string[] => {
+  const {isOther, isSaid} = compare(proposal, now)
+  return proposal.owed_because === null ? reasons : [`the last approval no longer counts, since ${proposal.owed_because}${isOther && !isSaid ? ` (i${ALSO})` : ''}`, ...reasons]
+}
+
 export const threadAbout = async ({runs}: Desk, {run_id: run, message_id: message}: Proposal): Promise<string | null> =>
   run === null ? message : (await runs.byId(run))?.thread_id ?? null
 
@@ -43,7 +56,8 @@ export const sayOwed = async (desk: Desk, number: number): Promise<void> => {
     say(desk, thread, `owed-${number}-${since}-${occasion}`, `${lostApproval(proposal)} ${whatNow}\n${linkTo(number)}`, [settings.owner])
   const ready = readyIn(proposal)
   if (ready) {
-    await tell('ready', `It takes another one now. ${ready.change.problem ?? readAndMerge(mergePage && `${mergePage}${number}`)}`)
+    const {isOther, isSaid} = compare(proposal, ready.approve)
+    await tell('ready', `${!isOther ? '' : isSaid ? 'Please read it again. ' : `I${ALSO}. `}It takes another one now. ${ready.change.problem ?? readAndMerge(mergePage && `${mergePage}${number}`)}`)
     return void await proposals.settle(number, since)
   }
   if (toldAt !== null) return
