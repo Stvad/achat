@@ -1,6 +1,6 @@
 // Cancelling a comparison of emoji on the device with the keys, after both have said that they match. Its signature is on the way by then.
 import assert from 'node:assert/strict'
-import {hold, shotInBothColours, untilHeard} from './fixture.mjs'
+import {hold, openSettings, shotInBothColours, untilHeard} from './fixture.mjs'
 import {askOtherDevices, emojiOn, newDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
 
 const MATCH = {name: 'They match', exact: true}
@@ -32,11 +32,14 @@ export const run = async world => {
   await sheet.getByRole('heading', {name: 'Almost done'}).waitFor()
   await sheet.getByRole('button', {name: 'Cancel'}).click()
   await sheet.waitFor({state: 'detached'})
-  const row = page.locator('.devices > li', {hasText: 'You cancelled when it was nearly verified.'})
+  const row = page.locator('.devices > li', {hasText: 'The last comparison with it didn’t finish.'})
   await row.waitFor()
   assert.equal(await row.count(), 1)
   assert.equal(await row.getByText('This device').count(), 0)
   await shotInBothColours(page, shot, 'cancelled')
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openSettings(page)
+  await row.waitFor()
   assert.ok(!(await seesAsVerified(alice, id, other)))
   goOn()
   await untilHeard(alice, 'the signature, which was on its way', () => seesAsVerified(alice, id, other))

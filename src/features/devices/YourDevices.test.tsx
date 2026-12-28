@@ -1,10 +1,11 @@
-import {act} from 'react'
+import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {Comparison, Device, DeviceList} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {noteUnfinished} from './unfinished'
 import {YourDevices} from './YourDevices'
 
 const PAGE = 'https://account.test/'
@@ -103,6 +104,7 @@ it('offers it only from a list that was read since that device asked, and asks a
   expect(verifiable()).toEqual(['Verify New'])
 })
 
+afterEach(() => ['NEW', 'PHONE'].forEach(id => noteUnfinished(id, false)))
 const [MATCHED, WAITING]: Comparison[] = [{step: 'matched', isSlow: false}, {step: 'waiting', asked: true}]
 it.each<[string, Comparison[], boolean]>([
   ['at the last moment', [MATCHED], true],
@@ -133,7 +135,7 @@ it.each<[string, Comparison[], boolean]>([
   for (const next of steps) await tell(next)
   read.mockClear()
   await leave()
-  const noted = () => [...page.querySelectorAll('.devices > li')].flatMap(row => (row.textContent!.includes('You cancelled when it was nearly verified.') ? [row.querySelector('b')!.textContent] : []))
+  const noted = () => [...page.querySelectorAll('.devices > li')].flatMap(row => (row.textContent!.includes('The last comparison with it didn’t finish.') ? [row.querySelector('b')!.textContent] : []))
   expect(noted()).toEqual(remains ? ['New'] : [])
   if (!remains) return
   expect(read, 'it may be verified by now').toHaveBeenCalled()
@@ -144,6 +146,10 @@ it.each<[string, Comparison[], boolean]>([
   isOffline = false
   await act(async () => changed())
   expect(noted(), 'it comes back with the list').toEqual(['New'])
+  const draw = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{what}</AppProvider>))
+  await draw(null)
+  await draw(<YourDevices />)
+  expect(noted(), 'also after leaving Settings').toEqual(['New'])
   const again = async (...next: Comparison[]) => {
     await act(async () => page.querySelector<HTMLElement>('[aria-label="Verify New"]')!.click())
     for (const one of next) await tell(one)
@@ -153,4 +159,20 @@ it.each<[string, Comparison[], boolean]>([
   expect(noted(), 'the one before may still have worked').toEqual(['New'])
   await again(MATCHED, {step: 'done'})
   expect(noted()).toEqual([])
+})
+
+it('also says so if Settings was left with the comparison still open', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(() => {})
+  const NEW = {...PHONE, id: 'NEW', name: 'New', verified: false, canVerify: true}
+  const chat = standIn({
+    verification: {current: () => MATCHED, asked: () => null, start: async () => {}, stop: () => {}, match: async () => {}, differ: async () => {}},
+    devices: {list: async () => ({hasKeys: true, page: null, devices: [HERE, NEW]}), watch: () => () => {}},
+  })
+  const draw = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{what}</AppProvider>))
+  await draw(<YourDevices />)
+  await act(async () => page.querySelector<HTMLElement>('[aria-label="Verify New"]')!.click())
+  expect(page.textContent, 'not while it goes on').not.toContain('didn’t finish.')
+  await draw(null)
+  await draw(<YourDevices />)
+  expect(page.textContent).toContain('The last comparison with it didn’t finish.')
 })
