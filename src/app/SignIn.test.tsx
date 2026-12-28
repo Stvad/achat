@@ -90,3 +90,13 @@ it('can be tried again when the server didn’t answer', async () => {
   expect([says()!.includes('Couldn’t reach a Matrix server at one.example.'), buttons()]).toEqual([true, ['Sign in with one.example']])
   await end()
 })
+
+it('looks up one server at a time', async () => {
+  const {buttons, says, press, answer, end} = await setUp(['one.example', 'two.example'])
+  await press('Sign in with one.example')
+  expect(buttons()).toEqual(['One moment…', 'Sign in with two.example'])
+  await press('Sign in with two.example')
+  await answer()
+  expect(says()).toContain('Your account on one.example')
+  await end()
+})

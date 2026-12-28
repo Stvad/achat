@@ -2,6 +2,7 @@
 // test server has no such page, so its three answers are faked. The tokens and the rest are real.
 import assert from 'node:assert/strict'
 import {inConversation, openSettings, PASSWORD, post, shotInBothColours} from './fixture.mjs'
+import {notePageErrors} from './problems.mjs'
 
 /** Nothing here may reach the real matrix.org. WebKit's requests go around this once a service worker has the page,
  *  so this page gets none. */
@@ -21,8 +22,9 @@ const pretendMatrixOrg = async page => {
   })
 }
 
-const fromTheLiveAddress = async ({context, asLive, shot, step}) => {
+const fromTheLiveAddress = async ({context, asLive, problems, shot, step}) => {
   const page = await context.newPage()
+  notePageErrors(page, problems)
   await pretendMatrixOrg(page)
   await page.goto(asLive)
   const button = page.getByRole('button', {name: 'Sign in with matrix.org'})
@@ -36,8 +38,8 @@ const fromTheLiveAddress = async ({context, asLive, shot, step}) => {
   step('one button leads to the page of matrix.org, with the rules of the live app')
 }
 
-export const run = async ({context, page, app, asLive, gate, homeserver, me, unlock, shot, step}) => {
-  await fromTheLiveAddress({context, asLive, shot, step})
+export const run = async ({context, page, app, asLive, gate, homeserver, me, unlock, problems, shot, step}) => {
+  await fromTheLiveAddress({context, asLive, problems, shot, step})
   const login = await (await post(`${homeserver}/_matrix/client/v3/login`, null,
     {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD})).json()
   await page.goto(app)
