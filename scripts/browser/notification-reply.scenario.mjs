@@ -80,4 +80,9 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await isAt()
   assert.equal(await isWriting(), false)
   step('a tap on the notification itself doesn’t ask for the keyboard')
+
+  const noted = await worker.evaluate(async () => (await (await caches.open('achat-room-names-v1')).match('/taps')).json())
+  assert.deepEqual(noted.map(({up}) => up), noted.map(() => true))
+  assert.ok(noted.length >= 6 && !JSON.stringify(noted).includes(id), 'each tap is noted, without where it led')
+  step('what each tap led to is noted on the device')
 }

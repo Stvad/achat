@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/decrypt.js', '/sw/words.js')
+importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/tap.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -704,16 +704,19 @@ self.addEventListener('message', event => {
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })
 
-const openApp = async ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
-  const [open] = await openWindows()
+/** Where a tap leads: as an address, and as a message for a window that's there. */
+const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
+  if (!roomId) return {address: '/'}
   // As `messageHref`, `threadHref`, `arrivedHref` and `writeHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
   const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
-  if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})})
-  return open.focus()
+  return {
+    address: `/#/room/${place.map(encodeURIComponent).join('/')}`,
+    message: {openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})},
+  }
 }
 
 self.addEventListener('notificationclick', event => {
-  event.notification.close()
-  event.waitUntil(openApp(event.notification.data ?? undefined, event.action === REPLY.action))
+  const {notification} = event
+  // Closed only once achat is on the screen, so that whoever sees nothing happen can tap again.
+  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT)).then(isUp => isUp && notification.close()))
 })

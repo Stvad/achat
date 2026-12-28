@@ -1,0 +1,46 @@
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {afterEach, expect, it, vi} from 'vitest'
+import {LastTaps, type NotedTap} from './notificationTaps'
+
+const DEAD: NotedTap = {
+  at: 1, agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: true}], looked: 12,
+  tried: [{did: 'focus', ended: 'done', ms: 40}, {did: 'open', ended: 'InvalidAccessError', ms: 1}], up: false, ms: 11_300,
+}
+const taps: NotedTap[] = [DEAD, {at: 2, agent: 'Browser/1', windows: [], looked: 3, tried: [{did: 'open'}], up: true, ms: 640}, {at: 3, agent: 'Browser/1', windows: [], looked: 3, tried: [{did: 'open'}], up: null}]
+
+afterEach(() => vi.unstubAllGlobals())
+const open = async (kept: unknown) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('caches', {open: async () => ({match: async () => kept && Response.json(kept)})})
+  const page = document.createElement('div')
+  await act(async () => createRoot(page).render(<LastTaps />))
+  const details = page.querySelector('details')!
+  await act(async () => {
+    details.open = true
+    details.dispatchEvent(new Event('toggle'))
+  })
+  return page
+}
+
+it('says of each tap whether achat came up, the newest first, and what was tried', async () => {
+  const lines = [...(await open(taps)).querySelectorAll('li')].map(({textContent}) => textContent)
+  expect(lines).toEqual([
+    expect.stringMatching(/: the browser stopped before it was clearWindows after 3 ms: none\. open a window: no answer$/),
+    expect.stringMatching(/: achat came up after 0\.6 sWindows after 3 ms: none\. open a window: no answer$/),
+    expect.stringMatching(/: achat didn’t come upWindows after 12 ms: in the background, frozen\. bring up the window: done after 40 ms\. open a window: InvalidAccessError after 1 ms$/),
+  ])
+})
+
+it('copies them with the browser’s version', async () => {
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('navigator', {clipboard: {writeText}})
+  const page = await open([DEAD])
+  await act(async () => page.querySelector('button')!.click())
+  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/achat didn’t come up\. .*\. Browser\/1$/))
+  expect(page.querySelector('button')!.textContent).toBe('Copied')
+})
+
+it('says so when there are none', async () => {
+  expect((await open(undefined)).textContent).toMatch(/None yet/)
+})

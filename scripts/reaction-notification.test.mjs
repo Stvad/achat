@@ -51,8 +51,8 @@ const device = async ({show = 'message', kept = {$mine: said('I bring the boat')
   const files = {...(show && {'/show': {show}}), ...(me && {'/me': {id: me}}), '/rooms': {[GROUP]: {name: 'Dinner', encrypted, ...(look && {look})}, [CHAT]: {name: 'Bob', person: BOB.id, encrypted: true}}}
   const [shown, listeners, sounds, opened, setAppBadge] = [new Map(), {}, [], [], vi.fn()]
   const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge},
-    clients: {matchAll: async () => windows, openWindow: async address => opened.push(address)},
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'},
+    clients: {matchAll: async () => windows, openWindow: async address => { windows.push({url: `https://achat.example${address}`, visibilityState: 'visible'}); opened.push(address) }},
     registration: {
       showNotification: async (title, {body, tag, data, silent, actions}) => {
         sounds.push(!silent)
