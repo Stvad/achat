@@ -74,7 +74,7 @@ describe('pictures of a change that isn’t done', () => {
     expect(await since(show)).toEqual([])
   })
 
-  it('end with the one that’s true, also if the answer to another one got lost', async () => {
+  it.each([1, 2, 3])('end with the one that’s true, also if the answers to %s before it got lost', async lost => {
     const after = async (what: number) => {
       world.screenshots = {'after.png': drawn(...Array<number>(what).fill(7))}
       await show()
@@ -85,9 +85,12 @@ describe('pictures of a change that isn’t done', () => {
       const response = await world.fakeFetch(url, init)
       return String(init?.body).includes('m.image') ? Promise.reject(new TypeError('Failed to fetch')) : response
     })
-    expect(await after(2)).toBe(2)
+    for (let i = 0; i < lost; i++) expect(await after(2 - i % 2)).toBe(2 - i % 2)
     vi.stubGlobal('fetch', world.fakeFetch)
-    expect(await after(1)).toBe(1)
+    // The same one again isn't posted twice.
+    expect((await since(show)).filter(({content}) => content.msgtype === 'm.image')).toEqual([])
+    expect(await after(1 + lost % 2)).toBe(1 + lost % 2)
+    expect(await since(show)).toEqual([])
   })
 
   it('never come without those words: nothing is posted if one can’t be had, whatever they’re called', async () => {
