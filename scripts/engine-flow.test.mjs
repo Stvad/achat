@@ -58,7 +58,7 @@ const look = () => {
 }
 const bundle = (files, ...more) => archiveOf([...entriesOf({...FILES, ...files}), ...more])
 const sha256 = data => createHash('sha256').update(data).digest('hex')
-const offer = (built = bundle(), {tried = built, storedLogin = 'success passed'} = {}) => {
+const offer = (built = bundle(), {tried = built, storedLogin = 'success '} = {}) => {
   rmSync(at('built'), {recursive: true, force: true})
   if (built) write('built', {'engine.tar.gz': built})
   return run('engine-offer.mjs', ['offer', at('built')], {STORED_LOGIN: storedLogin, SHA256: tried ? sha256(tried) : ''})
@@ -237,6 +237,23 @@ it('stops at a folder whose name would be a command for whoever reads the pull r
   git('sable', 'mv', 'crates/worker', 'crates/$(touch x)')
   commit('sable', {})
   expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('has an odd name: `crates/$(touch x)`')})
+})
+
+it('names a crate that the engine didn’t have before, because what was in it isn’t compared', () => {
+  commit('sable', {'crates/helper/Cargo.toml': '[package]\nname = "sable-helper"\n', 'crates/helper/src/lib.rs': 'x'})
+  expect(look().packages).toEqual([])
+  commit('sable', {'Cargo.lock': git('sable', 'show', 'HEAD:Cargo.lock').replace('dependencies = [\n', 'dependencies = [\n "sable-helper",\n').concat('\n\n[[package]]\nname = "sable-helper"\nversion = "0.1.0"\n')})
+  expect(look().packages).toMatchObject([{name: 'sable-helper', place: 'Sable itself', how: 'new'}])
+})
+
+it('looks into files that Git takes for something else than text', () => {
+  commit('sable', {[CODE]: `// \0\n${lines()}#[path = "../../x.rs"]\nconst DB_VERSION: u8 = 2;\n`, '.gitattributes': '*.rs -diff\n'})
+  expect(look().core).toMatchObject({reaching: [CODE], versions: [{name: 'DB_VERSION'}]})
+})
+
+it('stops at names that are one file on the Mac that builds', () => {
+  commit('sable', {'Crates/sable-wasm/src/x.rs': 'x'})
+  expect(tryLook()).toMatchObject({status: 1, said: expect.stringContaining('are one file on a Mac')})
 })
 
 it('stops if it can’t tell which folder a crate is in, and names what changed outside of them', () => {

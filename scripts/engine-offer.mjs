@@ -79,7 +79,7 @@ const sayPart = (title, {from, to, files, commits, paths, outside}, repository, 
   return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')} ([on their server](${web(repository)}/compare/${from}..${to}), with all the rest).
 
 \`\`\`bash
-git -C .local/engine/update/${name}.git diff ${from} ${to} -- ${paths.map(path => `'${path}'`).join(' ')}
+git -C .local/engine/update/${name}.git diff --text ${from} ${to} -- ${paths.map(path => `'${path}'`).join(' ')}
 git -C .local/engine/update/${name}.git diff --stat=200 ${from} ${to} -- . ${paths.map(path => `':(exclude)${path}'`).join(' ')}
 \`\`\`
 
@@ -89,11 +89,11 @@ ${outside.length ? `The second command lists ${some(outside.length, 'more file')
 }
 
 /** `built`: whether there's a bundle; nothing if there was nothing to build. */
-export const describe = (plan, {built, run, until, ...options}) => {
+export const describe = (plan, {built, run, until, storedLogin = 'unfinished'}) => {
   const {pins: {before, after}, core, library, packages} = plan
   const patches = patchesOf(plan)
   const names = outcome => patches.filter(patch => patch.outcome === outcome).map(({path}) => quote(basename(path)))
-  const reasons = reasonsToAsk(plan, options)
+  const reasons = reasonsToAsk(plan, {storedLogin})
   const conflict = patches.find(({outcome}) => outcome === 'conflict')
   const missing = built === false ? `The build failed. [Its log](${run}) says where. If it’s only that the generated types don’t match, that run has them as \`types\`: read that patch before you add it to \`engine/patches/\`, because the build made it.`
     : built === undefined && conflict ? `Our patch ${quote(basename(conflict.path))} no longer fits ${conflict.files.length ? `in ${several(conflict.files, path => quote(path)).join(', ')}` : 'there'}. The patches after it weren’t tried, and nothing was built.` : null
@@ -104,7 +104,7 @@ export const describe = (plan, {built, run, until, ...options}) => {
 
 ${CHECKS} ${missing ? 'not started, because there’s no engine to check.' : 'started, without a result yet.'}
 
-**Stored login:** ${STORED_LOGIN[options.storedLogin ?? 'unfinished']}
+**Stored login:** ${STORED_LOGIN[storedLogin]}
 
 ## What changed
 
@@ -112,7 +112,7 @@ achat’s engine is brought up to date with Sable, the project it comes from. ac
 
 ## Not tested
 
-${options.storedLogin === 'passed' ? '' : 'Whether somebody stays signed in, with all messages and keys, when their device goes from the old engine to the new one, or back. '}Nothing was tried on a phone, or with a login that was stored long ago.
+${{passed: '', failed: 'The test with a stored login was tried, and failed. ', unfinished: 'Whether somebody stays signed in, with all messages and keys, when their device goes from the old engine to the new one, or back. '}[storedLogin]}Nothing was tried on a phone, or with a login that was stored long ago.
 
 ## To read before this goes live
 

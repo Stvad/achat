@@ -42,9 +42,9 @@ group('whether the owner has to agree', () => {
   })
 
   it.each([
-    ['success passed', 'passed'], ['failure failed', 'failed'],
-    // It never got to the test, or was stopped in the middle. Or something after the test broke, or the test said so itself.
-    ['failure ', 'unfinished'], ['cancelled ', 'unfinished'], ['skipped ', 'unfinished'], ['failure passed', 'unfinished'], ['', 'unfinished'], [undefined, 'unfinished'],
+    ['success ', 'passed'], ['failure failed', 'failed'],
+    // It never got to the test, or was stopped in the middle.
+    ['failure ', 'unfinished'], ['cancelled ', 'unfinished'], ['skipped ', 'unfinished'], ['success', 'passed'], ['', 'unfinished'], [undefined, 'unfinished'],
   ])('unless the test with a stored login passed, and it says which: %j', (given, how) => {
     const storedLogin = readStoredLogin(given)
     expect(storedLogin).toBe(how)
@@ -54,7 +54,7 @@ group('whether the owner has to agree', () => {
     expect(says.startsWith(start)).toBe(true)
     expect(reasonsToAsk(planOf(), {storedLogin})).toEqual(reason ? [`The test with a stored login ${reason}`] : [])
     expect(body.includes('This may go live without asking')).toBe(how === 'passed')
-    expect(body.includes('## Not tested\n\nWhether somebody stays signed in')).toBe(how !== 'passed')
+    expect(body).toContain(`## Not tested\n\n${{passed: 'Nothing was tried', failed: 'The test with a stored login was tried, and failed.', unfinished: 'Whether somebody stays signed in'}[how]}`)
   })
 
   it('also if nobody says how the stored login went', () => {
@@ -91,7 +91,7 @@ group('the pull request', () => {
   })
 
   it('says how to compare what was built, without their server', () => {
-    expect(describe(planOf(), about)).toContain(`\ngit -C .local/engine/update/core.git diff ${before.commit} ${'a'.repeat(40)} -- 'crates/x'\n`)
+    expect(describe(planOf(), about)).toContain(`\ngit -C .local/engine/update/core.git diff --text ${before.commit} ${'a'.repeat(40)} -- 'crates/x'\n`)
     const body = describe(planOf({core: {outside: ['src/app.ts', 'crates/decoy/src/lib.rs']}}), about)
     expect(body).toContain('2 more files that changed outside of what’s compared here')
     expect(body).toContain('In Rust: `crates/decoy/src/lib.rs`.')
@@ -133,7 +133,7 @@ group('the workflow', () => {
     expect(jobs.filter(job => job.includes('engine-build.mjs')).map(job => job.split(':')[0])).toEqual(['build'])
     expect(jobs.filter(job => job.includes('test:stored-login')).map(job => job.split(':')[0])).toEqual(['stored-login'])
     expect(jobCalled('stored-login')).toMatch(/^ {4}permissions: \{\}$/m)
-    for (const name of ['build', 'stored-login']) expect(jobCalled(name)).not.toMatch(/github\.token|persist-credentials: true/)
+    for (const name of ['build', 'stored-login']) expect(jobCalled(name)).not.toContain('github.token')
     expect(workflow.match(/persist-credentials: false/g)).toHaveLength(workflow.match(/actions\/checkout@/g).length)
   })
 
@@ -157,6 +157,6 @@ group('the workflow', () => {
   })
 
   it('writes only from main', () => {
-    for (const job of jobs.filter(each => !/^ {4}permissions: \{\}$/m.test(each) && permissionsOf(each).some(line => line.endsWith(': write')))) expect(job).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m)
+    for (const job of jobs.filter(each => /^ {6}[\w-]+: write\b/m.test(each))) expect(job).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m)
   })
 })

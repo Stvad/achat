@@ -79,9 +79,10 @@ describe('what somebody has to know', () => {
     ['another place', serde, {...serde, source: GIT}, ['moved']],
     ['a copy in Sable’s own repository', serde, {name: 'serde'}, ['moved']],
     ['another commit', {name: 'x', source: GIT}, {name: 'x', source: GIT.replaceAll('1', '2')}, ['commit']],
+    ['a crate of Sable’s own', undefined, {name: 'x'}, ['new']],
     ['a new one from a repository', undefined, {name: 'x', source: GIT}, ['new']],
-    // These two are compared themselves.
-    ['a crate of Sable’s own', undefined, {name: 'x'}, []],
+    // These are compared themselves.
+    ['another version of a crate of Sable’s own', {name: 'x'}, {name: 'x', version: '1.1.0'}, []],
     ['another commit of the library', {name: 'x', source: `git+${SDK}?rev=1#1`}, {name: 'x', source: `git+${SDK}?rev=2#2`}, []],
   ])('tells packages that changed: %s', (_, old, now, hows) => {
     const read = each => (each ? readPackages(lock(root(each.name), each), [each.name]) : [])
@@ -95,7 +96,7 @@ describe('what somebody has to know', () => {
   })
 
   it('knows what runs while it’s built', () => {
-    expect(findRunning(['crates/x/build.rs', 'build.rs', '.cargo/config.toml', 'crates/x/src/rebuild.rs', 'crates/x/src/lib.rs'], '')).toEqual(['crates/x/build.rs', 'build.rs', '.cargo/config.toml'])
+    expect(findRunning(['crates/x/build.rs', 'crates/x/Build.rs', 'build.rs', '.cargo/config.toml', 'crates/x/src/rebuild.rs', 'crates/x/src/lib.rs'], '')).toEqual(['crates/x/build.rs', 'crates/x/Build.rs', 'build.rs', '.cargo/config.toml'])
     const diff = (path, line) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,0 +2 @@\n+${line}\n`
     expect(findRunning([], diff('a/Cargo.toml', 'build = "setup.rs"') + diff('b/Cargo.toml', "package.build='x.rs'") + diff('c/Cargo.toml', '[build-dependencies]') + diff('d/src/lib.rs', 'let build = 1;'))).toEqual(['a/Cargo.toml', 'b/Cargo.toml'])
   })
@@ -111,9 +112,9 @@ describe('what somebody has to know', () => {
   it.each([
     ['spaces in the header', '[ package ]\nname = "a"\n'], ['a comment after it', '[package] # x\nname = "a"\n'], ['quotes', '["package"]\nname = "a"\n'],
     ['an escape', '["\\u0070ackage"]\nname = "a"\n'], ['a dotted key', 'package.name = "a"\n'], ['a table on one line', 'package = {name = "a"}\n'],
-    ['the old word for it', '[project]\nname = "a"\n'], ['Windows’ line ends', '[package]\r\nname = "a"\r\n'], ['a mark before it', '\uFEFF[package]\nname = "a"\n'],
+    ['the old word for it', '[project]\nname = "a"\n'], ['Windows’ line ends', '[package]\r\nname = "a"\r\n'], ['a comment that ends sooner for us than for cargo', '# \u2028[package]\nname = "b"\n\n[package]\nname = "a"\n'],
+    ['another name in a table over several lines', '[package]\nmetadata = {\nname = "b"\n}\nname = \'a\'\n'], ['a mark before it', '\uFEFF[package]\nname = "a"\n'],
     ['the name in other quotes', "[package]\nname = 'a'\n"], ['another name in a longer text', '[package]\ndescription = """\nname = "b"\n"""\nname = "a"\n'],
-   
   ])('refuses a Cargo.toml in which a package could hide, also beside a workspace: %s', (_, text) => {
     expect(() => packageIn(text)).toThrow('isn’t written in the usual way')
     expect(() => packageIn(`${text}\n[workspace]\n`)).toThrow('isn’t written in the usual way')
@@ -133,8 +134,9 @@ describe('what somebody has to know', () => {
     const diff = (path, line, about = '--- x') => `diff --git a/${path} b/${path}\n${about}\n+++ b/${path}\n@@ -1,0 +2 @@\n${line}\n`
     const odd = 'diff --git "a/\\303\\274.rs" "b/\\303\\274.rs"'
     expect(findReaching(`${odd}\n+#[path = "../x.rs"]\n`)).toEqual([odd])
-    const those = [['a.rs', '+#[path = "../../node/src/x.rs"]'], ['b.rs', '+    "../x.rs"'], ['c/Cargo.toml', '+path = "../node/src/lib.rs"'], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000']]
-    const others = [['f.rs', '+#[path = "x_tests.rs"]'], ['g.rs', '-#[path = "../x.rs"]'], ['h/Cargo.toml', '+core = { path = "../core" }'], ['i.rs', '+for _ in 0..9 {} // ../x', 'index 1234567..89abcde 100644'], ['j.md', '+"../x.rs"']]
+    const those = [['a.rs', '+#[path = "../../node/src/x.rs"]'], ['b.rs', '+    "../x.rs"'], ['c/Cargo.toml', '+path = "../node/src/root.txt"'], ['c2/Cargo.toml', '+lib.path = "/x/y.rs"'],
+      ['b2.rs', String.raw`+#[path = "\x2e./x.rs"]`], ['b3.rs', '+include!(concat!("..", "/x"))'], ['b4.rs', '+include!("x.rs"); include!(X);'], ['b5.rs', '+#[path ='], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000']]
+    const others = [['f.rs', '+#[path = "x_tests.rs"]'], ['f2.rs', '+let x = include_str!("golden/x-1.json");'], ['f3/Cargo.toml', '+path = "examples/x.rs"'], ['g.rs', '-#[path = "../x.rs"]'], ['h/Cargo.toml', '+core = { version = "1" }'], ['i.rs', '+for _ in 0..9 {} // ../x', 'index 1234567..89abcde 100644'], ['j.md', '+"../x.rs"']]
     expect(findReaching([...those, ...others].map(each => diff(...each)).join(''))).toEqual(those.map(([path]) => path))
   })
 
