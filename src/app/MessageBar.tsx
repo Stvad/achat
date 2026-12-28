@@ -1,9 +1,10 @@
-import type {ReactNode} from 'react'
+import type {MouseEvent, ReactNode} from 'react'
 import type {Message} from '@/chat/api'
 import {doesApply, inOrder, runAction, useActions, usePlaceOf, type ActionAbout} from './actions'
 import {Contributions} from './Boundary'
 import {useFacet, useSheets} from './context'
 import {messageBarFacet} from './extensionPoints'
+import {dropSecondTap} from './settled'
 import {showCombination, useKeysOf} from './shortcuts'
 
 const Tools = ({message}: {message: Message}) => {
@@ -11,10 +12,14 @@ const Tools = ({message}: {message: Message}) => {
   const actions = inOrder(useActions('message')).filter(action => action.inBar && doesApply(action, at))
   const keysOf = useKeysOf()
   const sheets = useSheets()
-  const run = (action: ActionAbout<'message'>) => void runAction(action, start()).catch(error => {
-    console.warn(`“${action.id}” didn’t work`, error)
-    sheets.failed(error) // the bar can be gone by then
-  })
+  const run = (action: ActionAbout<'message'>, event: MouseEvent) => {
+    const before = location.hash
+    void runAction(action, start()).catch(error => {
+      console.warn(`“${action.id}” didn’t work`, error)
+      sheets.failed(error) // the bar can be gone by then
+    })
+    if (location.hash !== before) dropSecondTap(event) // or a double click would take the focus from the text box there
+  }
   const titleOf = ({id, label}: ActionAbout<'message'>) => {
     const keys = keysOf('message', id)
     return keys ? `${label} (${showCombination(keys)})` : label
@@ -22,7 +27,7 @@ const Tools = ({message}: {message: Message}) => {
   return (
     <div className="tools">
       <Contributions items={useFacet(messageBarFacet)} props={{message}} />
-      {actions.map(action => <button key={action.id} data-action={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={() => run(action)}>{action.inBar}</button>)}
+      {actions.map(action => <button key={action.id} data-action={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={event => run(action, event)}>{typeof action.inBar === 'object' ? <svg viewBox="0 0 24 24" aria-hidden><path d={action.inBar.path} /></svg> : action.inBar}</button>)}
     </div>
   )
 }

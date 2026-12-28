@@ -1,4 +1,4 @@
-// The bar at a message under a mouse: a few emoji, more of them, an answer, and the menu.
+// The bar at a message under a mouse: a few emoji, more of them, an answer, one in a thread, and the menu.
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, until} from './fixture.mjs'
 
@@ -76,7 +76,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await until('no bar without the mouse', async () => await bar.count() === 0)
   await pointAt('the old map')
   assert.deepEqual(await bar.getByRole('button').evaluateAll(all => all.map(each => each.getAttribute('aria-label'))),
-    ['React with 👍', 'React with ❤️', 'React with 😂', 'React', 'Reply', 'Message options'])
+    ['React with 👍', 'React with ❤️', 'React with 😂', 'React', 'Reply', 'Reply in a thread', 'Message options'])
   const box = page.getByLabel('Message', {exact: true})
   await box.fill('')
   await page.keyboard.type('Can you')
@@ -129,12 +129,27 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.getByRole('tooltip').evaluate(tip => Promise.all(tip.getAnimations().map(({finished}) => finished)).then(() => {}))
   await shot('who')
   await pointAt('the old map')
-  await bar.getByRole('button', {name: 'Reply'}).click()
+  await bar.getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByText(/^Replying to/).waitFor()
   await page.keyboard.type('Bring it!')
   await page.getByRole('button', {name: 'Send'}).click()
   await messageOf('Bring it!').getByText('the old map').waitFor()
   step('all emoji and an answer are one click away, and typing goes on in the text box')
+
+  await pointAt('the old map')
+  await bar.getByRole('button', {name: 'Reply in a thread'}).dblclick({delay: 20})
+  const thread = page.getByRole('region', {name: 'Thread'})
+  await thread.locator('textarea:focus').waitFor()
+  assert.equal(await box.inputValue(), '')
+  await page.keyboard.type('Is it readable?')
+  await thread.getByRole('button', {name: 'Send'}).click()
+  await thread.locator('.message.mine[data-status=sent]', {hasText: 'Is it readable?'}).hover()
+  await thread.getByRole('button', {name: 'Reply', exact: true}).waitFor()
+  assert.equal(await thread.getByRole('button', {name: 'Reply in a thread'}).count(), 0, 'it’s in one already')
+  await shot('in-thread')
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  await messageOf('the old map').getByText('1 reply').waitFor()
+  step('so is an answer in a thread, where typing goes on, also after a double click, and which has no threads of its own')
 
   await pointAt('the old map')
   await bar.getByRole('button', {name: 'Message options'}).click()

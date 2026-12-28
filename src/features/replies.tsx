@@ -4,6 +4,7 @@ import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extens
 import {QuoteWarning} from '@/app/QuoteWarning'
 import type {Message, Quote} from '@/chat/api'
 import {inWords} from '@/chat/words'
+import {REPLY_ICON} from './messageIcons'
 
 /** The beginning of a message, shown with another. Leads to it. */
 export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
@@ -46,7 +47,7 @@ const QuotedMessage = ({message}: {message: Message}) => {
 export const repliesFeature = [
   messageExtrasFacet.of({fixed: true, id: 'quoted-message', place: 'top', Component: QuotedMessage}),
   actionsFacet.of({
-    about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: '↩', inBar: '↩', applies: ({message, chat}) => chat.replies.canReply(message),
+    about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: '↩', inBar: REPLY_ICON, applies: ({message, chat}) => chat.replies.canReply(message),
     run: ({message, compose}) => compose({
       id: 'reply', message,
       label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),
