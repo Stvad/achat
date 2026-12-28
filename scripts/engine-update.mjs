@@ -11,7 +11,7 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
-import {bringAlong} from './engine-types.mjs'
+import {addsOnlyTypes, bringAlong} from './engine-types.mjs'
 import {quote} from './quote.mjs'
 import {inputsHash, LIBRARY_PATCHES, LOCAL, LOCK, main, PATCHES, patchFiles, readJson} from './engine-bundle.mjs'
 
@@ -226,24 +226,27 @@ export const movePatches = (repository, from, to, patches) => {
     let tree = git(repository, ['rev-parse', `${to}^{tree}`]).trim()
     const moved = []
     for (const [i, {path, text}] of patches.entries()) {
+      const typesAt = at => git(repository, ['show', `${at}:${TYPES}`])
       const asIs = apply(tree, text)
-      if (asIs) {
+      if (asIs && (path !== TYPES_PATCH || addsOnlyTypes(typesAt(tree), typesAt(asIs)))) {
         moved.push({path, text, outcome: 'fits'})
         tree = asIs
         continue
       }
       const about = text.slice(0, text.search(/^diff --git /m))
-      const patchTo = next => about + git(repository, ['diff', '--full-index', tree, next])
+      // Without the lines of Sable's that Git writes behind each @@.
+      const patchTo = next => about + git(repository, ['diff', '--text', '--full-index', tree, next]).replace(/^(@@ -\S+ \+\S+ @@)[^\n]*/gm, '$1')
       if (path === TYPES_PATCH) {
-        const brought = bringAlong(text, ...[olds[i], tree].map(at => git(repository, ['show', `${at}:${TYPES}`])))
-        const next = brought && apply(tree, brought.patch)
+        const brought = bringAlong(text, typesAt(olds[i]), typesAt(tree))
+        const applied = brought && apply(tree, brought.patch)
+        const next = applied && addsOnlyTypes(typesAt(tree), typesAt(applied)) ? applied : null
         moved.push(next ? {path, text: patchTo(next), outcome: 'carried', added: brought.added, removed: brought.removed} : {path, text, outcome: 'left', said})
         tree = next ?? tree
         continue
       }
       const without = apply(tree, text, `--exclude=${TYPES}`)
       const next = without ?? apply(tree, text, '--3way', `--exclude=${TYPES}`)
-      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged(), said}, ...patches.slice(i + 1).filter(patch => patch.path === TYPES_PATCH).map(patch => ({...patch, outcome: 'left'}))]}
+      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged(), said}, ...patches.slice(i + 1).filter(patch => patch.path === TYPES_PATCH).map(patch => ({...patch, outcome: 'left', isUntried: true}))]}
       // They have the same now.
       if (next === tree) {
         moved.push({path, text, outcome: 'taken'})
@@ -421,7 +424,7 @@ if (import.meta.main) await main(() => {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${plan.state}\n`)
   console.log(`engine: ${plan.why}`)
   for (const {path, outcome, files, said} of [...plan.core?.patches ?? [], ...plan.library?.patches ?? []]) {
-    const words = {fits: 'fits', taken: 'Sable has the same now, so it goes', merged: 'fits after a merge; read it', types: 'fits, but for the generated types, which have to be written anew', carried: 'fits, with the fields that Sable’s events have now', left: 'LEFT OUT, because it doesn’t fit any more, or one before it doesn’t. Without it, a build can’t succeed.', conflict: `DOESN’T FIT ANY MORE${files?.length ? `, in ${files.map(file => quote(file)).join(', ')}` : ''}. The ones after it weren’t tried. Git says:`}
+    const words = {fits: 'fits', taken: 'Sable has the same now, so it goes', merged: 'fits after a merge; read it', types: 'fits, but for the generated types, which have to be written anew', carried: 'fits, with the fields that Sable’s events have now', left: 'LEFT OUT, because it doesn’t fit by a change of field names alone, or one before it doesn’t fit. Without it, a build can’t succeed.', conflict: `DOESN’T FIT ANY MORE${files?.length ? `, in ${files.map(file => quote(file)).join(', ')}` : ''}. The ones after it weren’t tried. Git says:`}
     console.log(`  ${path}: ${words[outcome]}`)
     for (const line of said?.trim().split('\n') ?? []) console.log(`    ${quote(line, 300)}`)
   }

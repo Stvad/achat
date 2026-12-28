@@ -21,7 +21,7 @@ const listed = lines => lines.map(line => `- ${line}`).join('\n')
 const IS_ABOUT_KEYS = /crypt|key|backup|identit|verif|device|olm|send_queue|recipient/i
 const aboutKeys = ({path, text}) => (IS_ABOUT_KEYS.test([basename(path), ...text.matchAll(/^diff --git a\/(.*) b\//gm)].join(' ')) ? ' **It’s about keys, encryption or who a message goes to.**' : '')
 const patchesOf = ({core, library}) => [...core.patches, ...library.patches]
-const leftOut = plan => patchesOf(plan).filter(({outcome}) => outcome === 'left').map(({path}) => quote(basename(path)))
+const leftOut = plan => patchesOf(plan).find(({outcome}) => outcome === 'left')
 
 /** How the job that tries a stored login ended, from GitHub's word for that and the test's own. Only GitHub's counts for
  *  having passed. Everything else is no better than a failure. */
@@ -66,7 +66,7 @@ export const reasonsToAsk = (plan, {storedLogin = 'unfinished'} = {}) => [
   plan.isBackwards && 'Sable’s newest commit doesn’t come after ours. They may have taken something back.',
   ...patchesOf(plan).filter(({outcome}) => outcome === 'conflict')
     .map(patch => `Our patch ${quote(basename(patch.path))} no longer fits, and somebody has to decide how it goes on.${aboutKeys(patch)}`),
-  ...leftOut(plan).map(name => `The workflow left out our patch ${name}, because it couldn’t bring it along to Sable’s newest version. Somebody has to do that by hand.`),
+  leftOut(plan) && `The workflow left out our patch ${quote(basename(leftOut(plan).path))}${leftOut(plan).isUntried ? ' without trying it, because one before it doesn’t fit.' : '. It no longer fits by a change of field names alone, so somebody has to bring it along by hand.'}`,
   ...named(plan).map(([says, those]) => `${says}: ${several(those, each => each, MOST).join(', ')}.`),
 ].filter(Boolean)
 
@@ -98,7 +98,7 @@ export const describe = (plan, {built, run, until, storedLogin = 'unfinished'}) 
   const conflict = patches.find(({outcome}) => outcome === 'conflict')
   const missing = built === false ? `The build failed. [Its log](${run}) says where. If it’s only that the generated types don’t match, that run has them as \`types\`: read that patch before you add it to \`engine/patches/\`, because the build made it.`
     : built === undefined && conflict ? `Our patch ${quote(basename(conflict.path))} no longer fits ${conflict.files.length ? `in ${several(conflict.files, path => quote(path)).join(', ')}` : 'there'}. The patches after it weren’t tried, and nothing was built.`
-      : built === undefined && leftOut(plan).length ? `Our patch ${leftOut(plan)} was left out, because more changed around it than the names of fields. Without it a build can’t succeed, so nothing was built.` : null
+      : built === undefined && leftOut(plan) ? `Our patch ${quote(basename(leftOut(plan).path))} was left out, because it no longer fits by a change of field names alone. Without it a build can’t succeed, so nothing was built.` : null
   const [merged, types] = [names('merged'), names('types')]
   const fields = (those, how) => those.length && `${several(those, name => quote(name)).join(', ')} ${those.length === 1 ? 'is' : 'are'} ${how}`
   return `${missing ? `**Not ready.** ${missing}\n\n` : ''}${reasons.length

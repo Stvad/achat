@@ -239,10 +239,11 @@ describe('moving our patches', () => {
   })
 
   describe('and the types that they add', () => {
+    const NOW = BEFORE.toSpliced(1, 0, SHARES)
     const [OLD, WITH_OURS] = [protocolOf(BEFORE), protocolOf(withOurs(BEFORE), OUR_REACTION)]
     /** The types patch, moved to where Sable's file is `now`, beside others that are `more` than that. */
-    const moveTypes = (now, {more = () => [], ours = WITH_OURS} = {}) => {
-      const from = commit({a: lines(), [TYPES]: OLD})
+    const moveTypes = (now, {more = () => [], old = OLD, ours = WITH_OURS} = {}) => {
+      const from = commit({a: lines(), [TYPES]: old})
       commit({[TYPES]: ours})
       const patch = {path: TYPES_PATCH, text: git('diff', '--full-index', from, 'HEAD')}
       git('checkout', '--quiet', from)
@@ -254,12 +255,12 @@ describe('moving our patches', () => {
     }
 
     it('takes over the names of fields that Sable’s events have since then, as was done by hand on 28 December 2026', () => {
-      const now = BEFORE.toSpliced(1, 0, SHARES)
-      const {to, tree, patch, patches: [moved, ...rest]} = moveTypes(protocolOf(now))
+      const {to, tree, patch, patches: [moved, ...rest]} = moveTypes(protocolOf(NOW))
       expect([moved, rest]).toEqual([{path: TYPES_PATCH, outcome: 'carried', added: ['shares'], removed: [], text: expect.any(String)}, []])
-      expect(fileIn(tree, TYPES)).toBe(protocolOf(withOurs(now), OUR_REACTION))
+      expect(fileIn(tree, TYPES)).toBe(protocolOf(withOurs(NOW), OUR_REACTION))
       expect(git('diff', '--name-only', to, tree)).toBe(`${TYPES}\n`)
       // Beside where it goes, that one name is all that differs.
+      expect(moved.text).toMatch(/^@@ -\S+ \+\S+ @@$/m)
       const changed = text => text.split('\n').filter(line => /^[-+ ]/.test(line)).join('\n')
       expect(changed(moved.text)).toContain('shares?: never; ')
       expect(changed(moved.text).replaceAll('shares?: never; ', '')).toBe(changed(patch.text))
@@ -273,21 +274,48 @@ describe('moving our patches', () => {
       expect(fileIn(tree, TYPES)).toBe(protocolOf(withOurs(now), OUR_REACTION))
     })
 
-    it('touches no list but those of the events', () => {
-      const another = 'export type Another = ({ a: string }) & { b?: never } | ({ b: string }) & { a?: never };\n'
-      const now = protocolOf(BEFORE.toSpliced(1, 0, SHARES))
-      expect(fileIn(moveTypes(now, {ours: WITH_OURS + another}).tree, TYPES)).toBe(protocolOf(withOurs(BEFORE.toSpliced(1, 0, SHARES)), OUR_REACTION) + another)
+    it('takes no other text of Sable’s into our patch, and keeps it whole', () => {
+      // Git writes the last line that could be a heading into a patch, and nothing at all of a file with such a character.
+      const now = `// \0\n${protocolOf(NOW).replace(SHARES.about, '/*\nread_this(\u2028\r)\n*/\n$&')}`
+      const {patches: [moved]} = moveTypes(now)
+      expect(moved.outcome).toBe('carried')
+      expect(moved.text).toContain('+({ type: "sending_held_back"')
+      expect(moved.text).not.toContain('read_this')
     })
 
-    const change = (type, to) => BEFORE.toSpliced(1, 0, SHARES).flatMap(each => (each.type === type ? to(each) : [each]))
+    /** Here our additions would change which lines run. */
+    const hidden = text => {
+      const [around] = /^\tshortcode[^]*sendLocation.*\n.*\n/m.exec(text)
+      return `${text.replace(around, '\tsomething: string,\n')}export type Hidden = { hidden: (params: { /*\n${around} }) => Promise<null> };\nglobalThis.hasRun = true; type More = { more: (params: { /* */ }) => Promise<null> };\n`
+    }
+    it.each([['has new fields', protocolOf(NOW)], ['is as it was there', OLD]])('leaves it out if it would change what runs, also when all else %s', (_, text) => {
+      const now = hidden(text)
+      expect(now).not.toBe(text)
+      const {tree, patches} = moveTypes(now)
+      expect(patches).toMatchObject([{path: TYPES_PATCH, outcome: 'left'}])
+      expect(fileIn(tree, TYPES)).toBe(now)
+    })
+
+    it('leaves it out when only the order of the names is another', () => {
+      const swap = text => text.replaceAll('account_id?: never; avatar_url?: never', 'avatar_url?: never; account_id?: never')
+      expect(moveTypes(OLD, {old: swap(OLD), ours: swap(WITH_OURS)}).patches).toMatchObject([{outcome: 'left'}])
+    })
+
+    it('touches no list but those of the events', () => {
+      const another = 'export type Another = ({ a: string }) & { b?: never } | ({ b: string }) & { a?: never };\n'
+      expect(fileIn(moveTypes(protocolOf(NOW), {ours: WITH_OURS + another}).tree, TYPES)).toBe(protocolOf(withOurs(NOW), OUR_REACTION) + another)
+    })
+
+    const change = (type, to) => NOW.flatMap(each => (each.type === type ? to(each) : [each]))
     it.each([
       ['an event next to ours has another field', change('space_sidebar_changed', each => [event(each.type, {...each.fields, status: 'string'})])],
       ['there’s another event next to ours', change('space_sidebar_changed', each => [event('new_one'), each])],
       ['the description of the next one is another', change('room_widgets_changed', each => [{...each, about: '/**  Another. */'}])],
       ['only our event has a field now', change('others', ({fields, about}) => [event('others', Object.fromEntries(Object.entries(fields).filter(([name]) => name !== 'user_ids')), about)])],
-      ['the names are in another order', BEFORE.toSpliced(1, 0, SHARES), text => text.replaceAll('account_id?: never; avatar_url?: never', 'avatar_url?: never; account_id?: never')],
-      ['the events are called something else', BEFORE.toSpliced(1, 0, SHARES), text => text.replace('CoreEvent', 'Event')],
-      ['what else we change isn’t there', BEFORE.toSpliced(1, 0, SHARES), text => text.replace('subscription?: SubscriptionId', 'subscription?: string')],
+      ['the names are in another order', NOW, text => text.replaceAll('account_id?: never; avatar_url?: never', 'avatar_url?: never; account_id?: never')],
+      ['the events are called something else', NOW, text => text.replace('CoreEvent', 'Event')],
+      ['it can’t be read as TypeScript', NOW, text => `${text}export type = ;\n`],
+      ['what else we change isn’t there', NOW, text => text.replace('subscription?: SubscriptionId', 'subscription?: string')],
     ])('leaves it out instead of guessing when %s', (_, now, edit = text => text) => {
       const text = edit(protocolOf(now))
       const {tree, patches} = moveTypes(text)
@@ -297,7 +325,7 @@ describe('moving our patches', () => {
 
     it('says that it’s left out also when a patch before it doesn’t fit', () => {
       const {patches} = moveTypes(OLD, {more: from => patchesAfter(from, {a: lines([3, 'ours'])})})
-      expect(patches.map(({path, outcome}) => [path, outcome])).toEqual([['engine/patches/0001-x.patch', 'conflict'], [TYPES_PATCH, 'left']])
+      expect(patches).toMatchObject([{path: 'engine/patches/0001-x.patch', outcome: 'conflict'}, {path: TYPES_PATCH, outcome: 'left', isUntried: true}])
     })
   })
 })

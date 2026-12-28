@@ -51,8 +51,7 @@ fuzz('what comes out is what the generator would write with our event, or nothin
   expect(got).toBe(protocolOf(now.toSpliced(next < 0 ? now.length : next, 0, ours)))
 }))
 
-const some = max => fc.array(fields, {maxLength: max})
-fuzz('it’s never left out only because Sable has new events somewhere else', 300, fc.property(fc.array(fields, {minLength: 8, maxLength: 12}), fields, some(3), some(3), (all, own, before, after) => {
+fuzz('it’s never left out only because Sable has new events somewhere else', 300, fc.property(fc.array(fields, {minLength: 8, maxLength: 12}), fields, fc.array(fields, {maxLength: 3}), fc.array(fields, {minLength: 1, maxLength: 3}), (all, own, before, after) => {
   // Sable has each of our fields too. With a new one, all lines of its events would be in our patch.
   const old = [...ALWAYS, make('all', fieldsOf(FIELDS), true), ...all.map((each, i) => make(`t${i}`, each, true))]
   const add = (list, name) => list.map((each, i) => make(`${name}${i}`, {...each, [`${name}${i}`]: 'string'}, true))

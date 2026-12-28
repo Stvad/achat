@@ -26,7 +26,7 @@ group('whether the owner has to agree', () => {
     ['a patch no longer fits', {core: {patches: [patch('0001-one', 'conflict', {files: ['crates/x/src/rooms.rs']})]}}, '`0001-one.patch` no longer fits'],
     ['Git merged one about keys', {library: {patches: [patch('0005-hold-back-from-a-changed-identity', 'merged')]}}, 'or who a message goes to: `0005-hold-back-from-a-changed-identity.patch`.'],
     ['Sable has the same as a patch', {core: {patches: [patch('0001-one', 'taken')]}}, 'what these patches of ours do, so they’re gone: `0001-one.patch`.'],
-    ['the types patch was left out', {core: {patches: [patch('0001-one'), patch('9999-generated-types', 'left')]}}, 'The workflow left out our patch `9999-generated-types.patch`'],
+    ['the types patch was left out', {core: {patches: [patch('0001-one'), patch('9999-generated-types', 'left')]}}, 'The workflow left out our patch `9999-generated-types.patch`. It no longer fits by a change of field names alone, so somebody has to bring it along by hand.'],
     ['somebody changed something by hand', {byHand: ['src/engine/worker.ts']}, 'these differ from `main`: `src/engine/worker.ts`'],
     ['Sable went back', {isBackwards: true}, 'doesn’t come after ours'],
     ['a number of the stores changed', {library: {versions: [{path: 'x', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}]}}, '`CURRENT_DB_VERSION` from `16` to `17`'],
@@ -113,6 +113,9 @@ group('the pull request', () => {
     const left = planOf({state: 'conflict', core: {patches: [patch('0001-one'), patch('9999-generated-types', 'left')]}})
     expect(describe(left, {...about, built: undefined})).toMatch(/^\*\*Not ready\.\*\* Our patch `9999-generated-types\.patch` was left out, [^\n]*nothing was built/)
     expect(describe(left, about)).not.toContain('Not ready')
+    // One that wasn't tried may still fit.
+    const stuck = [patch('0001-one', 'conflict', {files: []}), patch('9999-generated-types', 'left', {isUntried: true})]
+    expect(reasonsToAsk(planOf({core: {patches: stuck}}), options)[1]).toBe('The workflow left out our patch `9999-generated-types.patch` without trying it, because one before it doesn’t fit.')
   })
 
   it('names packages with a new version, which are no reason to ask', () => {
