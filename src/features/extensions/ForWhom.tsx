@@ -35,7 +35,6 @@ export const PickRoom = ({onPick, onClose}: {onPick: (roomId: string) => void; o
         onClose()
       }}>{close => (
         <Settled><RoomPicker onPick={roomId => {
-          settlePage()
           close()
           onPick(roomId)
         }} /></Settled>
@@ -68,17 +67,17 @@ export const AskForWhom = ({answer, rooms, here, disabled, onAnswer}: {answer: F
   )
 }
 
-const Answers = ({onAnswer}: {onAnswer: (answer: ForWhom) => void}) => (
+const Answers = ({isOn, onAnswer}: {isOn: boolean; onAnswer: (answer: ForWhom) => void}) => (
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
-    {ANSWERS.map(({kind, label, more}) => (
-      <button key={kind} onClick={() => onAnswer(kind)}>{label}<small>{more}{kind === 'all' && ' Then it’s theirs too, and not only yours any more.'}</small></button>
-    ))}
+    <ul className="actions">{ANSWERS.map(({kind, label, more}) => (
+      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button></li>
+    ))}</ul>
   </div>
 )
 
 /** For one that's there already. */
-export const ChangeForWhom = ({rooms, disabled, onChange, onOffer}: {rooms: Rooms; disabled: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
+export const ChangeForWhom = ({rooms, disabled, isOn, onChange, onOffer}: {rooms: Rooms; disabled: boolean; isOn: boolean; onChange: (rooms: Rooms) => void; onOffer: () => void}) => {
   const [open, setOpen] = useState<'question' | 'rooms' | null>(null)
   const act = {me: () => onChange(null), one: () => setOpen('rooms'), all: onOffer}
   return (
@@ -86,7 +85,7 @@ export const ChangeForWhom = ({rooms, disabled, onChange, onOffer}: {rooms: Room
       <Where rooms={rooms} />
       <button className="chip" disabled={disabled} onClick={() => setOpen('question')}>Change for whom</button>
       {open === 'question' && <Sheet label={QUESTION} wide onClose={() => setOpen(now => (now === 'question' ? null : now))}>{close => (
-        <Answers onAnswer={answer => {
+        <Answers isOn={isOn} onAnswer={answer => {
           close()
           act[answer]()
         }} />

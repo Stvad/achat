@@ -470,6 +470,26 @@ it('never runs the same code twice in a conversation, and goes on with the other
   expect([page.runs(ROOM), kind()]).toEqual([['code', 'first'], 'on'])
 })
 
+it('doesn’t even start the conversation’s one while the person’s own of the same code works there', async () => {
+  const page = await account.createDevice().open()
+  const [there, twin] = ['!once:x', {id: 'twin', eventId: '$1', addedBy: '@bob:x'}]
+  await page.own.put(put('code', [there]), 'mine')
+  page.extensions.follow(there, [twin])
+  await page.extensions.turnOn(there, twin, 'code')
+  await settle()
+  expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['own', false])
+  page.own.turnOff('mine')
+  await settle()
+  expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['on', true])
+})
+
+it('keeps nothing without code or a name', async () => {
+  const {own} = await account.createDevice().open()
+  await expect(own.put({...put('code'), source: ' '})).rejects.toThrow('no code')
+  await expect(own.put({...put('code'), name: ''})).rejects.toThrow('no name')
+  expect(own.list()).toEqual([])
+})
+
 it('moves one of the person’s own into a conversation in one step, on every device', async () => {
   const {phone, tablet} = await sharing()
   const page = await tablet.open()
