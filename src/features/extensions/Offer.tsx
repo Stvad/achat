@@ -1,62 +1,117 @@
-import {useEffect, useState} from 'react'
-import {useChatData, useWholeChat} from '@/app/context'
+import {useEffect, useRef, useState} from 'react'
+import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import {panelHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import {plainName} from '@/app/TrustSign'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
-import {lookIn, offer, type There} from './offering'
+import {lookIn, offer, type Offered, type There} from './offering'
 import {Code, NO_CODE, PANEL, Theirs} from './Shown'
 
-const Ready = ({roomId, name, load, onOther, onSent}: {roomId: string; name: string; load: () => Promise<string | null>; onOther: () => void; onSent: () => void}) => {
+/** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. */
+export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0) => {
   const chat = useWholeChat()
-  const room = useChatData(() => chat.room(roomId), [chat, roomId])
-  const [found, setFound] = useState<{source: string; there: There} | null>(null)
-  const {busy, error, attempt} = useAttempt()
-  const about = {id: roomId, name: room ? plainName(room.name) : ''}
-  const look = () => attempt(async () => {
-    const source = await load()
-    if (source === null) throw new Error(NO_CODE)
-    setFound({source, there: await lookIn(chat, about, {name, source})})
-  })
-  // Once: what's said is what will be done.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => void look(), [])
-  const send = () => attempt(async () => {
-    await offer(chat, about, {name, source: found!.source}, found!.there)
-    onSent()
-    location.hash = panelHref(roomId, PANEL)
-  })
-  const {before, isAnother, unread} = found?.there ?? {before: null, isAnother: false, unread: 0}
+  const extensions = useExtensions()
+  const room = useChatData(() => (roomId === null ? null : chat.room(roomId) ?? null), [chat, roomId])
+  const about = {id: roomId ?? '', name: room ? plainName(room.name) : ''}
+  const asked = roomId !== null && offered ? JSON.stringify([nth, roomId, offered.name, offered.source]) : null
+  const [found, setFound] = useState<{asked: string; there: There} | null>(null)
+  const {error, attempt} = useAttempt()
+  const [isSending, setSending] = useState(false)
+  const isHere = useRef(true)
+  useEffect(() => {
+    isHere.current = true
+    return () => { isHere.current = false }
+  }, [])
+  useEffect(() => {
+    if (asked === null) return
+    let left = false
+    void attempt(async () => {
+      try {
+        const there = await lookIn(chat, about, offered!)
+        if (!left) setFound({asked, there})
+      } catch (failure) {
+        if (!left) throw failure
+      }
+    })
+    return () => { left = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+  const there = asked !== null && found?.asked === asked && room ? found.there : null
+  return {
+    room, there, isSending, error: asked === null ? '' : error,
+    send: async (onSent: () => void) => {
+      setSending(true)
+      await attempt(async () => {
+        await offer(chat, extensions, about, offered!, there!)
+        const hasStayed = isHere.current
+        onSent()
+        if (hasStayed) location.hash = panelHref(about.id, PANEL)
+      })
+      setSending(false)
+    },
+  }
+}
+type Offering = ReturnType<typeof useOffer>
+
+/** `writer` is somebody else whose code it is, as far as achat knows. */
+export const WhatHappens = ({offering: {room, there, error}, offered: {isOn, insteadOf}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
+  if (!there || !room) return !error && <p className="quiet" role="status">Looking at what this conversation has…</p>
+  const {same, before, isAnother, unread} = there
   return (
     <>
-      {!found && !error && <p className="quiet" role="status">Looking at what this conversation has…</p>}
-      {found && room && <>
-        <p>{before ? <><b>It takes the place of the one with this name that’s there</b>{before.by !== null && <>, by <Theirs text={before.by} /></>}. Whoever turned that on is asked again.</>
-          : 'Everyone there can look at it and turn it on for themselves.'}</p>
-        {isAnother && <p>This conversation has several with this name already. Yours is added as another one.</p>}
-        {unread > 0 && <p>{unread === 1 ? 'One extension' : `${unread} extensions`} of this conversation couldn’t be read. If one of those has this name, there will be two.</p>}
+      <p>{same ? 'This conversation has exactly this one already, so nothing is sent.'
+        : before ? <><b>It takes the place of the one with this name that’s there</b>{before.by !== null && <>, by <Theirs text={before.by} /></>}. Whoever turned that on is asked again.</>
+          : 'A line in the chat says that it’s there. Everyone can look at it, and turns it on for themselves or doesn’t.'}</p>
+      <p>{isOn ? 'For you it’s on at once, and works only there.' : 'For you it stays off.'}{insteadOf && ' The one that’s only yours goes, on all of your devices.'}</p>
+      {isAnother && <p>This conversation has several with this name already. Yours is added as another one.</p>}
+      {unread > 0 && <p>{unread === 1 ? 'One extension' : `${unread} extensions`} of this conversation couldn’t be read. If one of those has this name, there will be two.</p>}
+      <p className="quiet">In a conversation an extension can do less than one that’s only yours. Its page there says what has no effect.</p>
+      {!same && <>
+        {writer !== null && <p>They see that you added it, and not that it’s from a message of <Theirs text={writer} />.</p>}
         <p>Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>
         <p><WhoReads room={room} /></p>
-        <Code source={found.source} />
       </>}
+    </>
+  )
+}
+
+export const OfferButton = ({offering: {isSending, there, send}, onSent}: {offering: Offering; onSent: () => void}) => (
+  <button className="primary" disabled={isSending || !there} onClick={event => {
+    dropSecondTap(event)
+    void send(onSent)
+  }}>{isSending ? 'One moment…' : 'Offer it'}</button>
+)
+
+type About = Omit<Offered, 'source'> & {writer: string | null; load: () => Promise<string | null>}
+const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {roomId: string; about: About; onOther: () => void; onSent: () => void}) => {
+  const [offered, setOffered] = useState<Offered | null>(null)
+  const loading = useAttempt()
+  const prepare = async () => {
+    const source = await load()
+    if (source === null) throw new Error(NO_CODE)
+    setOffered({...about, source})
+  }
+  // Once: what's shown is what will be offered.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void loading.attempt(prepare), [])
+  const offering = useOffer(roomId, offered)
+  const error = loading.error || offering.error
+  return (
+    <>
+      {offered && <WhatHappens offering={offering} offered={offered} writer={writer} />}
+      {offered && offering.there && <Code source={offered.source} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onOther}>Another conversation</button>
-        <button className="primary" disabled={busy || !found || !room} onClick={event => {
-          dropSecondTap(event)
-          void send()
-        }}>{busy && found ? 'One moment…' : 'Offer it'}</button>
+        <OfferButton offering={offering} onSent={onSent} />
       </div>
     </>
   )
 }
 
-/** Puts an extension of one's own into a conversation, where each person decides about it. */
-export const Offer = ({name, load, onSent, onClose}: {name: string; load: () => Promise<string | null>; onSent?: () => void; onClose: () => void}) => (
-  <InSteps title="Offer it to a conversation" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} name={name} load={load} onOther={onOther} onSent={() => {
-    close()
-    onSent?.()
-  }} />}</InSteps>
+/** Moves an extension of one's own into a conversation, where each person decides about it. */
+export const Offer = ({onClose, ...about}: About & {onClose: () => void}) => (
+  <InSteps title="Offer it to a conversation" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} about={about} onOther={onOther} onSent={close} />}</InSteps>
 )

@@ -161,11 +161,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     ].filter(Boolean).join('\n\n')
   })
   const {layers} = extensions
-  const screens = useSyncExternalStore(layers.subscribe, () => layers.read(screensFacet, null))
+  const isWide = useSyncExternalStore(layers.subscribe, () => layers.read(screensFacet, null).find(({id}) => id === screen)?.wide === true)
   const view = screen && <ScreenView key={screen} screen={screen} argument={argument} />
   /** What has the place of a conversation. Other screens go over the room list. */
   const beside = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} />
-    : screens.find(({id}) => id === screen)?.wide ? view : null
+    : isWide ? view : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <Themed />

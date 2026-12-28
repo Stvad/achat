@@ -178,6 +178,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         throw new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
       await point(roomId, id, sent)
       if (!replacing) unfinished.delete(adding)
+      return {id, eventId: sent, addedBy: core.userId}
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

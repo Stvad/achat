@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, and `shared/extension` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, and `shared/extension` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -175,7 +175,11 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 
 One that achat got stuck with is off only on the device where that happened.
 
-**The page** (`src/features/extensions/Own.tsx`) begins with what an extension is where a message led there: its name, what its author says, who it's from, and all of its code, with the warnings before the button. Changing the code is a button there. Who pastes code gets the text box first. "For whom?" is asked once (`ForWhom.tsx`): for oneself in all of achat, for oneself in one conversation, or for everybody in a conversation. The last one turns nothing on. It puts the code into the conversation, where each person is asked.
+**The page** (`src/features/extensions/Own.tsx`) begins with what an extension is where a message led there: its name, what its author says, who it's from, and all of its code, with the warnings before the button. Changing the code is a button there. Who pastes code gets the text box first. The page lists all that are on or were added, those of conversations too, each with where it counts.
+
+**"For whom?"** is asked once (`ForWhom.tsx`): only for oneself in all of achat, only for oneself in one conversation, or for everybody in a conversation. The last one puts the code straight there (`offering.ts`) and turns it on for whoever did it, because they've just read exactly this code. The one that was only theirs goes in the same step (`insteadOf` in `own.ts`). The others are asked as always. If the conversation has exactly this code already, nothing is sent, and they get that one.
+
+**Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose.
 
 ### After a gap in syncing
 

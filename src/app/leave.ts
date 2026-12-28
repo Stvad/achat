@@ -1,5 +1,6 @@
 import {aroundHref, goExactly, hrefBefore, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, threadHref, type Route} from './route'
 import {SECOND_TAP_MS} from './settled'
+import {focusAt} from './shortcuts/focus'
 
 /** The address changes only a moment after `history.back()`, and going back again meanwhile would lead past where it should. */
 let isGoingBack = false
@@ -60,5 +61,9 @@ export const uncovered = (from: string) => new Promise<void>(resolve => {
   check()
 })
 
-/** To the conversation that was there before, or to the room list. */
-export const leaveScreen = () => leaveTo(roomListHref, routeBefore().roomId !== null)
+/** To the conversation that was there before, or to the room list. With `byKeys` its text box gets the focus. */
+export const leaveScreen = (byKeys: boolean) => {
+  const from = routeNow()
+  const to = leaveTo(roomListHref, routeBefore().roomId !== null)
+  if (byKeys) focusAt(to, from)
+}

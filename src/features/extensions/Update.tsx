@@ -2,14 +2,22 @@ import type {MouseEvent, ReactNode} from 'react'
 import {useExtensions} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
+import {useRoomNames} from '../roomNames'
 import {WhatChanged} from './Changes'
 import {Where} from './ForWhom'
 import {Claim, OFF, Theirs} from './Shown'
 
 /** What an update ends, wherever somebody decides about one. */
-export const NoAnswersThen = ({id}: {id: string}) => {
+export const EndsThen = ({id}: {id: string}) => {
   const {own} = useExtensions()
-  return own.answers.rooms(id).length > 0 && <p>The one you have may answer messages by itself. New code may not, until you allow it again.</p>
+  const {nameOf} = useRoomNames()
+  const waiting = own.waitingIn(id)
+  return (
+    <>
+      {own.answers.rooms(id).length > 0 && <p>The one you have may answer messages by itself. New code may not, until you allow it again.</p>}
+      {waiting.length > 0 && <p>“<Theirs text={waiting.map(nameOf).join(', ')} />” has the version that you have now, too. That one is turned off for you then, or both would work there.</p>}
+    </>
+  )
 }
 
 /** Another version of one that the person has, surely from the same person: what changed, and one button. It stays where it is.
@@ -44,7 +52,7 @@ export const Update = ({extension: {id, rooms, from}, source, have, sentAt, besi
       {besides && <Claim title="What else that message says"><Theirs text={besides} /></Claim>}
       <Where rooms={rooms} />
       {from?.isChanged && <p><b>You changed the one you have.</b> Your changes aren’t in this version.</p>}
-      <NoAnswersThen id={id} />
+      <EndsThen id={id} />
       <WhatChanged before={have} now={source} />
       <div className="choices">
         <button className="chip" onClick={onChange}>Change the code</button>

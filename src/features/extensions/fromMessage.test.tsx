@@ -63,7 +63,7 @@ const type = (code: string) => act(async () => {
 })
 const showMessage = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
-    rooms: () => [], room: () => ({encrypted}), ownExtensions: {list: () => null},
+    rooms: () => [], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
   })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body, ...over} as Message

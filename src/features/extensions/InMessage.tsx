@@ -34,7 +34,7 @@ export const InMessage = ({message}: {message: Message}) => {
   const found = useStill(useStanding(isOne ? source : undefined, message))
   if (!isOne) return null
   const {senderName, senderId, roomId, trustIssue, body, mine, sentAt, edited} = message
-  const look = () => fillIn(chat, own.list(), {source, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source, sentAt, isMessageChanged: edited}})
+  const look = () => fillIn(chat, own.list(), {source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source, sentAt, isMessageChanged: edited}})
   const button = (label: React.ReactNode) => <button className="chip" onClick={look}>{label}</button>
   if (!found || found.standing === 'another') return <p className="extension-version" data-unknown={found === undefined || undefined}>{button('Look at this extension')}</p>
   const {standing, state, extension} = found

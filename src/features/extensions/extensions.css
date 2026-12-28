@@ -1,5 +1,6 @@
 .extensions { display: grid; gap: 1.2rem; padding: 1rem 1rem 2rem; max-width: 44rem; overflow-wrap: anywhere; }
 .extensions > * { min-width: 0; }
+.extensions .after { display: grid; gap: 1.2rem; }
 .extensions section, .extensions form { display: grid; gap: .75rem; min-width: 0; }
 .extensions .asked { display: grid; gap: 1.2rem; min-width: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
 .extensions .where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
@@ -28,8 +29,8 @@
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
 .undecided-extension { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: .9rem; text-decoration: none; }
 .undecided-extension b { flex: none; color: var(--accent); }
-/* The page beside the conversation says the same. */
-.room:has(> [data-panel=extensions]) .undecided-extension { display: none; }
+/* The page beside it says the same. */
+.room:has(> [data-panel=extensions]) .undecided-extension, .shell:has(> main > .screen > .extensions) > nav .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .extensions fieldset { display: grid; padding: 0; border: 0; }
 .extensions legend { padding: 0 0 .2rem; font-weight: 600; }
