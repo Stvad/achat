@@ -576,7 +576,7 @@ describe('approving', () => {
     world.files = [{filename: 'src/engine/engine.ts', additions: 1, deletions: 0}]
     expect(await world.sign(page)).toContain('something else than you read')
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('because for now every change does, and because it changes the engine')
+    expect(world.shown(world.last().id)).toContain('because for now every change does, and because it changes the engine')
     await world.sign()
     expect(world.merges).toHaveLength(1)
   })
@@ -594,7 +594,7 @@ describe('approving', () => {
     world.files = files
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('success')
-    expect(world.last().body).toContain('needs the owner’s computer')
+    expect(world.shown(world.last().id)).toContain('needs the owner’s computer')
     expect(await world.sign()).toBe('nothing to sign')
     expect(world.merges).toEqual([])
   })

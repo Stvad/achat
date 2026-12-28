@@ -2,11 +2,11 @@
 // for exactly what was signed, and merges that once they've passed. Whatever happens in between ends it:
 // first in the database, so that nothing that fails after that can bring it back, and then in the chat.
 import type {Approved} from '../../merge/door'
-import {quotedBy, showInstead, tellAsker, threadOf, type Desk} from './desk'
+import {quotedBy, showInstead, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
-import {around} from './report'
+import {around, notReady} from './report'
 import {whyReviewed} from './review'
 import type {Run} from './runs'
 import {whyNoButton} from './touched'
@@ -41,9 +41,11 @@ export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id
 
 /** Stands for the message that asks the owner to approve it, and what it asks. Another one once that was taken back and asked
  *  anew. Null while nothing asks, or while it's being changed: it may say already that it no longer counts. */
-export const askedIn = ({state, run_id: run, offer_id: offer, ended_because: ended, result_id: result, message_id: message, announced_at: at, reported}: Proposal): string | null => {
+export const askedIn = ({state, run_id: run, offer_id: offer, ended_because: ended, result_id: result, message_id: message, announced_at: at, asks, reported}: Proposal): string | null => {
   if (state !== 'open' || ended !== null || reported === null || reported.includes('-unshown')) return null
-  return run === null ? message && `${message} ${at}` : offer ?? result
+  if (run !== null && offer !== null) return `${offer} ${asks}`
+  const asking = run === null ? message : result
+  return asking && `${asking} ${at}`
 }
 
 /** Only the checks can still change what becomes of it. A draft is still being reviewed. */
@@ -65,18 +67,19 @@ export const whyOver = ({reported, ended_because: ended}: Proposal, pull: Pull, 
     : changes && whyNoButton(changes) ? 'the button can no longer merge it'
     : null)
 
-/** Ends what an early message asked for, and an approval of that, for good. Safe to repeat. */
-export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string): Promise<Proposal> => {
+/** Ends what an early message asked for, and an approval of that, for good. That one was given and ended is noted, for
+ *  `sayOwed`. `isOver`: nothing will ask again. Safe to repeat. */
+export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string, isOver = false): Promise<Proposal> => {
   const {number, offer_id: offer} = proposal
   if (proposal.ended_because === null && !await desk.proposals.endOffer(proposal, why)) throw new Error('Another look was faster')
-  // Only now, because from here on none can be added.
-  const signature = await desk.proposals.signature(number)
-  if (signature) await tellAsker(desk, run, `${number}-${signature.after_id}-over`, `I haven’t merged it, because ${why}. So the owner’s approval no longer counts. I’ll ask for a new one when there’s something to approve.`, [desk.settings.owner])
   // Without its words if they can't be had: until this is through, nothing is asked anew.
   if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`,
-    around(number, await quotedBy(desk, offer).catch(() => ''), `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`))
-  const closed = await desk.proposals.closeOffer(proposal)
-  if (!closed) throw new Error('Another look was faster')
+    around(number, await quotedBy(desk, offer).catch(() => ''), isOver ? `This no longer counts, because ${why}.` : notReady(why)))
+  const closed = await desk.proposals.closeOffer(proposal, desk.now)
+  if (!closed) {
+    await desk.proposals.unshowOffer(number)
+    throw new Error('Another look was faster')
+  }
   return closed
 }
 

@@ -1,0 +1,6 @@
+-- The message about a pull request stays the same one, and is edited each time that it asks anew. A new one is said only if
+-- the owner had approved it and that no longer counts (worker/claude/owed.ts).
+ALTER TABLE claude_proposals ADD COLUMN asks INTEGER NOT NULL DEFAULT 0; -- how often `offer_id` has begun to ask, so that an approval fits only what it was given for
+ALTER TABLE claude_proposals ADD COLUMN owed_because TEXT;     -- why the owner's approval no longer counts, until they've heard that it takes another; finishes "because …"
+ALTER TABLE claude_proposals ADD COLUMN owed_at INTEGER;       -- since when
+ALTER TABLE claude_proposals ADD COLUMN owed_told_at INTEGER;  -- when they heard that it can't be approved again yet

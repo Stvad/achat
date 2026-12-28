@@ -56,6 +56,16 @@ export const quotedBy = async ({matrix}: Desk, id: string): Promise<string> => {
   return message?.original.body ? quotedIn(String(message.content.body)) : ''
 }
 
+/** Whether it's still there to be changed. */
+export const isThere = async ({matrix}: Desk, id: string | null): Promise<boolean> => id !== null && !!(await matrix.event(id))?.original.body
+
+/** Changes a message about a pull request, but not what it quotes: that's still there to read, in place of
+ *  the one block that `instead` quotes. */
+export const showAround = async (desk: Desk, id: string, occasion: string, instead: string): Promise<void> => {
+  const words = await quotedBy(desk, id)
+  await showInstead(desk, id, `pull-${occasion}-${desk.now}`, words ? instead.replace(quotedIn(instead), () => words) : instead)
+}
+
 export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
   person === settings.owner || matrix.invitedBy(person, settings.owner, at)
 

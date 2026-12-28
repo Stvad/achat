@@ -255,14 +255,17 @@ const run = async () => {
   github.pull.mergeable = false
   await webhook('pull_request', {pull_request: {number: 7}})
   await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest `main`/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
-  await isShown('no longer counts')
-  await hears('So the owner’s approval no longer counts', asked)
+  await isShown('Not ready for review right now')
+  const before = new Set((await said()).map(({event_id: id}) => id))
   github.pull.mergeable = true
   step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
-  const result = await hears('The checks passed', asked)
-  assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed\. It needs the owner’s approval, because [^\n]*it changes the trust warnings/)
+  const note = await hears('The owner’s approval no longer counts, because it doesn’t fit with other changes made since. It takes another one now.', asked)
+  await isShown('The checks passed')
+  assert.equal((await said()).filter(({event_id: id, content}) => !before.has(id) && content['m.relates_to']?.rel_type !== 'm.replace' && content['m.mentions']?.user_ids).length, 1, 'only that notifies')
+  const result = early
+  assert.match(await shownNow(result), /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed\. It needs the owner’s approval, because [^\n]*it changes the trust warnings/)
   const [picture, ...again] = (await said()).filter(({content}) => content.msgtype === 'm.image')
   assert.deepEqual(again, [], 'it’s there already')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
@@ -270,7 +273,7 @@ const run = async () => {
   assert.deepEqual(Buffer.from(await shown.arrayBuffer()), PNG)
   step('Claude says when the pull request is there, then what it does')
 
-  for (const from of [friend, owner]) await tick(from, result.event_id)
+  for (const from of [friend, owner]) await tick(from, note.event_id)
   await until('an answer to the owner’s ✅', async () => (await said()).filter(({content}) => content.body.includes('A ✅ doesn’t merge anything')).length === 2)
   assert.deepEqual(github.merges, [])
   await approve(7)
@@ -307,9 +310,10 @@ const run = async () => {
   assert.equal(outdated.content['m.relates_to'], undefined)
   Object.assign(github.pull.head, {sha: 'ddd'})
   await webhook('pull_request', {pull_request: {number: 9}})
-  await hears('has new commits', outdated.event_id)
+  const resultIn = async id => (await lookUp(id)).unsigned?.['m.relations']?.['m.replace']?.content['m.new_content']['dev.achat.result']
+  await until('the message to be about the new commit', async () => (await resultIn(outdated.event_id))?.sha === 'ddd')
+  assert.deepEqual((await said()).filter(({content}) => content['m.relates_to']?.rel_type === 'm.thread' && content['m.relates_to'].event_id === outdated.event_id), [], 'without another word')
   assert.equal((await posted()).filter(({content}) => content['m.relates_to']?.rel_type !== 'm.replace').length, 1)
-  assert.equal((await lookUp(outdated.event_id)).unsigned['m.relations']['m.replace'].content['m.new_content']['dev.achat.result'].sha, 'ddd')
   await approve(9)
   await shows('🔀', outdated.event_id)
   assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved with the owner’s passkey.'}])

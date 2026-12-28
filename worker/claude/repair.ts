@@ -1,7 +1,7 @@
 // When a request's pull request can't go in as it is, its session deals with that, not the person who
 // asked. If the session has ended, another one goes on with the request.
 import {goOn} from './asking'
-import {mayAsk, mention, type Desk} from './desk'
+import {mayAsk, type Desk} from './desk'
 import type {Pull} from './github'
 import type {Proposal} from './proposals'
 import {isReview} from './review'
@@ -16,6 +16,8 @@ const AT_IT = 2 * HOUR
 const PATIENCE = 3 * HOUR
 
 export type Problem = 'failed' | 'conflict'
+/** Says what's being done about it, without notifying anybody. That's never worth failing anything else for. */
+export type Remark = (occasion: string, words: string) => Promise<void>
 
 export const PUSH = 'run `pnpm quick` with the browser scenarios that it concerns, push, and wait for GitHub’s checks as your instructions say'
 const instructions = (problem: Problem, checks: string): string => problem === 'conflict'
@@ -24,7 +26,7 @@ const instructions = (problem: Problem, checks: string): string => problem === '
 
 /** Has a session deal with it, unless one is at it already. Returns why somebody has to look instead, or
  *  null if nobody has to. */
-export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposal, pull: Pull, problem: Problem, checks: string): Promise<string | null> => {
+export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposal, pull: Pull, problem: Problem, checks: string, remark: Remark): Promise<string | null> => {
   const {number, sha} = pull
   const {github, runs, proposals, now} = desk
   const run = (await runs.byId(id))! // as it is now: somebody may have said “stop” a moment ago
@@ -47,14 +49,14 @@ export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposa
   if (refusal && now - refusal.at < HOUR) return null
 
   const outcome = await handOver(desk, run, pull, key, instructions(problem, checks),
-    problem === 'conflict' ? 'I’m having this brought up to date, because the app has changed meanwhile.' : 'I’m having this looked into, because its checks failed.')
+    problem === 'conflict' ? 'I’m having this brought up to date, because the app has changed meanwhile.' : 'I’m having this looked into, because its checks failed.', remark)
   if (outcome === 'later') throw new Error('The session was told of something else a moment ago, or has just ended')
   return null
 }
 
-/** Tells the session at work, or starts one that goes on with the request. `key`: what it's about. `remark`: what the
- *  thread hears. `others`: somebody else's words that belong to it. `later`: the next look should try again. */
-export const handOver = async (desk: Desk, run: Run, {number, sha}: Pull, key: string, text: string, remark: string, others: string[] = []): Promise<'told' | 'later' | 'refused'> => {
+/** Tells the session at work, or starts one that goes on with the request. `key`: what it's about. `words`: what
+ *  people read of it. `others`: somebody else's words that belong to it. `later`: the next look should try again. */
+export const handOver = async (desk: Desk, run: Run, {number, sha}: Pull, key: string, text: string, words: string, remark: Remark, others: string[] = []): Promise<'told' | 'later' | 'refused'> => {
   const {settings, runs, proposals, now} = desk
   const isThere = isListening(run, now)
   const claimed = await proposals.claimRepair({number, sha, key, at: now, is_start: isThere ? 0 : 1}, settings.dailyLimit)
@@ -67,7 +69,7 @@ export const handOver = async (desk: Desk, run: Run, {number, sha}: Pull, key: s
       await proposals.repairLost(claimed)
       return 'later'
     }
-    await mention(desk, run, `repair-${claimed}`, remark)
+    await remark(`repair-${claimed}`, words)
     return 'told'
   }
   const outcome = await goOn(desk, run, number, text, others).catch(async error => {
@@ -78,6 +80,6 @@ export const handOver = async (desk: Desk, run: Run, {number, sha}: Pull, key: s
     await proposals.repairRefused(claimed, outcome.problem)
     return 'refused'
   }
-  await mention(desk, run, `repair-${claimed}`, `${remark}${outcome.sessionUrl ? ` You can watch here: ${outcome.sessionUrl}` : ''}`)
+  await remark(`repair-${claimed}`, `${words}${outcome.sessionUrl ? ` You can watch here: ${outcome.sessionUrl}` : ''}`)
   return 'told'
 }

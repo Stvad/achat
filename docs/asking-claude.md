@@ -164,10 +164,11 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
 | The owner puts a ✅, ✔️ or ☑️ on a message of Claude's | It merges nothing. Claude says so, with the link to where it's merged, or that there's nothing to merge. Others' stay without an answer |
 | The owner approves something while its checks still run | The message says so, and it's merged as soon as they pass |
-| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks again when there's something to approve. [Decision 8](decisions/0008-deploying.md) has the list |
+| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. The message about it says that it isn't ready. Once it can be approved again, Claude says in the thread why the approval no longer counts and that it takes another one. [Decision 8](decisions/0008-deploying.md) has the list |
+| That takes longer than three hours, nobody goes on with it, or it's closed | The owner hears that instead, and again once it can be approved |
 | Codex finds something important in a request's pull request | Its session looks into it, or another one if it has ended. Until then nobody is asked to approve it, and an approval that was given no longer counts. What came of it is under “Details” in the description |
 | GitHub doesn't say for half an hour what Codex found | Claude asks for an approval all the same, and says that it couldn't read that. The Worker's log has GitHub's answer |
-| Codex finds something important after two rounds, or no session can look into it | Claude asks for an approval anew, also if there was one, and says how many findings are left |
+| Codex finds something important after two rounds, or no session can look into it | The message about it asks anew, and says how many findings are left. If there was an approval, the owner hears that it no longer counts |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
 | A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for the owner, and so do others while that session is about. An address simply written out doesn't count |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
@@ -176,9 +177,19 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | GitHub is still preparing a merge, which it does anew whenever `main` has moved | Claude looks again after one minute, then two, then four, for up to an hour |
 | GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
 | A session goes silent before its last words, and there's no pull request after 3 hours | Claude says so once, with the link: the session may have a question. After its last words, such as an answer, a question or an extension, it says nothing |
-| Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
+| Something is pushed after the result, its description or its checks change, or merging would do something else than it says | It isn't merged. The message about it is changed to say how it is now, which notifies nobody (below) |
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so in a message, with the link. GitHub → Actions → Deploy → Run workflow tries again |
+
+### One message for each pull request
+
+Since 2026-12-28, whoever began it. The owner chose it: they either leave a pull request alone, and then needn't hear that it has changed, or they approve it, and then it merges. They want to hear of it again only if an approval no longer counts.
+
+- **One message, when it's first ready to look at.** After that it's changed without a sound, to say how the pull request is: ready, not ready and why, who is at work on it, merged (`worker/claude/results.ts`).
+- **A new one only for an approval that no longer counts**, whatever ended it, with the reason. It comes when the pull request can be approved again, so that it's one message and not two (`worker/claude/owed.ts`). If the owner has approved it again or merged it by then, none comes.
+- **What else notifies:** nobody goes on with it, it's closed, it may be stuck for three hours, somebody has to do something before it can be approved, the merge didn't work after an approval, it's live, and answers to whoever asked something.
+- **A new message instead of a change** comes if the one before was deleted, or if the thread was told that the change won't go in, or can't, and that's no longer true.
+- **Pictures** of a request's change that have changed are still posted in its thread, because the owner approves by them. They mention nobody.
 
 ### Undoing
 
@@ -211,7 +222,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 ### Cards for pull requests
 
-achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is only as current as its message: Claude changes the ones that asked while the checks still ran, and those about pull requests that started elsewhere. A request's result that was first posted after they had passed changes only once it's merged.
+achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is as current as its message, which Claude changes whenever something about the pull request does.
 
 ### Pull requests that started elsewhere
 
@@ -222,7 +233,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | If | Then |
 |---|---|
 | Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. When it's ready again, the same message says how it is now. Changing a message notifies nobody, so Claude also says in its thread why the owner has to look again. Only if the message was deleted is there a new one |
-| Its title or description changes | An approval of the old words doesn't count for the new ones, for requests too. Once it's ready and its checks have passed, the same message shows the new words, and Claude says so in its thread |
+| Its title or description changes | An approval of the old words doesn't count for the new ones, for requests too. Once it's ready and its checks have passed, the same message shows the new words |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | The button can't merge it | Claude says why, and what to do: use the owner's computer, or bring the branch up to date |
 | It's merged or closed | The message says so |
@@ -237,14 +248,14 @@ To go on with an earlier task, write `@Claude …` in its thread, or answer any 
 
 ### When a request's change can't go in
 
-If a request's pull request no longer fits with `main`, or its checks fail on GitHub, that goes to its session and not to whoever asked. In the thread there's only a quiet line.
+If a request's pull request no longer fits with `main`, or its checks fail on GitHub, that goes to its session and not to whoever asked. The message about it says so, or a quiet line in the thread if there's none yet.
 
 - If the session is still there, it gets a message from achat itself. It doesn't count as something that somebody wrote, so it changes nothing about who has to approve.
 - If it has ended, another session goes on with the same request, branch and pull request. That doesn't use up one of the day's requests, but there are no more of those starts in a day than requests for one person.
 - It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
 - What the session says about it notifies nobody.
 - After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
-- When it can go in after all, Claude asks the owner anew, even if nothing was pushed. The same goes for one that was closed and is open again.
+- When it can go in after all, the same message asks the owner anew, even if nothing was pushed. If the thread was told that it can't or won't go in, a new one does.
 - A draft that its session has left isn't finished, so nobody else brings it up to date.
 - After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
