@@ -64,7 +64,7 @@ const post = (path, body, seconds, ...options) => {
 }
 const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
- *  `midway`: they're an answer, and Claude goes on. `asked`: somebody asked for the turn that they end. */
+ *  `midway`: they're an answer, and Claude goes on. `asked`: whether we know that somebody asked for the turn that they end. */
 const answer = (text, {midway, asked} = {}) => {
   const id = randomUUID()
   writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked}))
@@ -75,6 +75,7 @@ const answer = (text, {midway, asked} = {}) => {
 const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<github-webhook-activity\b/, /^\s*<task-notification>/, /\bReadNotifications\b/]
 /** Our Worker posts what ends a turn only if somebody in the thread or achat itself said something before it. Of anybody
  *  else who may have asked, only we can know. */
+const wasAskedFor = () => existsSync(file('turn-was-asked-for'))
 const noteWhoAsked = ({hook_event_name: name, prompt = ''}) => {
   if (name === 'UserPromptSubmit' && !NOTICES.some(notice => notice.test(prompt))) writeFileSync(file('turn-was-asked-for'), '')
 }
@@ -230,6 +231,9 @@ const claim = id => {
 
 /** Takes what's new in a reply, tells our Worker, and returns what Claude should hear, or null. */
 const takeNews = (key, {follow_ups: followUps}) => {
+  if (followUps.every(({id}) => existsSync(file(`told-${id}`)))) return null
+  // What Claude said before it had these, or it would count as said after them.
+  while (unsaid().length) call(key, {state: 'busy'}, HURRY_S)
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
   const isFromPerson = fresh.some(({from}) => from !== 'achat')
@@ -277,13 +281,13 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       answer(words)
       writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
     }
-    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words})})
+    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
   }
   if (words) {
-    answer(words, {asked: existsSync(file('turn-was-asked-for')) || undefined})
+    answer(words, {asked: wasAskedFor()})
     rmSync(file('turn-was-asked-for'), {force: true})
   }
   const deadline = Date.now() + WAIT

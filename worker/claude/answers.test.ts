@@ -17,8 +17,8 @@ const leave = async () => {
 }
 const replyTo = (id: string) => inThread({is_falling_back: false, 'm.in_reply_to': {event_id: id}})
 /** A session says that as its last words, and ends. */
-const endWith = async (text: string, more: object = {}) => {
-  await world.session({said: {id: `said-${Date.now()}`, text, ...more}, seen: 99})
+const endWith = async (text: string) => {
+  await world.session({said: {id: `said-${Date.now()}`, text}, seen: 99})
   pass(20)
   await leave()
 }
@@ -266,7 +266,7 @@ describe('nothing starts', () => {
   it('when only an earlier message asked something', async () => {
     await world.session({said: {id: 'a', text: QUESTION}})
     pass(1)
-    await endWith('I took the short ones.', {asked: true})
+    await endWith('I took the short ones.')
     await nothing(() => add(OWNER, 'thanks'))
   })
 

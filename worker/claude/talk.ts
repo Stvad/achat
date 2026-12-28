@@ -80,16 +80,19 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
   'Nobody has checked its code: read it before you turn it on.',
 ].filter(Boolean).join(' ')
 
+/** Nobody would hear that a session needs an answer. But it often says again that it waits for one. */
+const isNewQuestion = async ({runs, now}: Desk, run: Run, words: string) => endsInQuestion(words) && await runs.openQuestion(run.thread_id, now) === null
+
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
  *  checks passed, too. `midway`: an answer to somebody while it goes on, or news. It ends nothing, asks nothing, and says nothing
- *  about the pull request. All other words end a turn, and are posted only if somebody started that: GitHub's notices start some, too.
- *  `asked`: the hook knows of somebody whom we don't. */
+ *  about the pull request. All other words end a turn. GitHub's notices start some, too, and nobody waits for the end of
+ *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text, midway, asked} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   const isMidway = midway === true
-  if (!words || !(isMidway || asked === true || await desk.runs.hasHeard(run, seen))) return
+  if (!words || (!isMidway && asked === false && !await desk.runs.hasHeard(run, seen) && !await isNewQuestion(desk, run, words))) return
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
@@ -103,8 +106,8 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   else await tellAsker(desk, run, `said-${id}`, body, writers)
   const saidAt = await desk.runs.keepWords(run, id, words, isMidway || (isQuiet && !endsInQuestion(words)), desk.now)
   if (isMidway) return // or it would count as done with what a review found
-  await desk.runs.update(run, {said_at: saidAt})
   await desk.proposals.lookAfterReview(run.id, desk.now)
+  await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
 }
 
 /** The numbers of the pictures that a message brought, as a session gets them: nothing at all if there are none. */
@@ -126,7 +129,7 @@ export const picture = async (desk: Desk, {key, picture: id}: Record<string, unk
 }
 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
-export const hear = async (desk: Desk, {key, seen: given, doing, said, state, show}: Record<string, unknown>): Promise<Reply | null> => {
+export const hear = async (desk: Desk, {key, seen: given, doing, asked, said, state, show}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
   const run = await runOf(desk, key)
   if (!run) return null
@@ -141,7 +144,7 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state, sh
     if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
-  const step = line(doing, MAX_STEP)
+  const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(doing, MAX_STEP)
   await runs.heard(run, now) // before saying that it's back, so that an answer to that reaches it
   // Somebody can wake it on Anthropic's page after it ended.
   if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')

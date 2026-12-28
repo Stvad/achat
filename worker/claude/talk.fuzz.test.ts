@@ -6,7 +6,8 @@ import {createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.tes
 
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't. What somebody else writes there reaches it or the next one,
-// and does nothing else. What ends a turn is posted if and only if something had reached the session since the last such words.
+// and does nothing else. What ends a turn is posted if and only if something had reached the session since the last such words, or it asks
+// something new.
 
 const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
@@ -108,9 +109,10 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const wasAwaited: boolean = isAwaited
         const wasGone = isGone
         isAwaited = false // unless its answer brings something
-        if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.'}})
+        if (!isGone) await call({state: 'listening', said: {id: `said-${i}`, text: act === 'asks' ? 'Done.\n\nWhich one?' : 'Which one? The first.', asked: false}})
         const isPosted = world.sent.slice(before).some(({body}) => body.startsWith('│ '))
-        if (!wasGone && !fails) expect(isPosted, 'what ends a turn').toBe(wasAwaited)
+        // A new question is, too. Whether one is open by the database depends on what's on its way.
+        if (!wasGone && !fails && !(act === 'asks' && !wasAwaited && question !== null)) expect(isPosted, 'what ends a turn').toBe(wasAwaited || act === 'asks')
         if (isPosted) question = act === 'asks' && !isStopped ? i : null
         else isAwaited ||= wasAwaited
       }

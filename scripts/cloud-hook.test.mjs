@@ -440,7 +440,7 @@ describe('when Claude is done', () => {
     expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
     expect(reports).toEqual([])
     expect((await stop({background_tasks, stop_hook_active: true})).answer).toBeNull()
-    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?', asked: true}])
   })
 
   it('posts no more than our Worker takes', async () => {
@@ -527,6 +527,17 @@ describe('when Claude is done', () => {
   })
 })
 
+it('has all that Claude said before get through first, when something was written', async () => {
+  await begin()
+  answers = [503]
+  await run(['answer'], 'On phones, too.')
+  answers = [{follow_ups: [followUp(5, 'on the iPad too?')], stop: false}]
+  const {answer} = await stop()
+  expect(answer.reason).toContain('on the iPad too?')
+  // Or our Worker takes the words for those that come after the message.
+  expect(reports.slice(1).map(({seen, said}) => [seen, said?.text])).toEqual([[0, 'On phones, too.'], [0, 'Which one?'], [5, undefined]])
+})
+
 describe('whether somebody asked for a turn', () => {
   // As Claude Code gives them to hooks. GitHub’s is by its own description (2.1.352), tried with one like it.
   const NOTICE = '<wake reason="external-event" current-time="2026-12-28T00:00:00Z">\n<event source="github" kind="pull_request.closed" untrusted-keys="title">{"pr":"Stvad/achat#1"}</event>\n</wake>'
@@ -539,7 +550,7 @@ describe('whether somebody asked for a turn', () => {
     await stop()
     return reports[0].said
   }
-  const words = {id: expect.any(String), text: 'Which one?'}
+  const words = {id: expect.any(String), text: 'Which one?', asked: false}
 
   it.each([['GitHub', NOTICE], ['something in the background', DONE], ['a note that there are notices', 'You have 2 notifications. Call ReadNotifications.']])('isn’t claimed when %s started it', async (_, prompt) => {
     await begin()
@@ -552,6 +563,15 @@ describe('whether somebody asked for a turn', () => {
     await wordsAfter()
     expect(await wordsAfter(prompt)).toEqual({...words, asked: true})
     expect(await wordsAfter(NOTICE)).toEqual(words)
+  })
+
+  it('is said when somebody writes on Anthropic’s page and the machine has lost what was noted on it', async () => {
+    const transcript = join(folder, 'transcript.jsonl')
+    writeFileSync(transcript, `${JSON.stringify({type: 'user', message: {content: PROMPT}})}\n`)
+    answers = [OVER]
+    await hook('UserPromptSubmit', {prompt: 'in bold, please', transcript_path: transcript})
+    await stop()
+    expect(reports[0].said).toEqual({...words, asked: true})
   })
 
   it('is said of what comes after an answer that was given while reviewers were at work', async () => {

@@ -50,7 +50,8 @@ describe('what a session is doing', () => {
 })
 
 describe('a turn that nobody started', () => {
-  const said = (id: string, text: string, more: object = {}) => ({said: {id, text, ...more}})
+  /** As a hook says it that knows of nobody who asked. */
+  const said = (id: string, text: string, more: object = {}) => ({said: {id, text, asked: false, ...more}})
   const last = () => world.bodies().filter(body => body.startsWith('│ ')).at(-1)
   beforeEach(async () => {
     await world.session(said('first', 'It’s ready.'))
@@ -109,8 +110,27 @@ describe('a turn that nobody started', () => {
     expect(last()).toBe('│ Put right.')
   })
 
-  it('isn’t one that the hook knows somebody asked for', async () => {
-    await world.session(said('second', 'The reviewers found nothing.', {asked: true}))
+  it('has a new question posted, which can be answered, but not one that’s open already', async () => {
+    await world.session(said('second', 'It can’t work like that. Do you want A or B?'))
+    await world.session(said('third', 'I still wait for your answer: A or B?'))
+    expect(last()).toBe('│ It can’t work like that. Do you want A or B?')
+    await world.session({state: 'leaving'})
+    await add(OWNER, 'A')
+    expect(world.briefs.at(-1)).toMatchObject({answers_question: 'It can’t work like that. Do you want A or B?'})
+  })
+
+  it('doesn’t show what it says while something forgotten still runs', async () => {
+    const {length} = world.sent
+    await world.session({doing: 'It was merged.', asked: false})
+    expect(world.sent).toHaveLength(length)
+    await add(OWNER, 'in bold')
+    await world.session({seen: 1, doing: 'I wait for the tests.', asked: false})
+    expect(last()).toBe('│ I wait for the tests.')
+  })
+
+  // `undefined`: a hook from before this.
+  it.each([true, undefined])('isn’t one that the hook doesn’t call so (%s)', async asked => {
+    await world.session(said('second', 'The reviewers found nothing.', {asked}))
     expect(last()).toBe('│ The reviewers found nothing.')
   })
 
@@ -129,7 +149,7 @@ describe('what a session says', () => {
     for (let attempt = 0; attempt < 2; attempt++) await world.session({said: {id: 'first', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(2)
     expect(world.last()).toMatchObject({body: '│ Short or long names?', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
-    await world.session({said: {id: 'second', text: 'Short or long names?', asked: true}})
+    await world.session({said: {id: 'second', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(3)
   })
 
@@ -150,7 +170,7 @@ describe('what a session says', () => {
   describe('with the code of an extension', () => {
     const CODE = '```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'
     const answering = async (text = CODE) => {
-      await world.session({said: {id: `code${text.length}`, text, asked: true}})
+      await world.session({said: {id: `code${text.length}`, text}})
       return world.last().body.split('\n').filter(line => !line.startsWith('│ ')).join('\n')
     }
     const CARE = 'Nobody has checked its code: read it before you turn it on.'
@@ -914,7 +934,7 @@ describe('a new session', () => {
   it('gets the latest of a long talk', async () => {
     for (let i = 0; i < 9; i++) {
       pass(1)
-      await world.session({said: {id: `n${i}`, text: `${i}${'x'.repeat(5000)}`, asked: true}})
+      await world.session({said: {id: `n${i}`, text: `${i}${'x'.repeat(5000)}`}})
     }
     await world.session({state: 'leaving'})
     await add(OWNER, '@Claude in green')
