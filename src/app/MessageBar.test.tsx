@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, RoomProvider} from './context'
 import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} from './extensionPoints'
 import {MessageList} from './MessageList'
-import {roomHref} from './route'
+import {roomHref, threadHref} from './route'
 import {SECOND_TAP_MS} from './settled'
 import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
@@ -24,6 +24,7 @@ const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.o
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts, action('reply', {applies: () => !isLate}), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
   action('fails', {run: () => new Promise((_, reject) => { fail = reject })}), action('emoji', {before: 'reply', notIn: ['menu']}),
+  action('leads', {notIn: ['menu'], after: 'fails', run: () => { location.hash = threadHref('!r', '$one') }}),
   messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
 ])
@@ -54,7 +55,7 @@ const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({text
 it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble')
-  expect(inBar()).toEqual(['two', 'e', 'r', 'f', '⋯'])
+  expect(inBar()).toEqual(['two', 'e', 'r', 'f', 'l', '⋯'])
   await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
   expect(run).toHaveBeenCalledWith('reply')
 })
@@ -127,6 +128,15 @@ it('leaves the focus where someone was typing', async () => {
   const press = new MouseEvent('mousedown', {bubbles: true, cancelable: true})
   page.querySelector('[aria-label=reply]')!.dispatchEvent(press)
   expect(press.defaultPrevented).toBe(true)
+})
+
+it.each([['leads', true], ['reply', false]])('takes the second half of a double click on “%s” from what’s there then: %s', async (id, isDropped) => {
+  await point('[data-id=one] .bubble')
+  const press = (type: string, timeStamp: number) => Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50}), 'timeStamp', {value: timeStamp})
+  await act(async () => void page.querySelector(`[aria-label=${id}]`)!.dispatchEvent(press('click', 1000)))
+  const second = press('mousedown', 1100)
+  page.dispatchEvent(second)
+  expect(second.defaultPrevented).toBe(isDropped)
 })
 
 it('does nothing that isn’t possible any more', async () => {
