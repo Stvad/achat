@@ -120,7 +120,7 @@ export const Came = ({roomId, extension, name, source}: About & Omit<Offered, 'v
   return (
     <div className="asked" role="group" aria-label="A new version came">
       <p><b>This version came without asking, as you wanted.</b> It’s by <Theirs text={news.from?.name ?? ''} /> <small><Theirs text={news.from?.id ?? ''} /></small></p>
-      {before && <Changes before={before} now={source} />}
+      {before && <Changes before={before} now={source} since="the one you had before" />}
       {before && <p className="quiet">If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">

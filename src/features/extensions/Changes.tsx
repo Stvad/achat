@@ -15,18 +15,19 @@ const Lines = ({parts}: {parts: readonly Part[]}) => (
 const count = (parts: readonly Part[], kind: Part['kind']) => parts.reduce((sum, part) => sum + (part.kind === kind ? part.lines.length : 0), 0)
 const inLines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
 
-const Pieces = ({parts}: {parts: readonly Part[]}) => (
+const NOW = 'the version you have'
+const Pieces = ({parts, since}: {parts: readonly Part[]; since: string}) => (
   <figure className="changes">
-    <figcaption>What changed since the version you have: {inLines(count(parts, 'new'))} new, {inLines(count(parts, 'gone'))} gone</figcaption>
+    <figcaption>What changed since {since}: {inLines(count(parts, 'new'))} new, {inLines(count(parts, 'gone'))} gone</figcaption>
     {nearChanges(parts).map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut} lines stay as they are</p> : <Lines key={i} parts={piece} />))}
   </figure>
 )
 const useParts = (before: string, now: string) => useMemo(() => compare(before, now), [before, now])
 
 /** What changed, besides all of the code. Where a comparison would show less than that, it only says so. */
-export const Changes = ({before, now}: {before: string; now: string}) => {
+export const Changes = ({before, now, since = NOW}: {before: string; now: string; since?: string}) => {
   const parts = useParts(before, now)
-  return parts ? <Pieces parts={parts} /> : <p>Too much is different for showing only what changed since the version you have. All of the code is below.</p>
+  return parts ? <Pieces parts={parts} since={since} /> : <p>Too much is different for showing only what changed since {since}. All of the code is below.</p>
 }
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
@@ -37,7 +38,7 @@ export const ChangesOrAll = ({before, now}: {before: string; now: string}) => {
     <>
       {parts ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div>
         : <p>Too much is different for showing only what changed, so here’s all of it.</p>}
-      {parts && !isAll ? <Pieces parts={parts} /> : <Code source={now} />}
+      {parts && !isAll ? <Pieces parts={parts} since={NOW} /> : <Code source={now} />}
     </>
   )
 }
