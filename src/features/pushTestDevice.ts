@@ -3,6 +3,7 @@
 import {
   askPermission, exclusively, holdSubscription, newSubscription, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
+import {noServer, PushTrouble} from './pushTrouble'
 
 export type PushTestState =
   | {kind: 'unsupported' | 'needs-home-screen' | 'off'}
@@ -39,7 +40,7 @@ const post = (path: string, body: object) =>
 const checked = async (response: Response): Promise<Response> => {
   if (response.ok) return response
   const {error} = await response.json().catch(() => ({})) as {error?: string}
-  throw new Error(error ?? `The server answered ${response.status}. Try again later.`)
+  throw error ? new PushTrouble(error) : noServer(new Error(`The server answered ${response.status}`))
 }
 
 /** Tells the server about this device's subscription, getting a new one if there is none or

@@ -11,6 +11,7 @@ import {
 import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
+import {PushFailure} from './PushFailure'
 import {LastTaps} from './notificationTaps'
 import {MissingTexts} from './missingTexts'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
@@ -89,9 +90,9 @@ const useMessagePush = () => {
   const chat = useChat()
   const {notifications} = chat
   const state = useStill(useSyncExternalStore(subscribeToState, messagePushState))
-  const {busy, error, attempt} = useAttempt()
+  const {busy, failure, attempt} = useAttempt()
   return {
-    state, busy, error,
+    state, busy, failure,
     turnOn: () => void attempt(() => turnOnMessagePush(notifications)),
     turnOff: () => void attempt(() => turnOffNotifications(chat)),
     show: (what: Shown) => void attempt(() => showInNotifications(notifications, what)),
@@ -101,14 +102,14 @@ const useMessagePush = () => {
 const TEXT = {
   on: 'Notifications are on. They also come while achat is closed.',
   off: 'Notifications are off.',
-  blocked: 'Notifications are blocked for achat. Allow them in the phone’s settings, then turn them on again here.',
+  blocked: 'Notifications are blocked for achat. Allow them in the settings of your phone or browser, then turn them on again here.',
   broken: 'Notifications stopped working on this device.',
   'needs-home-screen': 'To get notifications, add achat to your home screen (Share, then Add to Home Screen) and open it from there.',
 }
 
 /** Asks once, and says when they stopped, each until it's answered. */
 const Notice = () => {
-  const {state, busy, error, turnOn, turnOff} = useMessagePush()
+  const {state, busy, failure, turnOn, turnOff} = useMessagePush()
   const {kind} = state
   /** Someone turned them on here, and should see that it worked. */
   const [here, setHere] = useState(false)
@@ -124,7 +125,7 @@ const Notice = () => {
           : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
         <button className="primary" disabled={busy} onClick={() => { setHere(true); turnOn() }}>{busy ? 'One moment…' : 'Turn on'}</button>
       </span>
-      {error && <p className="error" role="alert">{error}</p>}
+      <PushFailure failure={failure} />
     </aside>
   )
 }
@@ -145,7 +146,7 @@ const WhatTheyShow = ({busy, choose}: {busy: boolean; choose: (what: Shown) => v
 )
 
 const Notifications = () => {
-  const {state: {kind}, busy, error, turnOn, turnOff, show} = useMessagePush()
+  const {state: {kind}, busy, failure, turnOn, turnOff, show} = useMessagePush()
   if (kind === 'unsupported') return null
   return (
     <SettingsSection title="Notifications">
@@ -159,7 +160,7 @@ const Notifications = () => {
       {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
       <AboutReactions />
       {kind === 'on' && <><MissingTexts /><LastTaps /></>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <PushFailure failure={failure} />
     </SettingsSection>
   )
 }
