@@ -73,9 +73,8 @@ export const workshop = {
         known.add(id)
         void markOfRoom(id).then(of => {
           mine.set(of, id)
-          if (mine.size < known.size) return
-          if (mine === marks) hasLooked = true
-          tell()
+          if (mine === marks && mine.size === known.size) hasLooked = true
+          if (of === mark || mine.size === known.size) tell()
         })
       }
       if (whole.ready() && !known.size) hasLooked = true
