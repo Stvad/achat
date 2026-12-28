@@ -79,9 +79,10 @@ const NOTICES = [/^\s*(<wake\b[^>]*>\s*)?<event\b[^>]*\bsource="github"/, /^\s*<
  *  else who may have asked, only we can know. */
 const wasAskedFor = () => existsSync(file('turn-was-asked-for'))
 const noteWhoAsked = ({hook_event_name: name, prompt = ''}) => {
-  if (name !== 'UserPromptSubmit' || NOTICES.some(notice => notice.test(prompt))) return
-  writeFileSync(file('turn-was-asked-for'), '')
-  rmSync(file('knows-of-withheld'), {force: true})
+  if (name !== 'UserPromptSubmit') return
+  if (!NOTICES.some(notice => notice.test(prompt))) writeFileSync(file('turn-was-asked-for'), '')
+  // Also if it only goes on with what somebody asked for. Of any other turn nothing is posted anyway.
+  if (wasAskedFor()) rmSync(file('knows-of-withheld'), {force: true})
 }
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
@@ -94,7 +95,7 @@ const call = (key, report, seconds = 30) => {
   const reply = JSON.parse(text)
   // Whichever call it was: Claude hears of it when it next wants to end its turn. Later words that were posted settle it.
   if (reply.withheld) writeFileSync(file('was-withheld'), '')
-  else if (first) rmSync(file('was-withheld'), {force: true})
+  else if (first && !said.said.midway) rmSync(file('was-withheld'), {force: true})
   return reply
 }
 
@@ -289,6 +290,17 @@ const whatNext = (key, reply) => {
   return isWithheld ? news ? `${news}\n\n${WITHHELD}` : WITHHELD + LEAVE_IT : news
 }
 
+/** Tries it a few times, for what no later call would say again. */
+const persist = async (act, tries) => {
+  try {
+    return act()
+  } catch (error) {
+    if (tries <= 1) throw error
+  }
+  await pause()
+  return persist(act, tries - 1)
+}
+
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
   // Something in the background will wake it, and couldn't while we wait here. Words before that only say
@@ -303,7 +315,8 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       answer(words, {goesOn: true})
       writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
     }
-    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()})})
+    const doing = words && !owesAnswer && !willGoOn && {doing: words, asked: wasAskedFor()}
+    const reply = await persist(() => call(key, {state: 'listening', ...doing}), doing ? 3 : 1)
     if (reply.stop) return print(STOPPED)
     const next = whatNext(key, reply)
     return next ? print({decision: 'block', reason: next}) : undefined

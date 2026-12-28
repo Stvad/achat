@@ -297,3 +297,42 @@ describe('that a session has ended', () => {
     expect(await posted(() => write(OWNER, 'and on tablets?'))).toEqual([[expect.stringContaining('Nobody has read that'), [OWNER]]])
   })
 })
+
+it.each([['merged', async () => { await world.finishChecks('success'); await world.sign() }], ['closed', async () => { world.pull!.state = 'closed'; await look() }]])('whoever writes in the thread of a change that’s %s sees once that nobody reads it any more, without a sound', async (_, happens) => {
+  await world.openPull()
+  await happens()
+  expect(await posted(() => write(OWNER, 'nice')), 'the session is there').toEqual([])
+  await world.session({seen: 99})
+  await says('Thanks.')
+  pass(20)
+  await world.session({seen: 99, state: 'leaving'})
+  const LEFT = [expect.stringMatching(/^My session here has ended, so nobody reads this.*“@Claude …”/), []]
+  expect(await posted(() => write(OWNER, 'and on tablets?'))).toEqual([LEFT])
+  expect(world.last().content.msgtype).toBe('m.notice')
+  expect(await posted(async () => { await write(OWNER, 'thanks'); await write(OWNER, 'stop') })).toEqual([])
+  await write(OWNER, '@Claude and on tablets')
+  expect(world.briefs).toHaveLength(2)
+})
+
+it('and not after somebody’s “stop”, or if they answer somebody else', async () => {
+  await world.openPull()
+  await write(OWNER, 'stop')
+  world.pull!.state = 'closed'
+  await look()
+  await world.session({state: 'leaving'})
+  pass(20)
+  expect(await posted(() => write(OWNER, 'what a pity'))).toEqual([])
+})
+
+it('a friend hears the answer to what they asked, also after the session had said that it’s at it', async () => {
+  await write(FRIEND, 'on tablets, too?')
+  await world.session({seen: 99})
+  pass(1)
+  await says('I’m trying that.', {}, {goes_on: true})
+  pass(1)
+  expect(await posted(() => says('Yes, there too.'))).toEqual([['│ Yes, there too.', [OWNER, FRIEND]]])
+})
+
+it('a question at the end of long words that come as what it’s doing isn’t cut off', async () => {
+  expect(await posted(() => world.session({doing: `${'It’s all done. '.repeat(30)}\n\nIn bold, too?`, asked: true}))).toEqual([['│ In bold, too?', []]])
+})

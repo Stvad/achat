@@ -273,7 +273,7 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | Something that answers another person's message, without `@Claude` | The session gets it with what it answers, or else the next one does, and the change waits for the owner. It doesn't count as an answer to the session's question, and `stop` stops nothing. With `@Claude`, it's said to Claude like anything else |
 | Anything, though the request is somebody else's | The session gets it, marked as not by whoever asked, or else the next one in the thread does. If the owner has invited you, it can change what's built, but whoever asked has the last word. Otherwise it's only information. You can't stop the session or start another there. The change waits for the owner |
 | Text, after a session has ended whose last words were a question | A new session, which gets the request, the question and your answer. It counts as one of your requests that day |
-| Any other text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
+| Any other text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless somebody said `stop`. If the change is merged or closed, that notifies nobody, because it may be a "thanks" |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
 

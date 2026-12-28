@@ -174,10 +174,12 @@ const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<s
     if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
-  const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(doing, MAX_STEP)
+  const isQuestion = typeof doing === 'string' && endsInQuestion(doing)
+  // Of long words, a question stands at the end, where they'd be cut off.
+  const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(isQuestion && doing.length > MAX_STEP ? doing.trim().split(/\n\s*\n/).at(-1) : doing, MAX_STEP)
   await runs.heard(run, now)
   // As with last words. That's never worth failing for, or losing what somebody wrote.
-  const isWithheld = !!step && !endsInQuestion(String(doing)) && await isInMessage(desk, run, seen).catch(() => false)
+  const isWithheld = !!step && !isQuestion && await isInMessage(desk, run, seen).catch(() => false)
   if (step && !isWithheld) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
   const nothing: Reply = {follow_ups: [], stop: false, ...(isWithheld && asked !== undefined && {withheld: true})}
   if (show === true) return {...nothing, shown: await showSoFar(desk, run, seen)}
