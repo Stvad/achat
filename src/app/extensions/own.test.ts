@@ -88,6 +88,23 @@ it('gets a list well that couldn’t be saved, because a kept name has half of a
   expect(account.server.lists.at(-1)!.items.map(({name, offs}) => [name, isOn({offs})])).toEqual([['Thumbs \ufffd…', false], ['second', true]])
 })
 
+it('has followed no list before if its own first one never got to the account', async () => {
+  const update = vi.spyOn(account.chat.ownExtensions, 'update').mockImplementation(async make => {
+    make(null)
+    throw new Error('no connection')
+  })
+  const [phone, tablet] = [account.createDevice(), account.createDevice()]
+  await (await phone.open()).own.put(put('mine'), 'one')
+  await settle()
+  update.mockRestore()
+  await (await tablet.open()).own.put(put('code'), 'two')
+  await settle()
+  const page = await phone.open()
+  expect([page.own.asking() !== null, page.own.hasFollowed()]).toEqual([true, false])
+  await agree(page)
+  expect([page.own.asking(), page.own.hasFollowed()]).toEqual([null, true])
+})
+
 it('keeps them in their order, whichever is changed', async () => {
   const {own} = await account.createDevice().open()
   await own.put(put('first'), 'one')
@@ -478,9 +495,27 @@ it('doesn’t even start the conversation’s one while the person’s own of th
   await page.extensions.turnOn(there, twin, 'code')
   await settle()
   expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['own', false])
+  expect([page.own.ofRooms.worksAs(there, twin), page.own.ofRooms.alsoIn('mine')]).toEqual(['mine', [there]])
+  page.extensions.follow(there, [{...twin, eventId: '$newer'}])
+  expect(page.own.ofRooms.alsoIn('mine'), 'it wouldn’t go on').toEqual([])
+  page.extensions.follow(there, [twin])
+  page.extensions.turnOff(there, twin)
+  expect(page.own.ofRooms.alsoIn('mine')).toEqual([])
+  await page.extensions.turnOn(there, twin, 'code')
   page.own.turnOff('mine')
   await settle()
   expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['on', true])
+  expect([page.own.ofRooms.worksAs(there, twin), page.own.ofRooms.alsoIn('mine')]).toEqual([`${there} twin`, []])
+})
+
+it('says of the conversation’s one that it couldn’t be started if that’s so of the person’s own, which it waits for', async () => {
+  const page = await account.createDevice().open()
+  const [there, twin] = ['!failing:x', {id: 'twin', eventId: '$1', addedBy: '@bob:x'}]
+  await page.own.put(put('can’t start'), 'mine')
+  page.extensions.follow(there, [twin])
+  await page.extensions.turnOn(there, twin, 'can’t start')
+  await settle()
+  expect(page.extensions.state(there, twin)).toEqual({kind: 'failed', why: 'Error: no'})
 })
 
 it('keeps nothing without code or a name', async () => {
@@ -569,6 +604,28 @@ it('asks in the conversation on a device that follows no list yet, and shows it 
   await fresh.own.accept(asked, new Set(['one']))
   await settle()
   expect([fresh.runs(ROOM), fresh.extensions.state(ROOM, one()).kind], 'one that couldn’t be shown').toEqual([['code'], 'new'])
+})
+
+it('takes a yes in a conversation for that one only on a device that follows no list yet, and tells the others once the person has seen the list', async () => {
+  account.server.inRoom.set('$1', 'first')
+  const {phone} = await sharing()
+  const device = account.createDevice()
+  let fresh = await device.open()
+  await enter(fresh)
+  await fresh.extensions.turnOn(ROOM, one(), 'first')
+  await settle()
+  expect([fresh.runs(ROOM), fresh.own.asking()?.items.map(({id}) => id), fresh.own.isUntold()], 'the rest of the list still waits').toEqual([['first'], ['one'], true])
+  const heard = async () => {
+    const other = await phone.open()
+    await enter(other)
+    return other.runs(ROOM)
+  }
+  expect(await heard(), 'nobody else heard of it').toEqual(['code'])
+  fresh = await device.open()
+  await agree(fresh)
+  await enter(fresh)
+  expect([fresh.runs(ROOM), fresh.own.asking(), fresh.own.isUntold()]).toEqual([['code', 'first'], null, false])
+  expect(await heard()).toEqual(['code', 'first'])
 })
 
 it('doesn’t take a no to new code for a yes because the old one was switched on once more elsewhere', async () => {

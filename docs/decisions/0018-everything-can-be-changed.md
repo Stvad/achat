@@ -113,6 +113,7 @@ Given 2026-12-27.
   - What somebody asks for themselves is on only for them, never for a conversation or for friends.
   - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
 - **What should the warning say, now that friends can send each other extensions?** "New words", where the choices were those, or the old ones: "Only turn on code that you, or a session of yours, wrote." So it's "Only turn on code by someone you'd trust with all of your chats, and with your name."
+- **Should a new device run your extensions without asking?** (28 December) "Keep asking once". A new device can't tell whether the server shows it an older list, with something on that was switched off since. So it asks once, with all of the code, and follows by itself from then on.
 
 ## Answering by itself
 

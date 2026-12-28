@@ -14,7 +14,7 @@ import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
-import {fillIn, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
 import {Claim, Code, CodeField, Danger, DangerAsBefore, Named, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import './extensions.css'
 
@@ -99,7 +99,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {shown?.swapped && <p className="error">{isCopy ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
         : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
-      {isOn && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
+      {isOn && state.kind !== 'own' && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
       {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
       {source === null ? !problem && <p className="quiet">Loading…</p> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} />}<Code source={source} /></>}
       {hasNewer ? (
@@ -123,6 +123,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
           && void attempt(() => chat.roomExtensions.remove(roomId, extension.id))}>Remove for everyone</button>
       </div>}
+      {isOn && <OnlyHere />}
     </section>
   )
 }
@@ -203,7 +204,8 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
 }
 
 const RoomExtensions = ({roomId}: {roomId: string}) => {
-  const {safe} = useExtensions()
+  const extensions = useExtensions()
+  const {safe} = extensions
   const carried = useStill(useCarried(roomId))
   const inOrder = useOrder(carried)
   const mayChange = useStill(useMayChange(roomId) ?? false)
@@ -211,7 +213,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   if (unsent) return <Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
   return (
     <div className="extensions">
-      <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
+      <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!extensions.own.asking() && ' Your yes or no counts on all of your devices.'}{!carried.length && ' This one has none.'}</p>
       {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id, onto: extension.eventId})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
