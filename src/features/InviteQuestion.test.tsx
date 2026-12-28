@@ -13,7 +13,6 @@ const invite = vi.fn<(roomId: string, id: string) => Promise<void>>()
 const readHistory = vi.fn<() => Promise<boolean>>()
 let page: HTMLElement
 let root: Root
-let open: (visit: string) => Promise<void>
 let arrive: (people: RoomPerson[]) => void
 let clock: ReturnType<typeof startTapping>
 beforeEach(async () => {
@@ -29,8 +28,7 @@ beforeEach(async () => {
   })
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
-  open = visit => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite key={visit} roomId="!r" /></AppProvider>))
-  await open('first')
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite roomId="!r" /></AppProvider>))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -85,7 +83,13 @@ it.each(['Cancel', 'Invite'])('doesn’t ask about whoever lies under “%s” a
 
 it('asks at once, however long the server takes to say who reads the history', async () => {
   readHistory.mockReturnValue(new Promise(() => {}))
-  await open('second')
+  await pick('ann')
+  expect(question()!.textContent).toContain('can also read what was written here before')
+  await press('Cancel')
+  readHistory.mockResolvedValueOnce(false)
+  await pick('ann')
+  expect(question()!.textContent).not.toContain('can also read')
+  await press('Cancel')
   await pick('ann')
   expect(question()!.textContent).toContain('can also read what was written here before')
 })
