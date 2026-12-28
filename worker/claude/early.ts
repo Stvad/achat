@@ -77,7 +77,7 @@ export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string,
     around(number, await quotedBy(desk, offer).catch(() => ''), isOver ? `This no longer counts, because ${why}.` : notReady(why)))
   const closed = await desk.proposals.closeOffer(proposal, desk.now)
   if (!closed) {
-    await desk.proposals.unshowOffer(number)
+    await desk.proposals.unshow(number, desk.now)
     throw new Error('Another look was faster')
   }
   return closed

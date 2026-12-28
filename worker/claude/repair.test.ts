@@ -275,7 +275,8 @@ describe('giving up', () => {
     pass(5)
     await world.session({seen: 99})
     await push('sha-9', 'failure')
-    expect(shown()).toContain('having this looked into')
+    // Quietly in the thread, because the message about it said for good that it can't go in.
+    expect(world.last()).toMatchObject({body: expect.stringContaining('having this looked into'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
     expect(given()).toHaveLength(1)
   })
 

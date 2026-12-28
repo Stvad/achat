@@ -65,6 +65,8 @@ export interface Repair {
   heard_at: number | null
 }
 
+/** In `reported`, before a time: what the message about it says may be something else. */
+export const UNSHOWN = '-unshown-'
 /** SQL: whether it's noted that GitHub has merged it, before all that follows from that is done. */
 const NOT_MERGED = "coalesce(reported, '') NOT LIKE '%-merged'"
 /** The same for one that was read. */
@@ -102,8 +104,12 @@ export const connectProposals = (db: Database) => {
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
     // Several looks come at once, so each of these is one statement that says whether it did something.
     /** False if somebody else has asked in the meantime. */
-    beginOffer: async ({number, announced_at: announcedAt}: Proposal, message: string, reported: string, now: number): Promise<boolean> => await first(
-      'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ?, asks = asks + 1 WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
+    beginOffer: async ({number, announced_at: announcedAt}: Proposal, message: string, reported: string, now: number): Promise<boolean> => {
+      // One that a version before this left behind was for something else, though it may be the same message.
+      await db.prepare('DELETE FROM claude_signed WHERE pull = ?1 AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id IS NULL)').bind(number).run()
+      return await first(
+      'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ?, asks = asks + 1 WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null
+    },
     moveOffer: async ({number, offer_id: offer, asks, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND asks = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, asks, old) !== null,
     /** Has every look that's changing a message about it notice that it's merged. */
@@ -114,8 +120,9 @@ export const connectProposals = (db: Database) => {
     /** Makes `message` the one about it, in place of the one in `old`. False if there's another by now, or it's over. */
     beginMessage: async ({number, message_id: old}: Proposal, message: string, reported: string): Promise<boolean> => await first(
       "UPDATE claude_proposals SET message_id = ?1, reported = CASE WHEN message_id IS ?1 THEN reported ELSE ?2 END WHERE number = ?3 AND (message_id IS ?4 OR message_id = ?1) AND state = 'open' RETURNING *", message, reported, number, old) !== null,
-    /** Has what the message about it says be said again at the next look, and any look that's changing it notice. */
-    unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
+    /** Has what the message about it says be said again at the next look, and any look that's changing it notice: an edit of a
+     *  slower one may have come after the last. */
+    unshow: (number: number, now: number) => db.prepare(`UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open' AND ${NOT_MERGED}`).bind(`${UNSHOWN}${now}`, number).run(),
     endOffer: async ({number, offer_id: offer, asks}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NULL RETURNING *', why, number, offer, asks) !== null,
     /** Null if another look has done it, and perhaps asked anew since, or if it's merged. */
@@ -124,15 +131,21 @@ export const connectProposals = (db: Database) => {
       await db.batch([
         db.prepare(`
           UPDATE claude_proposals SET owed_because = coalesce(owed_because, ended_because), owed_at = coalesce(owed_at, ?1) WHERE number = ?2 AND offer_id IS ?3 AND asks = ?4 AND ended_because IS NOT NULL
-          AND EXISTS (SELECT 1 FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?2 AND s.message_id IS ?3)
+          AND EXISTS (SELECT 1 FROM claude_signed WHERE pull = ?2 AND message_id IS ?3)
         `).bind(now, number, offer, asks),
         // The same message may ask anew by now, and have another approval.
         db.prepare('DELETE FROM claude_signed WHERE pull = ?1 AND message_id IS ?2 AND EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?1 AND offer_id IS ?2 AND asks = ?3 AND ended_because IS NOT NULL)').bind(number, offer, asks),
       ])
       return first(`UPDATE claude_proposals SET result_id = coalesce(offer_id, result_id), offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND asks = ? AND ended_because IS NOT NULL AND ${NOT_MERGED} RETURNING *`, number, offer, asks)
     },
-    /** Has a message that asks be written anew at the next look: an edit of a slower one may have come after the last. */
-    unshowOffer: (number: number) => db.prepare("UPDATE claude_proposals SET reported = reported || '-unshown' WHERE number = ? AND offer_id IS NOT NULL AND ended_because IS NULL AND reported NOT LIKE '%-unshown'").bind(number).run(),
+    /** Takes back an approval whose device was removed, and notes that for the owner. */
+    dropRemoved: (number: number, now: number) => db.batch([
+      db.prepare(`
+        UPDATE claude_proposals SET owed_because = coalesce(owed_because, 'the device that approved it was removed'), owed_at = coalesce(owed_at, ?1)
+        WHERE number = ?2 AND ${NOT_MERGED} AND EXISTS (SELECT 1 FROM claude_signed WHERE pull = ?2 AND passkey NOT IN (SELECT id FROM merge_passkeys))
+      `).bind(now, number),
+      db.prepare('DELETE FROM claude_signed WHERE pull = ? AND passkey NOT IN (SELECT id FROM merge_passkeys)').bind(number),
+    ]),
     forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
     /** Earlier pull requests for the same request that still ask, or whose approval the owner hasn't heard of. But not one
      *  that's merged: that can't be ended. */
@@ -149,7 +162,8 @@ export const connectProposals = (db: Database) => {
     noteWaiting: (number: number, now: number) => db.prepare('UPDATE claude_proposals SET owed_told_at = ? WHERE number = ? AND owed_at IS NOT NULL').bind(now, number).run(),
     /** Whether an approval of it is being worked on, or has come to nothing and the owner is about to hear why (merge/orders.ts). */
     isBeingMerged: async (number: number, now: number) => await db.prepare(`
-      SELECT 1 FROM merge_used WHERE approved IS NOT NULL AND json_extract(approved, '$.pull') = ? AND (ended_at IS NULL OR (words IS NOT NULL AND heard_at IS NULL)) AND at > ?
+      SELECT 1 FROM merge_used AS one WHERE approved IS NOT NULL AND json_extract(approved, '$.pull') = ?1 AND at > ?2 AND (ended_at IS NULL OR (words IS NOT NULL AND heard_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM merge_used WHERE at > one.at AND json_extract(approved, '$.pull') = ?1)))
     `).bind(number, now - HOUR).first() !== null,
     /** In place of an earlier one. False if the message no longer asks for the same as when it was approved (`asks`), or the device was removed. Ends the order
      *  that it comes from (merge/orders.ts) in the same step: once the chat has taken this back, that mustn't bring it up again. */
@@ -186,8 +200,9 @@ export const connectProposals = (db: Database) => {
     `).bind(number, sha, key, at, isStart, dailyLimit).first<{id: number}>())?.id ?? null,
     repairRefused: (id: number, problem: string) => db.prepare('UPDATE claude_repairs SET problem = ? WHERE id = ?').bind(problem, id).run(),
     repairLost: (id: number) => db.prepare('UPDATE claude_repairs SET was_lost = 1 WHERE id = ?').bind(id).run(),
-    /** A person said what to do about the pull request of a request, so all of it is worth another try. */
-    freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
+    /** A person said what to do about the pull request of a request, so all of it is worth another try. If the thread was told that
+     *  it can't go in, a new message has to put that right. */
+    freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, result_id = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE result_id END, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
     /** The main branch has moved, so each may have a conflict now, or a result that couldn't be had a moment ago. */
     lookAtAll: (now: number) => db.prepare("UPDATE claude_proposals SET look_at = ?, look_tries = 0 WHERE state = 'open'").bind(now).run(),
     lookAt: (number: number, at: number) => db.prepare("UPDATE claude_proposals SET look_at = min(coalesce(look_at, ?1), ?1) WHERE number = ?2 AND state = 'open'").bind(at, number).run(),

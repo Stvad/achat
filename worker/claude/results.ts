@@ -11,7 +11,7 @@ import type {Changes, Checks, Merge, Pull} from './github'
 import {foundIn, foundOf, isFoundOf, type Found} from './found'
 import {sha256} from './hash'
 import {Refusal, type Fields, type MatrixEvent} from './matrix'
-import {isMerged, type Proposal} from './proposals'
+import {isMerged, UNSHOWN, type Proposal} from './proposals'
 import {LIVE, mark, MERGED} from './marks'
 import {lostApproval, readyIn, sayOwed, threadAbout, whoWaits} from './owed'
 import {repair, type Remark} from './repair'
@@ -90,7 +90,6 @@ const reasonsToWait = async (desk: Desk, {proposal, run: old, review}: Case, pul
 const outcomeOf = ({conflicts, draft}: Pull, {state}: Checks): State =>
   conflicts ? 'conflict' : draft || state === 'running' ? null : state
 
-const UNSHOWN = '-unshown-'
 const OVER = '-over'
 /** What that message last asked about, with `OVER` if it has taken that back. */
 const lastShown = ({reported}: Proposal): string => reported?.split(UNSHOWN)[0] ?? ''
@@ -115,7 +114,7 @@ const change = async (desk: Desk, proposal: Proposal, id: string, reported: stri
   // Our edit may have come after the other look's, so what it says has to be said again.
   const pull = await desk.github.pull(number)
   if (pull && pull.state !== 'open') await showAround(desk, id, `${number}-after`, brief(pull, pull.state === 'merged' ? itsMerged(await proposals.signerOf(number, pull.sha)) : CLOSED))
-  else await proposals.unshow(number, `${UNSHOWN}${now}`)
+  else await proposals.unshow(number, now)
   throw new Error('Another look was faster')
 }
 
@@ -145,7 +144,7 @@ const changeOffer = async (desk: Desk, run: Run, proposal: Proposal, body: strin
   if (changed) return changed
   const pull = await desk.github.pull(proposal.number)
   if (pull?.state === 'merged' && pull.isOurs) await sayMerged(desk, run, {...proposal, reported}, proposal.offer_id!, pull, await desk.proposals.signerOf(pull.number, pull.sha), `-after-${desk.now}`)
-  await desk.proposals.unshowOffer(proposal.number)
+  await desk.proposals.unshow(proposal.number, desk.now)
   throw new Error('Another look was faster')
 }
 
@@ -204,7 +203,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
   // If nobody heard of it here, nobody waits to hear that it's live.
   await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now, seen_sha: pull.sha}), ...(run && {offer_id: null, ended_because: null, ...(last && {result_id: last.offer_id ?? last.result_id})})})
   if (run) await desk.proposals.forgetSignature(pull.number)
-  if (found.proposal.owed_at !== null) await desk.proposals.settle(pull.number, found.proposal.owed_at)
+  if (state === 'merged' && found.proposal.owed_at !== null) await desk.proposals.settle(pull.number, found.proposal.owed_at)
   // Only once it's noted when it was merged, or an earlier change that goes live just now takes this back.
   const shown = state === 'merged' && await shownOn(desk, found)
   if (!shown) return
@@ -284,7 +283,7 @@ const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, change
   const shown = await toAskAgain(desk, proposal)
   if (shown) {
     // It asks from here on, though it may not say so yet: `changeOffer` does that, or the next look if this one is cut off.
-    const begun = `${reported}-unshown`
+    const begun = `${reported}${UNSHOWN}${desk.now}`
     if (!await desk.proposals.beginOffer(proposal, shown, begun, desk.now)) throw new Error('Another look was faster')
     found.proposal = (await desk.proposals.byNumber(pull.number))!
     if (found.proposal.offer_id !== shown || found.proposal.reported !== begun) throw new Error('Another look was faster')
@@ -353,21 +352,24 @@ const sayAgain = async (desk: Desk, {proposal, run}: Case, id: string, pull: Pul
 }
 
 /** Says the result of a pull request without a request: in the message about it, if there is one. */
-const post = async (desk: Desk, proposal: Proposal, pull: Pull, changes: Changes | null, body: string, reported: string, result: Result): Promise<void> => {
+const post = async (desk: Desk, proposal: Proposal, pull: Pull, changes: Changes | null, body: string, reported: string, result: Result, newBody: string): Promise<void> => {
   const {message_id: id, number} = proposal
   const {owner} = desk.settings
   // Whoever made it deals with those. We can't reach them, and nobody here has to know.
   if (result.outcome !== 'passed') return withdraw(desk, proposal, body, reported)
   if (id && await isThere(desk, id)) return sayAgain(desk, {proposal, run: null}, id, pull, changes, body, reported, result)
   // There's none, or it was deleted.
-  const sent = await desk.matrix.send(`claude-pull-${number}-${reported}-${id ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': {user_ids: [owner]}, [RESULT]: result})
-  if (await desk.proposals.beginMessage(proposal, sent, reported)) return
+  const sent = await desk.matrix.send(`claude-pull-${number}-${reported}-${id ?? ''}`, {msgtype: 'm.text', ...inWords(newBody), 'm.mentions': {user_ids: [owner]}, [RESULT]: result})
+  if (await desk.proposals.beginMessage(proposal, sent, reported)) {
+    if (proposal.owed_at !== null && !whatIsMissing(pull, null, changes)) await desk.proposals.settle(number, proposal.owed_at)
+    return
+  }
   await showAround(desk, sent, `${number}-overtaken`, brief(pull, 'This doesn’t count, because something else happened with it meanwhile.'))
   throw new Error('Another look was faster')
 }
 
 /** Says a request's result in its thread, and merges it if it needn't wait for the owner. */
-const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes: Changes | null, reasons: string[], body: string, reported: string, result: Result, isLastTry: boolean, description: string): Promise<void> => {
+const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes: Changes | null, reasons: string[], newBody: string, body: string, reported: string, result: Result, isLastTry: boolean, description: string): Promise<void> => {
   const {number} = pull
   const mergesItself = result.outcome === 'passed' && !reasons.length
   if (found.proposal.offer_id && !mergesItself) {
@@ -382,8 +384,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   if (shown) return sayAgain(desk, found, shown, pull, changes, body, reported, result)
   // With when we last said something, because the same can be true again after something else was.
   const occasion = `${number}-${found.proposal.announced_at}-${reported}`
-  const words = owedAt === null || mergesItself ? body : describe(pull, found.run, changes, result.outcome, withOwed(found.proposal, reasons), {button: buttonFor(desk, number, changes)})
-  const id = await tellAsker(desk, found.run, occasion, words, result.outcome === 'passed' && reasons.length ? [owner] : [], {[RESULT]: result})
+  const id = await tellAsker(desk, found.run, occasion, newBody, result.outcome === 'passed' && reasons.length ? [owner] : [], {[RESULT]: result})
   if (owedAt !== null && !mergesItself && !whatIsMissing(pull, found.run, changes)) await desk.proposals.settle(number, owedAt)
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
@@ -422,10 +423,11 @@ const haveRepaired = async (desk: Desk, found: Case & {run: Run}, pull: Pull, st
   const [occasion, body] = [`${pull.number}-${found.proposal.announced_at}-${pull.sha}-${GAVE_UP}`, describe(pull, run, null, state, [], {next: [lostApproval(found.proposal), why].filter(Boolean).join(' ')})]
   const shown = aboutIt(found.proposal)
   if (shown) await showAround(desk, shown, occasion, body)
-  if ((await desk.runs.byId(run.id))!.stop_at === null) await tell(desk, found, occasion, body, whoWaits(desk, found.proposal))
-  else await mention(desk, run, occasion, body)
+  if ((await desk.runs.byId(run.id))!.stop_at === null) {
+    await tell(desk, found, occasion, body, whoWaits(desk, found.proposal))
+    await proposals.noteWaiting(pull.number, desk.now)
+  } else await mention(desk, run, occasion, body)
   await proposals.update(found.proposal, {reported: `${pull.sha}-${GAVE_UP}`, announced_at: desk.now})
-  if (whoWaits(desk, found.proposal).length) await proposals.noteWaiting(pull.number, desk.now)
 }
 
 /** Does what's next about a pull request: says that it's there, what it changes, and merges what
@@ -481,6 +483,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.noteFound(found.proposal, canBeMerged)
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
+    if (found.proposal.offer_id) await proposals.dropRemoved(number, desk.now)
     const proposal = found.proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
     if (isMerged(proposal)) return
     const signature = await approvalOf(proposals, proposal, now)
@@ -509,7 +512,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     if (run) await announce(desk, {...found, proposal: (await proposals.byNumber(number))!}, pull)
     return
   }
-  if (!pull.isOurs) throw new Error('A request’s pull request goes somewhere else')
+  if (!pull.isOurs) return
   if (run && state !== 'passed') {
     await haveRepaired(desk, {...found, run}, pull, state, checks.url)
     return seeIfMissing()
@@ -526,9 +529,10 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   }
   if (found.proposal.reported === reported) return lateReview()
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
-  const body = describe(pull, run, changes, state, reasons, {button: buttonFor(desk, number, changes)})
-  if (!run) return post(desk, found.proposal, pull, changes, body, reported, result)
-  await answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry, description)
+  const button = buttonFor(desk, number, changes)
+  const [body, newBody] = [reasons, withOwed(found.proposal, reasons)].map(all => describe(pull, run, changes, state, all, {button}))
+  if (!run) return post(desk, found.proposal, pull, changes, body, reported, result, newBody)
+  await answer(desk, {...found, run}, pull, changes, reasons, reasons.length ? newBody : body, body, reported, result, isLastTry, description)
   found.proposal = (await proposals.byNumber(number))!
   await lateReview()
 }
@@ -641,9 +645,11 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By | null,
 
 /** Has the owner hear when they can approve it again, unless they can already: whatever tells them that this one came to nothing
  *  tells them that, too. Returns what they can approve now. */
-const noteRefused = async ({proposals, now}: Desk, number: number): Promise<Found | null> => {
+const noteRefused = async ({proposals, runs, now}: Desk, number: number): Promise<Found | null> => {
   const proposal = await proposals.byNumber(number)
   const ready = proposal && readyIn(proposal)
+  const run = proposal?.run_id ? await runs.byId(proposal.run_id) : null
+  if ((run?.pull_number ?? 0) > number) return null // it's about the newer one now
   if (!ready) await proposals.owe(number, 'I couldn’t merge it then', now)
   else if (proposal.owed_at !== null) await proposals.settle(number, proposal.owed_at)
   return ready
@@ -703,7 +709,7 @@ export const sayRefused = async (desk: Desk, {pull: number, sha}: Approved, once
   if (pull?.state === 'merged' && pull.isOurs && pull.sha === sha) return
   const ready = await noteRefused(desk, number)
   const proposal = await proposals.byNumber(number)
-  const whatNow = ready ? `${mergePage}${number}` : proposal?.state === 'open' ? `I’ll say so here when it can be approved again.\n${linkTo(number)}` : linkTo(number)
+  const whatNow = ready ? `${mergePage}${number}` : proposal?.state === 'open' && proposal.owed_at !== null ? `I’ll say so here when it can be approved again.\n${linkTo(number)}` : linkTo(number)
   await say(desk, proposal && await threadAbout(desk, proposal), `refused-${once}`, `You approved this on the page for merging, but that didn’t go through. ${why}\n${whatNow}`, [owner])
 }
 

@@ -815,8 +815,7 @@ describe('a message from a version that asked for a ✅, or for the fingerprint 
     const said = await since(() => (checks === 'running' ? look() : world.finishChecks('success')))
     expect(world.said.map(({text}) => text)).toContainEqual(expect.stringContaining('Not ready for review right now: the page for merging is at another address now.'))
     expect(world.shown(id)).toContain(`${PAGE}12`)
-    // Their device was taken out with that, so it isn't their approval any more that's lost.
-    expect(said).toEqual([])
+    expect(said.map(({body}) => body)).toEqual([over('the device that approved it was removed')])
     expect([world.merges, kept()]).toEqual([[], []])
   })
 })

@@ -3,6 +3,7 @@
 // again, so that it's one message, at the moment when they can do something about it.
 import {say, type Desk} from './desk'
 import {foundIn, type Found} from './found'
+import {approvalOf} from './early'
 import {isMerged, type Proposal} from './proposals'
 import {linkTo, readAndMerge} from './report'
 import {UNSEEN} from './touched'
@@ -32,6 +33,8 @@ export const sayOwed = async (desk: Desk, number: number): Promise<void> => {
   const proposal = await proposals.byNumber(number)
   if (!proposal || proposal.owed_at === null || proposal.state !== 'open' || isMerged(proposal)) return
   const {owed_at: since, owed_told_at: toldAt} = proposal
+  const found = foundIn(proposal)
+  if (found && await approvalOf(proposals, proposal, found.approve)) return void await proposals.settle(number, since)
   // They have approved it again, or are about to read why that came to nothing. That says what to do, too.
   if (await proposals.isBeingMerged(number, now)) return void await proposals.lookAt(number, now + MINUTE)
   const thread = await threadAbout(desk, proposal)

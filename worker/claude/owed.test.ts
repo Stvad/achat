@@ -1,4 +1,5 @@
 // @vitest-environment node
+import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {openDesk} from './index'
 import {createWorld, finding, FRIEND, MERGED, OWNER, PAGE, type World} from './world.testing'
@@ -375,4 +376,177 @@ it('a message that asks a second time takes nothing from whoever goes by the fir
   const keep = (asks: number) => proposals.keepSignature({pull: 12, message_id: first.offer_id!, passkey: 'mac', about: 'x', after_id: '$x'}, asks, 'one', 3)
   expect([await proposals.moveOffer(first, 'y'), await proposals.endOffer(first, 'y'), await keep(first.asks)]).toEqual([false, false, false])
   expect([await keep(second.asks), await proposals.moveOffer(second, 'y'), await proposals.endOffer({...second, reported: 'y'}, 'y')]).toEqual([true, true, true])
+})
+
+describe('what a review found', () => {
+  /** Has `act` happen before the first edit whose words fit reaches the homeserver. */
+  const beforeEdit = (words: string, act: () => Promise<unknown>) => {
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && String(init?.body).includes('m.replace') && String(init?.body).includes(words)) {
+        isFirst = false
+        pass(1)
+        await act()
+      }
+      return world.fakeFetch(url, init)
+    })
+    return () => expect(isFirst).toBe(false)
+  }
+  const early = async (asker = OWNER) => {
+    world = createWorld()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    if (asker !== OWNER) world.invited.set(asker, OWNER)
+    await world.write(asker, '@Claude show the weekday')
+    await world.session()
+    pass(60_000)
+    await world.openPull()
+    pass(60_000)
+  }
+  const approve = async () => {
+    expect(await world.sign()).toBeNull()
+    pass(60_000)
+  }
+  const minutes = async (count: number) => { for (let i = 0; i < count; i++) await world.nextMinute() }
+
+  it('a slow edit doesn’t leave the message at “not ready” when it can be approved', async () => {
+    await early()
+    world.checks = 'success'
+    world.pull!.title = 'Show the month'
+    const happened = beforeEdit('Not ready for review', look)
+    await look()
+    happened()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await minutes(3)
+    expect(shown()).toMatch(/ready for review\.[^]*│ Show the month[^]*The checks passed/)
+  })
+
+  it('nor at “ready” when it’s a draft', async () => {
+    await early()
+    world.checks = 'success'
+    const happened = beforeEdit('The checks passed', async () => {
+      world.pull!.draft = true
+      await look()
+    })
+    await look()
+    happened()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await minutes(3)
+    expect(shown()).toMatch(/^Not ready for review right now/)
+  })
+
+  it('the owner hears of their lost approval also after somebody else’s “stop”', async () => {
+    await early(FRIEND)
+    await approve()
+    await world.write(FRIEND, '@Claude stop', {'m.relates_to': {rel_type: 'm.thread', event_id: '$event-0'}})
+    await world.session({seen: 9})
+    const words = await said(async () => { await world.finishChecks('failure'); await hours(5) })
+    expect(words.filter(text => text.startsWith('The owner’s approval no longer counts'))).toEqual([expect.stringContaining('It can’t be approved again yet')])
+  })
+
+  it('a thread that was told that it can’t go in has a new message also if somebody wrote what to do', async () => {
+    await enter(null)
+    for (let i = 0; i < 4; i++) {
+      await push(`sha-${i}`, 'failure')
+      await world.session({seen: 99})
+    }
+    expect(world.last().body).toMatch(/^The pull request can’t go in/)
+    await world.write(OWNER, 'just drop the test', {'m.relates_to': {rel_type: 'm.thread', event_id: '$event-0'}})
+    await world.session({seen: 99})
+    expect(await said(() => push('sha-9', 'success'))).toEqual([expect.stringMatching(/^The pull request is ready for review/)])
+  })
+
+  it.each(['running', 'success'] as const)('an approval by a device that was removed is said to be lost (%s)', async checks => {
+    await early()
+    await approve()
+    world.rows('DELETE FROM merge_passkeys RETURNING id')
+    world.checks = checks
+    expect(await said(look)).toEqual([NOW('the device that approved it was removed')])
+    expect(await said(() => minutes(5))).toEqual([])
+    expect([world.merges, world.rows('SELECT pull FROM claude_signed')]).toEqual([[], []])
+  })
+
+  it('and also if something else ended it before anybody looked', async () => {
+    await early()
+    await approve()
+    world.rows('DELETE FROM merge_passkeys RETURNING id')
+    expect(await said(() => push('bbb'))).toEqual([expect.stringMatching(/^The owner’s approval no longer counts/)])
+  })
+
+  it('what the version before had promised in a new message comes in one', async () => {
+    await early()
+    // It ended that one, told the owner, and kept the id of an older message.
+    world.rows("UPDATE claude_proposals SET result_id = offer_id, offer_id = NULL, reported = NULL RETURNING number")
+    const sql = readFileSync('worker/migrations/0021_claude_one_message.sql', 'utf8').replaceAll(/--.*$/gm, '').split(';').map(one => one.trim()).filter(one => one.startsWith('UPDATE'))
+    expect(sql).toHaveLength(1)
+    await world.env.DB.prepare(sql[0]).run()
+    expect(await said(look)).toEqual([expect.stringMatching(/^The pull request is ready for review/)])
+  })
+
+  it('the owner hears of one that goes somewhere else now, and has a conflict there', async () => {
+    await early()
+    await approve()
+    Object.assign(world.pull!, {base: {ref: 'other'}, mergeable: false})
+    const words = await said(async () => { await look(); await hours(5) })
+    expect(words).toEqual([expect.stringMatching(/^The owner’s approval no longer counts, because it no longer goes into the main branch\. It can’t be approved again yet/)])
+  })
+
+  it('one from elsewhere that was closed and is open again is said to take another approval', async () => {
+    await enter(elsewhere)
+    const page = (await world.openPage())!
+    world.checks = 'failure'
+    await world.sign(page)
+    await change({state: 'closed'})
+    world.checks = 'success'
+    expect(await said(() => change({state: 'open'}))).toEqual([NOW('I couldn’t merge it then')])
+  })
+
+  it('nothing is said to be lost while an approval holds', async () => {
+    await early()
+    await approve()
+    world.rows("UPDATE claude_proposals SET owed_because = 'x', owed_at = 5 RETURNING number") // by a version before that didn't settle it
+    expect(await said(look)).toEqual([])
+    expect(owed()).toEqual(NOTHING)
+  })
+
+  it('an approval that some version left behind doesn’t count for a message that asks anew', async () => {
+    await early()
+    await approve()
+    world.rows('UPDATE claude_proposals SET result_id = offer_id, offer_id = NULL, reported = NULL RETURNING number')
+    await look()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(shown()).toContain('needs the owner’s approval')
+  })
+
+  it('nothing is promised about a pull request that a newer one has replaced', async () => {
+    await early()
+    const page = (await world.openPage())!
+    world.others = [{...world.pull!, number: 12}]
+    await world.openPull({number: 14, head: {...world.pull!.head, sha: 'bbb'}})
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 14}})
+    expect(await world.sign(page)).toContain('newer pull request')
+    expect(owed()).toEqual([...NOTHING, ...NOTHING])
+    expect((await said(() => hours(5))).filter(text => text.includes('pull/12'))).toEqual([])
+  })
+
+  it('it isn’t held back by an approval that a newer one has replaced', async () => {
+    await early()
+    await change({draft: true})
+    world.rows(`UPDATE claude_proposals SET owed_because = 'x', owed_at = ${Date.now()} RETURNING number`)
+    for (const [once, at, heard] of [['old', 1, 'NULL'], ['new', 2, '1']] as const)
+      world.rows(`INSERT INTO merge_used (once, until, approved, passkey, at, taken_at, ended_at, words, heard_at) VALUES ('${once}', 0, '{"pull":12}', 'x', ${Date.now() + at}, 0, 1, 'no', ${heard}) RETURNING once`)
+    world.pull!.draft = false
+    expect(await said(look)).toEqual([NOW('x')])
+  })
+
+  it('a new message for one from elsewhere says that the approval was lost, so that nothing else has to', async () => {
+    await enter(elsewhere)
+    const page = (await world.openPage())!
+    world.checks = 'failure'
+    await world.sign(page)
+    world.events.get(about())!.content = {}
+    const words = await said(async () => { await push('bbb', 'success'); await minutes(5) })
+    expect(words).toEqual([expect.stringMatching(/^The pull request is ready for review[^]*because the last approval no longer counts, since I couldn’t merge it then, and because/)])
+  })
 })

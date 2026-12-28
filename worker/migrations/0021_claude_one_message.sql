@@ -4,3 +4,5 @@ ALTER TABLE claude_proposals ADD COLUMN asks INTEGER NOT NULL DEFAULT 0; -- how 
 ALTER TABLE claude_proposals ADD COLUMN owed_because TEXT;     -- why the owner's approval no longer counts, until they've heard that it takes another; finishes "because …"
 ALTER TABLE claude_proposals ADD COLUMN owed_at INTEGER;       -- since when
 ALTER TABLE claude_proposals ADD COLUMN owed_told_at INTEGER;  -- when they heard that it can't be approved again yet
+-- The version before this one has promised a new message for these.
+UPDATE claude_proposals SET result_id = NULL WHERE state = 'open' AND offer_id IS NULL AND reported IS NULL;
