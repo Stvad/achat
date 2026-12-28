@@ -92,6 +92,7 @@ const run = async () => {
   await phone.reads('only on this page')
   await phone.reads(/last changed on Dec 26, 2026, 8:15/)
   await phone.reads('the server part, which also decides')
+  await phone.reads(/^Look closely: it changes$/)
   await shoot(phone, 'change')
   await phone.press('Merge #7')
   await phone.reads('no passkey for this page yet')
@@ -179,15 +180,47 @@ const run = async () => {
   await phone.reads('Dates in a chat say which day')
   await phone.reads('A real iPhone.')
   await phone.reads('src/app/dates.ts')
+  await phone.reads(/^It changed$/)
   assert.equal(await phone.tab.getByRole('button', {name: /^Merge/}).count(), 0)
   await shoot(phone, 'merged')
-  // Opened again later, also where something else was read last: there's nothing left to decide.
-  await phone.tab.evaluate(() => localStorage.setItem('read-7', 'one'))
   await phone.tab.reload()
   await phone.reads('This is merged.')
-  assert.equal(await phone.tab.locator('#said').textContent(), '')
+  const says = words => phone.tab.waitForFunction(text => document.querySelector('#said').textContent === text, words, {timeout: 10_000})
+  await says('')
+  await phone.tab.evaluate(() => localStorage.setItem('read-7', 'one'))
+  await phone.tab.reload()
+  await says('This is merged, but it had changed since you last read it here.')
   assert.deepEqual(world.merged, [[{...APPROVED, sha: 'bbb'}, 'iPhone']])
   step('a page that was open for long shows what changed before it merges, and merges what it shows')
+
+  const [{change}, comeBack] = [world, () => phone.tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]
+  const mergedElsewhere = async (how, over = {}) => {
+    Object.assign(world, {state: 'open', change})
+    await phone.tab.goto(`${page}7`)
+    await phone.tab.locator('.act').waitFor()
+    Object.assign(world, {state: 'merged', change: {...change, ...over}})
+    world.late += 6 * 60_000
+    await phone.tab.clock.fastForward(6 * 60_000)
+    await how()
+  }
+  await mergedElsewhere(comeBack)
+  await says('This is merged.')
+  await mergedElsewhere(() => phone.press('Merge #7'))
+  await says('This is merged.')
+  await mergedElsewhere(comeBack, {commit: 'eee', version: 'five'})
+  await says('This is merged, but it had changed since you last read it here.')
+  // It's merged, but the answer to that gets lost.
+  Object.assign(world, {state: 'open', change})
+  await phone.tab.goto(`${page}7`)
+  await phone.tab.route('**/act', async route => {
+    world.state = 'merged'
+    await route.abort()
+  })
+  await phone.press('Merge #7')
+  await says('This is merged.')
+  await phone.tab.unroute('**/act')
+  Object.assign(world, {state: 'merged', change})
+  step('what was merged can still be read, and the page says so where the button was')
 
   const mac = await openPhone({viewport: {width: 900, height: 700}, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', colorScheme: 'dark'})
   await phone.tab.goto(`${page}devices`)
