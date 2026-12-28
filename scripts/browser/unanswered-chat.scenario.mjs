@@ -39,7 +39,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   const nobody = '@nobody:nowhere.invalid'
   for (let tries = 1; tries <= 3; tries++) {
     await write(nobody)
-    await page.getByText(/nowhere\.invalid\.$/).waitFor()
+    await page.getByRole('alert').getByText(/^The server nowhere\.invalid doesn’t answer/).waitFor()
     if (tries === 1) await shot('refused')
     await toList()
     await page.locator('.room-name').getByText('Empty Room').waitFor() // achat has heard of it
