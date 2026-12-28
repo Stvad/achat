@@ -11,6 +11,8 @@ const ASK_AGAIN_MS = 1000
 const UNANSWERED = 7
 /** Ending an engine or finishing an erasing takes less. After that the tab must be stuck. */
 const ENDS_WITHIN_MS = 30_000
+/** The service worker gives up sooner. */
+const RENEWS_WITHIN_MS = 10_000
 /** Much less than it takes to be thought frozen. */
 const FRESH_MS = 2000
 /** After that long the browser doesn't say. */
@@ -123,5 +125,10 @@ export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boo
     return new Promise<never>(() => {})
   }).catch(error => (running ? onReplaced() : failed(error)))
 })
+
+/** While achat is closed, the service worker may be renewing the login (trial/login.js). An engine that read the old one meanwhile would
+ *  use it a second time. Only for whoever has the place of the engine already: then no other renewal begins. */
+export const untilLoginIsFree = (): Promise<void> =>
+  navigator.locks.request('achat-login', {signal: AbortSignal.timeout(RENEWS_WITHIN_MS)}, () => {}).catch(() => {})
 
 export const isTabFree = async (): Promise<boolean> => (await holder(NAME)) === undefined

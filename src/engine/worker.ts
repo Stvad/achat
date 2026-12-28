@@ -6,7 +6,7 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {attachSearchIndex} from './searchIndex'
-import {replaceWorker} from './soleTab'
+import {replaceWorker, untilLoginIsFree} from './soleTab'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
@@ -38,7 +38,10 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
-const session = replaceWorker(() => self.close()).then(createSavedSession)
+const session = replaceWorker(() => self.close()).then(async isMine => {
+  await untilLoginIsFree()
+  return createSavedSession(isMine)
+})
 const engine = session.then(async saved => {
   await loadEngine()
   setPanicHandler((message: string) => send({crashed: message}))
