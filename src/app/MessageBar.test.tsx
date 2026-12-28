@@ -130,11 +130,11 @@ it('leaves the focus where someone was typing', async () => {
   expect(press.defaultPrevented).toBe(true)
 })
 
-it.each([['leads', true], ['reply', false]])('takes the second half of a double click on “%s” from what’s there then: %s', async (id, isDropped) => {
+it.each([['leads', true, 1000], ['reply', false, 9000]])('takes the second half of a double click on “%s” from what’s there then: %s', async (id, isDropped, clickedAt) => {
   await point('[data-id=one] .bubble')
   const press = (type: string, timeStamp: number) => Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50}), 'timeStamp', {value: timeStamp})
-  await act(async () => void page.querySelector(`[aria-label=${id}]`)!.dispatchEvent(press('click', 1000)))
-  const second = press('mousedown', 1100)
+  await act(async () => void page.querySelector(`[aria-label=${id}]`)!.dispatchEvent(press('click', clickedAt)))
+  const second = press('mousedown', clickedAt + 100)
   page.dispatchEvent(second)
   expect(second.defaultPrevented).toBe(isDropped)
 })
