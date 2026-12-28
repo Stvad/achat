@@ -127,14 +127,20 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const notice = page.getByText('New messages aren’t arriving')
   assert.equal(await notice.count(), 0)
   syncs = 0
-  gate.meddle = ({path}) => {
+  let refusesRooms = false
+  gate.meddle = ({path, body}) => {
     if (!isSync(path)) return
     syncs++
+    refusesRooms ||= body.includes('"conn_id":"room-list"')
     return {status: 429, json: {errcode: 'M_LIMIT_EXCEEDED', error: 'Too many requests'}}
   }
+  // The request that already waits for news isn't refused any more. It would bring what's said next, which then wasn't missed.
+  await plainText(bob, roomId, 'so that it asks anew')
+  await until('the server to refuse', () => refusesRooms)
   await plainText(bob, other, 'said while the server refuses')
   await notice.waitFor({timeout: 60_000}) // 30 s of that, and a few more
   await isStill('when the notice came')
+  assert.equal(await inConversation(page, 'said while the server refuses').count(), 0, 'it came although the server refused')
   await shot('notice')
   assert.ok(syncs < 30, `the server was asked ${syncs} times`)
   gate.meddle = null

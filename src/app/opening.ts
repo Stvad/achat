@@ -96,9 +96,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // A thread can also fall behind while it's open.
   const isBehind = useChatData(c => c.history.isBehind(roomId), [roomId])
   const newest = useChatData(c => newestIn(c.messages(roomId)), [roomId])
-  /** What it was before somebody was away. */
+  /** What it was before somebody was away. Nobody has seen what isn't drawn yet. */
   const newestBefore = useRef<string | null>(undefined)
-  useEffect(() => { if (!isAway && !behind) newestBefore.current = newest }, [isAway, behind, newest])
+  useEffect(() => { if (!isAway && !behind && isAllDrawn) newestBefore.current = newest }, [isAway, behind, isAllDrawn, newest])
   /** Since it was last known whether something was missed. */
   const wasHidden = useRef(isHidden)
   useEffect(() => { if (isHidden) wasHidden.current = true }, [isHidden])

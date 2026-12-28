@@ -175,7 +175,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
 | GitHub is still preparing a merge, which it does anew whenever `main` has moved | Claude looks again after one minute, then two, then four, for up to an hour |
 | GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
-| Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
+| A session goes silent before its last words, and there's no pull request after 3 hours | Claude says so once, with the link: the session may have a question. After its last words, such as an answer, a question or an extension, it says nothing |
 | Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so in a message, with the link. GitHub → Actions → Deploy → Run workflow tries again |

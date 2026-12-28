@@ -616,6 +616,18 @@ describe('while somebody was away', () => {
     await find('$new')
     expect(goTo).toHaveBeenCalledOnce()
   })
+  it('counts as missed what came during a tap and wasn’t drawn by the time they were away', async () => {
+    await open()
+    atBottom.current = false
+    say('$undrawn')
+    await draw({isAllDrawn: false})
+    await leave('cut off')
+    say('$new')
+    await comeBack()
+    await act(async () => missed!.resolve(true))
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$undrawn'})
+  })
   it('goes on as before when nothing came, or only something of one’s own', async () => {
     await open()
     await leave()
