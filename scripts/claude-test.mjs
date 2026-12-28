@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {keepRules} from '../shared/pushrules.ts'
 import {createVapidKey} from '../worker/webpush.ts'
-import {fetchRoom, report, savePictures} from './chat-read.mjs'
+import {fetchRoom, parseLink, report, savePictures} from './chat-read.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
@@ -157,7 +157,7 @@ const run = async () => {
     let answer = ''
     child.stdout.on('data', chunk => (answer += chunk))
     child.on('close', () => done(answer))
-    child.stdin.end(JSON.stringify(input))
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
   })
   const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
@@ -168,11 +168,18 @@ const run = async () => {
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
     .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
+  // It waits for GitHub, and somebody asks something.
+  const wait = inSession(['wait', '60', 'false'])
+  await write(owner, 'on tablets, too?', inThread)
+  assert.match(await wait, /written in the thread/)
+  assert.match(await inSession([], {hook_event_name: 'PostToolUse'}), /on tablets, too\?/)
+  await inSession(['answer'], 'Yes, `there` too.')
+  const {event_id: reply} = await hears('│ Yes, `there` too.', asked)
   const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
   const {event_id: question} = await hears('Short or long names?', asked)
-  const notified = await until('the question to notify who asked', async () => {
+  const notified = await until('the answer and the question to notify who asked', async () => {
     const events = (await matrix(owner, 'GET', 'notifications?limit=100')).notifications.map(({event}) => event.event_id)
-    return events.includes(question) && events
+    return events.includes(question) && events.includes(reply) && events
   })
   assert.ok(!notified.includes(quiet), 'a step must notify nobody')
   await write(owner, 'short', inThread)
@@ -236,7 +243,7 @@ const run = async () => {
   step('the owner can approve it with the passkey while the checks run, and a ✅ says where')
   github.pull.mergeable = false
   await webhook('pull_request', {pull_request: {number: 7}})
-  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest `main`/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
   await isShown('no longer counts')
   await hears('So the owner’s approval no longer counts', asked)
   github.pull.mergeable = true
@@ -366,6 +373,9 @@ const run = async () => {
   assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ member @friend:localhost, ✅ owner/)
   assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
   await assert.rejects(fetchRoom({app: worker.url, key: `${READ_KEY}x`, since: 0}), /doesn’t know/)
+  const link = parseLink(`https://matrix.to/#/${encodeURIComponent(room)}/${encodeURIComponent(addition)}?via=localhost`)
+  assert.match(report(await fetchRoom({app: worker.url, key: READ_KEY, link}), {link}), /│ @Claude show them\n[^]*the link leads here.*\n│ in bold, please\n/)
+  await assert.rejects(fetchRoom({app: worker.url, key: READ_KEY, link: {...link, room: '!other:localhost'}}), /another room/)
   const pictures = await savePictures({app: worker.url, key: READ_KEY, folder: state}, read, {since: 0})
   const {path} = pictures.get(illustrated)
   assert.deepEqual(readFileSync(path), PNG)

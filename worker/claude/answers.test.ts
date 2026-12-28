@@ -403,7 +403,7 @@ describe('nothing starts', () => {
 
 describe('of two answers at once, one starts a session', () => {
   /** The second comes up right before the first one's session would start. */
-  const both = async (one: [string, string], other: [string, string]) => {
+  const both = async (one: Parameters<typeof add>, other: Parameters<typeof add>) => {
     let hasCome = false
     const {prepare} = world.env.DB
     world.env.DB.prepare = sql => {
@@ -429,6 +429,14 @@ describe('of two answers at once, one starts a session', () => {
     expect(world.briefs).toHaveLength(2)
     expect(world.briefs[1].request).toBe('short')
     expect(await world.session()).toMatchObject({follow_ups: [{text: 'long'}]})
+  })
+
+  it('and that one gets all the files that were sent with the other', async () => {
+    await endWith(QUESTION)
+    const file = (msgtype: string, name: string) => ({msgtype, body: name, filename: name, url: `mxc://x/${name}`, ...inThread()})
+    for (const [kind, name] of [['m.image', 'one'], ['m.video', 'two']]) world.put(OWNER, file(kind, name))
+    await both([OWNER, 'like these', {msgtype: 'm.image', filename: 'three', url: 'mxc://x/three'}], [OWNER, 'short'])
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'like these\n(2 pictures)\n(a video that achat couldn’t pass on)', pictures: [1, 2]}]})
   })
 
   it('and whoever may not steer it hears that', async () => {

@@ -78,9 +78,10 @@ const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: becaus
 ].filter(Boolean).join(' ')
 
 /** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
- *  checks passed, too. */
+ *  checks passed, too. `midway` are an answer to somebody while it goes on: they end nothing, ask nothing, and say nothing
+ *  about the pull request. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
-  const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
+  const {id, text, midway} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   if (!words) return
@@ -88,13 +89,17 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
   const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
-  // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
-  // if it can't go on by itself.
-  const isQuiet = run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
+  const isMidway = midway === true
+  const writers = await desk.runs.writers(run, seen)
+  // About repairs nobody has to hear, unless they wrote something. If they lead nowhere, we say so. But with a draft it
+  // ends only if it can't go on by itself.
+  const isQuiet = !writers.length && run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)
   if (isQuiet) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
-  else await tellAsker(desk, run, `said-${id}`, body)
-  await desk.runs.keepWords(run, id, words, isQuiet && !endsInQuestion(words), desk.now)
-  await desk.runs.update(run, {said_at: desk.now})
+  else if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
+  else await tellAsker(desk, run, `said-${id}`, body, writers)
+  const saidAt = await desk.runs.keepWords(run, id, words, isMidway || (isQuiet && !endsInQuestion(words)), desk.now)
+  if (isMidway) return // or it would count as done with what a review found
+  await desk.runs.update(run, {said_at: saidAt})
   await desk.proposals.lookAfterReview(run.id, desk.now)
 }
 

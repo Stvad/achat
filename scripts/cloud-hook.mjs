@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 // Runs in the cloud session that works on a request, and connects it with its thread in the chat
-// (worker/claude/talk.ts). scripts/cloud-setup.sh puts it there, from the main branch.
+// (worker/claude/talk.ts). scripts/cloud-setup.sh puts it there, from the main branch, and each session
+// replaces it with the newest at its start (worker/claude/task-prompt.md), while hooks may be running.
 //
 //   as a hook of Claude Code   hands Claude what was written in the thread, between two things it
 //                              does. When Claude is done, posts its words there and waits for more.
 //   … step "Reading …"         shows in the chat what Claude is doing
+//   … answer                   posts what it reads as an answer to somebody there, while Claude goes on
+//   … wait 240 ["command"]     waits that many seconds, or until the command prints something, or
+//                              somebody writes in the thread
 //   … picture 3                saves a picture from the thread, and prints where it is
 //
 // Nothing that goes wrong in here may stop the work, so it keeps quiet about it, except when Claude
-// asked for a picture.
-import {execFileSync} from 'node:child_process'
+// waits for what it asked for.
+import {execFileSync, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -32,6 +36,9 @@ const pause = () => new Promise(resolve => setTimeout(resolve, PAUSE))
 const print = answer => console.log(JSON.stringify(answer))
 const isYounger = (name, ms) => existsSync(file(name)) && Date.now() - statSync(file(name)).mtimeMs < ms
 
+/** How Claude answers somebody. Read from the input, because in quotation marks the shell would run what's between ` `, and up to a line that nobody writes by chance. */
+const ANSWER = `node ${process.argv[1]} answer <<'ACHAT_ANSWER_ENDS_HERE'\n…\nACHAT_ANSWER_ENDS_HERE`
+
 /** The key is in the request that started this session, before anything that people wrote. */
 const findKey = ({prompt = '', transcript_path: transcript}) => {
   if (existsSync(file('key'))) return readFileSync(file('key'), 'utf8')
@@ -52,19 +59,22 @@ const post = (path, body, seconds, ...options) => {
   const end = output.lastIndexOf('\n')
   return {status: output.slice(end + 1), text: output.slice(0, end)}
 }
-/** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice. */
-const answer = text => {
-  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text}))
+const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
+/** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
+ *  `midway`: they're an answer, and Claude goes on. */
+const answer = (text, midway) => {
+  const id = randomUUID()
+  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway}))
   rmSync(file('owes-an-answer'), {force: true})
 }
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
-  const [unsaid] = readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
-  const said = unsaid && {said: JSON.parse(readFileSync(file(unsaid), 'utf8'))}
+  const [first] = unsaid()
+  const said = first && {said: JSON.parse(readFileSync(file(first), 'utf8'))}
   const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
   const {status, text} = post('session', {key, seen, ...report, ...said}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
-  if (unsaid) rmSync(file(unsaid), {force: true})
+  if (first) rmSync(file(first), {force: true})
   return JSON.parse(text)
 }
 
@@ -94,6 +104,49 @@ const callBetweenSteps = (key, report) => {
   }
 }
 
+const refuse = why => {
+  console.log(why)
+  process.exitCode = 1
+}
+
+const answerNow = key => {
+  const words = readFileSync(0, 'utf8').trim().slice(0, MAX_WORDS)
+  if (!words) return refuse(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
+  answer(words, true)
+  try {
+    callBetweenSteps(key, {state: 'busy'})
+  } catch {
+    // The next call says it too.
+  }
+  console.log(unsaid().length ? 'It didn’t get through yet. It’s tried again with your next steps, so don’t say it again.' : 'It’s in the thread.')
+}
+
+/** Ends early if `command` succeeds and prints something, or if something was written in the thread. That comes from the hook right
+ *  after this, and isn't printed here: Claude takes messages only from there. */
+const waitFor = async (key, seconds, command) => {
+  const deadline = Date.now() + seconds * 1000
+  const atMost = most => Math.max(1, Math.min(most, Math.ceil((deadline - Date.now()) / 1000))) // for curl, 0 is for ever
+  let complaint = ''
+  for (let isWelcome = !!key; Date.now() < deadline; await pause()) {
+    if (command) {
+      const {status, stdout, stderr} = spawnSync('bash', ['-c', command], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: atMost(30) * 1000, killSignal: 'SIGKILL'})
+      if (status === 0 && stdout.trim()) return console.log(stdout.trim())
+      if (status !== null) complaint = stderr.trim() // null if its time was over
+    }
+    if (!isWelcome) continue
+    try {
+      const {stop, follow_ups: followUps} = call(key, {state: 'listening'}, atMost(HURRY_S))
+      if (!stop && followUps.every(({id}) => existsSync(file(`told-${id}`)))) continue
+      for (const name of ['asked', 'away']) rmSync(file(name), {force: true}) // or the hook may not ask yet
+      return console.log('Something was written in the thread, so this ended early. The hook brings it now. After that, wait again if there’s still something to wait for.')
+    } catch (error) {
+      isWelcome = !(error instanceof Unwelcome)
+    }
+  }
+  // Always something: a copy from before this prints nothing, and at once.
+  console.log(`Nothing yet.${complaint && ` The command’s last try said: ${complaint}`}`)
+}
+
 /** False if another hook, for something that finished at the same time, has it already. */
 const claim = id => {
   try {
@@ -108,7 +161,8 @@ const claim = id => {
 const takeNews = (key, {follow_ups: followUps}) => {
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
-  if (fresh.some(({from}) => from !== 'achat')) writeFileSync(file('owes-an-answer'), '')
+  const isFromPerson = fresh.some(({from}) => from !== 'achat')
+  if (isFromPerson) writeFileSync(file('owes-an-answer'), '')
   try {
     call(key, {state: 'listening'}, HURRY_S) // so that they get their 👀 now
   } catch {
@@ -116,8 +170,9 @@ const takeNews = (key, {follow_ups: followUps}) => {
   }
   const messages = JSON.stringify(fresh.map(({text, refers_to: others, pictures, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others}), ...(pictures && {pictures})}))).replaceAll('<', '\\u003c')
   const hint = fresh.some(({pictures}) => pictures) ? ` \`pictures\` came with it: for each number, run \`node ${process.argv[1]} picture <number>\`, which saves it and prints where, and look at it.` : ''
+  const question = isFromPerson ? ` If there are questions in it, answer them all first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
   const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
-    'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.']
+    'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.' + question]
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
   const long = file(`messages-${fresh[0].id}.json`)
   writeFileSync(long, messages)
@@ -179,11 +234,15 @@ const main = async () => {
       if (!key) throw new Error('this session has no key for the chat')
       console.log(savePicture(key, Number(words[0])))
     } catch (error) {
-      console.log(`Couldn’t get picture ${words[0]}: ${error.status ? NOBODY : error.message}. Say so in your last words.`)
-      process.exitCode = 1
+      refuse(`Couldn’t get picture ${words[0]}: ${error.status ? NOBODY : error.message}. Say so in your last words.`)
     }
   }
+  if (command === 'wait') {
+    if (words[0] > 0) return waitFor(key, Number(words[0]), words[1])
+    refuse('Say how many seconds to wait at most, and then, in quotation marks, the command whose result you’re waiting for, if there’s one.')
+  }
   if (!key) return
+  if (command === 'answer') answerNow(key)
   if (command === 'step') callBetweenSteps(key, {state: 'busy', doing: words.join(' ')})
   if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) betweenSteps(key, input)
   if (input.hook_event_name === 'Stop') await whenDone(key, input)
