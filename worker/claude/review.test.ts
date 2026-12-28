@@ -157,6 +157,30 @@ describe('approving', () => {
     expect(asked()).toHaveLength(1)
   })
 
+  it('isn’t asked for because the session has answered somebody’s question meanwhile', async () => {
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    await world.session({seen: 1})
+    pass(1)
+    await world.session({seen: 1, state: 'busy', said: {id: 'x', text: 'On phones, too.', midway: true}})
+    for (let minute = 0; minute < 3; minute++) await world.nextMinute()
+    await look()
+    expect([asked(), await shownOnPage()]).toEqual([[], null])
+  })
+
+  it('isn’t asked for because words from before the finding were passed on once more', async () => {
+    const words = {said: {id: 'x', text: 'It’s ready.'}}
+    await world.session(words)
+    pass(1)
+    world.comments = [finding(1)]
+    await world.finishChecks('success')
+    await world.session({seen: 1})
+    pass(1)
+    await world.session({seen: 1, ...words})
+    await look()
+    expect([asked(), await shownOnPage()]).toEqual([[], null])
+  })
+
   it('that was asked for already is taken back, and asked for anew', async () => {
     await world.finishChecks('success')
     expect(asked()).toHaveLength(1)

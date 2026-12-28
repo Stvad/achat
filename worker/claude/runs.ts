@@ -56,6 +56,10 @@ const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
 export const A_LINK = 'the request has a link or a mention in it, which can say more than apps show'
 export const A_PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
+/** This one doesn't spread. */
+export const NOT_ALL = 'something came with it that its session couldn’t get'
+/** The later ones tell more about what can have come into a session, and what follows from the others follows from them as well. */
+const BY_WEIGHT = [NOT_ALL, A_PICTURE, A_LINK, OTHERS_WORDS]
 
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
@@ -86,7 +90,7 @@ export const connectRuns = (db: Database) => {
     /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
     othersWordsAbout: async (id: string | null, now: number, withReviews: boolean) => await first(
-      "SELECT 1 AS found FROM claude_requests c WHERE (look_because IS NOT NULL OR (? AND " + REVIEWED + ")) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", withReviews ? 1 : 0, id, now - DAY) !== null,
+      "SELECT 1 AS found FROM claude_requests c WHERE (look_because != '" + NOT_ALL + "' OR (? AND " + REVIEWED + ")) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", withReviews ? 1 : 0, id, now - DAY) !== null,
     /** Whether a session of one of these may have read what an automatic review found. */
     wereReviewed: async (ids: string[]) => await first(`SELECT 1 AS found FROM claude_requests c WHERE id IN (SELECT value FROM json_each(?)) AND ${REVIEWED}`, JSON.stringify(ids)) !== null,
 
@@ -109,6 +113,12 @@ export const connectRuns = (db: Database) => {
       return {...old, ...change}
     },
 
+    /** Has its change wait for the owner. One statement that only ever puts a weightier reason in place of another, because
+     *  several messages come at once. */
+    waitBecause: ({id}: Run, reason: string) => run(`
+      UPDATE claude_runs SET active_at = ?1, look_because = CASE WHEN look_because IS NULL OR look_because IN (SELECT value FROM json_each(?2)) THEN ?3 ELSE look_because END WHERE id = ?4
+    `, Date.now(), JSON.stringify(BY_WEIGHT.slice(0, BY_WEIGHT.indexOf(reason))), reason, id),
+
     /** Lets the session with this key go on with a request. Null if somebody stopped it, or another has taken it over. */
     takeOver: async (old: Run, hash: string, now: number): Promise<Run | null> => await first<{id: string}>(
       'UPDATE claude_runs SET key_hash = ?1, restarted_at = ?2, active_at = ?2, ended_at = NULL WHERE id = ?3 AND stop_at IS NULL AND key_hash IS ?4 RETURNING id', hash, now, old.id, old.key_hash)
@@ -118,6 +128,12 @@ export const connectRuns = (db: Database) => {
       const last = await first<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND NOT was_lost AND (settled_at IS NOT NULL OR id <= ?) ORDER BY id DESC LIMIT 1', id, seen)
       return last ? last.from_achat === 1 || (restartedAt ?? 0) > last.written_at : restartedAt !== null
     },
+
+    /** Who wrote what the session has got since it last ended a turn with words for them. It has all up to `seen`. */
+    writers: async ({id}: Run, seen: number): Promise<string[]> => (await all<{sender: string}>(`
+      SELECT DISTINCT sender FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
+      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing))
+    `, id, seen)).map(({sender}) => sender),
 
     // From here on: talking with its session.
 
@@ -147,9 +163,10 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at, fromAchat) !== null,
-    /** `inPassing`: nobody was notified of them, and they ask nothing. */
-    keepWords: ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number) => run(
-      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, inPassing ? 1 : 0, now),
+    /** `inPassing`: they aren't what it ended a turn with, or nobody was notified of them and they ask nothing. Returns
+     *  when they were first said: again, because our answer got lost, they're no word on what came in between. */
+    keepWords: async ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number): Promise<number> => (await first<{said_at: number}>(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, now))!.said_at,
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
       SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' ELSE 'somebody else' END AS who, text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, written_at AS at,

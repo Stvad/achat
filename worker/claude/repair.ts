@@ -19,8 +19,8 @@ export type Problem = 'failed' | 'conflict'
 
 export const PUSH = 'run `pnpm quick` with the browser scenarios that it concerns, push, and wait for GitHub’s checks as your instructions say'
 const instructions = (problem: Problem, checks: string): string => problem === 'conflict'
-  ? `Your pull request no longer fits with other changes made since. Merge the newest origin/main into your branch, keep what the request asked for and what the others changed, then ${PUSH}. Don’t start over.`
-  : `The checks of your pull request failed on GitHub, in this repository’s own run: ${checks} Read what failed there, with \`gh api repos/Stvad/achat/actions/runs/<its number>/jobs\` and the logs of the job. Fix it, then ${PUSH}. If your change can’t be the cause, merge the newest origin/main and push that, or an empty commit if there’s nothing new, so that they run again, and say in the description what failed. Never make a test weaker for it.`
+  ? `Your pull request no longer fits with other changes made since. Merge the newest \`main\` into your branch, with the commands in your instructions, keep what the request asked for and what the others changed, then ${PUSH}. Don’t start over.`
+  : `The checks of your pull request failed on GitHub, in this repository’s own run: ${checks} Read what failed there, with \`gh api repos/Stvad/achat/actions/runs/<its number>/jobs\` and the logs of the job. Fix it, then ${PUSH}. If your change can’t be the cause, merge the newest \`main\` with the commands in your instructions and push that, or an empty commit if there’s nothing new, so that they run again, and say in the description what failed. Never make a test weaker for it.`
 
 /** Has a session deal with it, unless one is at it already. Returns why somebody has to look instead, or
  *  null if nobody has to. */

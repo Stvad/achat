@@ -40,7 +40,7 @@ describe('while the session is there', () => {
   it('it hears of a conflict, and the thread gets a quiet line', async () => {
     await Promise.all([conflict(), look()])
     await look()
-    expect(await news()).toEqual([expect.objectContaining({from: 'achat', text: expect.stringContaining('newest origin/main')})])
+    expect(await news()).toEqual([expect.objectContaining({from: 'achat', text: expect.stringContaining('newest `main`')})])
     expect(since()).toEqual([expect.objectContaining({body: expect.stringContaining('brought up to date'), content: expect.objectContaining({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': expect.objectContaining({event_id: thread})})})])
     await world.session({seen: 1})
     expect(world.reactions).toEqual([])
@@ -79,7 +79,7 @@ describe('when the session has ended', () => {
     const old = world.briefs[0].chat_key
     await Promise.all([conflict(), look()])
     expect(world.briefs).toHaveLength(2)
-    expect(world.briefs[1]).toMatchObject({request_id: world.briefs[0].request_id, request: '@Claude show the weekday', go_on: {pull_request: 12, now: expect.stringMatching(/Don’t start over.*newest origin\/main/)}})
+    expect(world.briefs[1]).toMatchObject({request_id: world.briefs[0].request_id, request: '@Claude show the weekday', go_on: {pull_request: 12, now: expect.stringMatching(/Don’t start over.*newest `main`/)}})
     expect(world.last()).toMatchObject({body: expect.stringContaining(SESSION), content: {msgtype: 'm.notice'}})
     expect(world.rows('SELECT id FROM claude_runs')).toHaveLength(1)
     expect(await world.session({key: old})).toBe(401)
@@ -125,6 +125,17 @@ describe('when the session has ended', () => {
     await world.openPull({number: 13, mergeable: false})
     expect(world.briefs.at(-1)).toMatchObject({refers_to: ['[years](https://a.x) would be nice']})
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}, {look_because: expect.stringContaining('a link')}])
+  })
+
+  it('that also counts if its change waited only because of a file before', async () => {
+    const id = world.put(OWNER, {msgtype: 'm.file', body: 'years, as in here', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await world.session({state: 'leaving'})
+    const because = () => world.rows('SELECT look_because FROM claude_runs ORDER BY rowid DESC LIMIT 1')
+    expect(because()).toEqual([{look_because: expect.stringContaining('couldn’t get')}])
+    Object.assign(world.events.get(id)!.content, {format: 'org.matrix.custom.html', formatted_body: '<a href="https://a.x">years</a>, as in here'})
+    await world.openPull({number: 13, mergeable: false})
+    expect(because()).toEqual([{look_because: expect.stringContaining('a link')}])
   })
 
   it('it lasts as long as a first one, however old the request is', async () => {
@@ -217,7 +228,7 @@ it('is a conflict also when GitHub hasn’t noticed it', async () => {
   world.pull!.mergeable = true
   world.hasConflict = true
   await world.finishChecks('success')
-  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest origin/main')})])
+  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest `main`')})])
 })
 
 it('is noticed soon after a push to main', async () => {
@@ -424,6 +435,44 @@ it('has what a session says about a repair notify nobody, unless a person wrote 
   await write('why did it not fit?')
   await world.session({seen: 1})
   await world.session({seen: 2, said: {id: 'two', text: 'Somebody else changed the dates.'}})
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+})
+
+it('has an answer to a person notify them, though it’s being repaired since', async () => {
+  await world.session()
+  const answer = (id: string) => world.session({seen: 9, state: 'busy', said: {id, text: 'On phones, too.', midway: true}})
+  await write('on phones, too?')
+  await conflict()
+  await answer('one')
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+  pass(1)
+  await world.session({seen: 9})
+  pass(1)
+  await world.session({seen: 9, said: {id: 'two', text: 'Is that all?'}})
+  // Nobody has asked anything since.
+  pass(1)
+  await answer('three')
+  expect(world.last()).toMatchObject({body: expect.stringContaining('On phones'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+})
+
+it('has its last words notify a person whose question came right before what it had to repair', async () => {
+  await world.session()
+  await write('on phones, too?')
+  await conflict()
+  await world.session({seen: 9})
+  pass(1)
+  await world.session({seen: 9, said: {id: 'one', text: 'Yes. And it fits again.'}})
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+})
+
+it('has the first words of the next session notify a person whose question the one before never got', async () => {
+  await world.session()
+  await write('on phones, too?')
+  pass(60)
+  await conflict()
+  expect(world.briefs).toHaveLength(2)
+  const {follow_ups: [{id}]} = await world.session() as {follow_ups: {id: number}[]}
+  await world.session({seen: id, said: {id: 'one', text: 'Yes. And it fits again.'}})
   expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
 })
 

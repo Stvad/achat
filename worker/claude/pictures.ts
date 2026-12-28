@@ -47,3 +47,11 @@ export const readFiles = (files: MatrixEvent[], others: number): {pictures: stri
       : `I can’t open ${left} of the ${files.length} files, so whoever builds this doesn’t see ${left === 1 ? 'that one' : 'those'}.`,
   ].filter(Boolean).join(' ')}
 }
+
+// A session would take the words for all there was. So these go along with them.
+/** It gets the numbers of the pictures as well, but not from an old hook. */
+export const picturesIn = (count: number): string => (!count ? '' : count === 1 ? '(a picture)' : `(${count} pictures)`)
+export const missingIn = (files: MatrixEvent[]): string => {
+  const missing = files.filter(({content}) => pictureOf(content) === null)
+  return !missing.length ? '' : `(${missing.length === 1 ? `a ${kindOf(missing[0])}` : `${missing.length} files`} that achat couldn’t pass on)`
+}

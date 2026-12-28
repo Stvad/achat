@@ -8,7 +8,7 @@ import {createWorld, finding, OWNER} from './world.testing'
 
 const step = fc.record({
   act: fc.constantFrom('find', 'find', 'find', 'findLess', 'strangerWrites', 'push', 'push', 'reword', 'checksPass', 'checksPass', 'checksPass', 'checksPass', 'checksFail', 'checksRun', 'draft', 'ready', 'ready',
-    'conflict', 'mainMoves', 'listen', 'listen', 'speak', 'speak', 'speakTooEarly', 'leave', 'stop', 'ownerWrites', 'sign', 'sign', 'sign', 'minutes', 'minutes', 'hours', 'hourly', 'startFails', 'startUnclear', 'homeserverFails', 'githubFails', 'reviewsFail', 'reviewsFail'),
+    'conflict', 'mainMoves', 'listen', 'listen', 'speak', 'speak', 'speakTooEarly', 'answer', 'answer', 'leave', 'stop', 'ownerWrites', 'sign', 'sign', 'sign', 'minutes', 'minutes', 'hours', 'hourly', 'startFails', 'startUnclear', 'homeserverFails', 'githubFails', 'reviewsFail', 'reviewsFail'),
   /** Whether GitHub's call about it arrives. */
   isCalled: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
@@ -96,6 +96,8 @@ fuzz('merges nothing while a session is at a finding, and else only what the own
           break
         }
         case 'speak': await call(); vi.setSystemTime(Date.now() + 1000); if (await call() && await call({said: {id: `said-${Date.now()}`, text: 'Dealt with.'}})) answeredAt = Date.now(); break
+        // To what somebody asked meanwhile. That says nothing about the finding.
+        case 'answer': await call(); vi.setSystemTime(Date.now() + 1000); await call(); vi.setSystemTime(Date.now() + 1000); await world.session({seen: Math.max(0, ...seen.keys()), state: 'busy', said: {id: `said-${Date.now()}`, text: 'Both.', midway: true}}); break
         case 'leave': await call(); if (await call() && await call({state: 'leaving'})) answeredAt = Date.now(); break
         case 'stop': await world.write(OWNER, 'stop', inThread); isStopped = world.rows('SELECT stop_at FROM claude_runs WHERE stop_at IS NOT NULL').length > 0; break
         case 'ownerWrites': await world.write(OWNER, 'and in bold', inThread); break
@@ -116,7 +118,7 @@ fuzz('merges nothing while a session is at a finding, and else only what the own
           if (important.some(id => !handed.has(id))) expect(view?.review, 'signed without knowing what’s left').toMatch(world.graphqlFails ? UNREAD : LEFT)
         }
       }
-      if (isCalled && !['listen', 'speak', 'speakTooEarly', 'leave', 'stop', 'ownerWrites', 'sign', 'minutes', 'hours', 'hourly', 'mainMoves'].includes(act)) await look()
+      if (isCalled && !['listen', 'speak', 'speakTooEarly', 'answer', 'leave', 'stop', 'ownerWrites', 'sign', 'minutes', 'hours', 'hourly', 'mainMoves'].includes(act)) await look()
       for (const {id} of rounds()) if (!told.has(id)) told.set(id, wordings)
       check(merges, wasHeld && isHeld(), act)
       const handed = rounds().filter(({was_lost: lost}) => !lost).flatMap(({key}) => idsOf(key))
