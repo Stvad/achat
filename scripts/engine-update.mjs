@@ -114,6 +114,30 @@ export const findRunning = (paths, diff) => {
   return [...new Set([...paths.filter(path => /(?:^|\/)build\.rs$|^\.cargo\//.test(path)), ...naming])]
 }
 
+/** The name of the package in a Cargo.toml, or null for one that only names others. Cargo also reads it written in other ways.
+ *  Such a one would be missed here, while a folder with the same name in it, which nobody builds, is compared instead. */
+export const packageIn = text => {
+  const isPackage = [...text.matchAll(/^[ \t\uFEFF]*\[*[ \t]*["']?(?:package|project)["']?[ \t]*(?:[\].=].*)?$/gm)]
+    .some(([line]) => !line.startsWith('package = "')) // that's another name for a dependency
+  const name = /^\[package\]\n(?:(?:[^[\n].*)?\n)*?name = "([\w-]+)"$/m.exec(text)?.[1]
+  const canHide = /"""|'''/.test(text) || /^[ \t]*\[*[ \t]*"[^"\n]*\\[^"\n]*"[ \t]*[\].=]/m.test(text)
+  if (canHide || (isPackage ? !name : !/^\[workspace\]$/m.test(text))) throw new Error('it isn’t written in the usual way')
+  return isPackage ? name : null
+}
+
+const IS_RUST = /\.rs"?$|(?:^|\/)Cargo\.toml"?$/i // Git puts odd names in quotes
+/** Of files that changed outside of what's compared, those in Rust that the engine could be made of: all but those of
+ *  crates that it does without. `crates` has their names by folder. */
+export const findLoose = (paths, crates, used) => paths.filter(path => {
+  const folder = [...crates.keys()].filter(each => path.startsWith(`${each}/`)).sort((a, b) => b.length - a.length)[0]
+  return IS_RUST.test(path) && (!folder || used.has(crates.get(folder)))
+})
+/** Files that may take in others from outside of their crate since this change, by a path or as a link. */
+export const findReaching = diff => diff.split(/^(?=diff --git )/m).filter(part => {
+  const path = pathIn(part.split('\n', 1)[0])
+  return /^(?:new file mode|new mode|index \S+) 120000$/m.test(part) || (IS_RUST.test(path) && (/\.rs"?$/i.test(path) ? /^\+.*"[^"]*\.\.[/\\]/m : /^\+.*\.\.[/\\].*\.rs["']/m).test(part))
+}).map(part => pathIn(part.split('\n', 1)[0]))
+
 /** The files that decide what's stored on a device and how, in Sable's core and in the library. Without the search
  *  index, which is made anew from the messages. */
 const STORES = [
@@ -227,10 +251,18 @@ const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JS
 const ALSO = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain.toml', TYPES]
 const LIBRARY = ['crates', 'testing', 'Cargo.toml', '.cargo']
 
-/** The folders of these crates, wherever they are. */
-const foldersOf = (repository, commit, names) => {
-  const found = git(repository, ['ls-tree', '-r', '-z', '--name-only', commit]).split('\0').filter(path => path.endsWith('/Cargo.toml'))
-    .filter(path => names.includes(/^\[package\]\n[^[]*?^\s*name\s*=\s*["'](.*?)["']/m.exec(git(repository, ['show', `${commit}:${path}`]))?.[1])).map(path => dirname(path))
+/** The names of all crates by folder, wherever they are. */
+const cratesIn = (repository, commit) => new Map(git(repository, ['ls-tree', '-r', '-z', '--name-only', commit]).split('\0').filter(path => /(?:^|\/)Cargo\.toml$/i.test(path)).flatMap(path => {
+  try {
+    const name = packageIn(git(repository, ['show', `${commit}:${path}`]))
+    return name ? [[dirname(path), name]] : []
+  } catch (error) {
+    throw new Error(`Can’t tell which package is in ${quote(path)} at ${commit}: ${error.message}. Look at that before following it.`, {cause: error})
+  }
+}))
+/** The folders of those that the engine is made of. */
+const foldersOf = (crates, commit, names) => {
+  const found = [...crates].filter(([, name]) => names.includes(name)).map(([folder]) => folder)
   if (found.length !== names.length) throw new Error(`Of ${names.length} crates of Sable’s own, ${found.length} were found at ${commit}.`)
   // They get into a command that somebody is told to run.
   const odd = found.find(path => !/^\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(path))
@@ -251,14 +283,18 @@ const makePlan = (before, patches, after) => {
     isBackwards = true
   }
   const packages = [before.commit, commit].map(at => readPackages(read(at, 'Cargo.lock')))
-  const folders = [before.commit, commit].flatMap((at, i) => foldersOf(core, at, packages[i].filter(({source}) => !source).map(({name}) => name)))
+  const crates = [before.commit, commit].map(at => cratesIn(core, at))
+  const folders = [before.commit, commit].flatMap((at, i) => foldersOf(crates[i], at, packages[i].filter(({source}) => !source).map(({name}) => name)))
+  const used = new Set(packages.flat().map(({name}) => name))
   const look = (repository, from, to, dir, paths) => {
     const diff = from === to ? '' : git(repository, ['diff', '--no-renames', '--unified=0', from, to, '--', ...paths])
     const changed = (...which) => (from === to ? [] : git(repository, ['diff', '--no-renames', '--name-only', '-z', from, to, '--', ...which]).split('\0').filter(Boolean))
     const files = changed(...paths)
+    const outside = changed().filter(path => !files.includes(path))
+    const known = outside.some(path => IS_RUST.test(path)) ? new Map([from, to].flatMap(at => [...(repository === core ? crates[at === from ? 0 : 1] : cratesIn(repository, at))])) : new Map()
     // The library is put on top of a newer one now and then, so there it says nothing.
     return {
-      from, to, paths, files: files.length, outside: changed().filter(path => !files.includes(path)), running: findRunning(files, diff), stores: findStores(files), versions: findVersions(diff),
+      from, to, paths, files: files.length, outside, loose: findLoose(outside, known, used), reaching: findReaching(diff), running: findRunning(files, diff), stores: findStores(files), versions: findVersions(diff),
       commits: from === to ? [] : git(repository, ['log', '--no-merges', '--format=%h %s', `${from}..${to}`, '--', ...paths]).split('\n').filter(Boolean),
       patches: movePatches(repository, from, to, patches.filter(({path}) => dirname(path) === dir)).patches,
     }

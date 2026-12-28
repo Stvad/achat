@@ -13,9 +13,6 @@ import {assetName, inputsHash, LOCAL, LOCK, main, PATCHES, readArchive, readJson
 import {BRANCH, PLAN, ROBOT, UPSTREAM} from './engine-update.mjs'
 import {quote} from './quote.mjs'
 
-/** Whether a check signs in with the old engine, and then opens that with the new one, the old one and the new one again. */
-const TESTS_STORED_LOGIN = false
-
 // ——— What it says ———
 
 const some = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`
@@ -25,8 +22,20 @@ const IS_ABOUT_KEYS = /crypt|key|backup|identit|verif|device|olm|send_queue|reci
 const aboutKeys = ({path, text}) => (IS_ABOUT_KEYS.test([basename(path), ...text.matchAll(/^diff --git a\/(.*) b\//gm)].join(' ')) ? ' **It’s about keys, encryption or who a message goes to.**' : '')
 const patchesOf = ({core, library}) => [...core.patches, ...library.patches]
 
+/** How the job that tries a stored login ended, from GitHub's word for that and the test's own. Only GitHub's counts for
+ *  having passed. Everything else is no better than a failure. */
+export const readStoredLogin = (text = '') => {
+  const [result, ended] = text.split(' ')
+  return result === 'success' ? 'passed' : result === 'failure' && ended === 'failed' ? 'failed' : 'unfinished'
+}
+const STORED_LOGIN = {
+  passed: 'passed, in Chromium and WebKit. A login that the old engine had stored went to the new one, back, and to the new one again.',
+  failed: '**failed.** Somebody may not stay signed in, or may lose messages or keys, when their device goes from the old engine to the new one, or back.',
+  unfinished: '**didn’t run, or not to its end**, which counts as failed.',
+}
+
 /** Why the owner has to agree before this goes live. Without a reason, a session that has read it is enough. */
-export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {}) => {
+export const reasonsToAsk = (plan, {storedLogin = 'unfinished'} = {}) => {
   const {core, library, packages, byHand, isBackwards} = plan
   const conflicts = patchesOf(plan).filter(({outcome}) => outcome === 'conflict')
   const taken = patchesOf(plan).filter(({outcome}) => outcome === 'taken')
@@ -35,6 +44,8 @@ export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {})
   const versions = parts.flatMap(part => part.versions)
   const stores = parts.flatMap(part => part.stores)
   const running = parts.flatMap(part => part.running)
+  const loose = parts.flatMap(part => part.loose)
+  const reaching = parts.flatMap(part => part.reaching)
   const changed = (how, say) => {
     const those = packages.filter(each => each.how === how)
     return those.length && `${say}: ${several(those, ({name, version, place, from, to}) => `${quote(`${name} ${version}`)} from ${quote(place)}${to ? `, ${quote(from)} to ${quote(to)}` : ''}`).join(', ')}.`
@@ -48,11 +59,13 @@ export const reasonsToAsk = (plan, {testsStoredLogin = TESTS_STORED_LOGIN} = {})
     versions.length && `A number that says how things are stored changed: ${several(versions, ({name, from, to}) => `${quote(name)} from ${quote(from)} to ${quote(to)}`).join(', ')}.`,
     stores.length && `The code that stores things on a device changed: ${several(stores, path => quote(path)).join(', ')}.`,
     running.length && `What runs while it’s built changed: ${several(running, path => quote(path)).join(', ')}.`,
+    loose.length && `Files in Rust changed that aren’t compared here, and that the engine could be made of: ${several(loose, path => quote(path)).join(', ')}.`,
+    reaching.length && `These may take in files from outside of what’s compared here: ${several(reaching, path => quote(path)).join(', ')}.`,
     changed('new', 'New packages'),
     changed('moved', 'Packages from another place than before'),
     changed('commit', 'Packages that come from a repository, at another commit'),
     changed('content', 'Packages with the same version and another content'),
-    !testsStoredLogin && 'No test yet opens what the old engine has stored with the new one, then with the old one, and with the new one again.',
+    storedLogin !== 'passed' && `The test with a stored login ${storedLogin === 'failed' ? 'failed' : 'didn’t run, or not to its end'}.`,
   ].filter(Boolean)
 }
 
@@ -91,13 +104,15 @@ export const describe = (plan, {built, run, until, ...options}) => {
 
 ${CHECKS} ${missing ? 'not started, because there’s no engine to check.' : 'started, without a result yet.'}
 
+**Stored login:** ${STORED_LOGIN[options.storedLogin ?? 'unfinished']}
+
 ## What changed
 
 achat’s engine is brought up to date with Sable, the project it comes from. achat itself stays as it is. People get it as any other update: the new engine loads while they go on with the one they have.
 
 ## Not tested
 
-${options.testsStoredLogin ?? TESTS_STORED_LOGIN ? '' : 'Whether somebody stays signed in, with all messages and keys, when their device goes from the old engine to the new one, back, and to the new one again. '}Nothing was tried on a phone.
+${options.storedLogin === 'passed' ? '' : 'Whether somebody stays signed in, with all messages and keys, when their device goes from the old engine to the new one, or back. '}Nothing was tried on a phone, or with a login that was stored long ago.
 
 ## To read before this goes live
 
@@ -137,6 +152,7 @@ const send = (method, path, body) => run('gh', ['api', '--silent', '--method', m
 const thisRun = () => `https://github.com/${RELEASES}/actions/runs/${process.env.GITHUB_RUN_ID}`
 
 const takeBundle = (archive, types, live) => {
+  if (sha256(archive) !== process.env.SHA256) throw new Error('the bundle isn’t the one that was built and tried.')
   if (!types || createHash('sha256').update(readArchive(archive).get('protocol.ts')).digest('hex') !== types) throw new Error('the bundle’s protocol.ts isn’t the one that Sable’s source and our patches have.')
   const hash = inputsHash()
   const tag = `engine-${hash}`
@@ -179,7 +195,9 @@ const offer = folder => {
   const built = plan.state === 'build' ? existsSync(join(folder, 'engine.tar.gz')) : undefined
   const live = readJson(LOCK)
   if (built) writeFileSync(LOCK, `${JSON.stringify(takeBundle(join(folder, 'engine.tar.gz'), plan.types, live), null, 2)}\n`)
-  const body = describe(plan, {built, run: thisRun(), until: readJson(LOCK).older?.[live.hash]})
+  // One that was published before stays, and then what was tried isn't what people get, unless both are the same.
+  const storedLogin = built && readJson(LOCK).sha256 === process.env.SHA256 ? readStoredLogin(process.env.STORED_LOGIN) : 'unfinished'
+  const body = describe(plan, {built, storedLogin, run: thisRun(), until: readJson(LOCK).older?.[live.hash]})
   const title = `The engine moves to Sable’s version of ${new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', timeZone: 'UTC'})}`
   const push = () => pushBranch(plan, `The engine moves to Sable at ${plan.pins.after.commit.slice(0, 10)}`)
   if (pull) {

@@ -1,16 +1,16 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs'
 import {describe as group, expect, it} from 'vitest'
-import {describe, reasonsToAsk, sayResult, withChecks} from './engine-offer.mjs'
+import {describe, readStoredLogin, reasonsToAsk, sayResult, withChecks} from './engine-offer.mjs'
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const patch = (name, outcome = 'fits', more = {}) => ({path: `engine/patches/${name}.patch`, outcome, text: 'diff --git a/crates/x/src/rooms.rs b/crates/x/src/rooms.rs\n', ...more})
 const planOf = ({core, library, ...more} = {}) => ({
   pins: {before, after: {...before, commit: 'a'.repeat(40)}}, packages: [], byHand: null, isBackwards: false, state: 'build',
-  core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, outside: [], running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
-  library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, outside: [], running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
+  core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, outside: [], loose: [], reaching: [], running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
+  library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, outside: [], loose: [], reaching: [], running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
 })
-const options = {testsStoredLogin: true}
+const options = {storedLogin: 'passed'}
 const about = {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', until: '2027-01-06', ...options}
 
 group('whether the owner has to agree', () => {
@@ -34,14 +34,32 @@ group('whether the owner has to agree', () => {
     ['a package comes from another commit', {packages: [{name: 'ruma', version: '0.1.0', place: 'git+https://example.org/ruma', how: 'commit', from: '1', to: '2'}]}, 'at another commit: `ruma 0.1.0` from `git+https://example.org/ruma`, `1` to `2`.'],
     ['a package has another content', {packages: [{name: 'serde', version: '1.0.0', place: 'registry', how: 'content'}]}, 'the same version and another content: `serde 1.0.0`'],
     ['what runs while it’s built changed', {core: {running: ['crates/x/build.rs']}}, '`crates/x/build.rs`'],
+    ['Rust changed that isn’t compared', {core: {loose: ['crates/decoy/src/lib.rs']}}, 'that the engine could be made of: `crates/decoy/src/lib.rs`.'],
+    ['something may reach outside', {library: {reaching: ['crates/x/src/a.rs']}}, 'from outside of what’s compared here: `crates/x/src/a.rs`.'],
   ])('when %s', (_, plan, says) => {
     expect(reasons(plan)).toEqual([expect.stringContaining(says)])
     expect(describe(planOf(plan), about)).toMatch(/^(?:\*\*Not ready\.\*\* .*\n\n)?\*\*The owner has to agree before this goes live:\*\*\n\n- /)
   })
 
-  it('as long as no test opens what the old engine has stored', () => {
-    expect(reasonsToAsk(planOf(), {testsStoredLogin: false})).toEqual([expect.stringContaining('No test yet')])
-    expect(describe(planOf(), {...about, testsStoredLogin: false})).toContain('## Not tested\n\nWhether somebody stays signed in')
+  it.each([
+    ['success passed', 'passed'], ['failure failed', 'failed'],
+    // It never got to the test, or was stopped in the middle. Or something after the test broke, or the test said so itself.
+    ['failure ', 'unfinished'], ['cancelled ', 'unfinished'], ['skipped ', 'unfinished'], ['failure passed', 'unfinished'], ['', 'unfinished'], [undefined, 'unfinished'],
+  ])('unless the test with a stored login passed, and it says which: %j', (given, how) => {
+    const storedLogin = readStoredLogin(given)
+    expect(storedLogin).toBe(how)
+    const body = describe(planOf(), {...about, storedLogin})
+    const [, says] = /^\*\*Stored login:\*\* (.*)$/m.exec(body)
+    const [reason, start] = {passed: [null, 'passed, in'], failed: ['failed.', '**failed.**'], unfinished: ['didn’t run, or not to its end.', '**didn’t run, or not to its end**, which counts as failed.']}[how]
+    expect(says.startsWith(start)).toBe(true)
+    expect(reasonsToAsk(planOf(), {storedLogin})).toEqual(reason ? [`The test with a stored login ${reason}`] : [])
+    expect(body.includes('This may go live without asking')).toBe(how === 'passed')
+    expect(body.includes('## Not tested\n\nWhether somebody stays signed in')).toBe(how !== 'passed')
+  })
+
+  it('also if nobody says how the stored login went', () => {
+    expect(reasonsToAsk(planOf())).toHaveLength(1)
+    expect(describe(planOf(), {...about, storedLogin: undefined})).toMatch(/^\*\*The owner has to agree[^]*^\*\*Stored login:\*\* \*\*didn’t run/m)
   })
 
   it('says it of a patch about keys, by its name or by what it changes', () => {
@@ -111,13 +129,27 @@ group('the workflow', () => {
     expect(head).toMatch(/^permissions: \{\}$/m)
     expect(head).toMatch(/^cache-mode: none$/m)
     expect(workflow).not.toMatch(/secrets\.|^ +cache-mode|cache: (?!false)/m)
-    // Only the job that builds runs what it builds.
+    // Only these two run what was built.
     expect(jobs.filter(job => job.includes('engine-build.mjs')).map(job => job.split(':')[0])).toEqual(['build'])
-    expect(jobCalled('build')).not.toContain('github.token')
+    expect(jobs.filter(job => job.includes('test:stored-login')).map(job => job.split(':')[0])).toEqual(['stored-login'])
+    expect(jobCalled('stored-login')).toMatch(/^ {4}permissions: \{\}$/m)
+    for (const name of ['build', 'stored-login']) expect(jobCalled(name)).not.toMatch(/github\.token|persist-credentials: true/)
+    expect(workflow.match(/persist-credentials: false/g)).toHaveLength(workflow.match(/actions\/checkout@/g).length)
+  })
+
+  it('tries the very bundle that it offers, and takes the result from GitHub', () => {
+    for (const name of ['stored-login', 'offer']) {
+      expect(jobCalled(name)).toContain('          artifact-ids: ${{ needs.build.outputs.artifact }}\n')
+      expect(jobCalled(name)).toContain('          SHA256: ${{ needs.build.outputs.sha256 }}\n')
+    }
+    expect(jobCalled('stored-login')).toMatch(/lock\.json\) {2}\$live" \| sha256sum --check --strict\n +echo "\$SHA256 {2}\$new" \| sha256sum --check --strict\n +pnpm test:stored-login "\$live" "\$new" chromium webkit\n/)
+    expect(jobCalled('offer')).toContain('    needs: [look, build, stored-login]\n')
+    expect(jobCalled('offer')).toContain('          STORED_LOGIN: ${{ needs.stored-login.result }} ${{ needs.stored-login.outputs.ended }}\n')
+    expect(workflow).not.toContain('continue-on-error')
   })
 
   it('puts what was built where nothing is run from', () => {
-    expect(jobCalled('offer')).toContain('          name: built\n          path: ${{ runner.temp }}/built\n')
+    for (const name of ['stored-login', 'offer']) expect(jobCalled(name)).toContain('          path: ${{ runner.temp }}/built\n')
   })
 
   it('takes what was found from the job that found it, not by a name that the build could give away again', () => {
@@ -125,6 +157,6 @@ group('the workflow', () => {
   })
 
   it('writes only from main', () => {
-    for (const job of jobs.filter(each => permissionsOf(each).some(line => line.endsWith(': write')))) expect(job).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m)
+    for (const job of jobs.filter(each => !/^ {4}permissions: \{\}$/m.test(each) && permissionsOf(each).some(line => line.endsWith(': write')))) expect(job).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m)
   })
 })

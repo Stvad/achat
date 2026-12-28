@@ -5,9 +5,9 @@
 // Both run in the app of this checkout. The engine that was in place is there again afterwards; if this is interrupted,
 // `pnpm engine:fetch` puts it back.
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {GENERATED, LOCAL, putInPlace, sha256} from './engine-bundle.mjs'
+import {GENERATED, LOCAL, putInPlace, readArchive, sha256} from './engine-bundle.mjs'
 
 const [old, next, ...browsers] = process.argv.slice(2)
 if (!next || ![old, next].every(existsSync)) throw new Error('Name two bundles that exist: the old engine’s and the new one’s.')
@@ -20,7 +20,7 @@ const before = join(folder, 'engine-before')
 
 /** achat with that engine. The new one's page says that the old one may still open, as a release does. */
 const build = (which, bundle) => {
-  putInPlace(names[which], staging => execFileSync('tar', ['-xzmf', bundle, '-C', staging], {stdio: 'inherit'}))
+  putInPlace(names[which], staging => readArchive(bundle).forEach((content, name) => writeFileSync(join(staging, name), content)))
   const out = join(folder, which)
   execFileSync('pnpm', ['exec', 'vite', 'build', '--outDir', out, '--logLevel', 'error'], {stdio: 'inherit'})
   const page = join(out, 'index.html')
@@ -40,7 +40,10 @@ try {
     if (existsSync(before)) putInPlace(readFileSync(join(before, '.bundle'), 'utf8'), staging => cpSync(before, staging, {recursive: true}))
   }
   isBack = true
-  passed = spawnSync('node', ['scripts/browser-test.mjs', ...browsers, '--only', 'stored-login'], {stdio: 'inherit', env: {...process.env, STORED_LOGIN: folder}}).status === 0
+  const {status} = spawnSync('node', ['scripts/browser-test.mjs', ...browsers, '--only', 'stored-login'], {stdio: 'inherit', env: {...process.env, STORED_LOGIN: folder}})
+  passed = status === 0
+  // For engine-update.yml, which otherwise couldn't tell a test that failed from one that never ran to its end.
+  if (process.env.GITHUB_OUTPUT && status !== null) appendFileSync(process.env.GITHUB_OUTPUT, `ended=${passed ? 'passed' : 'failed'}\n`)
 } finally {
   if (isBack) rmSync(folder, {recursive: true, force: true})
   else console.error(`stored-login: the engine that was in place before is in ${before}`)

@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
-import {comparePackages, findRunning, findStores, findVersions, movePatches, readPackages, readPins, TYPES, TYPES_PATCH} from './engine-update.mjs'
+import {comparePackages, findLoose, findReaching, findRunning, findStores, findVersions, movePatches, packageIn, readPackages, readPins, TYPES, TYPES_PATCH} from './engine-update.mjs'
 
 const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const [COMMIT, LIBRARY] = ['a'.repeat(40), 'b'.repeat(40)]
@@ -98,6 +98,44 @@ describe('what somebody has to know', () => {
     expect(findRunning(['crates/x/build.rs', 'build.rs', '.cargo/config.toml', 'crates/x/src/rebuild.rs', 'crates/x/src/lib.rs'], '')).toEqual(['crates/x/build.rs', 'build.rs', '.cargo/config.toml'])
     const diff = (path, line) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,0 +2 @@\n+${line}\n`
     expect(findRunning([], diff('a/Cargo.toml', 'build = "setup.rs"') + diff('b/Cargo.toml', "package.build='x.rs'") + diff('c/Cargo.toml', '[build-dependencies]') + diff('d/src/lib.rs', 'let build = 1;'))).toEqual(['a/Cargo.toml', 'b/Cargo.toml'])
+  })
+
+  it.each([
+    ['as usual', '[package]\nname = "a"\nversion = "1"\n\n[dependencies.b]\npackage = "c"\nversion = "1"\n\n[package.metadata.docs]\nx = 1\n', 'a'],
+    ['after other things', '# x\n\n[package]\nedition = "2021"\n\nauthors = [\n    "x",\n]\nname = "a"\n', 'a'],
+    ['only of others', '[workspace]\nmembers = ["a"]\n\n[workspace.package]\nversion = "1"\n\n[profile.dev.package.a]\nx = 1\n', null],
+  ])('reads which package a Cargo.toml is for: %s', (_, text, name) => {
+    expect(packageIn(text)).toBe(name)
+  })
+
+  it.each([
+    ['spaces in the header', '[ package ]\nname = "a"\n'], ['a comment after it', '[package] # x\nname = "a"\n'], ['quotes', '["package"]\nname = "a"\n'],
+    ['an escape', '["\\u0070ackage"]\nname = "a"\n'], ['a dotted key', 'package.name = "a"\n'], ['a table on one line', 'package = {name = "a"}\n'],
+    ['the old word for it', '[project]\nname = "a"\n'], ['Windows’ line ends', '[package]\r\nname = "a"\r\n'], ['a mark before it', '\uFEFF[package]\nname = "a"\n'],
+    ['the name in other quotes', "[package]\nname = 'a'\n"], ['another name in a longer text', '[package]\ndescription = """\nname = "b"\n"""\nname = "a"\n'],
+   
+  ])('refuses a Cargo.toml in which a package could hide, also beside a workspace: %s', (_, text) => {
+    expect(() => packageIn(text)).toThrow('isn’t written in the usual way')
+    expect(() => packageIn(`${text}\n[workspace]\n`)).toThrow('isn’t written in the usual way')
+  })
+
+  it('refuses one that has neither, such as a link to another file', () => {
+    expect(() => packageIn('../a/x.toml')).toThrow('isn’t written in the usual way')
+  })
+
+  it('tells Rust outside of what’s compared that could be part of the engine', () => {
+    const crates = new Map([['src-tauri', 'app'], ['crates/node', 'node'], ['crates/node/inner', 'core']])
+    const loose = ['x.rs', 'src-tauri2/x.rs', 'crates/node/inner/src/lib.rs', 'crates/new/Cargo.toml']
+    expect(findLoose([...loose, 'src-tauri/src/lib.rs', 'crates/node/Cargo.toml', 'src/app.ts', '.clippy.toml'], crates, new Set(['core']))).toEqual(loose)
+  })
+
+  it('tells what may take in files from elsewhere', () => {
+    const diff = (path, line, about = '--- x') => `diff --git a/${path} b/${path}\n${about}\n+++ b/${path}\n@@ -1,0 +2 @@\n${line}\n`
+    const odd = 'diff --git "a/\\303\\274.rs" "b/\\303\\274.rs"'
+    expect(findReaching(`${odd}\n+#[path = "../x.rs"]\n`)).toEqual([odd])
+    const those = [['a.rs', '+#[path = "../../node/src/x.rs"]'], ['b.rs', '+    "../x.rs"'], ['c/Cargo.toml', '+path = "../node/src/lib.rs"'], ['d.txt', '+../x', 'new file mode 120000'], ['e.rs', '+../x', 'index 1234567..89abcde 120000']]
+    const others = [['f.rs', '+#[path = "x_tests.rs"]'], ['g.rs', '-#[path = "../x.rs"]'], ['h/Cargo.toml', '+core = { path = "../core" }'], ['i.rs', '+for _ in 0..9 {} // ../x', 'index 1234567..89abcde 100644'], ['j.md', '+"../x.rs"']]
+    expect(findReaching([...those, ...others].map(each => diff(...each)).join(''))).toEqual(those.map(([path]) => path))
   })
 
   it('knows the files that store something', () => {

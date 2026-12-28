@@ -2,8 +2,9 @@
 # engine/README.md). It never merges. It has no schedule, because GitHub's come late or not at all: a scheduled task of
 # Claude in the cloud starts it once a day (docs/decisions/0023-the-engine-every-day.md).
 #
-# Building runs what others wrote. So the job that does it can't write anything, has no secret, and leaves nothing
-# in a cache. Of what it hands over, the others take only the bundle, look what's in it, and run none of it.
+# Building runs what others wrote, and so does trying a stored login. So the jobs that do it can't write anything, have
+# no secret, and leave nothing in a cache. Of what the build hands over, the others take only the bundle, look what's in
+# it, and run none of it. Of the stored login they take only how it ended.
 name: Engine update
 
 on:
@@ -60,6 +61,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -83,20 +87,55 @@ jobs:
           path: engine/patches/9999-generated-types.patch
           if-no-files-found: ignore
           retention-days: 7
-      - run: |
+      - id: bundle
+        run: |
           mkdir "$RUNNER_TEMP/built"
           cp .local/engine/bundles/*/engine-*.tar.gz "$RUNNER_TEMP/built/engine.tar.gz"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/built/engine.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: built
           path: ${{ runner.temp }}/built
           if-no-files-found: error
           retention-days: 7
 
+  stored-login:
+    name: Try a stored login
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions: {}
+    outputs:
+      ended: ${{ steps.try.outputs.ended }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # which fetches the live engine
+        with:
+          browser: webkit
+      - run: pnpm exec playwright install chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/built
+      - id: try
+        timeout-minutes: 12 # it takes about one
+        run: |
+          hash=$(jq -r .hash engine/lock.json)
+          live=.local/engine/bundles/$hash/engine-$hash.tar.gz
+          new=$RUNNER_TEMP/built/engine.tar.gz
+          echo "$(jq -r .sha256 engine/lock.json)  $live" | sha256sum --check --strict
+          echo "$SHA256  $new" | sha256sum --check --strict
+          pnpm test:stored-login "$live" "$new" chromium webkit
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+
   offer:
     name: Offer it
-    needs: [look, build]
-    # Also when the build failed: then the pull request says so.
+    needs: [look, build, stored-login]
+    # Also when the build or the stored login failed: then the pull request says so.
     if: ${{ !cancelled() && needs.look.outputs.artifact && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -120,7 +159,7 @@ jobs:
       - if: needs.build.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: built
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: ${{ runner.temp }}/built
       - id: offer
         run: |
@@ -128,6 +167,8 @@ jobs:
           node scripts/engine-offer.mjs offer "$RUNNER_TEMP/built"
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          STORED_LOGIN: ${{ needs.stored-login.result }} ${{ needs.stored-login.outputs.ended }}
 
   check:
     name: Have it checked
@@ -174,7 +215,7 @@ jobs:
   say:
     name: Say in an issue that it broke
     needs: [look, offer, check, advisories]
-    # Not for the build: what's wrong with that is in the pull request.
+    # Not for the build and the stored login: what's wrong with those is in the pull request.
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
