@@ -55,7 +55,7 @@ describe('once the thread has the message about its pull request, a session’s 
   })
 
   it('nor is what it’s doing', async () => {
-    expect(await posted(() => world.session({doing: 'It’s ready, and GitHub is running the checks'}))).toEqual([])
+    expect(await posted(async () => expect(await world.session({doing: 'It’s ready, and GitHub is running the checks'})).not.toHaveProperty('withheld'))).toEqual([])
   })
 
   it('are posted if they ask something new, and can be answered', async () => {
@@ -76,6 +76,55 @@ describe('once the thread has the message about its pull request, a session’s 
     // That has been answered.
     pass(1)
     expect(await posted(() => says(READY))).toEqual([])
+  })
+
+  it('are still posted after it has said that it’s at it', async () => {
+    await write(OWNER, 'and short, please')
+    await world.session({seen: 99})
+    pass(1)
+    expect(await posted(() => says('Making them short.', {}, {goes_on: true}))).toHaveLength(1)
+    pass(1)
+    expect(await posted(() => world.session({seen: 99, doing: 'Trying it on a tablet'}))).toHaveLength(1)
+    expect(await posted(() => says('They don’t fit on tablets, so I left them.'))).toEqual([['│ They don’t fit on tablets, so I left them.', [OWNER]]])
+  })
+
+  it('aren’t called withheld when they were posted and only our answer got lost', async () => {
+    await write(OWNER, 'and short, please')
+    await world.session({seen: 99})
+    pass(1)
+    const again = () => says('Short names now.', {}, {id: 'the-same'})
+    expect(await posted(async () => { for (let i = 0; i < 2; i++) expect(await again()).not.toHaveProperty('withheld') })).toHaveLength(1)
+  })
+
+  it('are called withheld again when our answer got lost, whoever started that turn', async () => {
+    for (const asked of [true, false]) {
+      world.pull!.mergeable = false
+      await look()
+      await world.session()
+      await world.session({seen: 99})
+      pass(1)
+      for (let i = 0; i < 2; i++) expect(await says('It fits again.', {}, {id: `same-${asked}`, asked})).toMatchObject({withheld: true})
+      world.pull!.mergeable = true
+      await look()
+      pass(200)
+      world.main += '+'
+    }
+  })
+
+  it('are treated alike when they come as what it’s doing, because something forgotten still runs', async () => {
+    const doing = (text: string, asked = true) => world.session({seen: 99, state: 'listening', doing: text, asked})
+    expect(await posted(async () => expect(await doing('One gap: not on iPads.')).toMatchObject({withheld: true}))).toEqual([])
+    expect(await posted(async () => expect(await doing('It’s done.\n\nIn bold, too?')).not.toHaveProperty('withheld'))).toEqual([['│ It’s done. In bold, too?', []]])
+    // Those of a turn that nobody started are never posted, so there's nothing to hear about them.
+    await says(READY)
+    pass(1)
+    expect(await doing('It’s merged.', false)).not.toHaveProperty('withheld')
+  })
+
+  it('that say what it’s doing cost nothing when the homeserver is away', async () => {
+    await write(OWNER, 'and short, please')
+    world.homeserverError = 502
+    expect(await world.session({doing: 'Making them short'})).toMatchObject({follow_ups: [{text: 'and short, please'}]})
   })
 
   it('show what it’s doing again after somebody has written', async () => {

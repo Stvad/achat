@@ -163,10 +163,10 @@ export const connectRuns = (db: Database) => {
       AND (settled_at IS NULL AND id <= ?2 OR settled_at >= (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing))
     `, id, seen)).map(({sender}) => sender),
 
-    /** Whether a person has written something that the session got after `since`, and after it last ended a turn with words for them. */
+    /** Whether a person has written something that the session got after `since`, and after the last words with which it was done with a turn. */
     hasWritten: async ({id}: Run, seen: number, since: number): Promise<boolean> => await first(`
       SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND NOT was_lost
-      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= max(?3, (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing)))
+      AND (settled_at IS NULL AND id <= ?2 OR settled_at >= max(?3, (SELECT coalesce(max(said_at), 0) FROM claude_said WHERE run_id = ?1 AND NOT in_passing AND NOT goes_on)))
     `, id, seen, since) !== null,
 
     // From here on: talking with its session.
@@ -205,6 +205,8 @@ export const connectRuns = (db: Database) => {
      *  when they were first said: again, because our answer got lost, they're no word on what came in between. `goesOn`: they end a turn, but not its work. */
     keepWords: async ({id}: Run, saidId: string, text: string, {inPassing, goesOn}: {inPassing: boolean; goesOn: boolean}, now: number): Promise<number> => (await first<{said_at: number}>(
       'INSERT INTO claude_said (run_id, said_id, text, in_passing, goes_on, said_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = text RETURNING said_at', id, saidId, text, inPassing ? 1 : 0, goesOn ? 1 : 0, now))!.said_at,
+    /** Whether these words were kept before, and as what. Null if they weren't. */
+    keptAs: async ({id}: Run, saidId: string): Promise<{in_passing: number} | null> => first('SELECT in_passing FROM claude_said WHERE run_id = ? AND said_id = ?', id, saidId),
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id, asker: askedThen}: Run, asker: string, owner: string) => {
       // Unmarked, it was by whoever asked then. A quoted one is Claude's.

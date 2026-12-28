@@ -108,10 +108,12 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
   const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
   const isMidway = midway === true
+  // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
+  const kept = await desk.runs.keptAs(run, id)
   // No other message has a question of its, nor the code of an extension.
   const isNew = !isMidway && (await asksNow(desk, run, words, asked) || extensionsIn(quote(words)).length > 0)
-  if (!words || (!isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
-  const isWithheld = !isMidway && !isNew && await isInMessage(desk, run, seen)
+  if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
+  const isWithheld = !isMidway && (kept ? kept.in_passing === 1 : !isNew && await isInMessage(desk, run, seen))
   if (!isWithheld) await post(desk, run, id, words, isMidway, seen)
   const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway || isWithheld, goesOn: goesOn === true}, desk.now)
   if (isMidway) return false // or it would count as done with what a review found
@@ -157,9 +159,9 @@ export const hear = async (desk: Desk, report: Record<string, unknown>): Promise
   return {...await reply(desk, run, report, seen), ...(isWithheld && {withheld: true})}
 }
 
+/** `asked` comes only with last words that are said as what it's doing, because something in the background still runs. */
 const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<string, unknown>, seen: number): Promise<Reply> => {
   const {runs, matrix, now} = desk
-  const nothing = {follow_ups: [], stop: false}
   const canAct = state === 'listening' || state === 'leaving' // or it's a part of the session, or a command in it
   if (run.stop_at !== null) {
     await runs.heard(run, now)
@@ -169,7 +171,10 @@ const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<s
   }
   const step = asked === false && !await runs.hasHeard(run, seen) ? '' : line(doing, MAX_STEP)
   await runs.heard(run, now)
-  if (step && !await isInMessage(desk, run, seen)) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
+  // As with last words. That's never worth failing for, or losing what somebody wrote.
+  const isWithheld = !!step && !endsInQuestion(String(doing)) && await isInMessage(desk, run, seen).catch(() => false)
+  if (step && !isWithheld) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
+  const nothing: Reply = {follow_ups: [], stop: false, ...(isWithheld && asked !== undefined && {withheld: true})}
   if (show === true) return {...nothing, shown: await showSoFar(desk, run, seen)}
   if (!canAct) return nothing
 
@@ -186,7 +191,7 @@ const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<s
   }
   const waiting = await runs.waiting(run)
   const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
-  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
+  return {...nothing, follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)}))}
 }
 
 /** Says so when a session went away without what was written for it. */
