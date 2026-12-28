@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {CLAUDE, createWorld, FRIEND, OWNER, STRANGER} from '../worker/claude/world.testing'
+import {CLAUDE, createWorld, FRIEND, OWNER, ROOM, STRANGER} from '../worker/claude/world.testing'
 import worker from '../worker/index'
 import {fetchRoom, report} from './chat-read.mjs'
 
@@ -64,6 +64,13 @@ fuzz('prints each message once under who wrote it, and marks all that people cho
       heads.push(head)
     }
     expect(heads.sort()).toEqual(written.map(({who}) => HEADS[who]).sort())
+
+    // A link to any of them prints all of its thread, and marks that one.
+    const {id, thread} = room.messages[steps[0].pick % room.messages.length]
+    const link = {room: ROOM, message: id}
+    const linked = report(await fetchRoom({app: 'https://achat.x', key: KEY, since: Infinity, link}), {since: Infinity, link}).split('\n').filter(line => line && !line.startsWith('│ ')).slice(3)
+    expect(linked).toHaveLength(1 + room.messages.filter(message => message.thread === thread).length)
+    expect(linked.filter(line => line.includes('the link leads here'))).toHaveLength(1)
   } finally {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

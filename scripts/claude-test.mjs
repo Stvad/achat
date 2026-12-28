@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {keepRules} from '../shared/pushrules.ts'
 import {createVapidKey} from '../worker/webpush.ts'
-import {fetchRoom, report, savePictures} from './chat-read.mjs'
+import {fetchRoom, parseLink, report, savePictures} from './chat-read.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
@@ -366,6 +366,9 @@ const run = async () => {
   assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ member @friend:localhost, ✅ owner/)
   assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
   await assert.rejects(fetchRoom({app: worker.url, key: `${READ_KEY}x`, since: 0}), /doesn’t know/)
+  const link = parseLink(`https://matrix.to/#/${encodeURIComponent(room)}/${encodeURIComponent(addition)}?via=localhost`)
+  assert.match(report(await fetchRoom({app: worker.url, key: READ_KEY, link}), {link}), /│ @Claude show them\n[^]*the link leads here.*\n│ in bold, please\n/)
+  await assert.rejects(fetchRoom({app: worker.url, key: READ_KEY, link: {...link, room: '!other:localhost'}}), /another room/)
   const pictures = await savePictures({app: worker.url, key: READ_KEY, folder: state}, read, {since: 0})
   const {path} = pictures.get(illustrated)
   assert.deepEqual(readFileSync(path), PNG)
