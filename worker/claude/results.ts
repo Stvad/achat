@@ -107,11 +107,36 @@ const showAround = async (desk: Desk, id: string, occasion: string, instead: str
   await showInstead(desk, id, `pull-${occasion}-${desk.now}`, words ? instead.replace(quotedIn(instead), () => words) : instead)
 }
 
-/** Replaces what the message about a pull request without a request says. */
+const UNSHOWN = '-unshown-'
+const OVER = '-over'
+/** What the message about a pull request without a request last asked about, with `OVER` if it has taken that back. */
+const lastShown = ({reported}: Proposal): string => reported?.split(UNSHOWN)[0] ?? ''
+const isUnshown = ({reported}: Proposal) => !!reported?.includes(UNSHOWN)
+
+/** Changes that message to `body`, and notes `reported`. Of several looks at once only the last to begin counts. Meanwhile
+ *  it's noted that something is missing, so that the next look does it again if this one is cut off.
+ *  `note`: what the owner is told in its thread, because an edit notifies nobody. */
+const change = async (desk: Desk, proposal: Proposal, id: string, reported: string | null, edit: () => Promise<unknown>, note?: string): Promise<void> => {
+  const {proposals, now, settings} = desk
+  const {number, announced_at: before} = proposal
+  const mine = {...proposal, reported: `${lastShown(proposal)}${UNSHOWN}${now}`}
+  if (!await proposals.moveReported(proposal, mine.reported, before)) throw new Error('Another look was faster')
+  await edit()
+  const isMine = await proposals.moveReported(mine, mine.reported, before)
+  // `before` is in there, because the same result can be right again after another. So it has to differ each time.
+  if (isMine && note) await say(desk, id, `pull-${number}-look-${before}-${reported}`, `${note}\n${linkTo(number)}`, [settings.owner])
+  if (isMine && await proposals.moveReported(mine, reported, Math.max(now, (before ?? 0) + 1))) return
+  // Our edit may have come after the other look's, so what it says has to be said again.
+  const pull = await desk.github.pull(number)
+  if (pull && pull.state !== 'open') await showAround(desk, id, `${number}-after`, brief(pull, pull.state === 'merged' ? 'It’s merged.' : CLOSED))
+  else await proposals.unshow(number, `${UNSHOWN}${now}`)
+  throw new Error('Another look was faster')
+}
+
+/** Has the message about a pull request without a request say that there's nothing to approve. */
 const withdraw = async (desk: Desk, proposal: Proposal, instead: string, reported: string | null = null): Promise<void> => {
-  if (!proposal.message_id) return
-  await showAround(desk, proposal.message_id, String(proposal.number), instead)
-  await desk.proposals.update(proposal, {reported})
+  const {message_id: id, number} = proposal
+  if (id) await change(desk, proposal, id, reported, () => showAround(desk, id, String(number), instead))
 }
 
 /** What the message that asked says at its end was about the time before. The rest stays, to read later what
@@ -252,20 +277,36 @@ const isAsking = ({reported}: Proposal) => !!reported?.endsWith('-passed')
 /** The message about a pull request without a request no longer counts if it has changed since. */
 const seeIfOutdated = async (desk: Desk, proposal: Proposal, pull: Pull): Promise<void> => {
   const why = !pull.isOurs ? 'no longer goes into the main branch' : pull.draft ? 'is a draft again' : proposal.reported?.startsWith(`${pull.sha}-`) ? null : 'has changed'
-  if (why && isAsking(proposal)) await withdraw(desk, proposal, brief(pull, `Not ready for review right now: the pull request ${why}. I’ll post it again when it’s ready.`))
+  if (why && (isAsking(proposal) || isUnshown(proposal)))
+    await withdraw(desk, proposal, brief(pull, `Not ready for review right now: the pull request ${why}. I’ll say so in the thread here when it’s ready.`), `${lastShown(proposal).replace(OVER, '')}${OVER}`)
 }
 
-/** Posts the result of a pull request without a request, if somebody has to look. Otherwise the message
- *  that's there, if any, says something else, and nobody is notified. */
+/** Why the owner has to look again at a pull request without a request. `before`: what they were asked about last, or
+ *  something else if the message has said anything but that since. */
+const whyAgain = (before: string, now: Approved): string => {
+  if (!before.includes('-page-passed')) return 'The pull request passed its checks, and may have changed.'
+  if (!before.startsWith(`${now.sha}-`)) return 'The pull request has new commits, and their checks passed.'
+  if (before.startsWith(`${keyOf(now)}-`)) return 'The pull request is no longer on hold. Nothing in it has changed.'
+  return before.startsWith(`${now.sha}-${now.changes}-`) ? 'The title or description of the pull request has changed.' : 'What merging the pull request does has changed.'
+}
+
+/** Says the result of a pull request without a request: in the message about it, if there is one. An edit notifies
+ *  nobody, so if the owner has to look again, that's said in its thread. */
 const post = async (desk: Desk, proposal: Proposal, pull: Pull, body: string, reported: string, result: Result): Promise<void> => {
-  const {message_id: before, number} = proposal
+  const {message_id: id, number} = proposal
+  const {owner} = desk.settings
   // Whoever made it deals with those. We can't reach them, and nobody here has to know.
   if (result.outcome !== 'passed') return withdraw(desk, proposal, body, reported)
-  // `before` is in there, because the same result can be right again after another.
-  const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': {user_ids: [desk.settings.owner]}, [RESULT]: result})
-  await desk.proposals.update(proposal, {message_id: id, reported})
-  // Only for tidiness: what counts is what's on the page for merging.
-  if (before) await showAround(desk, before, `${number}-newer`, brief(pull, 'There’s a newer result for this one, linked below.', `https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
+  if (id && (await desk.matrix.event(id))?.original.body) {
+    // If it said just that already, it's only shown again because two looks were at it, and the owner knows.
+    const note = lastShown(proposal) === reported ? undefined : `${whyAgain(lastShown(proposal), result)} Please look again: the first message here says how it is now.`
+    return change(desk, proposal, id, reported, () => showInstead(desk, id, `pull-${number}-again-${desk.now}`, body, {[RESULT]: result}), note)
+  }
+  // There's none, or it was deleted.
+  const sent = await desk.matrix.send(`claude-pull-${number}-${reported}-${id ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': {user_ids: [owner]}, [RESULT]: result})
+  if (await desk.proposals.beginMessage(proposal, sent, reported)) return
+  await showAround(desk, sent, `${number}-overtaken`, brief(pull, 'This doesn’t count, because something else happened with it meanwhile.'))
+  throw new Error('Another look was faster')
 }
 
 /** Says a request's result in its thread, and merges it if it needn't wait for the owner. */
@@ -419,8 +460,9 @@ export const look = async (desk: Desk, number: number): Promise<void> => {
 /** What a ✅ on one of Claude's messages is told: how to have it merged, or why there's nothing to merge. */
 const whatInstead = async ({runs, proposals, mergePage}: Desk, message: MatrixEvent): Promise<string> => {
   const thread = threadOf(message)
-  // Outside of threads, all that Claude writes is about one pull request, and has its link. What it quotes may have others.
-  const [, linked] = thread === message.id ? /\/pull\/(\d+)\b/.exec(withoutQuotes(String(message.content.body))) ?? [] : []
+  // Outside of threads, and in the thread of such a message, what Claude writes about a pull request has its link. What it quotes may have others.
+  const isAboutOne = thread === message.id || await proposals.byMessage(thread)
+  const [, linked] = isAboutOne ? /\/pull\/(\d+)\b/.exec(withoutQuotes(String(message.content.body))) ?? [] : []
   const number = linked ? Number(linked) : (await runs.inThread(thread)).findLast(run => run.pull_number !== null)?.pull_number
   const proposal = number ? await proposals.byNumber(number) : await proposals.byMessage(thread)
   if (!proposal) return 'There’s nothing to merge here yet. When there is, I’ll say so.'

@@ -211,7 +211,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 ### Cards for pull requests
 
-achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is only as current as its message: Claude changes the ones that asked while the checks still ran, but not one that was first posted after they had passed.
+achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is only as current as its message: Claude changes the ones that asked while the checks still ran, and those about pull requests that started elsewhere, but not a request's result that was first posted after they had passed.
 
 ### Pull requests that started elsewhere
 
@@ -219,8 +219,8 @@ When a pull request from a branch of this repository, opened with the owner's ac
 
 | If | Then |
 |---|---|
-| Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. The next result is a new message, which the old one then links to, because somebody has to look again |
-| Its title or description changes | The same, because that's what was approved. This holds for requests too |
+| Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. When it's ready again, the same message says how it is now. Changing a message notifies nobody, so Claude also says in its thread why the owner has to look again. Only if the message was deleted is there a new one |
+| Its title or description changes | An approval of the old words doesn't count for the new ones, for requests too. Once it's ready and its checks have passed, the same message shows the new words, and Claude says so in its thread |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | The button can't merge it | Claude says why, and what to do: use the owner's computer, or bring the branch up to date |
 | It's merged or closed | The message says so |
