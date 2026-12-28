@@ -5,7 +5,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
-import {AppProvider, useSheets, useShownRooms} from '../context'
+import {AppProvider, useSheets, useShownRooms, useViewIn} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {leaveOlderPlace} from '../leave'
 import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref, useRoute} from '../route'
@@ -77,8 +77,10 @@ const runtime = resolveFacetRuntimeSync([
 ])
 
 let sheets: Sheets
+let viewIn: ReturnType<typeof useViewIn>
 const Page = ({sheet}: {sheet: boolean}) => {
   sheets = useSheets()
+  viewIn = useViewIn()
   useShownRooms().current = [ROOM, NEXT]
   const {roomId, threadId} = useRoute()
   return (
@@ -150,6 +152,77 @@ it('letters act on a message that keys went to, and are letters anywhere else', 
   await press('ArrowUp')
   expect(await press('e')).toBe(true)
   expect(done.mock.calls).toEqual([['edit one']])
+})
+
+/** Puts the rows of a conversation somewhere on a screen that shows what's above 100. */
+const layOut = (tops: readonly number[]) => {
+  const at = (element: Element, top: number, bottom: number) => { element.getBoundingClientRect = () => ({top, bottom}) as DOMRect }
+  at(document.querySelector('.timeline')!, 0, 100)
+  document.querySelectorAll('.timeline .message').forEach((row, i) => at(row, tops[i], tops[i] + 40))
+}
+
+it('the arrow up in an empty text box goes to the last message, where letters act on it, and the arrow down leads back', async () => {
+  expect(await press('ArrowUp')).toBe(true)
+  expect(focused()).toBe('two')
+  await press('e')
+  expect(done.mock.calls).toEqual([['edit two']])
+  await press('ArrowUp')
+  expect(focused()).toBe('one')
+  await press('ArrowDown')
+  await press('ArrowDown')
+  expect(document.activeElement).toBe(box())
+})
+
+it('that’s the last one on the screen, and not the one that had the focus before', async () => {
+  layOut([20, 120])
+  await press('ArrowUp')
+  expect(focused(), 'the other one is further down').toBe('one')
+  await press('Escape')
+  layOut([-20, 60])
+  await press('ArrowUp')
+  expect(focused()).toBe('two')
+  await press('ArrowUp')
+  await press('Escape')
+  await press('F6', {shiftKey: true})
+  expect(focused(), 'another key leads back to where one was').toBe('one')
+})
+
+it('in a thread, that’s the last one in there', async () => {
+  const [thread, timeline] = [document.querySelector('.thread')!, document.querySelector('.timeline')!.cloneNode(true) as Element]
+  timeline.querySelectorAll('.bubble').forEach(bubble => { bubble.textContent += ' in the thread' })
+  thread.prepend(timeline)
+  thread.querySelector('textarea')!.focus()
+  await press('ArrowUp')
+  expect(focused()).toBe('two in the thread')
+})
+
+it('leaves the arrow up to the browser where there’s something in the text box, or no message', async () => {
+  const isLeftAlone = async () => !await press('ArrowUp') && document.activeElement === box()
+  box().value = ' '
+  expect(await isLeftAlone(), 'a text').toBe(true)
+  box().value = ''
+  const {composers} = viewIn(ROOM, null)
+  await act(async () => composers.start(ROOM, {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}))
+  expect(await isLeftAlone(), 'an answer that’s begun').toBe(true)
+  await act(async () => composers.finish(ROOM))
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  timeline.dataset.opening = ''
+  expect(await isLeftAlone(), 'messages that nobody sees yet').toBe(true)
+  expect(timeline.querySelector('[tabindex]')).toBeNull()
+  delete timeline.dataset.opening
+  const rows = timeline.querySelector('ol')!
+  const messages = [...rows.children]
+  rows.replaceChildren()
+  expect(await isLeftAlone(), 'it would lead to the list of conversations').toBe(true)
+  rows.replaceChildren(...messages)
+  expect(await isLeftAlone()).toBe(false)
+})
+
+it('leaves it to the browser in the text for files, too', async () => {
+  const caption = document.querySelector('.composer')!.appendChild(document.createElement('dialog')).appendChild(document.createElement('textarea'))
+  caption.focus()
+  expect(await press('ArrowUp')).toBe(false)
+  expect(document.activeElement).toBe(caption)
 })
 
 it('a press on a message ends that, so the next letter doesn’t act on it', async () => {

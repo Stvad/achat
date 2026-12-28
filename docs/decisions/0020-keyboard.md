@@ -1,6 +1,6 @@
 # 20. Keys work as in Slack, and extensions can change them
 
-> **Status:** built 2026-12-26. Asked for by the owner: Slack as the target, a number for a particular conversation, and shortcuts that extensions can add and replace. The rest is proposed here.
+> **Status:** built 2026-12-26. Asked for by the owner: Slack as the target, a number for a particular conversation, and shortcuts that extensions can add and replace. The rest is proposed here. ↑ selects a message since 2026-12-28 ([below](#-selects-the-last-message)).
 
 ⌘/ (Ctrl+/) shows all shortcuts. They're in Settings too, and beside the entries of a message's menu.
 
@@ -11,6 +11,7 @@ Compared with [Slack's own list](https://slack.com/intl/en-gb/help/articles/2013
 | | Slack | achat | Why |
 |---|---|---|---|
 | ⌘1 to ⌘9 | Another workspace | The conversation in that place of the list | The owner's words. achat has no workspaces. Holding ⌘ shows the numbers, because the list is in the order of the last message. In Safari it's ⌃ (see below) |
+| ↑ in an empty text box | Edits your last message. A setting makes it select the last one on the screen | Selects the last one, and ⌘↑ edits yours | The owner's words, see below |
 | Q on a message | Nothing | Answers it, with a quote | Slack has no such answers. T opens a thread in both |
 | Enter on a message | Nothing in the list | Opens its menu | The way to everything that has no key |
 | U on a message | Unread from there on | The same, and leads back to the list | In a conversation that stays open, the next message would mark all of it as read. Not in a thread, which can't be marked |
@@ -38,11 +39,28 @@ So ⌃1 to ⌃9 do the same as ⌘1 to ⌘9, and ⌘⇧K the same as ⌘N. In Sa
 
 Not measured: Safari with ⌥ and an arrow, or with F6, because the machine's key presses didn't arrive there at all, not even an arrow alone. Nor Firefox, Windows, achat installed from Safari, or an iPad with a keyboard.
 
+## ↑ selects the last message
+
+The owner asked for it on 2026-12-28: "we should change this so that up does select (and then we 'e' to edit) like in slack". Until then ↑ edited, which is Slack's default too (its list, read 2026-12-28), and selecting had ⌘↑, which nobody found. Now the two have changed places. ⌘↑ for editing is our own choice: Slack's pages name no key for it where ↑ selects. So everything that has a letter is two keys away for the last message, whoever wrote it. To edit your own after somebody has answered, it's ⌘↑, or more ↑ and then E.
+
+- It's the last message on the screen, also for somebody who has scrolled up, and in a thread the last one there. ⇧F6 goes back to the one that was selected before, unless somebody clicked since, or selected one in a thread.
+- ↓ from the last message leads back to the text box, and so does Escape from any.
+- With anything in the text box, such as a text, an answer or an edit, ↑ stays the browser's own. The same where there's no message yet.
+
+Who wants it the other way round can have it, with an extension of their own. It takes both lines, because what's for getting around goes first:
+
+```js
+shortcutKeysFacet.of({id: 'edit-last', keys: 'ArrowUp'}),
+shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
+```
+
 ## A letter alone works only on a message that has the focus
 
-Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (⌘↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
+Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
 
 Since 2026-12-28, the keys that a message's open menu shows work in there, too, also if a mouse opened it: it says which message it's for, and nobody writes meanwhile. They don't while there's a field in it, such as the search for an emoji.
+
+The message that has the focus always has an outline, because letters act on it. `:focus-visible` isn't enough for that: after a click into the text box, Chromium and WebKit don't count ⌘ or Ctrl with a key as use of the keyboard, nor does WebKit count F6 (measured 2026-12-28).
 
 A screen reader hears a message's row as one thing that can have the focus, with who wrote it and what.
 

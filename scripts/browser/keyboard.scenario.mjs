@@ -10,7 +10,10 @@ export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].
   write('soon ')
 }})]`
 const WEATHER = `/** @name Weather */
-export default ({actionsFacet}) => [actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
+export default ({actionsFacet, shortcutKeysFacet}) => [
+shortcutKeysFacet.of({id: 'edit-last', keys: 'ArrowUp'}),
+shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
+actionsFacet.of({about: 'app', id: 'there', label: 'Show it there', keys: 'Mod+Shift+Y', run: ({open, show, chat}) => {
   open('#/room/' + encodeURIComponent(chat.rooms().find(({name}) => name === 'Anchor').id))
   show({label: 'There', Component: () => 'It is here'})
 }}), actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
@@ -123,19 +126,53 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.type('erm, yes')
   await keyboard.press('Enter')
   await main.locator('.message[data-status=sent]', {hasText: 'erm, yes'}).waitFor()
+  const selected = () => page.evaluate(() => document.activeElement.matches('.message') && document.activeElement.querySelector('.text').textContent)
+  /** Null if nobody could see which one it is, though it may have the focus. */
+  const outline = () => page.evaluate(() => {
+    const bubble = document.activeElement.querySelector(':scope > .bubble')
+    const {outlineStyle, outlineWidth, outlineColor} = bubble ? getComputedStyle(bubble) : {}
+    return outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2 ? outlineColor : null
+  })
+  /** After a click into the text box, browsers show the focus less often than after typing. */
+  const isShownAfterClick = async (keys, where = box) => {
+    await where.click()
+    await keyboard.press(keys)
+    assert.ok(await selected(), `${keys} selects a message`)
+    assert.ok(await outline(), `one has to see which message ${keys} selects`)
+    await keyboard.press('Escape')
+  }
   await keyboard.press('ArrowUp')
+  assert.equal(await selected(), 'erm, yes')
+  await keyboard.press('Escape')
+  await isShownAfterClick('ArrowUp')
+  await isShownAfterClick('Shift+F6')
+  await keyboard.press('ArrowUp')
+  const colors = []
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({colorScheme})
+    colors.push(await outline())
+    await shot(`selected-${colorScheme}`, page)
+  }
+  assert.ok(colors.every(Boolean) && colors[0] !== colors[1], `one has to see which it is, on both themes: ${colors}`)
+  await keyboard.press('ArrowUp')
+  assert.match(await selected(), /are you there/)
+  await keyboard.press('ArrowDown')
+  await keyboard.press('ArrowDown')
+  await isIn('Canoe')
+  await keyboard.press('ArrowUp')
+  await keyboard.press('e')
   await until('the message in the text box', async () => await box.inputValue() === 'erm, yes')
   await keyboard.press('Escape')
   assert.equal(await box.inputValue(), '')
-  await keyboard.press('ArrowUp')
+  await keyboard.press(`${mod}+ArrowUp`)
   await until('the message in the text box again', async () => await box.inputValue() === 'erm, yes')
   await keyboard.press(`${mod}+a`)
   await keyboard.type('yes, I am')
-  await keyboard.press('ArrowUp') // in the text, it only moves the cursor
+  for (const keys of ['ArrowUp', `${mod}+ArrowUp`]) await keyboard.press(keys) // in the text, they only move the cursor
   assert.equal(await box.inputValue(), 'yes, I am')
   await keyboard.press('Enter')
   await main.locator('.message', {hasText: 'yes, I am'}).getByText(/edited/).waitFor()
-  step('the arrow up edits your last message, and Escape leaves it')
+  step('the arrow up selects the last message, E or ⌘ with the arrow edits it, and Escape leaves it')
 
   const inJump = name => jump.getByRole('button', {name})
   await keyboard.press(`${mod}+k`)
@@ -209,11 +246,10 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Backspace')
   step('keys make words bold, and undo takes that back')
 
-  const focused = () => page.evaluate(() => document.activeElement.matches('.message') && document.activeElement.querySelector('.text').textContent)
   await keyboard.press('Shift+F6')
-  await until('the last message to have the focus', async () => /yes, I am/.test(await focused()))
+  await until('the last message to have the focus', async () => /yes, I am/.test(await selected()))
   await keyboard.press('ArrowUp')
-  assert.match(await focused(), /are you there/)
+  assert.match(await selected(), /are you there/)
   await shot('message', page)
   const name = await page.evaluate(() => document.activeElement.getAttribute('aria-labelledby').split(' ')
     .map(id => document.getElementById(id)).map(part => part.getAttribute('aria-label') ?? part.textContent).join(': '))
@@ -225,7 +261,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await picker.getByRole('button', {name: 'rocket', exact: true}).waitFor()
   await keyboard.press('Enter')
   await main.getByRole('button', {name: '🚀 1'}).waitFor()
-  await until('the message to have the focus again', async () => /are you there/.test(await focused()))
+  await until('the message to have the focus again', async () => /are you there/.test(await selected()))
   assert.equal(await page.getByRole('dialog').count(), 0, 'the Enter that picked it must not open the menu')
   for (let i = 0; i < 4; i++) await keyboard.down('Enter') // held a moment too long
   await page.getByRole('dialog', {name: 'Message options'}).waitFor()
@@ -234,7 +270,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await main.locator('.reactions button').count(), 1, 'holding Enter must not press what’s in the menu')
   await shot('menu', page)
   await keyboard.press('Escape')
-  await until('the focus to be back', async () => /are you there/.test(await focused()))
+  await until('the focus to be back', async () => /are you there/.test(await selected()))
 
   await keyboard.press('t')
   const thread = page.getByRole('region', {name: 'Thread'})
@@ -243,8 +279,16 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.type('in here')
   await keyboard.press('Enter')
   await thread.locator('.message[data-status=sent]', {hasText: 'in here'}).waitFor()
+  await isShownAfterClick('ArrowUp', threadBox)
+  await isShownAfterClick('Shift+F6', threadBox)
   await keyboard.press('ArrowUp')
+  assert.equal(await selected(), 'in here')
+  await keyboard.press('e')
   await until('the reply in its own text box', async () => await threadBox.inputValue() === 'in here')
+  await keyboard.press('Escape')
+  assert.equal(await threadBox.inputValue(), '')
+  await keyboard.press(`${mod}+ArrowUp`)
+  await until('the reply in there again', async () => await threadBox.inputValue() === 'in here')
   assert.equal(await box.inputValue(), '')
   await keyboard.press('Escape')
   await keyboard.press(`${mod}+Period`)
@@ -252,8 +296,12 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await isIn('Canoe')
   step('a message is reached by keys, and letters react to it, open its menu and its thread')
 
-  await keyboard.press(`${mod}+ArrowUp`)
-  await until('the same message to have the focus', async () => /are you there/.test(await focused()))
+  await keyboard.press('ArrowUp')
+  await keyboard.press('ArrowUp')
+  await keyboard.press('Escape')
+  await isIn('Canoe')
+  await keyboard.press('Shift+F6')
+  assert.match(await selected(), /are you there/, 'back to the one that was selected')
   await keyboard.press('ArrowDown')
   await keyboard.press('q')
   await main.getByText('Replying to yourself').waitFor()
@@ -410,6 +458,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+1`)
   const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').locator('.name').textContent()]
   await isIn(first)
+  await isShownAfterClick(`${mod}+ArrowUp`)
+  step('with keys of one’s own, ⌘ or Ctrl with the arrow up selects a message, and one sees which')
   const ask = async () => {
     await page.evaluate(() => { delete document.body.dataset.sunny })
     await keyboard.press(`${mod}+k`)
