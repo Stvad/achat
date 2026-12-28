@@ -31,7 +31,11 @@ const PartnerAway = ({roomId, personId}: {roomId: string; personId: string}) => 
       lookFor(chat, roomId, personId).then(found => mine === newest && setLatest(found), error => console.warn('Whether the other one is in the chat isn’t known', error))
     }
     look()
-    return chat.people.watch(roomId, look)
+    const stop = chat.people.watch(roomId, look)
+    return () => {
+      newest++ // or an answer from before could still count
+      stop()
+    }
   }, [chat, roomId, personId, isLive])
   return away && <p className="partner-away" role="status">{`${personId} ${WORDS[away]}`}</p>
 }

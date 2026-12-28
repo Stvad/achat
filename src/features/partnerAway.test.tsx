@@ -89,6 +89,18 @@ it('looks again once there’s a connection', async () => {
   expect(said()).toBe(NOT_YET)
 })
 
+it('forgets what it asked before there was a connection', async () => {
+  const before = Promise.withResolvers<RoomPerson[]>()
+  isLive = false
+  there = () => before.promise
+  await open()
+  there = async () => [somebody(KIM)]
+  isLive = true
+  await tell()
+  await act(async () => before.resolve([somebody(KIM, {invited: true})]))
+  expect(said()).toBe('')
+})
+
 it('goes by the last answer, whichever comes back last', async () => {
   const [slow, fast] = [Promise.withResolvers<RoomPerson[]>(), Promise.withResolvers<RoomPerson[]>()]
   there = () => slow.promise
