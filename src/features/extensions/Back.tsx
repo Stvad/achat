@@ -11,7 +11,8 @@ export const Back = ({id}: {id: string}) => {
   const {busy, error, attempt} = useAttempt()
   const [isDone, setDone] = useState(false)
   if (isDone) return <span role="status">That’s the one you had before.</span>
-  if (own.previousHash(id) === null) return null
+  const previous = own.previous(id)
+  if (!previous) return null
   return (
     <>
       <button className="chip" disabled={busy} onClick={event => {
@@ -20,7 +21,7 @@ export const Back = ({id}: {id: string}) => {
           await own.goBack(id)
           setDone(true)
         })
-      }}>Back to the one you had before{OFF.includes(own.state(id).kind) && ', and turn on'}</button>
+      }}>Back to the one you had before{previous.wasOff ? ', which was off' : OFF.includes(own.state(id).kind) && ', and turn on'}</button>
       {error && <span className="error" role="alert">{error}</span>}
     </>
   )

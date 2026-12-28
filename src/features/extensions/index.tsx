@@ -15,7 +15,7 @@ import {useOrder} from './useOrder'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {fillIn, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, DangerAsBefore, Named, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, DangerAsBefore, Named, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -56,7 +56,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
-  const {state, hasRun} = useStill({state: extensions.state(roomId, hasNewer ? shown.extension : extension), hasRun: extensions.hasRun(roomId, extension)})
+  const {state, hasRun, hasRunOther} = useStill({state: extensions.state(roomId, hasNewer ? shown.extension : extension), hasRun: extensions.hasRun(roomId, extension), hasRunOther: extensions.own.ofRooms.hasRunOther(roomId, extension)})
   const isOn = !hasNewer && !OFF.includes(state.kind)
   /** Otherwise it's what the server has. */
   const isCopy = isOn && !!shown && shown.approved !== null
@@ -90,7 +90,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {!hasNewer && <p role="status">{isMaybeOlder ? 'This is another version. It’s off until you turn it on.' : WORDS[state.kind]}</p>}
       {isMaybeOlder && <p><b>achat can’t tell whether this is newer than the one you had on.</b> It can be an older one, or one or more versions came in between.</p>}
       <Notes state={state} />
-      {!isOn && hasRun && <StillRuns />}
+      {(isOn ? hasRunOther : hasRun) && <StillRuns isNewer={isOn} />}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
         {!shown.code.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
@@ -131,10 +131,12 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
 interface Unsent {
   source: string
   replacing: string | null
+  /** The message with the version that it takes the place of, as the person last saw it. */
+  onto?: string
 }
 const isWritten = ({source, replacing}: Partial<Unsent>) => typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string')
 
-const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: string; unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
+const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDone}: {roomId: string; unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const chat = useChat()
   const extensions = useExtensions()
   const {busy, error, attempt} = useAttempt()
@@ -145,8 +147,20 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
     if (!readClaims(source).name) throw new Error(NO_NAME)
     setLooking(true)
   })
+  /** One that somebody else put there meanwhile, which the person has to see before theirs takes its place. */
+  const [theirs, setTheirs] = useState<ExtensionCode | null>(null)
   const add = () => attempt(async () => {
-    const added = await chat.roomExtensions.put(roomId, {name: readClaims(source).name!, source}, replacing ?? undefined)
+    const now = await chat.roomExtensions.current(roomId)
+    const there = now.find(({id}) => id === replacing)
+    if (replacing !== null && !there) {
+      onChange({source, replacing: null})
+      throw new Error('Somebody removed this extension from the conversation meanwhile. You can add yours as a new one.')
+    }
+    if (there && there.eventId !== onto) {
+      setTheirs(await chat.roomExtensions.load(roomId, there))
+      return onChange({...unsent, onto: there.eventId})
+    }
+    const added = await chat.roomExtensions.put(roomId, {name: readClaims(source).name!, source}, replacing ?? undefined, now)
     try {
       if (staysOff) extensions.turnOff(roomId, added) // or it would ask about what they have off
       else await extensions.turnOn(roomId, added, source)
@@ -160,7 +174,10 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
       {looking ? (
         <section key="look">
           <Named name={readClaims(source).name ?? ''} isNext />
-          {typeof have === 'string' && <Changes before={have} now={source} />}
+          {theirs ? <>
+            <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
+            <Changes before={theirs.source} now={source} since="that version" />
+          </> : typeof have === 'string' && <Changes before={have} now={source} />}
           <Code source={source} />
           <Danger />
           <p>This sends the code to the conversation as a message, where everybody can look at it and turn it on for themselves. {staysOff ? 'For you it stays off.' : 'For you it’s on at once.'}</p>
@@ -173,7 +190,7 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
       ) : (
         <section key="write">
           <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-          <CodeField source={source} onChange={changed => onChange({source: changed, replacing})} />
+          <CodeField source={source} onChange={changed => onChange({...unsent, source: changed})} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="answers">
             <button className="secondary" onClick={onDone}>Cancel</button>
@@ -196,7 +213,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
       {inOrder.map(extension =>
-        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
+        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id, onto: extension.eventId})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
       <p className="quiet"><SafeStart safe={safe} /></p>
       <Untold />
