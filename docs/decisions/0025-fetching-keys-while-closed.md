@@ -18,12 +18,12 @@ A message can come with a key that this device doesn't have yet. While achat is 
 An access token lasts five minutes by default, so it usually has to be renewed, and a refresh token works once. If two parts of achat use the same one, the device can be signed out. No keys are lost by that, but it must not happen. What the login server of matrix.org does was read in its source (`scripts/browser/authServer.mjs` has it): a used refresh token is taken again as long as nobody has used what it was exchanged for.
 
 - **One at a time**, by a lock that the browser gives back when its owner ends. The service worker takes the lock for renewing and then looks for an engine. An engine makes itself known and then waits for that lock. So one of them always sees the other.
-- **Saved before it's used.** Whoever ends the service worker at any moment leaves a login that works.
+- **Saved before it's used, and used before the lock is given back.** So an achat that opens finds a login that works.
 - **Not used if achat has opened meanwhile**, which also covers an older achat that doesn't wait.
-- **A renewal that was given up can reach the server late**, and end the login that came after it. The service worker finds out when it first uses that, makes sure with the server, and puts the one before back.
-- In any other doubt it leaves the login alone, and it stays at "New message".
+- **A renewal can reach the server late**, because it was given up or the browser ended the service worker with the request on its way. It then ends the login that came after it, as long as nobody has used that. But the one before works again. So it's kept on the device beside the newest. The service worker puts it back when the server refuses the newest for good, and the engine's worker tries it, once (`src/engine/renewals.ts`). That can't do harm: the login would be over otherwise. It also helps an achat that was closed or loaded again while it renewed its login.
+- In any other doubt the service worker leaves the login alone, and it stays at "New message".
 
-**What's left:** a renewal that was given up after 8 seconds, reaches the server later than that, and does so in the moment between achat's own renewal and its first use of it. achat would be signed out then. The same can happen without any of this when achat is closed or loaded again while it renews the login. It takes a request that's lost for many seconds and then arrives within a fraction of one.
+**What's left.** An achat from before has only the first of these protections against a renewal that comes late. While one still runs, it can be signed out by that. And a login server that never takes a used refresh token again would sign a device out whenever an answer is lost. matrix.org's isn't like that, and achat allows no other. Being signed out loses no keys: signing in again brings them back.
 
 ## Switching it off
 
