@@ -11,7 +11,7 @@ import type {Changes, Checks, Merge, Pull} from './github'
 import {foundIn, foundOf, isFoundOf} from './found'
 import {sha256} from './hash'
 import {Refusal, type Fields, type MatrixEvent} from './matrix'
-import type {Proposal} from './proposals'
+import {isMerged, type Proposal} from './proposals'
 import {LIVE, mark, MERGED} from './marks'
 import {repair} from './repair'
 import {FOUND, isBeingFixed, passOnFindings, reviewed, type Reviewed} from './review'
@@ -135,9 +135,9 @@ const itsMerged = (device: string | null, words = 'It’s merged.') => (device =
  *  was merged, if it was that. */
 const sayMerged = async (desk: Desk, run: Run, {number, reported}: Proposal, id: string, pull: Pull, device: string | null, again = ''): Promise<void> => {
   const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}`)
-  const message = isWhatItSaid && await desk.matrix.event(id)
-  const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), itsMerged(device)].join('\n\n')
-    : around(number, await quotedBy(desk, id), itsMerged(device, 'This no longer counts, because it has changed since, and that was merged.'))
+  const words = isWhatItSaid && String((await desk.matrix.event(id))?.content.body)
+  const body = words && words.startsWith('The pull request is ready') ? [...words.split('\n\n').slice(0, -1), itsMerged(device)].join('\n\n')
+    : around(number, await quotedBy(desk, id), itsMerged(device, isWhatItSaid ? undefined : 'This no longer counts, because it has changed since, and that was merged.'))
   await showInstead(desk, id, `${run.id}-${number}-merged-${device}${again}`, body)
 }
 
@@ -146,8 +146,20 @@ const changeOffer = async (desk: Desk, run: Run, proposal: Proposal, body: strin
   const changed = await showOffer(desk, run, proposal, body, reported, more)
   if (changed) return changed
   const pull = await desk.github.pull(proposal.number)
-  if (pull?.state === 'merged' && pull.isOurs) await sayMerged(desk, run, (await desk.proposals.byNumber(pull.number))!, proposal.offer_id!, pull, await desk.proposals.signerOf(pull.number, pull.sha), `-after-${desk.now}`)
+  if (pull?.state === 'merged' && pull.isOurs) await sayMerged(desk, run, {...proposal, reported}, proposal.offer_id!, pull, await desk.proposals.signerOf(pull.number, pull.sha), `-after-${desk.now}`)
   throw new Error('Another look was faster')
+}
+
+/** Slower looks can write over the only line that names the device, in many orders, and putting that right can fail. So it's
+ *  looked at once more when the change is live: by then they're through. */
+const keepDevice = async (desk: Desk, {proposal, run}: Case): Promise<void> => {
+  const {number, seen_sha: sha, message_id: message, result_id: result} = proposal
+  const id = run ? result : message
+  const device = id && sha && await desk.proposals.signerOf(number, sha)
+  const said = device && await desk.matrix.event(id)
+  if (!said || !said.original.body || withoutQuotes(String(said.content.body)).includes(itsMerged(device, 'merged.'))) return
+  const pull = (await desk.github.pull(number))!
+  await (run ? sayMerged(desk, run, proposal, id, pull, device, `-live-${desk.now}`) : showAround(desk, id, `${number}-live`, brief(pull, itsMerged(device))))
 }
 
 const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null): Promise<void> => {
@@ -178,8 +190,10 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
     })
   }
   const isWhatWasFound = isFoundOf(found.proposal, pull, await sha256(wordsOf(pull)))
+  // Another look may have asked anew since `proposal` was read. That one is still to be changed, by `keepDevice`.
+  const last = run && state === 'merged' && (await desk.proposals.byNumber(pull.number))!
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
+  await desk.proposals.update(found.proposal, {state, ...(!isWhatWasFound && {found: null}), ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now, seen_sha: pull.sha}), ...(run && {offer_id: null, ended_because: null, ...(last && {result_id: last.offer_id ?? last.result_id})})})
   if (run) await desk.proposals.forgetSignature(pull.number)
   // Only once it's noted when it was merged, or an earlier change that goes live just now takes this back.
   const shown = state === 'merged' && await shownOn(desk, found)
@@ -219,7 +233,7 @@ const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, devi
   if (outcome === 'not allowed' && isApproved && !touches) outcome = await tryIt(true)
   // Again, because another signature for the same commit can have replaced the note, or taken it back. If the rest
   // fails, whoever looks next has to know.
-  if (outcome === 'merged' && device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
+  if (outcome === 'merged' && device !== null) await desk.proposals.signMerged(pull.number, pull.sha, device)
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, found, after, outcome === 'merged' ? device : null)
@@ -417,7 +431,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
     const proposal = found.proposal = (await proposals.byNumber(number))! // another look may have come meanwhile
-    if (proposal.state === 'merged') return
+    if (isMerged(proposal)) return
     const signature = await approvalOf(proposals, proposal, now)
     const why = proposal.offer_id && (whyOver(proposal, pull, state, changes, now)
       ?? ((await desk.matrix.event(proposal.offer_id))?.original[RESULT] ? null : 'my message was deleted'))
@@ -584,6 +598,8 @@ export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
     const later = shown === found.run?.thread_id ? await proposals.laterAsker(proposal) : null
     const isShown = later === null ? await mark(desk, shown, number, LIVE, failure ? undefined : hears) : later === hears
     if (!isShown && !failure) await tell(desk, found, `${sha}-live`, 'It’s live.')
+    // Another failure has it all done again the next minute.
+    await keepDevice(desk, found).catch(error => { if (!(error instanceof Refusal)) throw error })
     return void await proposals.update(proposal, {live_at: now})
   }
   if (proposal.deploy_failed_at !== null || (!failure && now - proposal.merged_at < PATIENCE)) return

@@ -34,7 +34,7 @@ export interface Proposal {
   found: string | null
   /** The message that has asked the owner since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
-  /** The message that asked only after they had passed. */
+  /** The message that asked only after they had passed. Once it's merged, the one that asked last. */
   result_id: string | null
   /** Why that one no longer counts, until the chat has heard. */
   ended_because: string | null
@@ -56,6 +56,12 @@ export interface Repair {
   /** When that session had it. */
   heard_at: number | null
 }
+
+/** SQL: whether it's noted that GitHub has merged it, before all that follows from that is done. */
+const NOT_MERGED = "coalesce(reported, '') NOT LIKE '%-merged'"
+/** The same for one that was read. */
+export const isMerged = ({state, reported}: Proposal): boolean => state === 'merged' || !!reported?.endsWith('-merged')
+const NOTE_MERGED = `reported = CASE WHEN ${NOT_MERGED} THEN coalesce(reported, '') || '-merged' ELSE reported END`
 
 export const connectProposals = (db: Database) => {
   const first = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).bind(...values).first<Proposal>()
@@ -80,7 +86,9 @@ export const connectProposals = (db: Database) => {
       return {...old, found}
     },
     /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
-    sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged'").bind(device, sha, number).run(),
+    sign: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged' AND ${NOT_MERGED}`).bind(device, sha, number).run(),
+    /** GitHub has merged it by this signature, so from now on no other counts. */
+    signMerged: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ?, ${NOTE_MERGED} WHERE number = ?`).bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
     unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
@@ -91,7 +99,7 @@ export const connectProposals = (db: Database) => {
     moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
     /** Has every look that's changing a message about it notice that it's merged. */
-    noteMerged: (number: number) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || '-merged' WHERE number = ? AND coalesce(reported, '') NOT LIKE '%-merged'").bind(number).run(),
+    noteMerged: (number: number) => db.prepare(`UPDATE claude_proposals SET ${NOTE_MERGED} WHERE number = ?`).bind(number).run(),
     /** For the message about one without a request. False if another look has changed something in the meantime, or has seen another state. */
     moveReported: async ({number, message_id: message, reported: old, state, seen_sha: sha, is_draft: isDraft}: Proposal, reported: string | null, announcedAt: number | null): Promise<boolean> => await first(
       "UPDATE claude_proposals SET reported = ?, announced_at = ? WHERE number = ? AND message_id IS ? AND reported IS ? AND state = ? AND seen_sha IS ? AND is_draft IS ? RETURNING *", reported, announcedAt, number, message, old, state, sha, isDraft) !== null,
@@ -102,14 +110,14 @@ export const connectProposals = (db: Database) => {
     unshow: (number: number, mark: string) => db.prepare("UPDATE claude_proposals SET reported = coalesce(reported, '') || ? WHERE number = ? AND state = 'open'").bind(mark, number).run(),
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
-    /** Null if another look has done it, and perhaps asked anew since. */
+    /** Null if another look has done it, and perhaps asked anew since, or if it's merged. */
     closeOffer: async ({number, offer_id: offer}: Proposal): Promise<Proposal | null> => {
       await db.prepare('DELETE FROM claude_signed WHERE pull = ? AND message_id IS ?').bind(number, offer).run()
-      return first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL RETURNING *', number, offer)
+      return first(`UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL AND ${NOT_MERGED} RETURNING *`, number, offer)
     },
     forgetSignature: (number: number) => db.prepare('DELETE FROM claude_signed WHERE pull = ?').bind(number).run(),
-    /** Of earlier pull requests for the same request. */
-    replacedOffers: (run: string, number: number) => all<Proposal>('SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL', run, number),
+    /** Of earlier pull requests for the same request, but not one that's merged: that can't be ended. */
+    replacedOffers: (run: string, number: number) => all<Proposal>(`SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL AND ${NOT_MERGED}`, run, number),
     /** In place of an earlier one. False if the message that asked no longer counts, or the device was removed. */
     keepSignature: async ({pull, message_id: message, passkey, about, after_id: after}: Omit<Signature, 'device'>): Promise<boolean> => (await db.prepare(`
       INSERT INTO claude_signed (pull, message_id, passkey, about, after_id) SELECT ?1, ?2, ?3, ?4, ?5
