@@ -151,6 +151,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .message-bar button { position: static; flex: none; min-width: 32px; max-width: 6rem; height: 30px; padding: 0 .25rem; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 1.1rem; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 1; }
 /* Also with a mouse at a tablet, where it otherwise takes no taps. */
 .message .message-bar .more { pointer-events: auto; }
+.message-bar button svg { display: block; width: 20px; height: 20px; margin: auto; fill: currentColor; }
 .message-bar button:hover { background: var(--line); }
 .message-bar button[aria-pressed=true] { background: var(--mine); }
 /* A phone shows the menu on a long press, which would otherwise select the text. Copying is in the menu. */

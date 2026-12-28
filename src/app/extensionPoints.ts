@@ -223,13 +223,18 @@ interface WithKeys {
 }
 /** Always the same words, because there's a list of all shortcuts, and nothing there that they're about. */
 type Named<Of extends About> = Omit<ActionOn<Of>, 'label'> & {label: string}
+/** The outline of an icon, filled in the colour of the text: the `d` of an SVG path in a square of 24 by 24. */
+export interface BarIcon {
+  path: string
+}
+const characterOrIcon: Check<string | BarIcon> = (value, guard) => (typeof value === 'object' ? shape<BarIcon>({path: text}) : text)(value, guard)
 export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
-  /** Puts it into the bar at a message under a mouse, too, as this character. Only for what people do all the time: the bar lies
+  /** Puts it into the bar at a message under a mouse, too, as this character or icon. Only for what people do all the time: the bar lies
    *  over what's around the message. The order is that of the menu. */
-  inBar?: string
+  inBar?: string | BarIcon
 }
 export interface WritingAction extends Named<'writing'>, WithKeys {}
 export interface OpenRoomAction extends Named<'openRoom'>, WithKeys {}
@@ -268,7 +273,7 @@ const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
 /** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
  *  same in every conversation, so no extension can take its place or its keys. */
 const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Action, {about: Of}> & Fixed>}} = {
-  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text), inBar: maybe(text)})},
+  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text), inBar: maybe(characterOrIcon)})},
   writing: {openTo: 'room', check: exactly<WritingAction & Fixed>({...actionOn('writing', ['writing', 'roomId', 'threadId', 'chat'], [...IN_CONVERSATION, 'rewrite']), ...withKeys, label: sameWords})},
   openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords})},
   room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},

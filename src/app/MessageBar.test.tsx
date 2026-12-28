@@ -24,7 +24,7 @@ const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.o
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts, action('reply', {applies: () => !isLate}), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
   action('fails', {run: () => new Promise((_, reject) => { fail = reject })}), action('emoji', {before: 'reply', notIn: ['menu']}),
-  action('leads', {notIn: ['menu'], after: 'fails', run: () => { location.hash = threadHref('!r', '$one') }}),
+  action('leads', {inBar: {path: 'M1 2z'}, notIn: ['menu'], after: 'fails', run: () => { location.hash = threadHref('!r', '$one') }}),
   messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
 ])
@@ -55,7 +55,8 @@ const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({text
 it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble')
-  expect(inBar()).toEqual(['two', 'e', 'r', 'f', 'l', '⋯'])
+  expect(inBar()).toEqual(['two', 'e', 'r', 'f', '', '⋯'])
+  expect(page.querySelector('[aria-label=leads] path')!.getAttribute('d')).toBe('M1 2z')
   await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
   expect(run).toHaveBeenCalledWith('reply')
 })
