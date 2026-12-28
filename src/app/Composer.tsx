@@ -56,7 +56,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       sent.current.typed = true
       composers.setText(roomId, text)
     },
-    mention: mention => composers.mention(roomId, mention),
+    mention: composers.mention,
   })
   /** A box that opens with something in it has the cursor before that, but after what's written into it later.
    *  `setSelectionRange` would do it too, but in older versions of WebKit gives the box the focus. */

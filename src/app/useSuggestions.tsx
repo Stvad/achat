@@ -27,16 +27,15 @@ interface Written {
   text: string
   setText(text: string): void
   /** Remembers whom these words in the text stand for. */
-  mention(mention: Mention): void
+  mention(roomId: string, mention: Mention): void
+  /** While they go out. */
+  readOnly?: boolean
 }
 
 /** For every text box in which someone writes to a conversation: what to offer for the text before the cursor. `field` is for the box itself. */
-export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElement | null>, {text, setText, mention: remember}: Written) => {
+export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElement | null>, {text, setText, mention: remember, readOnly = false}: Written) => {
   const chat = useChat()
   const [{at, typed}, setCursor] = useState<Cursor>({at: text.length, typed: null})
-  /** Or a new function each time would be a reason to look again. */
-  const rememberNow = useRef(remember)
-  useEffect(() => { rememberNow.current = remember })
   const suggesters = useFacet(composerSuggestersFacet)
   const before = text.slice(0, at)
   const [offer, setOffer] = useState<Offer | null>(null)
@@ -53,8 +52,8 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
   const take = useCallback(({before, from}: Place, {text: words, mention}: ComposerSuggestion) => {
-    if (!box.current?.value.startsWith(before) || box.current.readOnly) return // read-only while it goes out
-    if (mention) rememberNow.current(mention)
+    if (!box.current?.value.startsWith(before) || box.current.readOnly) return
+    if (mention) remember(roomId, mention)
     taken.current = before
     const now = before.slice(0, from) + words
     for (const place of waiting.current) {
@@ -69,7 +68,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
     replace(box.current, from, before.length, words)
     box.current.setSelectionRange(cursor, cursor)
-  }, [box])
+  }, [box, remember, roomId])
 
   useEffect(() => {
     let stale = false
@@ -115,6 +114,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     cursorAt: at,
     field: {
       value: text,
+      readOnly,
       onChange: ({target, nativeEvent}: ChangeEvent<HTMLTextAreaElement>) => {
         const {inputType, data} = nativeEvent as InputEvent
         setText(target.value)
@@ -124,7 +124,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
       },
       onSelect: ({currentTarget: {selectionStart: at}}: SyntheticEvent<HTMLTextAreaElement>) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null})),
     },
-    list: offer && (
+    list: offer && !readOnly && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">
         {offer.suggestions.map((suggestion, i) => (
           // Pressing must not take the focus from the text box, or a phone's keyboard closes.
@@ -137,7 +137,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     /** True when the key was for the suggestions. */
     onKey: (event: KeyboardEvent): boolean => {
       const {shiftKey, altKey, ctrlKey, metaKey} = event
-      if (!offer || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
+      if (!offer || readOnly || shiftKey || altKey || ctrlKey || metaKey) return false // with those it means something else, such as a new line
       if (!current) { // The ones on screen are about to be replaced. Sending now would send half a name.
         if (!['Enter', 'Tab', 'Escape'].includes(event.key)) return false
         event.preventDefault()

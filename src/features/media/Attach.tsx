@@ -98,7 +98,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const sendButton = useRef<HTMLButtonElement>(null)
   const captionBox = useRef<HTMLTextAreaElement>(null)
   const suggestions = useSuggestions(roomId, captionBox, {
-    text: caption, setText: text => staging.setCaption(roomId, text), mention: mention => staging.mention(roomId, mention),
+    text: caption, setText: text => staging.setCaption(roomId, text), mention: staging.mention, readOnly: sending,
   })
   const open = items.length > 0
   const settled = useSettled<HTMLUListElement>()
@@ -159,7 +159,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
-    if (isComposing(event.nativeEvent) || (!sending && suggestions.onKey(event))) return
+    if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
     if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()
     if (!event.repeat) send() // it may have been pressed to choose the file
@@ -191,8 +191,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
           // Under what was offered are the files, with the buttons that take them out.
           if ((event.target as Element).closest('[role=option]')) dropSecondTap(event)
         }}>
-          {!sending && suggestions.list}
-          <textarea ref={captionBox} rows={1} {...suggestions.field} readOnly={sending} placeholder="Caption" aria-label="Caption" onKeyDown={onKeyDown} />
+          {suggestions.list}
+          <textarea ref={captionBox} rows={1} {...suggestions.field} placeholder="Caption" aria-label="Caption" onKeyDown={onKeyDown} />
         </div>
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />

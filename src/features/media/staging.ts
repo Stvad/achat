@@ -111,7 +111,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** Only on the screen. The whole chat has the files of threads too, and their words aren't its own to save. */
   const show = (roomId: string, by: Partial<Stage>) => {
     const {items, caption, ...stage} = {...of(roomId), ...by}
-    const mentions = caption ? stage.mentions : []
+    const mentions = caption || items.length ? stage.mentions : [] // undo can bring an emptied caption back
     stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
     listeners.forEach(listener => listener())
   }
@@ -233,7 +233,10 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
-          if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
+          if (i === captioned) {
+            const more = of(roomId).caption.slice(caption.length).trim() // added meanwhile
+            change(roomId, {caption: more, mentions: more ? of(roomId).mentions : []})
+          }
           remove(roomId, [id])
         }
       } catch (error) {

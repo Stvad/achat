@@ -157,4 +157,5 @@ it('a second tap on a name doesn’t hit what was under it', async () => {
   await act(async () => options()[1].click())
   await act(async () => button('Cancel').click()) // at the same point, as far as jsdom knows
   expect(stagingOf(chat).of('!r')).toMatchObject({caption: '@Bob ', items: [{}]})
+  await pass(2000) // or it would drop taps in the next test
 })

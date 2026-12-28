@@ -1,5 +1,5 @@
 import {expect, it, vi} from 'vitest'
-import type {OutgoingAttachment, PlaceIn} from '@/chat/api'
+import type {Message, OutgoingAttachment, PlaceIn} from '@/chat/api'
 import {mayInterrupt, unsentHere} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
 import {hide} from '../keptFile'
@@ -406,6 +406,21 @@ it('keeps whom a caption mentions, and says so when it goes out', async () => {
   await vi.waitFor(() => expect(again.staging.of('!a')).toMatchObject({caption: '@Bob look\n@Ann too', mentions: [ann, bob]}))
   await again.staging.send('!a')
   expect(mentions).toEqual([undefined, [ann, bob]])
+})
+
+it('still knows whom a caption mentions if it’s emptied and undo brings it back, but not once it went out', async () => {
+  const bob = {userId: '@bob:x', text: '@Bob'}
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const answers = [first, second]
+  const {staging} = setUp(() => answers.shift()!.promise)
+  staging.add('!a', [file('one'), file('two')], {body: '@Bob', mentions: [bob]})
+  staging.setCaption('!a', '')
+  staging.setCaption('!a', '@Bob')
+  expect(staging.of('!a').mentions).toEqual([bob])
+  void staging.send('!a', {} as Message)
+  first.resolve()
+  await vi.waitFor(() => expect(staging.of('!a')).toMatchObject({caption: '', mentions: [], items: [{}]}))
+  second.resolve()
 })
 
 it('remembers whom somebody picks in a caption, the last one if two have the same name', async () => {
