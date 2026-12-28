@@ -55,7 +55,7 @@ const createWorld = () => {
         return later(false, () => { mark.hasArrived = true })
       }},
     })
-    const reading = createReading({engine, changed: async () => {}, userId: '@me:x', rooms: () => [{room_id: ROOM, state: 'joined'}]} as unknown as ChatCore, () => ({}) as never, () => undefined, {
+    const reading = createReading({engine, changed: async () => {}, onDispose: () => {}, userId: '@me:x', rooms: () => [{room_id: ROOM, state: 'joined'}]} as unknown as ChatCore, () => ({}) as never, () => undefined, {
       threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: (eventId, other) => numberOf(eventId) < numberOf(other), missedIn: () => null,
     })
     return {

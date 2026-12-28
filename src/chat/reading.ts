@@ -308,6 +308,5 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       mine.told = 'yes'
       setDone(place, mine)
     },
-    stop: typing.stop,
   }
 }
