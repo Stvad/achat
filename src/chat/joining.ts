@@ -29,14 +29,18 @@ const isGone = async (rpc: Rpc, stateOf: StateOf, member: {room_id: string; user
   return (state ? membershipIn(state, member.user_id) : await remembered(rpc, member)) === 'leave'
 }
 
-const createGroups = (rpc: Rpc, userId: string, {attempt}: Unstarted): ChatApi['joining']['group'] => {
+type Listed = ChatCore['listed']
+/** Right after a start `rooms` is still empty. Then somebody would get a second chat, or a try that failed a second room. */
+const knowingRooms = (listed: Listed, find: () => Promise<string>) => inTime(listed, undefined, PATIENCE_MS).then(find)
+
+const createGroups = (rpc: Rpc, userId: string, listed: Listed, {attempt}: Unstarted): ChatApi['joining']['group'] => {
   const create: ChatApi['joining']['group'] = ({name, people, encrypted}) => attempt({group: name, encrypted}, people, {
     goOn: async ({room_id, state}) => {
       for (const user_id of people) if (membershipIn(state, user_id) === 'leave') await rpc.rooms.invite({room_id, user_id})
     },
     make: () => rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true}),
   })
-  return group => inviting(group.people, userId, create(group))
+  return group => inviting(group.people, userId, knowingRooms(listed, () => create(group)))
 }
 
 /** Asked again while it's still finding out, the engine would make a second chat with someone. */
@@ -49,7 +53,7 @@ const once = <Known extends unknown[]>(find: (personId: string, ...known: Known)
   }
 }
 
-const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], {attempt}: Unstarted): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
+const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
   /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
   const inviteToDirect = (roomId: string, personId: string) =>
     rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
@@ -112,18 +116,19 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], {attem
     const shared = await sharedWith(personId, stateOf)
     return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
   })
-  return {direct: personId => inviting([personId], userId, direct(personId)), asEngine: personId => inviting([personId], userId, asEngine(personId, askOnce(rpc)))}
+  const starting = (personId: string, find: () => Promise<string>) => inviting([personId], userId, knowingRooms(listed, find))
+  return {direct: personId => starting(personId, () => direct(personId)), asEngine: personId => starting(personId, () => asEngine(personId, askOnce(rpc)))}
 }
 
-export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
+export const createJoining = ({engine: {rpc}, userId, rooms, listed}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
 } => ({
   addressIn,
   // This account is in the room, so its server knows it.
   linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
-  ...createDirect(rpc, userId, rooms, unstarted),
-  group: createGroups(rpc, userId, unstarted),
+  ...createDirect(rpc, userId, rooms, listed, unstarted),
+  group: createGroups(rpc, userId, listed, unstarted),
   invitation: async roomId => {
     const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)
     const from = invitation?.inviter

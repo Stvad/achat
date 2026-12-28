@@ -260,3 +260,26 @@ it('asks to verify somebody where the engine does, and writes to them where they
   expect(invite, 'or a request would be called off in the wrong chat').toHaveBeenCalledExactlyOnceWith({room_id: '!old', user_id: BEA})
   chat.dispose()
 })
+
+describe('starting a chat before the engine has said which rooms there are', () => {
+  const begin = (rooms: object[]) => {
+    const createDm = vi.fn(async () => '!new:x')
+    const {engine, emit} = fakeEngine({
+      timeline: {subscribeRoomList: async () => ({subscription: 1})}, rooms: {createDm},
+      account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => [{room_id: '!theirs:x', inviter: '@b:x'}]},
+      room_state: {fullState: async () => ['@me:x', '@b:x'].map(state_key => ({type: 'm.room.member', state_key, content: {membership: 'join'}}))},
+    })
+    const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+    onTestFinished(() => chat.dispose())
+    const list = () => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: rooms.map(room => ({room_kind: 'room', is_direct: true, direct_targets: ['@b:x'], latest_event: null, ...room}))}]})
+    return {opened: chat.joining.direct('@b:x'), createDm, list}
+  }
+
+  it.each([['the chat with them', {room_id: '!old:x', state: 'joined', encrypted: true}], ['their invitation', {room_id: '!theirs:x', state: 'invited'}]])('leads to %s', async (_, room) => {
+    const {opened, createDm, list} = begin([room])
+    await new Promise(resolve => setTimeout(resolve))
+    list()
+    expect(await opened).toBe(room.room_id)
+    expect(createDm).not.toHaveBeenCalled()
+  })
+})
