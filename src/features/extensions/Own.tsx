@@ -64,7 +64,7 @@ const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | nu
       <button className="chip" disabled={disabled} onClick={() => setOpen(true)}>Change where</button>
       {open && <Sheet label="Where should it count?" wide onClose={() => setOpen(false)}>{close => (
         <>
-          <button onClick={() => choose(null, close)}><b>{EVERYWHERE}</b></button>
+          <ul className="actions"><li><button onClick={() => choose(null, close)}><b>{EVERYWHERE}</b></button></li></ul>
           <RoomPicker onPick={id => choose([id], close)} />
         </>
       )}</Sheet>}
