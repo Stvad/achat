@@ -68,3 +68,15 @@ it('keeps the last twenty that theyâ€™ve been told of, and all that they havenâ€
   const both = merge({...base, came: came.slice(0, 25)}, {...base, came: came.slice(20)})
   expect(both.came!.map(({nth}) => nth)).toEqual([3, ...Array.from({length: 20}, (_, i) => i + 20)])
 })
+it('lets a version be told once more after its mark was dropped, and then for good', () => {
+  const base: OwnExtension = {id: 'one', carried: {roomId: '!a', id: 'x', eventId: '$1'}, name: 'a', from: null, hash: 'x', at: '', rooms: ['!a'], removed: false, changes: 1, offs: {}}
+  const versions = Array.from({length: 23}, (_, nth): CameVersion => ({version: `v${nth}`, eventId: '$', nth, hash: 'x', by: '@a:x', name: 'A'}))
+  const isNews = ({came = []}: OwnExtension) => came.some(({told}) => !told)
+  const [closed, phone] = [{...base, came: versions.slice(0, 1)}, {...base, came: versions.slice(1).map(asTold)}]
+  const again = merge(closed, phone)
+  expect(isNews(again), 'nobody knows any more that it was told').toBe(true)
+  const told = {...again, came: again.came!.map(asTold)}
+  const account = merge(told, again)
+  for (const device of [closed, phone, again, told]) for (const both of [merge(device, account), merge(account, device)]) expect(isNews(both)).toBe(false)
+  expect(merge(account, account).came, 'once all know it, it goes').toHaveLength(20)
+})

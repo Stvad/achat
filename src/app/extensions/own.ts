@@ -604,10 +604,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       turnOff: turnOffIn,
       /** New versions that needn't ask, for one that's on. */
       taking: {
-        /** Whose those are, by their ids. Null if they all ask. */
+        /** Whose those are, by their ids. Null if they all ask, also while this device asks about another list. */
         people: (roomId: string, extension: Pick<RoomExtension, 'id'>): readonly string[] | null => {
           const decision = lastDecision(roomId, extension)
-          return decision && isTaking(decision) && mayRunHere(decision) ? decision.takes!.people : null
+          return decision && isTaking(decision) && mayRunHere(decision) && !asking() ? decision.takes!.people : null
         },
         /** Which version they turned on. Undefined if achat didn't keep that yet. With code that was used before, the server could say that
          *  it's an older one. */

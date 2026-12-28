@@ -1556,6 +1556,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     await account.tell()
     await enter(page, 2)
     expect([page.own.asking()?.id, page.runs(ROOM), device.ran.has(code(2)), state(page, 2)]).toEqual(['another', [], false, 'changed'])
+    expect(people(page, 2), 'and nothing says that they needn’t').toBeNull()
   })
 
   it('ask after ten that nobody has looked at', async () => {
