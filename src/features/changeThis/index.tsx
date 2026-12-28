@@ -64,19 +64,20 @@ const isWritten = ({words, whom}: Partial<Unsent>) => typeof words === 'string' 
 const CHOICES: readonly {whom: For; label: string; detail: string}[] = [
   {whom: 'me', label: 'Only for me', detail: 'You get an extension to look at and turn on.'},
   {whom: 'room', label: 'For everybody in a conversation', detail: 'You get an extension, and can then put it there.'},
-  {whom: 'everyone', label: 'For everyone', detail: 'Claude changes achat itself. It goes live once it’s approved.'},
+  {whom: 'everyone', label: 'For everyone', detail: 'Claude changes achat itself, where anybody can see it. It goes live once it’s approved.'},
 ]
 
 const useWhere = (): Whereabouts => useSyncExternalStore(workshop.subscribe, workshop.where)
 
 const WHY_NOT: Record<Exclude<Whereabouts, 'in'>, ReactNode> = {
   out: 'Claude changes achat only for its owner and the people they invited to that, and this account isn’t one of them. If you’d like to be, ask whoever gave you achat.',
+  off: 'Claude takes no requests for changes at the moment.',
   looking: 'Looking for where Claude takes requests…',
   unreachable: 'achat couldn’t find out where Claude takes requests. Are you online?',
 }
 /** Why somebody can't ask, or not yet. It doesn't say more of a conversation that they may not be in. */
 const WhyNot = ({where}: {where: Exclude<Whereabouts, 'in'>}) => {
-  useEffect(() => workshop.askAgain(), []) // it can have changed since achat was opened
+  useEffect(() => workshop.askAgain(), [])
   return (
     <>
       <p role="status">{WHY_NOT[where]}</p>
@@ -97,6 +98,7 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
   const [unsent, setUnsent] = useKept<Unsent>('change-this', 'words', isWritten)
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
+  useEffect(() => workshop.askAgain(), [])
   if (where !== 'in') return <WhyNot where={where} />
   if (isChoosing || !room) return (
     <>
@@ -116,7 +118,7 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
     location.hash = roomHref(room.id)
   })
   return (
-    <form onSubmit={event => {
+    <form key={room.id} onSubmit={event => {
       event.preventDefault()
       void send()
     }}>
@@ -157,11 +159,13 @@ const ChangeThis = () => {
   useEffect(() => pointing.pickWith(name), [name])
   useEffect(() => stop, []) // whoever signs in next didn't ask for it
   const settled = useSettled<HTMLDivElement>()
-  const over = usePick(now === 'pointing' && where !== 'out', pointing.pick, stop)
+  /** Then there's no use in pointing. While achat only couldn't ask, there is. */
+  const refusal = where === 'out' || where === 'off' ? where : null
+  const over = usePick(now === 'pointing' && !refusal, pointing.pick, stop)
   if (now === 'off') return null
-  if (typeof now === 'object' || where === 'out') return (
+  if (typeof now === 'object' || refusal) return (
     <Sheet label="Change this" wide onClose={stop}>{close => (
-      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where="out" />}</div>
+      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where={refusal!} />}</div>
     )}</Sheet>
   )
   return (
@@ -215,7 +219,9 @@ export const changeThisFeature = [
     run: () => pointing.set(pointing.read() === 'pointing' ? 'off' : 'pointing'),
   }),
   // Last of what's harmless in each menu, because it's for now and then.
-  actionsFacet.of({...inMenu, about: 'message', applies: canAsk, run: at => pointing.pick(thing.message(at))}, {precedence: 1}),
+  // Fixed, so that no extension of a conversation learns who may ask Claude, or takes the words meant for it. With an id of its own, because
+  // a person's own extension can change the others.
+  actionsFacet.of({...inMenu, id: 'change-this-message', fixed: true, about: 'message', applies: canAsk, run: at => pointing.pick(thing.message(at))}, {precedence: 1}),
   actionsFacet.of({...inMenu, about: 'room', applies: ({room}) => !room.invited && canAsk(), run: at => pointing.pick(thing.room(at))}, {precedence: 1}),
   actionsFacet.of({...inMenu, about: 'person', applies: canAsk, run: () => pointing.pick(thing.person())}, {precedence: 1}),
 ]

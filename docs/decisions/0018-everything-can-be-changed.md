@@ -148,6 +148,9 @@ The smallest version uses what's there: the request goes into the group chat, a 
 - **Being invited isn't enough,** only having joined. Whoever isn't in there sees no “Change this…” in menus, and F2 and Settings say what it takes, without naming a conversation.
 - **It's less than what Claude checks:** that somebody was invited by the owner ([decision 14](0014-workshop-invitations.md)). Others in there see “Change this…” too, and Claude says no.
 
+- **It's asked again each time the question opens.** If Claude has moved, the question says so, and a tap that was meant for before sends nothing.
+- **No extension of a conversation can change the entry in a message's menu** (`fixed`). It would learn who may ask Claude, and could take the words that are meant for it.
+
 What will be sent and who can read it is still shown before, and “Another conversation” is there for this one time.
 
 Not taken: a mark in the room itself, because whoever makes a room can put any mark there. Claude's address, because it would have to be public, and somebody can invite Claude to a room of their own. Asking the Worker about each conversation, because it would hear of them all.

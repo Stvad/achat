@@ -1,8 +1,9 @@
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {markOfRoom} from '../../../shared/workshop'
 
-/** `in`: the person is in the conversation where Claude takes requests. `unreachable`: achat couldn't ask which one that is. */
-export type Whereabouts = 'in' | 'out' | 'looking' | 'unreachable'
+/** `in`: the person is in the conversation where Claude takes requests. `off`: there's none for anybody. `unreachable`: achat couldn't
+ *  ask which one it is. */
+export type Whereabouts = 'in' | 'out' | 'off' | 'looking' | 'unreachable'
 
 const KEY = 'achat.asks-claude-in'
 const PATIENCE_MS = 15_000
@@ -12,7 +13,8 @@ const isUsable = (room: RoomSummary | null): room is RoomSummary => !!room && !r
 
 /** What the Worker says of it (`markOfRoom`). Null if there's none, and undefined while that isn't known. */
 let mark: string | null | undefined
-let isAsking = false
+/** For whom achat is asking the Worker just now. */
+let asking: ChatApi | null = null
 /** The person's own conversations, and what each would be called by the Worker. */
 let chat: ChatApi | null = null
 let marks = new Map<string, string>()
@@ -21,19 +23,21 @@ const listeners = new Set<() => void>()
 const tell = () => listeners.forEach(listener => listener())
 
 const ask = async () => {
-  if (isAsking) return
-  isAsking = true
+  const asker = chat
+  if (!asker || asking === asker) return
+  asking = asker
   tell()
   try {
     const {room} = await (await fetch('/claude/workshop', {signal: AbortSignal.timeout(PATIENCE_MS)})).json() as {room?: unknown}
     if (room !== null && !isMark(room)) throw new Error('That’s no answer')
+    if (asker !== chat) return // signed out since, and nothing of it stays
     mark = room
     if (room) localStorage.setItem(KEY, room)
     else localStorage.removeItem(KEY)
   } catch (error) {
     console.warn('achat couldn’t ask where Claude is', error) // what was known before still counts
   } finally {
-    isAsking = false
+    if (asking === asker) asking = null
     tell()
   }
 }
@@ -47,15 +51,14 @@ export const workshop = {
   start: (whole: ChatApi) => {
     const kept = localStorage.getItem(KEY)
     ;[chat, marks, seen, mark] = [whole, new Map(), new Set(), isMark(kept) ? kept : undefined]
-    const mine = marks
+    const [mine, known] = [marks, seen] // hashes can come after whoever is next has signed in
     const follow = () => {
       if (whole.ready()) for (const {id} of whole.rooms()) {
-        if (seen.has(id)) continue
-        seen.add(id)
+        if (known.has(id)) continue
+        known.add(id)
         void markOfRoom(id).then(of => {
-          if (mine !== marks) return
-          marks.set(of, id)
-          if (marks.size === seen.size) tell()
+          mine.set(of, id)
+          if (mine.size === known.size) tell()
         })
       }
       tell()
@@ -65,7 +68,6 @@ export const workshop = {
     const stop = whole.subscribe(follow)
     return () => {
       stop()
-      if (mine !== marks) return
       ;[chat, marks, seen] = [null, new Map(), new Set()]
       tell()
     }
@@ -77,11 +79,12 @@ export const workshop = {
   },
   where: (): Whereabouts => {
     if (workshop.room()) return 'in'
-    if (mark === undefined) return isAsking ? 'looking' : 'unreachable'
-    return mark !== null && (!chat?.ready() || marks.size < seen.size) ? 'looking' : 'out'
+    if (mark === undefined) return asking ? 'looking' : 'unreachable'
+    if (mark === null) return 'off'
+    return !chat?.ready() || marks.size < seen.size ? 'looking' : 'out'
   },
-  /** Once more, unless it's known to be there. */
-  askAgain: () => { if (!workshop.room()) void ask() },
+  /** It can have changed since achat was opened. What was known counts meanwhile. */
+  askAgain: () => void ask(),
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)

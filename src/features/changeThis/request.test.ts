@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {readRoute} from '@/app/route'
 import {ownNames, pageOf, placeOf, requestFor} from './request'
 
@@ -34,6 +34,17 @@ it('takes the names from the stylesheets', () => {
   const sheet = new CSSStyleSheet()
   sheet.replaceSync('.room > .bar, .chip:hover { color: red } @media (min-width: 1px) { .wide { margin: .5rem } }')
   expect([...ownNames([sheet])]).toEqual(expect.arrayContaining(['room', 'bar', 'chip', 'wide']))
+})
+
+it('takes no names that an extension made up, for its elements or in a style of its own', () => {
+  const page = draw('<div class="room"><ann-smith class="chip about-ann"></ann-smith></div>')
+  expect(placeOf(page.querySelector('ann-smith')!, known, new Set())).toBe('div.room > element.chip')
+  const style = document.head.appendChild(document.createElement('style'))
+  style.textContent = '.about-ann {}'
+  vi.stubEnv('DEV', false)
+  expect([...ownNames()]).not.toContain('about-ann')
+  vi.unstubAllEnvs()
+  style.remove()
 })
 
 it('asks for an extension, unless it’s for everyone', () => {

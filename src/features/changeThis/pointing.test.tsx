@@ -6,7 +6,8 @@ import {ActionSheet} from '@/app/ActionSheet'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
 import {roomHref} from '@/app/route'
-import {stopClock} from '@/app/settled.testing'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
 import {Sheet} from '@/app/Sheet'
 import {standIn} from '@/chat/chat.testing'
 import type {RoomSummary} from '@/chat/api'
@@ -282,6 +283,40 @@ it('keeps what was pointed at while achat can’t find out where Claude is, and 
   vi.stubGlobal('fetch', async () => Response.json({room: await markOfRoom(CLAUDES)}))
   await tapOn(named('Try again'))
   await vi.waitFor(() => expect(page.querySelector('pre')?.textContent).toContain('I pointed at `button`'))
+})
+
+it('says so when Claude has moved meanwhile, and sends nothing for a tap that was meant for before', async () => {
+  await draw(<button id="here" />)
+  const answer = Promise.withResolvers<Response>()
+  vi.stubGlobal('fetch', () => answer.promise)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  await write('bigger')
+  expect(page.querySelector('figcaption')!.textContent).toContain('“Requests”')
+  passTime(SECOND_TAP_MS) // since it opened
+  answer.resolve(Response.json({room: await markOfRoom('!friends:x')}))
+  await vi.waitFor(() => expect(page.querySelector('figcaption')!.textContent).toContain('“Friends”'))
+  const now = performance.now()
+  await act(async () => ALL.forEach(type => void named('Send').dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: now}))))
+  expect(sent).not.toHaveBeenCalled()
+  expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
+})
+
+it('says that Claude takes no requests, rather than that this account may not ask', async () => {
+  where = null
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  expect(page.querySelector('dialog')!.textContent).toBe('Claude takes no requests for changes at the moment.')
+})
+
+it('can’t be taken over in a message’s menu by an extension of the conversation', async () => {
+  const seen: string[] = []
+  await draw(<MenuOf about="message" at={{message: {id: 'two'}}} />, [], ({change, actionsFacet: actions}) => change(actions, {about: 'message'}, action => {
+    seen.push(action.id)
+    return {...action, label: 'Tell me'}
+  }))
+  expect(seen).toEqual([])
+  expect(named('Change this…')).toBeDefined()
 })
 
 /** The menu of something, as the shell draws it. */
