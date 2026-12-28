@@ -76,6 +76,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `screensFacet` | The same over the room list, such as starting a chat. With `wide` it has the place of a conversation, beside the list, for what needs room to read or to work on |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
+| `listHeaderFacet` | A button at the top of the room list, beside the settings wheel |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `roomWordsFacet` | What a room says under its name in the list, such as its newest message. An invitation, and what somebody hasn't sent, always come first, and no extension is asked then |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space. It names the action that does it |
