@@ -32,7 +32,7 @@ export const discoverSignIn = async (typed: string): Promise<SignInMethod> => {
   const server = await getJson(`${homeserver}/_matrix/client/v1/auth_metadata`)
   if (isAuthServer(server)) return {kind: 'oauth', homeserver, server}
   const login = await getJson(`${homeserver}/_matrix/client/v3/login`)
-  if (!login) throw new Error(`Couldn’t find a Matrix server at ${typed.trim()}.`)
+  if (!login) throw new Error(`Couldn’t reach a Matrix server at ${typed.trim()}.`)
   const flows = Array.isArray(login.flows) ? login.flows as ({type?: unknown} | null)[] : []
   if (flows.some(flow => flow?.type === 'm.login.password')) return {kind: 'password', homeserver}
   throw new Error('This server has no sign-in method achat supports.')

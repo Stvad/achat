@@ -18,7 +18,7 @@ const threadOf = event => event.getContent()['m.relates_to']?.rel_type === 'm.th
 /** True, or what was found instead. */
 const orShow = (fine, found) => fine || JSON.stringify(found)
 const accountData = ({askAsSam, clients: {sam}}, type) => askAsSam(`user/${encodeURIComponent(sam.getUserId())}/account_data/${type}`)
-const isSignedOut = ({firstDevice}) => firstDevice.page.getByLabel('Server').isVisible()
+const isSignedOut = ({firstDevice}) => firstDevice.page.getByRole('button', {name: `Sign in with ${SERVER}`}).isVisible()
 
 export const GOALS = {
   'sign-in': {

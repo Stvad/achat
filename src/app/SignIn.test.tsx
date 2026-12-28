@@ -6,7 +6,7 @@ import {SignIn, type PasswordSignIn} from './SignIn'
 afterEach(() => vi.unstubAllGlobals())
 
 /** Every server signs in with a password, and answers when it's let to. */
-const setUp = async () => {
+const setUp = async (servers: readonly string[] | null = null) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const waiting: (() => void)[] = []
   vi.stubGlobal('fetch', (url: string) => new Promise(resolve => waiting.push(() =>
@@ -15,16 +15,18 @@ const setUp = async () => {
   document.body.append(page)
   const root = createRoot(page)
   const signedIn: PasswordSignIn[] = []
-  await act(async () => root.render(<SignIn onPassword={async details => void signedIn.push(details)} />))
+  await act(async () => root.render(<SignIn servers={servers} onPassword={async details => void signedIn.push(details)} />))
   const field = (name: string) => [...page.querySelectorAll('label')].find(({textContent}) => textContent.startsWith(name))?.querySelector('input')
   return {
     field, signedIn,
+    says: () => page.textContent,
+    buttons: () => [...page.querySelectorAll('button')].map(({textContent}) => textContent),
     /** As a script does it, such as a password manager's, which read-only doesn't stop. */
     type: (name: string, text: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(name), text)
       field(name)!.dispatchEvent(new Event('input', {bubbles: true}))
     }),
-    press: () => act(async () => page.querySelector('button')!.click()),
+    press: (name?: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => !name || textContent === name)!.click()),
     answer: () => act(async () => {
       while (waiting.length) {
         waiting.shift()!()
@@ -57,6 +59,7 @@ it('sends the password to the server that’s on the screen, also if the name ch
 
 it('forgets a password that was typed for another server', async () => {
   const {field, type, press, answer, end} = await setUp()
+  await type('Server', 'mine.example')
   await press()
   await answer()
   await type('Password', 'secret')
@@ -64,5 +67,26 @@ it('forgets a password that was typed for another server', async () => {
   await press()
   await answer()
   expect(field('Password')!.value).toBe('')
+  await end()
+})
+
+it('offers the servers it can reach, and nothing to type', async () => {
+  const {field, buttons, signedIn, says, type, press, answer, end} = await setUp(['one.example', 'two.example'])
+  expect([field('Server'), buttons()]).toEqual([undefined, ['Sign in with one.example', 'Sign in with two.example']])
+  await press('Sign in with two.example')
+  await answer()
+  expect([says()!.includes('two.example'), buttons()]).toEqual([true, ['Sign in']])
+  await type('Username', 'me')
+  await type('Password', 'secret')
+  await press()
+  expect(signedIn).toEqual([{homeserver: 'https://two.example', user: 'me', password: 'secret'}])
+  await end()
+})
+
+it('can be tried again when the server didn’t answer', async () => {
+  const {buttons, says, press, end} = await setUp(['one.example'])
+  vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch') })
+  await press()
+  expect([says()!.includes('Couldn’t reach a Matrix server at one.example.'), buttons()]).toEqual([true, ['Sign in with one.example']])
   await end()
 })

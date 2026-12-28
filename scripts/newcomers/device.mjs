@@ -81,7 +81,7 @@ class Told extends Error {}
  * `sees` is 'picture' or 'words'.
  */
 export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
-  const browser = await chromium.launch({args: [`--host-resolver-rules=MAP * 127.0.0.1:${frontPort}, EXCLUDE localhost`, '--ignore-certificate-errors', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false})
+  const browser = await chromium.launch({args: [`--host-resolver-rules=MAP * 127.0.0.1:${frontPort}, EXCLUDE localhost, EXCLUDE 127.0.0.1`, '--ignore-certificate-errors', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false})
   try {
     return await openIn(browser, {kind, sees, app, photos})
   } catch (error) {
