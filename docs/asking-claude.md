@@ -257,7 +257,8 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | Text, while its session is there | It reaches the session after what it's doing right now. That takes seconds while it waits for something, and can take some minutes while it runs tests. A 👀 on your message says that it has. If it's a question, the session should answer it then, which notifies you, and go on. A remark gets no answer of its own. Changing or deleting the message afterwards doesn't |
 | `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for the owner, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
 | Something, when there's a pull request already | It waits for the owner, because what you wrote may not be in it |
-| Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for the owner |
+| Something that answers another person's message, without `@Claude` | The session gets it with what it answers, or else the next one does, and the change waits for the owner. It doesn't count as an answer to the session's question, and `stop` stops nothing. With `@Claude`, it's said to Claude like anything else |
+| Anything, though the request is somebody else's | The session gets it, marked as not by whoever asked, or else the next one in the thread does. If the owner has invited you, it can change what's built, but whoever asked has the last word. Otherwise it's only information. You can't stop the session or start another there. The change waits for the owner |
 | Text, after a session has ended whose last words were a question | A new session, which gets the request, the question and your answer. It counts as one of your requests that day |
 | Any other text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
@@ -265,8 +266,8 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 
 **What counts as a question:** that the last sentence of the session's last words ends with a question mark (`endsInQuestion` in `worker/claude/words.ts`). Not one in a quotation, in quotation marks or in code. The owner chose on 2026-12-27 that only answers to questions start a session, so that a late "thanks" costs nothing. A "thanks" right after an unanswered question does start one. It's a simple rule, so Claude says at the end of a session whether an answer is enough.
 
-- **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, as before, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
-- **Of several answers at once, one starts a session.** It gets the others, too, if their senders may steer it. If not, Claude tells them.
+- **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
+- **Of several answers at once, one starts a session.** It gets the others, too, if they're by whoever asked or the owner. If not, Claude tells them.
 - **Only the latest session in the thread counts.** Once an answer has reached it, or somebody said `stop`, the question is closed. So is it if the session says something else after it, but not what it says in passing when it has put something right: nobody is notified of that.
 - **After three days a question is closed**, so that something meant for a friend in an old thread starts nothing.
 - **A session that asked and then went silent** counts as ended after 20 minutes, because it calls all the time while it waits.
@@ -281,7 +282,8 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 
 | | Can | Can't |
 |---|---|---|
-| A current member invited directly by the owner | Ask for a change and steer their own request | Approve anything |
+| A current member invited directly by the owner | Ask for a change, and steer their own request and those of others | Approve anything, stop somebody else's session, or overrule whoever asked. The last is only what sessions are told |
+| Anyone else in the room | Tell a session something in its thread, as information | Ask for a change, steer or stop one |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
 | A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
@@ -291,4 +293,4 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.
 
-The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, the Matrix addresses of pictures that came with them, what the session said and did step by step, and the Matrix id of who asked.
+The Worker's database keeps, and never deletes, the text of each request, of everything that anybody writes in its thread after that and of the messages that answers, the Matrix addresses of pictures that came with them, what the session said and did step by step, and the Matrix id of who asked.
