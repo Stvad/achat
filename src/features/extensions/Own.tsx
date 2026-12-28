@@ -90,7 +90,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
       <Notes state={state} />
       {!isOn && hasRun && <StillRuns />}
       <Whose from={from} isAdded />
-      <ChangeForWhom rooms={rooms} isAnswering={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
+      <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
@@ -130,7 +130,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
       {list.items.map(extension => ({...extension, isOn: own.isOn(extension)})).map(({id, carried, name, from, rooms, isOn}) => (
         <section key={id}>
           {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
-          {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} />}
+          {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} mayBeNoticed />}
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}

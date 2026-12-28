@@ -395,6 +395,8 @@ it('doesn’t say that nobody notices one that answers by itself', async () => {
   vi.spyOn(extensions.own.answers, 'rooms').mockReturnValue(['!a:x'])
   await open()
   expect(where()).toEqual(['Only for you, in all of achat.'])
+  await press('Change for whom')
+  expect(page.querySelector('dialog')!.textContent).not.toContain('Nobody else notices')
 })
 
 const THERE = {id: 'there', eventId: '$there', addedBy: '@me:x'}
