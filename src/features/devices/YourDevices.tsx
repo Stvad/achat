@@ -7,13 +7,14 @@ import {When} from '@/app/When'
 import type {Device, DeviceList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {Comparing, DEVICES, type ComparingWords} from './Comparing'
+import {noteUnfinished, useUnfinished} from './unfinished'
 import './devices.css'
 
 const AT_FIRST = 5
 
-/** Read again on coming back, for example from the server's page, and when `verified` changes or another device asks. `for`: the
+/** Read again on coming back, for example from the server's page, when `verified` or `isIdle` changes, and when another device asks. `for`: the
  *  request that was there when it was read. */
-const useDevices = (verified: boolean, asked: string | null): (DeviceList & {for: string | null}) | 'failed' | null => {
+const useDevices = (verified: boolean, asked: string | null, isIdle: boolean): (DeviceList & {for: string | null}) | 'failed' | null => {
   const {devices} = useChat()
   const [list, setList] = useState<ReturnType<typeof useDevices>>(null)
   useEffect(() => {
@@ -35,7 +36,7 @@ const useDevices = (verified: boolean, asked: string | null): (DeviceList & {for
       stop()
       document.removeEventListener('visibilitychange', lookAgain)
     }
-  }, [devices, verified, asked])
+  }, [devices, verified, asked, isIdle])
   return list
 }
 
@@ -44,7 +45,7 @@ const PageLink = ({href, className, children}: {href: string; className?: string
 
 const nameOf = ({name}: Device) => name || 'Unnamed device'
 
-const Row = ({device, again, onVerify}: {device: Device; again: boolean; onVerify: () => void}) => {
+const Row = ({device, again, isUnfinished, onVerify}: {device: Device; again: boolean; isUnfinished: boolean; onVerify: () => void}) => {
   const {lastSeen, current, verified, canVerify, signOutPage} = device
   const name = nameOf(device)
   const [asked, setAsked] = useState(false)
@@ -61,6 +62,7 @@ const Row = ({device, again, onVerify}: {device: Device; again: boolean; onVerif
           {signOutPage && !asked && <button className="chip" aria-label={`Sign out ${name}`} onClick={() => setAsked(true)}>Sign out</button>}
         </span>
       </div>
+      {isUnfinished && <p role="status">The last comparison with it didn’t finish. It may count as verified all the same, and get your keys. If you’re not sure about it, sign it out{!signOutPage && ' there, or with another app such as Element'}.</p>}
       {signOutPage && asked && (
         <div className="device-sign-out">
           <p>Messages that only it can read will be lost. If you have it with you, sign out there instead. You finish this on your server’s page.</p>
@@ -96,6 +98,9 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
   const {error, attempt} = useAttempt()
   const start = () => void attempt(() => verification.start(device.id))
   const begin = useRef(start)
+  const step = now?.step
+  // From here on the engine may sign the other device, and calling it off doesn't undo that, however this is left.
+  useEffect(() => { if (step === 'matched' || step === 'done') noteUnfinished(device.id, step === 'matched') }, [step, device.id])
   useEffect(() => {
     begin.current()
     return () => verification.stop()
@@ -113,11 +118,12 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
 
 export const YourDevices = () => {
   const [verifying, setVerifying] = useState<Device | null>(null)
+  const unfinished = useUnfinished()
   const asked = useStill(useChatData(chat => {
     const request = chat.verification.asked()
     return request?.canVerify ? request.id : null
   }, []))
-  const list = useStill(useDevices(useChatData(chat => chat.verification.current()?.step === 'done', []), asked))
+  const list = useStill(useDevices(useChatData(chat => chat.verification.current()?.step === 'done', []), asked, verifying === null))
   const [all, setAll] = useState(false)
   /** The request that isn't by any device that was never verified. */
   const [other, setOther] = useState<string | null>(null)
@@ -130,7 +136,7 @@ export const YourDevices = () => {
   const again = isAsked && (other === asked || !devices.some(({canVerify, verified}) => canVerify && !verified))
   return (
     <SettingsSection title="Your devices">
-      <ul className="devices">{(all ? devices : devices.slice(0, AT_FIRST)).map(device => <Row key={device.id} device={device} again={again} onVerify={() => setVerifying(device)} />)}</ul>
+      <ul className="devices">{(all ? devices : devices.slice(0, AT_FIRST)).map(device => <Row key={device.id} device={device} again={again} isUnfinished={unfinished.includes(device.id) && verifying?.id !== device.id} onVerify={() => setVerifying(device)} />)}</ul>
       {isAsked && !again && devices.some(({canVerify, verified}) => canVerify && verified) && <button className="secondary" onClick={() => setOther(asked)}>It’s one that’s verified already</button>}
       {!all && devices.length > AT_FIRST && <button className="secondary" onClick={() => setAll(true)}>Show all {devices.length}</button>}
       {devices.length > 1 && <WhyNot {...list} />}
