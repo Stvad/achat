@@ -54,6 +54,12 @@ shortcutKeysFacet.of({id: 'edit-last', keys: 'ArrowUp'}),
 shortcutKeysFacet.of({id: 'to-messages', keys: 'Mod+ArrowUp'}),
 ```
 
+## F2 points at something to change
+
+Since 2026-12-28, asked for by the owner ([decision 18](0018-everything-can-be-changed.md#change-this)). It works anywhere, also with a menu or a sheet open, which stays: that's what somebody may want to point at. F2 again or Escape ends it.
+
+F2 is what Excel and Windows use for changing what's selected. It isn't in the lists of keys of Chrome, Edge and Safari, nor among the main keys in Firefox's source (read 2026-12-28). Not tried with real key presses in each browser. With ⌘⇧ or Ctrl+Shift, nearly each letter is taken by one of them, by Linux or by achat. The price: on a Mac's own keyboard it's fn with F2, unless its settings say otherwise, as with F1 and F6. Who wants another one can have it, with `shortcutKeysFacet.of({id: 'point-to-change', keys: '…'})` in an extension of their own.
+
 ## A letter alone works only on a message that has the focus
 
 Someone who writes, or whose text box lost the focus without their noticing, must never delete or react to something. So a letter needs a message that was reached by keys (↑ in an empty text box, or ⇧F6, and then the arrows). Pointing at one with the mouse isn't enough. It's also what [WCAG 2.1.4](https://www.w3.org/WAI/WCAG21/Understanding/character-key-shortcuts.html) asks for, because people who control a computer by voice would set off such keys by talking. Nothing happens while an input method is composing.
