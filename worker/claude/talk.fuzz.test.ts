@@ -2,16 +2,17 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {createWorld, FRIEND, OWNER, PNG, type World} from './world.testing'
+import {createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.testing'
 
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
-// for a session reaches it, or they hear that it didn't.
+// for a session reaches it, or they hear that it didn't. What somebody else writes there reaches it or the next one,
+// and does nothing else.
 
 const MINUTE = 60 * 1000
 interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
 const isPicture = (text: string) => /[02468]\.$/.test(text)
 const step = fc.record({
-  act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'leave', 'asks', 'asks', 'says', 'answers', 'answers', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
+  act: fc.constantFrom('write', 'write', 'aside', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'leave', 'asks', 'asks', 'says', 'answers', 'answers', 'stop', 'wait', 'hourly', 'hourly', 'homeserverFails', 'pushedAgain'),
   minutes: fc.nat(40), pick: fc.nat(10),
 })
 
@@ -26,6 +27,8 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
     world.ahead = {[FRIEND]: ahead * MINUTE}
     const {id: thread} = await world.write(asker, '@Claude show the weekday')
     const got: string[] = []
+    const asides: string[] = []
+    const isAside = (text: string) => /^\(by somebody else[^)]*\) /.test(text)
     let seen = 0
     let isGone = false // the session, as far as itself knows
     /** The step in which its last words asked something, unless somebody has stopped it since. */
@@ -47,7 +50,8 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         expect(id).toBeGreaterThan(seen)
         expect(isLost(text), 'handed over after its sender was told to ask again').toBe(false)
         seen = id
-        got.push(text)
+        if (!isAside(text)) got.push(text)
+        else expect(asides).toContain(text)
       }
       if (reply.stop) isGone = true
       if ('state' in report && report.state === 'leaving' && !reply.follow_ups.length) isGone = true
@@ -74,6 +78,13 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
         const text = `${act === 'ask' ? '@Claude ' : ''}message ${i}.`
         const wasThere = (world.rows('SELECT max(created_at, coalesce(heard_at, 0)) AS at FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL ORDER BY created_at') as {at: number}[]).some(({at}) => Date.now() - at < (act === 'ask' ? 20 : 180) * MINUTE)
         written.push({text, wasThere, before: await write(text)})
+      } else if (act === 'aside') {
+        const [briefs, isInvited] = [world.briefs.length, pick % 2 === 0 && asker === OWNER]
+        const {id, status} = await world.write(isInvited ? FRIEND : STRANGER, `aside ${i}`, {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
+        for (let last = status; last !== 200;) last = await world.push(id)
+        ids.push(id)
+        asides.push(`(by somebody else${isInvited ? ' who may steer' : ''}) aside ${i}`)
+        expect(world.briefs).toHaveLength(briefs)
       } else if (act === 'stop') {
         await write('stop')
         expect(world.rows('SELECT id FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL')).toEqual([])
@@ -113,6 +124,10 @@ fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncPropert
       if (isAsked) expect(got).not.toContain(text)
       if (text.startsWith('@Claude') && !wasThere) expect(isAsked).toBe(true)
     }
+    expect(world.bodies().filter(body => body.includes('aside'))).toEqual([])
+    await world.write(OWNER, '@Claude and the last', {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
+    const {earlier_requests_in_this_thread: earlier} = world.briefs.at(-1) as {earlier_requests_in_this_thread: {said_since: {who: string; text: string}[]}[]}
+    expect(earlier.flatMap(({said_since: said}) => said).filter(({text}) => isAside(text)).map(({text}) => text).sort()).toEqual([...asides].sort())
   } finally {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
