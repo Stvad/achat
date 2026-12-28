@@ -92,8 +92,8 @@ export const readArchive = path => {
   return files
 }
 
-export const putArchiveInPlace = ({hash, sha256}) => {
-  const files = readArchive(cachedArchive(hash))
+export const putArchiveInPlace = ({hash, sha256}, archive = cachedArchive(hash)) => {
+  const files = readArchive(archive)
   putInPlace(sha256, staging => files.forEach((content, name) => writeFileSync(join(staging, name), content)))
 }
 
