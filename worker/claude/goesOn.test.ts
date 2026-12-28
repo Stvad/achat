@@ -305,8 +305,30 @@ it('merges nothing if the device is removed while GitHub takes its time over the
     }
     return world.fakeFetch(url, init)
   })
-  expect(await world.sign(page)).not.toBeNull()
+  expect(await world.sign(page)).toContain('The device that approved it was removed')
   expect([asked > 1, world.merges]).toEqual([true, []])
+})
+
+it('says that the device was removed also if that happens right before it’s kept for the checks', async () => {
+  await world.openPull()
+  const page = await read()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    if (init?.method === 'DELETE') await world.env.DB.prepare('DELETE FROM merge_passkeys').bind().run()
+    return response
+  })
+  expect(await world.sign(page)).toContain('The device that approved it was removed')
+})
+
+it('still names the device after a second approval of the same came to nothing, by an outdated answer from GitHub', async () => {
+  await ready()
+  const [page, before] = [await read(), structuredClone(world.pull)]
+  await cutOff(page)
+  expect(await world.sign(page)).toBeNull()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/pulls/12') ? new Response(JSON.stringify(before)) : world.fakeFetch(url, init)))
+  await minutes(1)
+  expect(world.rows("SELECT words IS NOT NULL AS failed FROM merge_used WHERE once = 'once'")).toEqual([{failed: 1}])
+  expect(world.rows('SELECT signed_by FROM claude_proposals')).toEqual([{signed_by: 'iPhone'}])
 })
 
 it('is shown as merged on the page as soon as GitHub has done it, though the chat can’t be told', async () => {

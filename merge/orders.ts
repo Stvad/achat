@@ -38,9 +38,9 @@ export const connectOrders = ({db, main, now}: Pick<Door, 'db' | 'main' | 'now'>
     tellSoon,
     workOnLeft: async (): Promise<boolean> => {
       await store.giveUp(GAVE_UP, now)
-      for (const row of await store.untold(now)) await tellSoon(row)
       const row = await store.takeLeft(now)
       if (row) await work(row, true)
+      else for (const one of await store.untold(now)) await tellSoon(one) // that can wait a minute, and take long
       return row !== null
     },
   }

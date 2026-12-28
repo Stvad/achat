@@ -89,8 +89,8 @@ export const connectProposals = (db: Database) => {
     sign: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged' AND ${NOT_MERGED}`).bind(device, sha, number).run(),
     /** GitHub has merged it by this signature, so from now on no other counts. */
     signMerged: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = ?, signed_sha = ?, ${NOTE_MERGED} WHERE number = ?`).bind(device, sha, number).run(),
-    /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
-    unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
+    /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it, and of whichever has merged it. */
+    unsign: (number: number, sha: string, device: string) => db.prepare(`UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ? AND state != 'merged' AND ${NOT_MERGED}`).bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
     // Several looks come at once, so each of these is one statement that says whether it did something.
     /** False if somebody else has asked in the meantime. */
@@ -134,6 +134,7 @@ export const connectProposals = (db: Database) => {
       ])
       return await db.prepare('SELECT 1 FROM merge_used WHERE once = ? AND ended_at = ? AND words IS NULL').bind(once, now).first() !== null
     },
+    mayMerge: async (passkey: string) => await db.prepare('SELECT 1 FROM merge_passkeys WHERE id = ?').bind(passkey).first() !== null,
     /** Null also if the device has been removed since. */
     signature: (number: number) => db.prepare('SELECT s.*, p.name AS device FROM claude_signed s JOIN merge_passkeys p ON p.id = s.passkey WHERE s.pull = ?').bind(number).first<Signature>(),
     repairs: (number: number) => all<Repair>(`
