@@ -10,6 +10,7 @@ const planOf = ({core, library, ...more} = {}) => ({
   core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, outside: [], loose: [], reaching: [], running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
   library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, outside: [], loose: [], reaching: [], running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
 })
+const CARRIED = patch('9999-generated-types', 'carried', {added: ['shares'], removed: []})
 const options = {storedLogin: 'passed'}
 const about = {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', until: '2027-01-06', ...options}
 
@@ -17,7 +18,7 @@ group('whether the owner has to agree', () => {
   const reasons = plan => reasonsToAsk(planOf(plan), options)
 
   it('not for an update in which nothing of that kind changed', () => {
-    expect(reasons({core: {patches: [patch('0001-one'), patch('0002-two', 'merged'), patch('0003-three', 'types')]}})).toEqual([])
+    expect(reasons({core: {patches: [patch('0001-one'), patch('0002-two', 'merged'), patch('0003-three', 'types'), CARRIED]}})).toEqual([])
     expect(describe(planOf(), about)).toMatch(/^\*\*This may go live without asking the owner\*\*, once every check has passed and a Claude session has read what changed\. That holds only while the newest commit in here is the one that the log of \[this run\]\(\S+\) says it pushed\.\n/)
   })
 
@@ -25,6 +26,7 @@ group('whether the owner has to agree', () => {
     ['a patch no longer fits', {core: {patches: [patch('0001-one', 'conflict', {files: ['crates/x/src/rooms.rs']})]}}, '`0001-one.patch` no longer fits'],
     ['Git merged one about keys', {library: {patches: [patch('0005-hold-back-from-a-changed-identity', 'merged')]}}, 'or who a message goes to: `0005-hold-back-from-a-changed-identity.patch`.'],
     ['Sable has the same as a patch', {core: {patches: [patch('0001-one', 'taken')]}}, 'what these patches of ours do, so they’re gone: `0001-one.patch`.'],
+    ['the types patch was left out', {core: {patches: [patch('0001-one'), patch('9999-generated-types', 'left')]}}, 'The workflow left out our patch `9999-generated-types.patch`. It no longer fits by a change of field names alone, so somebody has to bring it along by hand.'],
     ['somebody changed something by hand', {byHand: ['src/engine/worker.ts']}, 'these differ from `main`: `src/engine/worker.ts`'],
     ['Sable went back', {isBackwards: true}, 'doesn’t come after ours'],
     ['a number of the stores changed', {library: {versions: [{path: 'x', name: 'CURRENT_DB_VERSION', from: '16', to: '17'}]}}, '`CURRENT_DB_VERSION` from `16` to `17`'],
@@ -100,6 +102,20 @@ group('the pull request', () => {
     expect(describe(stuck, {...about, built: undefined})).toMatch(/^\*\*Not ready\.\*\* Our patch `0001-one\.patch` no longer fits in `crates\/x\/src\/rooms\.rs`\./)
     // Somebody has repaired it, and then it was built.
     expect(describe(stuck, about)).not.toContain('Not ready')
+  })
+
+  it('says what the workflow did with the types patch', () => {
+    const says = (types, more = {}) => /^\*\*Our patches:\*\* (.*)$/m.exec(describe(planOf({core: {patches: [patch('0001-one'), types]}, ...more}), about))[1]
+    expect(says(CARRIED)).toBe('In `9999-generated-types.patch`, the workflow itself changed which fields Sable’s events have, and nothing else: `shares` is new. Our additions are the same as before.')
+    expect(says({...CARRIED, removed: ['old']})).toContain('nothing else: `shares` is new, `old` is gone.')
+    expect(says(CARRIED, {byHand: ['src/x.ts']})).toMatch(/ That’s what the workflow found by itself\. Somebody else’s commits may have changed it since\.$/)
+    // It was left out, so nothing was built, unless somebody repaired it.
+    const left = planOf({state: 'conflict', core: {patches: [patch('0001-one'), patch('9999-generated-types', 'left')]}})
+    expect(describe(left, {...about, built: undefined})).toMatch(/^\*\*Not ready\.\*\* Our patch `9999-generated-types\.patch` was left out, [^\n]*nothing was built/)
+    expect(describe(left, about)).not.toContain('Not ready')
+    // One that wasn't tried may still fit.
+    const stuck = [patch('0001-one', 'conflict', {files: []}), patch('9999-generated-types', 'left', {isUntried: true})]
+    expect(reasonsToAsk(planOf({core: {patches: stuck}}), options)[1]).toBe('The workflow left out our patch `9999-generated-types.patch` without trying it, because one before it doesn’t fit.')
   })
 
   it('names packages with a new version, which are no reason to ask', () => {
