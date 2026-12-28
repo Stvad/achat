@@ -116,8 +116,6 @@ export const seenText = (content: Fields, claude: string): string | null => {
 }
 
 const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
-/** Stands for the words of a message that has none. */
-export const WORDLESS = '(a picture)'
 /** What a session can look at. */
 const VIEWABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** Where a message's picture is, or null if it has none that we can get. */

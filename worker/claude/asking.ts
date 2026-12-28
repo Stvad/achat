@@ -1,9 +1,9 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasFile, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, WORDLESS, type Request} from './request'
-import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, OTHERS_WORDS, type Run, type Runs} from './runs'
+import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
+import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
+import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
 
@@ -49,7 +49,7 @@ const start = async ({builder, runs, settings}: Desk, run: Run, referred: string
   const {key, hash} = await createKey()
   run = await runs.update(run, {key_hash: hash}) // before the session is there to use it
   const {brief, hasAsides} = await writeBrief(runs, settings.owner, run, referred, key)
-  if (hasAsides) run = await runs.update(run, {look_because: OTHERS_WORDS}) // one may have come after `read`
+  if (hasAsides) await runs.waitBecause(run, OTHERS_WORDS) // one may have come after `read`
   const outcome = await builder.start(brief)
   if (outcome.started === 'unknown') return runs.update(run, {state: 'working'})
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
@@ -95,18 +95,22 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const own = messages.filter(({sender}) => sender === settings.claude)
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
-  const {pictures, note} = readFiles([...others, event, ...messages].filter(hasFile), others.length)
+  const files = [...others, event, ...messages].filter(hasFile)
+  const {pictures, note} = readFiles(files, others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
+  const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
     || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length, pictures, note,
-    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
+    texts, isClear: texts.length === messages.length, pictures, note, missing,
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : missing ? NOT_ALL : null,
   }
 }
+
+const inLines = (...parts: string[]) => parts.filter(Boolean).join('\n')
 
 const UNCLEAR = 'Please ask again as plain text, without formatting, and not as an answer to another message. Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see.'
 
@@ -118,16 +122,17 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run, [run.asker, desk.settings.owner])
+  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run, [run.asker, desk.settings.owner])
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
   if (note) await reply('note', note)
-  if (!text && !pictures.length) return true
-  if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
+  const words = inLines(markSpoken(event, text), picturesIn(pictures.length), missing)
+  if (!words) return true
+  if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
   await runs.addPictures(thread, event.id, pictures)
-  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: markSpoken(event, text) || WORDLESS, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: words, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
   return isAdded
 }
@@ -141,16 +146,17 @@ const overhear = async (desk: Desk, latest: Run, running: Run | undefined, event
   const maySteer = await mayAsk(desk, event.sender, event.sentAt)
   if (known.includes(event.sender) && !maySteer) return // they asked, and aren't invited any more
   const mark = known.includes(event.sender) ? '' : maySteer ? BY_A_FRIEND : BY_ANOTHER
-  const {texts, isClear, pictures} = await read(desk, event, thread, answers === null ? [] : [answers], others, null, known)
-  if (text === '' && !pictures.length) return
+  const {texts, isClear, pictures, missing} = await read(desk, event, thread, answers === null ? [] : [answers], others, null, known)
+  // They asked for nothing, so nobody bothers them about what's missing.
+  const said = inLines(text === null || !isClear ? UNSURE : markSpoken(event, text), picturesIn(pictures.length), missing)
+  if (!said) return
   const words = {
     event_id: event.id, sender: event.sender, written_at: event.sentAt, from_achat: 0, is_aside: 1,
-    // They asked for nothing, so nobody bothers them about it.
-    text: mark + (text === null || !isClear ? UNSURE : markSpoken(event, text) || WORDLESS), refers_to: JSON.stringify(texts.filter(Boolean)),
+    text: mark + said, refers_to: JSON.stringify(texts.filter(Boolean)),
   }
   await runs.addPictures(thread, event.id, pictures)
   if (running) {
-    await runs.update(running, {look_because: OTHERS_WORDS}) // before the session can get them
+    await runs.waitBecause(running, OTHERS_WORDS) // before the session can get them
     if (await runs.addFollowUp(running, words)) return
   }
   await runs.keepAside(latest, words, now)
@@ -176,12 +182,12 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string, othe
   const event = await matrix.event(run.event_id)
   const request = event && parseRequest(event, settings.claude)
   const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
-  if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
+  if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
   const {key, hash} = await createKey()
   const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
   // Before taking over: if this failed after it, the request would count as being worked on, with no session there.
   const {brief, hasAsides} = await writeBrief(runs, settings.owner, run, [...texts, ...others], key, {pull_request: pull, now: intro + now})
-  if (hasAsides) run = await runs.update(run, {look_because: OTHERS_WORDS})
+  if (hasAsides) await runs.waitBecause(run, OTHERS_WORDS)
   const again = await runs.takeOver(run, hash, desk.now)
   if (!again) return {} // whoever was faster deals with it
   const outcome = await builder.start(brief)
@@ -275,18 +281,18 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const together = question ? await withOthers(desk, event, {...request, addressed: true}) : {request, others}
-  const {texts, isClear, pictures, lookBecause, note} = await read(desk, event, thread, together.request.refersTo, together.others)
+  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
   if (text === null || !isClear) return refuse(UNCLEAR)
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: inLines(markSpoken(event, text), missing), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, question, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     const latest = question && await runs.latest(thread)
     // Or another answer, whose session gets this one too if it may.
     if (latest && latest.id !== question!.run_id) {
-      if ((owner || latest.asker === event.sender) && await passOn(desk, latest, event, request, others)) return
+      if ((owner || latest.asker === event.sender) && await passOn(desk, latest, event, together.request, together.others)) return
       return refuse('Another answer came a moment before this one, and a new session works with that. It hasn’t read this one. If you want something else, ask for it with “@Claude …” in the room.')
     }
     if (latest?.stop_at) return // whoever said so has heard

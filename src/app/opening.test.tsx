@@ -723,6 +723,246 @@ describe('while somebody was away', () => {
     await find('$newest')
     expect(opening).toMatchObject({unreadFrom: '$newest', line: '$newest'})
   })
+  describe('and is back before all has come', () => {
+    /** They're reading, and the line is far below. */
+    const comeBackEarly = async () => {
+      await open()
+      atBottom.current = false
+      await leave('cut off')
+      say('$new')
+      await act(async () => {
+        missed!.resolve(true)
+        missed = Promise.withResolvers() // for what comes from then on
+      })
+      await draw({isAway: true, drawn: false}) // the list has started over
+      await find('$old')
+      ;[above, search] = [-900, Promise.withResolvers()]
+      await draw()
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+    }
+    const hearTheRest = () => act(async () => {
+      say('$newer')
+      missed!.resolve(true)
+      missed = null
+    })
+
+    it('puts the line above the first message they missed, not above what they’re reading', async () => {
+      await comeBackEarly()
+      await hearTheRest()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      expect(goTo).not.toHaveBeenCalled()
+    })
+    it('is sure for somebody who was at the end, when it comes in two parts', async () => {
+      await open()
+      await leave('cut off')
+      say('$new')
+      await act(async () => {
+        missed!.resolve(true)
+        missed = Promise.withResolvers()
+      })
+      await find('$new')
+      search = Promise.withResolvers()
+      await draw()
+      await hearTheRest()
+      await find('$new')
+      await draw()
+      expect(opening).toMatchObject({unreadFrom: '$new', line: '$new', sure: true, counts: true})
+      isBehind = true // as a thread can be later, while they look
+      await draw()
+      expect(opening.counts).toBe(false)
+    })
+    it('goes only by the last time once all of it is here', async () => {
+      await comeBackEarly()
+      await hearTheRest()
+      await find('$old')
+      await leave()
+      say('$third')
+      await comeBack()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$third'})
+    })
+    it('leaves the line that they’re at where it is', async () => {
+      await comeBackEarly()
+      above = -TOP_GAP_PX
+      await hearTheRest()
+      await find('$old')
+      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      expect(goTo).not.toHaveBeenCalled()
+    })
+    describe('when the place where they were reading was given up', () => {
+      const giveUp = async () => {
+        await open()
+        atBottom.current = false
+        await leave('cut off')
+        say('$new')
+        await draw() // back, but it isn't known yet what else has come
+        await act(async () => opening.doubt())
+      }
+      it('puts the line above the first message they missed, too', async () => {
+        await giveUp()
+        await hearTheRest()
+        await find('$old')
+        expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+        expect(goTo).not.toHaveBeenCalled()
+      })
+      it('does so also when a part of it was here before', async () => {
+        await comeBackEarly()
+        await act(async () => opening.doubt())
+        await hearTheRest()
+        await find('$old')
+        expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      })
+      it('does so also when the rest comes in two parts, as it can in a thread', async () => {
+        await giveUp()
+        isBehind = true
+        await act(async () => {
+          missed!.resolve(true)
+          missed = Promise.withResolvers()
+        })
+        await draw()
+        await find('$old')
+        expect(opening.line).toBe('$new')
+        search = Promise.withResolvers()
+        isBehind = false
+        above = 500 // the line is out of sight, so it can change
+        await hearTheRest()
+        await find('$old')
+        expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      })
+      it('isn’t sure when they see that line, because there are unread ones above', async () => {
+        await giveUp()
+        ;[atBottom.current, above] = [true, -300]
+        await hearTheRest()
+        await find('$old')
+        await draw()
+        expect(opening).toMatchObject({line: '$new', sure: false})
+      })
+      it('nor when the view goes there because they were away again', async () => {
+        await giveUp()
+        ;[atBottom.current, above] = [true, -300]
+        await leave()
+        await hearTheRest()
+        await comeBack()
+        await find('$old')
+        expect(goTo).toHaveBeenCalled()
+        await pass(WAKE_MS)
+        await draw()
+        expect(opening).toMatchObject({line: '$new', sure: false})
+      })
+    })
+  })
+  it('goes by the last time they were away, also when they touched the chat after the one before', async () => {
+    await open()
+    atBottom.current = false
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    await act(async () => void dispatchEvent(new Event('pointerup')))
+    await find('$old')
+    expect(opening.line).toBe('$new')
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$newer')
+  })
+  it('goes by the last time they were away, also when nothing more came after the first part', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    say('$new')
+    isBehind = true
+    await act(async () => {
+      missed!.resolve(true)
+      missed = Promise.withResolvers()
+    })
+    await draw()
+    await find('$old')
+    expect(opening.line).toBe('$new')
+    isBehind = false
+    await act(async () => {
+      missed!.resolve(false)
+      missed = null
+    })
+    await draw()
+    say('$seen')
+    await draw()
+    above = 500
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$newer')
+  })
+  it('isn’t over while they’re still away, also when nothing has come', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    await act(async () => {
+      missed!.resolve(false)
+      missed = Promise.withResolvers()
+    })
+    say('$new')
+    await draw()
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
+  it('isn’t over when a thread is behind again at once', async () => {
+    await open()
+    atBottom.current = false
+    await leave('cut off')
+    say('$new')
+    isBehind = true
+    const next = async (hasMore: boolean) => {
+      await act(async () => {
+        missed!.resolve(hasMore)
+        missed = Promise.withResolvers()
+      })
+      await draw()
+      await find('$old')
+    }
+    await draw()
+    await next(true)
+    await next(false)
+    say('$newer')
+    search = Promise.withResolvers()
+    above = 500 // the line is out of sight, so it can change
+    await next(true)
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
+  it('isn’t over when the server refuses to say where the first one is', async () => {
+    await open()
+    atBottom.current = false
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => search.reject(new Error('refused')))
+    await leave()
+    await comeBack()
+    await pass(WAKE_MS) // nothing more comes
+    await find('$old')
+    expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+  })
+  it('goes by the first time when the view hasn’t gone there yet', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await draw({isAllDrawn: false})
+    await pass(0)
+    await find('$old')
+    expect(goTo).not.toHaveBeenCalled()
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$new')
+  })
   it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {
     await open()
     await leave()

@@ -109,6 +109,110 @@ describe('what a session says', () => {
   })
 })
 
+describe('an answer that a session gives while it goes on', () => {
+  const answer = (id: string, text = 'Both. Which one is shown depends on the phone.', seen = 9) => world.session({seen, state: 'busy', said: {id, text, midway: true}})
+  const notified = () => (world.last().content['m.mentions'] as {user_ids?: string[]}).user_ids ?? []
+
+  it('notifies whoever wrote, also if somebody else made the request', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 9})
+    pass(1)
+    await answer('one')
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/^│ Both/), content: {msgtype: 'm.text', 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+    expect(notified()).toEqual([OWNER])
+    // Each of two questions can have an answer of its own.
+    await answer('two')
+    expect(notified()).toEqual([OWNER])
+    // At the end they hear of it who asked for it, and who wrote since. After that it's over.
+    pass(1)
+    await world.session({seen: 9, said: {id: 'three', text: 'Done.'}})
+    expect(notified()).toEqual([FRIEND, OWNER])
+    pass(1)
+    await add(FRIEND, 'on tablets, too?')
+    await world.session({seen: 9})
+    await answer('four')
+    expect(notified()).toEqual([FRIEND])
+  })
+
+  it('notifies nobody whose message the session doesn’t have, or was said not to have got', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(FRIEND, 'on phones, too?')
+    await world.session({seen: 1})
+    await add(OWNER, 'and on tablets?')
+    await answer('one', 'Yes.', 1)
+    expect(notified()).toEqual([FRIEND])
+    pass(60)
+    await world.checkUp()
+    expect(world.bodies().join()).toContain('“and on tablets?” didn’t reach')
+    await answer('two', 'Yes.')
+    expect(notified()).toEqual([FRIEND])
+  })
+
+  it('notifies whoever wrote also if older last words were passed on only with the news that the session has it', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 9, said: {id: 'one', text: 'Done.'}})
+    pass(1)
+    await answer('two')
+    expect(notified()).toEqual([OWNER])
+  })
+
+  it('goes to who made the request if nobody has written since', async () => {
+    await answer('one')
+    expect(notified()).toEqual([OWNER])
+  })
+
+  it('comes once, also when it’s passed on again, and nobody has heard yet that the session has the question', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names')).id
+    await add(OWNER, 'on phones, too?')
+    const before = world.sent.length
+    world.refusesMessages = 1
+    expect(await answer('one')).toBe(502)
+    for (let attempt = 0; attempt < 2; attempt++) expect(await answer('one')).toEqual(NOTHING)
+    expect(world.sent).toHaveLength(before + 1)
+    expect(notified()).toEqual([OWNER])
+  })
+
+  it('isn’t the session’s last question, and leaves the one that is', async () => {
+    await answer('one', 'Do you mean the tablet?')
+    await world.session({state: 'leaving', seen: 9})
+    expect(world.last().body).not.toContain('answer its question')
+    await add(OWNER, 'yes')
+    expect(world.briefs).toHaveLength(1)
+    await add(OWNER, '@Claude in green')
+    await world.session({said: {id: 'two', text: 'Light or dark?'}})
+    await answer('three', 'Green it is.')
+    await world.session({state: 'leaving'})
+    expect(world.last().body).toContain('answer its question')
+    pass(1)
+    await add(OWNER, 'dark')
+    expect(world.briefs[2]).toMatchObject({request: 'dark', answers_question: 'Light or dark?'})
+  })
+
+  it('is known to the session after that', async () => {
+    await add(OWNER, 'on phones, too?')
+    await world.session({seen: 1})
+    pass(1)
+    await answer('one', 'Yes.')
+    await world.session({state: 'leaving', seen: 9})
+    await add(OWNER, '@Claude in green')
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'on phones, too?'}, {who: 'session', text: 'Yes.'}]}]})
+  })
+
+  it('doesn’t pass for the last words of a session that left without any', async () => {
+    await answer('one')
+    await world.session({state: 'leaving', seen: 9})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.last().body).toContain('No pull request')
+  })
+})
+
 describe('a message in the thread', () => {
   it('reaches the session that is working there, with or without @Claude, and starts no other', async () => {
     await add(OWNER, 'in bold')
@@ -436,7 +540,7 @@ describe('a message in the thread', () => {
   it('says what of it can’t be passed on', async () => {
     await world.write(OWNER, 'like this', {...inThread(), msgtype: 'm.image', filename: 'a.png'})
     expect(world.last().body).toContain('can’t open the picture')
-    expect(texts(await world.session())).toEqual(['like this'])
+    expect(texts(await world.session())).toEqual(['like this\n(a picture that achat couldn’t pass on)'])
   })
 
   it('can be a picture, with or without words, and a later session in the thread gets it too', async () => {
@@ -837,6 +941,49 @@ describe('a change that could merge by itself', () => {
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     expect(world.last().body).toContain(why)
+  })
+
+  it('waits when a file came that its session couldn’t get, and others don’t', async () => {
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.session({seen: 1})
+    pass(1)
+    await world.openPull()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('something came with it that its session couldn’t get')
+    await world.write(OWNER, '@Claude show the year')
+    await world.openPull({number: 13})
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('keeps the weightiest reason to wait, in whichever order messages are dealt with', async () => {
+    const because = () => world.rows('SELECT look_because FROM claude_runs')
+    const aLink = () => world.write(OWNER, 'like this', {...inThread(), format: 'org.matrix.custom.html', formatted_body: 'like <a href="https://a.x">this</a>'})
+    // The link comes while the file is being dealt with, which has looked at what was there before.
+    const {prepare} = world.env.DB
+    let hasCome = false
+    world.env.DB.prepare = sql => {
+      const statement = prepare(sql)
+      if (hasCome || !sql.includes('look_because = CASE')) return statement
+      hasCome = true
+      return {...statement, bind: (...values: Parameters<typeof statement.bind>) => {
+        const bound = statement.bind(...values)
+        return {...bound, run: async () => {
+          await aLink()
+          return bound.run()
+        }}
+      }}
+    }
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    expect(hasCome).toBe(true)
+    expect(because()).toEqual([{look_because: expect.stringContaining('a link')}])
+  })
+
+  it('gets a weightier reason to wait with a later message', async () => {
+    await world.write(OWNER, 'a.pdf', {...inThread(), msgtype: 'm.file', filename: 'a.pdf', url: 'mxc://x/one'})
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/two'})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('a picture')}])
   })
 
   it('waits when the session opened it without having got what was written before', async () => {

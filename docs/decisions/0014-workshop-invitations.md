@@ -14,3 +14,6 @@ Keep the existing scheduled task and its per-person limits. This uses the ownerâ
 - **For everybody else in the room it's information,** not an instruction, because other members can let people in.
 - **Only whoever asked and the owner can stop a session or start another in the thread.** So an old thread can't use up somebody else's requests.
 - **Such a change always waits for the owner,** as with any words that aren't the asker's.
+- **What others say has less room of its own** in what the next session gets, so that nobody can crowd out what the asker said.
+
+The price: each message there wakes a session that is still waiting, and keeps it there longer, also when people only chat.

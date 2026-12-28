@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSyn
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {fetchRoom, openFolder, parseSince, report, savePictures} from './chat-read.mjs'
+import {fetchRoom, openFolder, parseLink, parseSince, readArguments, report, savePictures} from './chat-read.mjs'
 
 const HOUR = 60 * 60 * 1000
 const NOW = Date.parse('2026-12-25T12:00:00Z')
@@ -132,6 +132,69 @@ describe('how much to read', () => {
   })
 })
 
+describe('a link to a message', () => {
+  const ROOM = '!room:x'
+  const linkTo = id => ({room: ROOM, message: id})
+  const old = 40 * 24 * HOUR
+  // Three pages, the newest first: the thread began in the last one, and the message that's linked is in the one before.
+  const root = message('weekdays?', {at: NOW - old})
+  const [linked, elsewhere, late] = [message('in bold', {thread: root.id, at: NOW - old}), message('pink?'), claude('Ready', {thread: root.id})]
+  const serve = (seen = [], over = {}) => async address => {
+    const from = new URL(address).searchParams.get('from') ?? '0'
+    seen.push(from)
+    const messages = [[elsewhere, late], [linked], [message('before', {at: NOW - old}), root], [message('long ago', {at: 1})]][Number(from)]
+    return Response.json({room: ROOM, messages, reactions: [], newest: NOW - old, older: from === '3' ? null : String(Number(from) + 1), ...over})
+  }
+  const read = (link, more = {}) => fetchRoom({app: 'https://achat.x', key: 'k', since: NOW - HOUR, link, ...more})
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is understood as apps write it, and nothing else is', () => {
+    for (const text of ['https://matrix.to/#/!room:x/$a_b-c?via=x', ' https://matrix.to/#/%21room%3Ax/%24a_b-c?via=x&via=y\n']) expect(parseLink(text)).toEqual({room: ROOM, message: '$a_b-c'})
+    for (const text of ['', '$a', 'https://matrix.to/#/!room:x', 'https://matrix.to/#/!room:x/?via=x', 'https://matrix.to/#/#room:x/$a', 'https://matrix.to/#/@anna:x/$a', 'https://matrix.to.evil/#/!room:x/$a', 'https://matrix.to/#/!room:x/%E0%A4%A']) expect(() => parseLink(text)).toThrow(/single quotes/)
+  })
+
+  it('prints its whole thread and nothing else, however old, and marks the message', async () => {
+    const seen = []
+    vi.stubGlobal('fetch', serve(seen))
+    const text = report(await read(linkTo(linked.id)), {since: NOW - HOUR, link: linkTo(linked.id)})
+    expect(text.split('\n').filter(line => /^━━|^│/.test(line))).toEqual(['━━ no pull request ━━', '│ weekdays?', '│ in bold', '│ Ready'])
+    expect(text).toMatch(/owner {2}\(the link leads here\)\n│ in bold/)
+    expect(text.match(/the link leads here/g)).toHaveLength(1)
+    expect(text).not.toMatch(/\$\d|!room/)
+    expect(seen).toEqual(['0', '1', '2'])
+  })
+
+  it('leads to no other room', async () => {
+    const seen = []
+    vi.stubGlobal('fetch', serve(seen))
+    await expect(read({room: '!other:x', message: linked.id})).rejects.toThrow(/another room/)
+    expect(seen).toHaveLength(1)
+    vi.stubGlobal('fetch', serve([], {room: undefined}))
+    await expect(read(linkTo(linked.id))).rejects.toThrow(/once this change is live/)
+  })
+
+  it('may lead to what isn’t there any more, or further back than this reads', async () => {
+    vi.stubGlobal('fetch', serve())
+    const show = async (id, more) => report(await read(linkTo(id), more), {since: NOW - HOUR, link: linkTo(id)})
+    expect(await show('$gone')).toMatch(/isn’t in the chat. It may have been deleted/)
+    expect(await show(linked.id, {maxPages: 1})).toMatch(/isn’t in the chat, as far back/)
+    expect(await show(linked.id, {maxPages: 2})).toMatch(/its first message was deleted, or is further back[^]*│ in bold/)
+  })
+})
+
+describe('what the command is given', () => {
+  const LINK = 'https://matrix.to/#/!room:x/$a'
+  it('is the same for all that takes part: what to read, which pictures to save, and what to print', () => {
+    expect(readArguments([], NOW)).toEqual({isForKey: false, pictures: null, which: {since: NOW - 24 * HOUR, pull: null, link: null}})
+    expect(readArguments(['--thread', '#7'], NOW).which).toEqual({since: NOW - 30 * 24 * HOUR, pull: 7, link: null})
+    expect(readArguments([LINK, '--pictures', 'x'], NOW)).toMatchObject({pictures: 'x', which: {link: {room: '!room:x', message: '$a'}}})
+  })
+
+  it.each([[LINK, LINK], [LINK, '--since', '2h'], [LINK, '--thread', '7'], ['--thread', 'x'], ['--sinc', '2h'], ['weekdays']])('is refused when it makes no sense: %s %s %s', (...args) => {
+    expect(() => readArguments(args.filter(Boolean), NOW)).toThrow()
+  })
+})
+
 describe('saving the pictures', () => {
   const PNG = Buffer.from('\x89PNG and so on', 'latin1')
   const since = NOW - 24 * HOUR
@@ -173,6 +236,12 @@ describe('saving the pictures', () => {
       expect([where, address.includes('the-key')]).toEqual(['https://achat.x/claude/room/picture', false])
       expect(options).toMatchObject({headers: {authorization: 'Bearer the-key'}, redirect: 'error'})
     }
+  })
+
+  it('gets only those of the thread that a link leads into', async () => {
+    const [other, wanted] = [picture(PNG), picture(PNG, {at: NOW - 25 * HOUR})]
+    await save([wanted, other], {link: {room: '!room:x', message: wanted.id}})
+    expect(asked.map(({id}) => id)).toEqual([wanted.id])
   })
 
   it('gets only those of messages that it prints', async () => {

@@ -28,6 +28,8 @@ export interface Message extends Writer {
   answers: string | null
 }
 export interface Page {
+  /** Its id, so that who reads can tell whether a link to a message leads here. */
+  room: string
   /** The newest last. */
   messages: Message[]
   /** Those put on while this page was written, so `to` can be on an older one. */
@@ -74,6 +76,7 @@ export const readRoom = async ({matrix, settings, proposals}: Desk, from: string
   const inOrder = events.reverse()
   const times = events.filter(event => ['owner', 'claude'].includes(writerOf(event, settings).role)).map(({sentAt}) => sentAt)
   return {
+    room: settings.room,
     messages: inOrder.map(event => toMessage(event, settings, pulls)).filter(message => message !== null),
     reactions: inOrder.map(event => toReaction(event, settings)).filter(reaction => reaction !== null),
     newest: times.length ? Math.max(...times) : null,
