@@ -71,6 +71,11 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
+    /** Too late once it's merged or closed: a slower look must not change what the page shows of that. */
+    noteFound: async (old: Proposal, found: string | null): Promise<Proposal> => {
+      await db.prepare("UPDATE claude_proposals SET found = ? WHERE number = ? AND message_id IS ? AND state = 'open'").bind(found, old.number, old.message_id).run()
+      return {...old, found}
+    },
     /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
     sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state != 'merged'").bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */

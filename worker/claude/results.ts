@@ -353,7 +353,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const seeIfMissing = () => { if (review?.isMissing) throw new Error('GitHub doesn’t say yet what an automatic review found') }
   if (!state || state === 'passed') seeIfMissing()
   const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!, !state, review?.reasons ?? []))
-  if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
+  if (found.proposal.found !== canBeMerged) found.proposal = await proposals.noteFound(found.proposal, canBeMerged)
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
     const proposal = found.proposal = (await proposals.byNumber(number))! // another look may have come meanwhile

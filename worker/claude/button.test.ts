@@ -150,6 +150,29 @@ describe('what the page shows', () => {
     expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
   })
 
+  it('isn’t changed by a slower look that ends after it was merged', async () => {
+    await world.openPull()
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && init?.method === 'DELETE' && url.includes('/git/refs/')) {
+        isFirst = false
+        world.pull!.body = '## What changed\nSomething else.'
+        await mergedElsewhere()
+      }
+      return world.fakeFetch(url, init)
+    })
+    await world.finishChecks('success')
+    expect(isFirst).toBe(false)
+    expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+
+  it('is still there if a review had left a mark', async () => {
+    await ready()
+    await world.env.DB.prepare("UPDATE claude_proposals SET found = json_set(found, '$.approve.words', json_extract(found, '$.approve.words') || '+a mark')").bind().run()
+    await mergedElsewhere()
+    expect((await shown()).view.change).not.toBeNull()
+  })
+
   it('is only that it was closed, if it was', async () => {
     await ready()
     Object.assign(world.pull!, {state: 'closed'})
