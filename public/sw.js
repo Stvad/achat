@@ -779,7 +779,8 @@ const handleMessage = async push => {
     }
   })
   if (!isNotable) return
-  const {soon, isFetching: _, ...read} = await first
+  const {soon, ...read} = await first
+  delete read.isFetching
   const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)})}))
   await noteText?.({...read, soon: filled})
   // Not where it can't change any more: Safari may count a push that takes long as one that showed nothing.
