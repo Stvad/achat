@@ -1,0 +1,33 @@
+# 25. Getting keys while achat is closed
+
+2026-12-28. **Built, and waits for the owner's agreement**, because it touches the login. [#24](https://github.com/Stvad/achat/issues/24) has what was measured before.
+
+A message can come with a key that this device doesn't have yet. While achat is closed, nothing fetched it, so the notification said only "New message". Now the service worker gets it.
+
+## Only looking (`public/sw/fetchKey.js`)
+
+- Keys come in messages from device to device, which wait on the homeserver. It deletes them only up to the position that it's asked from. So the service worker asks **from the position that the engine has stored**, gets what the engine will get later, and decrypts it in memory. It writes nothing to the engine's databases, and holds none of them open while it waits for the server.
+- That position has to be of the same login that it asks with: the store is the one that the login names, and the account in it must be the same. Otherwise it doesn't ask at all.
+- The text shows only if the sender's identity of today has signed the device that the key came from, and the engine had linked the two before.
+- **Rejected: the engine in the service worker.** Two of them would damage the key store, and nothing ends one for certain when achat opens. On a slowed-down processor it took 3 s and 160 MB, against 0.9 s and next to nothing.
+- **Rejected: the key backup.** Whoever runs the homeserver could put keys there, so the text wouldn't surely be the sender's.
+
+## The login (`public/sw/login.js`)
+
+An access token lasts five minutes by default, so it usually has to be renewed, and a refresh token works once. If two parts of achat use the same one, the device can be signed out. No keys are lost by that, but it must not happen. What the login server of matrix.org does was read in its source (`scripts/browser/authServer.mjs` has it): a used refresh token is taken again as long as nobody has used what it was exchanged for.
+
+- **One at a time**, by a lock that the browser gives back when its owner ends. The service worker takes the lock for renewing and then looks for an engine. An engine makes itself known and then waits for that lock. So one of them always sees the other.
+- **Saved before it's used.** Whoever ends the service worker at any moment leaves a login that works.
+- **Not used if achat has opened meanwhile**, which also covers an older achat that doesn't wait.
+- **A renewal that was given up can reach the server late**, and end the login that came after it. The service worker finds out when it first uses that, makes sure with the server, and puts the one before back.
+- In any other doubt it leaves the login alone, and it stays at "New message".
+
+**What's left:** a renewal that was given up after 8 seconds, reaches the server later than that, and does so in the moment between achat's own renewal and its first use of it. achat would be signed out then. The same can happen without any of this when achat is closed or loaded again while it renews the login. It takes a request that's lost for many seconds and then arrives within a fraction of one.
+
+## Switching it off
+
+`public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
+
+## Limits
+
+It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.

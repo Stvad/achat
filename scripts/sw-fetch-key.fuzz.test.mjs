@@ -1,0 +1,138 @@
+// @vitest-environment node
+// public/sw/fetchKey.js against messages between devices made here, the way the Olm specification describes. That it can read what other
+// apps send, and the engine's real store, is for the browser scenarios `key-fetching*`.
+import {readFileSync} from 'node:fs'
+import fc from 'fast-check'
+import {expect, it, vi} from 'vitest'
+import {fuzz} from '../src/fuzz.testing.ts'
+
+const {subtle} = crypto
+const [ROOM, ME, BOB, MY_DEVICE, BOBS_DEVICE] = ['!room:x', '@me:x', '@bob:x', 'MINE', 'BOBS']
+const base64 = data => Buffer.from(data).toString('base64').replaceAll('=', '')
+const packed = value => base64(JSON.stringify(value))
+const hmac = async (key, data) => new Uint8Array(await subtle.sign('HMAC', await subtle.importKey('raw', key, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), Uint8Array.from(data)))
+const hkdf = async (secret, salt, info, length) => new Uint8Array(await subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt, info: Buffer.from(info)}, await subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']), length * 8))
+const random = length => crypto.getRandomValues(new Uint8Array(length))
+const varint = value => value < 128 ? [value] : [value % 128 + 128, ...varint(Math.floor(value / 128))]
+const pair = async (kind, uses) => {
+  const {publicKey, privateKey} = await subtle.generateKey(kind, true, uses)
+  return {open: new Uint8Array(await subtle.exportKey('raw', publicKey)), secret: new Uint8Array(await subtle.exportKey('pkcs8', privateKey)).slice(-32), privateKey}
+}
+const signedBy = async ({privateKey}, value) => base64(await subtle.sign('Ed25519', privateKey, typeof value === 'string' ? Buffer.from(value) : value))
+
+const olm = async (chainKey, index, ratchet, plain, isFirst) => {
+  let key = chainKey
+  for (let i = 0; i < index; i++) key = await hmac(key, [2])
+  const keys = await hkdf(await hmac(key, [1]), new Uint8Array(32), 'OLM_KEYS', 80)
+  const text = new Uint8Array(await subtle.encrypt({name: 'AES-CBC', iv: keys.slice(64)}, await subtle.importKey('raw', keys.slice(0, 32), 'AES-CBC', false, ['encrypt']), Buffer.from(JSON.stringify(plain))))
+  const start = [3, 0x0A, 32, ...ratchet, 0x10, ...varint(index), 0x22, ...varint(text.length), ...text]
+  const message = [...start, ...(await hmac(keys.slice(32, 64), start)).slice(0, 8)]
+  return isFirst ? {type: 0, body: base64([3, 0x0A, 32, ...random(32), 0x12, 32, ...random(32), 0x1A, 32, ...random(32), 0x22, ...varint(message.length), ...message])} : {type: 1, body: base64(message)}
+}
+const roomKey = async (over = {}) => {
+  const signer = await pair('Ed25519', ['sign', 'verify'])
+  const [ratchet, counter] = [random(128), 3]
+  const start = [2, 0, 0, 0, counter, ...ratchet, ...signer.open]
+  const signature = Buffer.from(await signedBy(over.signer ?? signer, Uint8Array.from(start)), 'base64')
+  return {id: base64(signer.open), ratchet, counter, sessionKey: base64([...start, ...signature])}
+}
+
+/** A phone with a session with Bob's device, and what waits for it on the server. */
+const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, device = {}, position = '17', account = {}} = {}) => {
+  const [mine, theirs, sealing, signing, master, myKey] = [await pair('X25519', ['deriveBits']), await pair('X25519', ['deriveBits']), await pair('Ed25519', ['sign', 'verify']), await pair('Ed25519', ['sign', 'verify']), base64(random(32)), base64(random(32))]
+  const curve = base64(random(32))
+  const root = random(32)
+  const shared = new Uint8Array(await subtle.deriveBits({name: 'X25519', public: await subtle.importKey('raw', mine.open, 'X25519', false, [])}, theirs.privateKey, 256))
+  const chain = isNewChain ? (await hkdf(shared, root, 'OLM_RATCHET', 64)).slice(32) : random(32)
+  let at = chain
+  for (let i = 0; i < stored; i++) at = await hmac(at, [2])
+  const session = {pickle: {
+    sending_ratchet: {type: 'active', active_ratchet: {root_key: [...root], ratchet_key: [...mine.secret]}},
+    receiving_chains: {inner: isNewChain ? [] : [{ratchet_key: [...theirs.open], hkdf_ratchet: {key: [...at], index: stored}, skipped_message_keys: {inner: []}}]},
+  }}
+  const wanted = await roomKey(key)
+  const about = {algorithms: [], device_id: BOBS_DEVICE, keys: {[`curve25519:${BOBS_DEVICE}`]: curve, [`ed25519:${BOBS_DEVICE}`]: base64(sealing.open)}, user_id: BOB, ...device}
+  const signature = await signedBy(signing, JSON.stringify(Object.fromEntries(Object.entries(about).sort(([a], [b]) => (a < b ? -1 : 1)))))
+  const told = {type: 'm.room_key', sender: BOB, recipient: ME, recipient_keys: {ed25519: myKey}, keys: {ed25519: base64(sealing.open)}, content: {room_id: ROOM, session_id: wanted.id, session_key: wanted.sessionKey, algorithm: 'm.megolm.v1.aes-sha2'}, ...plain}
+  const event = {type: 'm.room.encrypted', sender: BOB, content: {algorithm: 'm.olm.v1.curve25519-aes-sha2', sender_key: curve, ciphertext: {mine: await olm(chain, index, theirs.open, told, isFirst)}, ...content}}
+  const known = {sender_data: {SenderUnverified: {user_id: BOB, device_id: BOBS_DEVICE, master_key: master}}, ...identity.before?.(master)}
+  const stores = {
+    core: {next_batch_token: position && packed(position), account: packed({user_id: ME, device_id: MY_DEVICE, ...account})},
+    devices: {[`${ME}\u001D${MY_DEVICE}`]: packed({device_keys: {keys: {[`ed25519:${MY_DEVICE}`]: myKey}}}), [`${BOB}\u001D${BOBS_DEVICE}`]: packed({deleted: false, device_keys: {...about, signatures: {[BOB]: {'ed25519:s': signature}}, unsigned: {name: 'x'}}})},
+    identities: {[BOB]: packed({Other: {master_key: {keys: {'ed25519:m': identity.master ?? master}}, self_signing_key: {keys: {'ed25519:s': identity.signer ?? base64(signing.open)}}}})},
+    session: {[`${curve}\u001Done`]: packed(session)},
+  }
+  const request = result => {
+    const made = {result}
+    queueMicrotask(() => made.onsuccess())
+    return made
+  }
+  const inRange = ({from, to}, name) => name >= from && name <= to
+  const objectStore = name => ({
+    get: id => request(stores[name][id]), getAll: range => request(Object.entries(stores[name]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
+    index: () => ({get: ({from: [device, type]}) => request(device === curve && type === 4 ? {pickled_session: packed(known)} : undefined)}),
+  })
+  const modes = []
+  const indexedDB = {databases: async () => [{name: 'store::matrix-sdk-crypto'}], open: name => request({name, close() {}, transaction: (_, mode) => {
+    modes.push(mode)
+    return {objectStore}
+  }})}
+  const asked = []
+  const fetch = async (url, {body} = {}) => {
+    if (url === '/sw/fetching.json') return Response.json({on: true})
+    asked.push(JSON.parse(body))
+    return Response.json({extensions: {to_device: {events: [...before, event]}}})
+  }
+  const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
+  new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8'))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
+  return {wanted, asked, modes, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+}
+
+const position = fc.record({isNewChain: fc.boolean(), stored: fc.nat(40), further: fc.nat(60), isFirst: fc.boolean()}).map(({stored, further, isNewChain, isFirst}) =>
+  ({isNewChain, isFirst, stored: isNewChain ? 0 : stored, index: (isNewChain ? 0 : stored) + further}))
+const junk = fc.oneof(
+  fc.constant(null), fc.constant('x'), fc.constant({}), fc.constant({type: 'm.room.encrypted', sender: BOB}), fc.record({type: fc.constant('m.dummy'), sender: fc.string(), content: fc.object()}),
+  fc.record({type: fc.constant('m.room.encrypted'), sender: fc.constant(BOB), content: fc.record({algorithm: fc.constant('m.olm.v1.curve25519-aes-sha2'), sender_key: fc.oneof(fc.string(), fc.nat(), fc.constant(null)),
+    ciphertext: fc.oneof(fc.object(), fc.constant(null), fc.record({mine: fc.record({type: fc.nat(3), body: fc.oneof(fc.string(), fc.nat(), fc.base64String())})}))})}))
+
+fuzz('finds the key wherever the sender is in their chain, whatever else waits', 15, fc.asyncProperty(position, fc.array(junk, {maxLength: 5}), async (where, before) => {
+  const {read, wanted, asked, modes} = await phone({...where, before})
+  const {session, why} = await read()
+  expect(why).toBeUndefined()
+  expect([...session.pickle.initial_ratchet.inner]).toEqual([...wanted.ratchet])
+  expect(session.pickle.initial_ratchet.counter).toBe(wanted.counter)
+  expect(asked[0].extensions.to_device).toMatchObject({since: '17'})
+  expect(new Set(modes)).toEqual(new Set(['readonly']))
+}))
+
+it.each([
+  ['it was made out to somebody else', {plain: {recipient: '@else:x'}}, 'not sure'],
+  ['it was made out to another device', {plain: {recipient_keys: {ed25519: 'other'}}}, 'not sure'],
+  ['somebody else says inside that they sent it', {plain: {sender: '@else:x'}}, 'not sure'],
+  ['it names another key for signing', {plain: {keys: {ed25519: 'other'}}}, 'not sure'],
+  ['its sender’s identity hasn’t signed the device', {identity: {signer: base64(random(32))}}, 'not sure'],
+  ['its sender has another identity by now', {identity: {master: 'another'}}, 'not sure'],
+  ['the engine never found out whose device it is', {identity: {before: () => ({sender_data: {UnknownDevice: {}}})}}, 'not sure'],
+  ['the engine had it for somebody else’s', {identity: {before: by => ({sender_data: {SenderVerified: {user_id: '@else:x', master_key: by}}})}}, 'not sure'],
+  ['nobody can read it', {index: 3000}, 'not there'],
+])('gives no key if %s', async (_, how, why) => {
+  expect(await (await phone(how)).read()).toMatchObject({session: undefined, why})
+})
+
+it('gives no key whose name or signature is wrong', async () => {
+  const other = await roomKey()
+  const {read, wanted} = await phone()
+  expect((await read()).why).toBeUndefined()
+  const renamed = await phone({plain: {content: {room_id: ROOM, session_id: wanted.id, session_key: other.sessionKey}}})
+  expect((await renamed.read({sessionId: wanted.id})).why).toBe('not sure')
+  const forged = await phone({key: {signer: await pair('Ed25519', ['sign', 'verify'])}})
+  expect((await forged.read()).why).toBe('not sure')
+})
+
+it('doesn’t ask with a position that isn’t surely this login’s, because the server deletes what’s before it', async () => {
+  for (const how of [{account: {user_id: '@else:x'}}, {account: {device_id: 'OTHER'}}, {position: ''}]) {
+    const {read, asked} = await phone(how)
+    expect((await read()).why).toBe('not these keys')
+    expect(asked).toEqual([])
+  }
+})

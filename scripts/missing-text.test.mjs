@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the service worker notes when a notification comes without the text of its message (public/sw/texts.js).
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {device, GROUP, SECRET} from './notificationDevice.mjs'
 
 beforeEach(() => void vi.useFakeTimers({now: 1000}))
@@ -14,7 +14,7 @@ const encrypted = {roomId: SECRET, ...event({algorithm: 'm.megolm.v1.aes-sha2', 
 const message = {type: 'm.room.message', content: {msgtype: 'm.text', body: 'Dinner at 7?'}}
 const background = {visibilityState: 'hidden', focused: false}
 const last = ({kept}) => kept['/texts']?.notes.at(-1)
-const after = (looks, result = message) => async () => (looks-- > 0 ? undefined : result)
+const after = (looks, result = message) => async (_, say) => (looks-- > 0 ? void say('no key') : result)
 /** As public/sw/decrypt.js says why there's nothing. */
 const saying = (result, ...why) => async (_, say) => {
   say(...why)
@@ -62,13 +62,122 @@ it('says whether achat was open, and when the text could have been read after al
   await phone.push(encrypted, 1000)
   expect(phone.now(SECRET)[1]).toBe('New message from Bob')
   const {later, ...note} = last(phone)
-  expect(note).toEqual({at: 1000, agent: 'Browser/1', why: 'slow', looked: 0, ms: 1000, windows: [{visible: false, focused: false, frozen: true}]})
+  expect(note).toEqual({at: 1000, agent: 'Browser/1', why: 'no key', looked: 0, ms: 1000, windows: [{visible: false, focused: false, frozen: true}]})
   expect(later, 'not known yet').toBeUndefined()
   await vi.advanceTimersByTimeAsync(1000)
   expect(last(phone).later).toBeGreaterThan(1000)
   expect(last(phone).later).toBeLessThanOrEqual(2000)
   expect(phone.kept['/texts'].notes).toHaveLength(1)
   expect(phone.now(SECRET)[1], 'the notification stays').toBe('New message from Bob')
+})
+
+describe('a key that achat gets itself while it’s closed', () => {
+  const opened = {session: message, why: undefined, ms: 900, isRenewed: true}
+  const fetchKey = (result, ms = 900) => vi.fn(() => new Promise(resolve => setTimeout(resolve, ms, result)))
+  const nothing = saying(undefined, 'no key')
+  const closed = (over = {}) => device({isQuiet: true, decryptMessage: nothing, fetchKey: fetchKey(opened), ...over})
+  const [NEW, SAID] = ['New message from Bob', 'Bob: Dinner at 7?']
+
+  it('puts the text into the notification that’s there, without a sound', async () => {
+    vi.setSystemTime(100_000)
+    const phone = closed()
+    await phone.push(encrypted)
+    expect(phone.now(SECRET)[1]).toBe(NEW)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+    expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
+    expect(phone.history[1].actions).toEqual(phone.history[0].actions)
+    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x'})
+    expect(last(phone)).toMatchObject({why: 'no key', later: 900, isFilled: true, fetched: {ms: 900, isRenewed: true}})
+    expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
+    expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
+  })
+
+  it('waits for it where a notification can’t change, but not for long', async () => {
+    const phone = closed({isQuiet: false})
+    await phone.push(encrypted, 1000)
+    expect(phone.history.map(({body}) => body)).toEqual([SAID])
+    expect(last(phone)).toMatchObject({isFilled: true, fetched: {ms: 900}})
+    expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
+    const slow = closed({isQuiet: false, fetchKey: fetchKey(opened, 5000)})
+    await slow.push(encrypted, 3000)
+    expect(slow.now(SECRET)[1]).toBe(NEW)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(slow.history, 'it would be shown to everyone again').toHaveLength(1)
+    expect(last(slow)).toMatchObject({later: 5000, fetched: {ms: 900}})
+    expect(last(slow)).not.toHaveProperty('isFilled')
+  })
+
+  it('stays as it is if there’s no key, and says why', async () => {
+    const phone = closed({fetchKey: fetchKey({why: 'not renewed', ms: 900, isRenewed: false})})
+    await phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.history).toHaveLength(1)
+    expect(last(phone)).toMatchObject({why: 'no key', fetched: {why: 'not renewed', ms: 900}})
+    expect(last(phone)).not.toHaveProperty('later')
+  })
+
+  it('leaves it alone while achat is open, if the key is here, or if the person wants no texts', async () => {
+    for (const over of [{windows: [background]}, {decryptMessage: saying(null, 'not sure')}, {show: 'name'}, {decryptMessage: async () => ({type: 'org.example.poll', content: {}})}]) {
+      const phone = closed(over)
+      await phone.push(encrypted)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(phone.self.fetchKey, JSON.stringify(over)).not.toHaveBeenCalled()
+    }
+  })
+
+  it('looks once more on this device, where an achat that has opened meanwhile has put it', async () => {
+    const phone = closed({decryptMessage: after(1), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false})})
+    await phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('brings no notification back that was read, dismissed or taken down', async () => {
+    const phone = closed()
+    await phone.push(encrypted)
+    phone.shown.clear()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.shown.size).toBe(0)
+    expect(last(phone).isFilled).toBe(false)
+  })
+
+  it.each([['signs out', phone => phone.signOut()], ['chooses to see less', phone => { phone.kept['/show'] = {show: 'name'} }]])('shows no text once somebody %s', async (_, act) => {
+    const phone = closed()
+    await phone.push(encrypted)
+    act(phone)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.history.some(({body}) => body.includes('Dinner'))).toBe(false)
+  })
+
+  it('fills in the right one of several, whatever came meanwhile', async () => {
+    let calls = 0
+    const phone = closed({fetchKey: vi.fn(() => {
+      const n = ++calls
+      return new Promise(resolve => setTimeout(resolve, 4000 - n * 1000, n === 3 ? {why: 'not there', ms: 1, isRenewed: false} : {...opened, session: {type: 'm.room.message', content: {msgtype: 'm.text', body: `Number ${n}`}}}))
+    })})
+    for (let i = 0; i < 3; i++) await phone.push(encrypted)
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', '3 new messages from Bob'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'New message from Bob\nBob: Number 2\n\u2002\u2002New message'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: Number 1\n\u2002\u2002Number 2\n\u2002\u2002New message'])
+  })
+
+  it('says that one mentions this person', async () => {
+    const phone = closed({fetchKey: fetchKey({...opened, session: {...message, content: {...message.content, 'm.mentions': {user_ids: ['@me:x']}}}})})
+    await phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.now(SECRET)[1]).toBe(`You were mentioned\n${SAID}`)
+  })
+})
+
+it('also puts in the text when an open achat gets the key a little late', async () => {
+  const phone = device({isQuiet: true, windows: [background], decryptMessage: after(12)})
+  await phone.push(encrypted, 1000)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(phone.now(SECRET)[1]).toBe('Bob: Dinner at 7?')
+  expect(last(phone).isFilled).toBe(true)
 })
 
 it('gives up looking after a while', async () => {
@@ -101,16 +210,16 @@ it('goes on looking after an error, or while nobody knows yet whose key it is', 
 
 it('doesn’t say what it didn’t look at', async () => {
   const closed = device({decryptMessage: () => new Promise(resolve => setTimeout(resolve, 1400))})
-  await closed.push(encrypted, 1000)
+  await closed.push(encrypted, 3000)
   await vi.advanceTimersByTimeAsync(15_000)
   expect(last(closed), 'it looked only once').not.toHaveProperty('later')
-  const locked = device({decryptMessage: async (_, say) => {
+  const locked = device({isQuiet: true, decryptMessage: async (_, say) => {
     await new Promise(resolve => setTimeout(resolve, 1300))
     say('no key')
   }})
   await locked.push(encrypted, 1000)
   expect(last(locked).why).toBe('slow')
-  await vi.advanceTimersByTimeAsync(1000)
+  await vi.advanceTimersByTimeAsync(3000)
   expect(last(locked), 'the real reason, once it’s known').toMatchObject({why: 'no key', looked: 1300})
   const poll = device({windows: [background], decryptMessage: after(12, {type: 'org.example.poll', content: {}})})
   await poll.push(encrypted, 1000)
@@ -119,10 +228,11 @@ it('doesn’t say what it didn’t look at', async () => {
 })
 
 it('says so when reading it took too long', async () => {
-  const phone = device({decryptMessage: () => new Promise(resolve => setTimeout(resolve, 1400, message))})
+  const phone = device({isQuiet: true, decryptMessage: () => new Promise(resolve => setTimeout(resolve, 1400, message))})
   await phone.push(encrypted, 1000)
   await vi.advanceTimersByTimeAsync(1000)
-  expect(last(phone)).toMatchObject({why: 'slow', ms: 1000, later: 1400})
+  expect(last(phone)).toMatchObject({why: 'slow', ms: 1000, later: 1400, isFilled: true})
+  expect(phone.now(SECRET)[1]).toBe('Bob: Dinner at 7?')
 })
 
 it('keeps the last 20, each of its own also when several come at once', async () => {

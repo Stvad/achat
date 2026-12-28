@@ -8,8 +8,9 @@ export const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
-/** Runs the real files. */
-export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
+/** Runs the real files, except for what reads and gets keys. With `isQuiet` a notification can change without being shown to everyone again,
+ *  as in Chromium and not in Safari. */
+export const device = ({isQuiet = false, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })})}
   const shown = new Map()
@@ -17,6 +18,7 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
   const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
+    ...(isQuiet && {Notification: class { get renotify() { return false } }}),
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
       showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
@@ -35,7 +37,7 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
   }
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
   load('/sw.js')
-  self.decryptMessage = decryptMessage
+  Object.assign(self, {decryptMessage, fetchKey, openMessage})
   let sent = 0
   const push = async (over, wait = 0) => {
     let done
@@ -43,7 +45,8 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
     listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
     done.catch(() => {}) // the test hears of it from what's returned
     await vi.advanceTimersByTimeAsync(wait)
-    return done
+    // Where it can change, the push goes on for as long as a text may still come.
+    return isQuiet ? undefined : done
   }
   /** What it shows about the room itself or one of its threads. */
   const now = (roomId, threadId = null) => {
@@ -83,5 +86,5 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {push, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {self, push, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
 }
