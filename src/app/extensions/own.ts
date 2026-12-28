@@ -380,6 +380,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** For one of the account's list, which may not run here yet. */
     isOn,
     hasRun: (id: string) => runner.hasRun(keyOf(id)),
+    hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
     code: async (hash: string): Promise<string | null> => (copy.code[hash] ? readCode(copy.code[hash]) : null),
     /** Resolves once this device and the account have told each other what they could. */
     settled: async () => { while (going || fetching.size) await Promise.all([going, ...fetching.values()]) },

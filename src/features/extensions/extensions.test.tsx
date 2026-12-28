@@ -243,7 +243,7 @@ it('leaves the conversation’s one on if one’s own isn’t for there, and say
   await press('Make it yours')
   await goToOwn()
   expect(page.textContent).not.toContain('is turned off for you then')
-  await press('Turn on')
+  await press('Update')
   expect(extensions.own.ofRooms.on()).toHaveLength(1)
   await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x', ROOM]))
   await act(async () => root.render(null))

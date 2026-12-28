@@ -1,0 +1,30 @@
+import {expect, it} from 'vitest'
+import type {OwnExtension} from '@/chat/api'
+import {isFromSame, standingOf, type Standing} from './versions'
+
+const CODE = '/** @name Quiet */\nexport default () => []\n// End\n'
+const sent = {senderId: '@claude:x', mine: false, sentAt: 10, edited: false}
+const from = {id: '@claude:x', name: 'Claude', isChanged: false, isSure: true, sentAt: 10}
+
+it.each<[string, Partial<typeof sent>, OwnExtension['from'], string | null, Standing]>([
+  ['the same code', {}, from, CODE, 'same'],
+  ['the same without the line that it got when it was sent', {}, null, CODE.replace('// End\n', ''), 'same'],
+  ['the same, from somebody else', {senderId: '@bob:x'}, from, CODE, 'same'],
+  ['sent later', {sentAt: 11}, from, 'other', 'newer'],
+  ['sent earlier', {sentAt: 9}, from, 'other', 'older'],
+  ['the one they have, which they changed', {}, {...from, isChanged: true}, 'other', 'changed'],
+  ['the one they have, which its sender changed', {edited: true}, {...from, isChanged: true}, 'other', 'newer'],
+  ['the one they have, whose code isn’t here', {}, from, null, 'newer'],
+  ['from somebody else', {senderId: '@bob:x', sentAt: 11}, from, 'other', 'another'],
+  ['from oneself, who can have changed it', {senderId: '@me:x', mine: true, sentAt: 11}, from, 'other', 'newer'],
+  ['when nobody knows whose they have', {sentAt: 9}, null, 'other', 'newer'],
+  ['when nobody knows since when they have it', {sentAt: 9}, {...from, sentAt: undefined}, 'other', 'newer'],
+])('says what a message has: %s', (_, over, theirs, have, standing) => {
+  expect(standingOf(CODE, {...sent, ...over}, {from: theirs}, have)).toBe(standing)
+})
+
+it('takes only the same sender for the same, and only when both are sure', () => {
+  expect(isFromSame(from, {...from, name: 'Claude, renamed'})).toBe(true)
+  const others = [{...from, id: '@bob:x'}, {...from, isSure: false}, null]
+  expect(others.flatMap(other => [isFromSame(from, other), isFromSame(other, from)])).toEqual([false, false, false, false, false, false])
+})

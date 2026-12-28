@@ -41,7 +41,8 @@ export const OFF = ['new', 'changed', 'off', 'stuck']
 /** Words that aren't achat's. */
 export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>
 
-export const StillRuns = () => <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
+/** `isNewer` if it's on, but the version before it ran here, too. */
+export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
 
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'

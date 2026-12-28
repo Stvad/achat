@@ -1,0 +1,41 @@
+import {describe, expect, it} from 'vitest'
+import {compare, nearChanges, type Part} from './compare'
+
+const lines = (n: number, of = (i: number) => `line ${i}`) => Array.from({length: n}, (_, i) => of(i))
+/** As somebody reads it. */
+const read = (before: string, now: string) => compare(before, now)?.flatMap(part => part.lines.map(line => `${{same: ' ', gone: '-', new: '+'}[part.kind]}${line}`)) ?? null
+
+it('says which lines are gone and which are new, a changed one as both', () => {
+  expect(read('a\nb\nc\nd', 'a\nB\nc\nd\ne')).toEqual([' a', '-b', '+B', ' c', ' d', '+e'])
+})
+it('shows what moved in both places', () => {
+  expect(read('one\ntwo\nthree\nfour', 'two\nthree\nfour\none')).toEqual(['-one', ' two', ' three', ' four', '+one'])
+})
+it('takes spaces, line ends and characters that can’t be seen for changes', () => {
+  expect(read('a\nlong enough\nb', 'a \nlong enough\r\nb\u200b')).toBeNull()
+  expect(read('a\nlong enough to be left\nb', 'a \nlong enough to be left\nb\u200b')).toEqual(['-a', '+a ', ' long enough to be left', '-b', '+b\u200b'])
+})
+
+describe('leaves it to all of the code where a comparison would hide more than it shows', () => {
+  const same = lines(200).join('\n')
+  it.each([
+    ['nearly nothing is left', 'a\nb\nc\nsame', `${lines(20).join('\n')}\nsame`],
+    ['a line is too long to find anything in', `${same}\n${'x'.repeat(401)}`, `${same}\ny`],
+    ['the same in the new version', `${same}\ny`, `${same}\n${'x'.repeat(401)}`],
+    ['there’s too much', lines(2100).join('\n'), lines(2100, i => (i % 2 ? `line ${i}` : `other ${i}`)).join('\n')],
+  ])('%s', (_, before, now) => expect(compare(before, now)).toBeNull())
+  it('but not for a long line that stays', () => expect(compare(`${'x'.repeat(401)}\na`, `${'x'.repeat(401)}\nb`)).not.toBeNull())
+})
+
+describe('what’s far from any change', () => {
+  const at = (changed: number, n = 20) => nearChanges(compare(lines(n).join('\n'), lines(n, i => (i === changed ? 'other' : `line ${i}`)).join('\n'))!)
+  it('is left out, with how much it is', () => {
+    const [before, near, after] = at(10)
+    expect([before, after]).toEqual([{leftOut: 7}, {leftOut: 6}])
+    expect((near as readonly Part[]).map(part => part.lines)).toEqual([['line 7', 'line 8', 'line 9'], ['line 10'], ['other'], ['line 11', 'line 12', 'line 13']])
+  })
+  it('is shown if it’s only one line', () => {
+    expect(at(4)[0]).toMatchObject([{kind: 'same', lines: lines(4)}, {}, {}, {}])
+    expect(at(5)[0]).toEqual({leftOut: 2})
+  })
+})
