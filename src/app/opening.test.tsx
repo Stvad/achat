@@ -761,17 +761,42 @@ describe('while somebody was away', () => {
       expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
       expect(goTo).not.toHaveBeenCalled()
     })
-    it('does so also when the place where they were reading was given up', async () => {
-      await open()
-      atBottom.current = false
-      await leave('cut off')
-      say('$new')
-      await act(async () => opening.doubt())
-      await draw()
-      await hearTheRest()
-      await find('$old')
-      expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
-      expect(goTo).not.toHaveBeenCalled()
+    describe('when the place where they were reading was given up', () => {
+      const giveUp = async () => {
+        await open()
+        atBottom.current = false
+        await leave('cut off')
+        say('$new')
+        await draw() // back, but it isn't known yet what else has come
+        await act(async () => opening.doubt())
+      }
+      it('puts the line above the first message they missed, too', async () => {
+        await giveUp()
+        await hearTheRest()
+        await find('$old')
+        expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+        expect(goTo).not.toHaveBeenCalled()
+      })
+      it('isn’t sure when they see that line, because there are unread ones above', async () => {
+        await giveUp()
+        ;[atBottom.current, above] = [true, -300]
+        await hearTheRest()
+        await find('$old')
+        await draw()
+        expect(opening).toMatchObject({line: '$new', sure: false})
+      })
+      it('nor when the view goes there because they were away again', async () => {
+        await giveUp()
+        ;[atBottom.current, above] = [true, -300]
+        await leave()
+        await hearTheRest()
+        await comeBack()
+        await find('$old')
+        expect(goTo).toHaveBeenCalled()
+        await pass(WAKE_MS)
+        await draw()
+        expect(opening).toMatchObject({line: '$new', sure: false})
+      })
     })
   })
   it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {

@@ -26,7 +26,8 @@ interface Opening {
   sure: boolean
   /** It was marked as unread while it was open, by another device or in the list. Being in sight here doesn't undo that. */
   marked: boolean
-  /** Somebody was away since the view last went anywhere. What they had on the screen then is where they were reading. */
+  /** Somebody was away since the view last went anywhere, or what they missed isn't here yet. What they had on the screen then is
+   *  where they were reading. */
   wasAway: boolean
   /** The newest message of others before that. Null if there was none, and undefined if nobody knows. */
   missed: {since: string | null | undefined} | null
@@ -219,16 +220,18 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useTouched(showing && mayGo, useCallback(() => change({view: 'theirs'}), [change]))
 
   useLayoutEffect(() => {
+    // After being away, there can be unread ones above the line.
+    const isAllReadAbove = line === unreadFrom
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
     if (!row || !isAllDrawn) return // or what's drawn after a tap would be followed to the end
     if (view === 'onward' || (view === 'ahead' && (atBottom.current || isStopped() || !showing))) {
       goTo(row, 'top')
-      return arrive({showing: true, sure: true})
+      return arrive(isAllReadAbove ? {showing: true, sure: true} : {showing: true})
     }
     if (view === 'ahead') arrive() // at the line already, or moved without a touch, as by a screen reader
     // Not while it searches again: what was missing in a thread can be above the line it had.
-    if (!sure && !searching && isInView(row, scroller.current!)) change({sure: true})
-  }, [scroller, unreadFrom, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, arrive, change])
+    if (!sure && !searching && isAllReadAbove && isInView(row, scroller.current!)) change({sure: true})
+  }, [scroller, unreadFrom, line, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, arrive, change])
   useEffect(() => {
     if (!unreadFrom || (view !== 'ahead' && view !== 'onward')) return
     return afterTaps(() => LANDING_MS, () => arrive({showing: true})) // It was deleted just then.
