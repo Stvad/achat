@@ -230,6 +230,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       atBottom.current = false
     }
     stop.current = null
+    mightHave.current = false // it can still be true while the place is lost
     remember()
   }, [isLost, remember])
 

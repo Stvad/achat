@@ -291,6 +291,10 @@ describe('while something may be missed', () => {
     expect(rest).toMatchObject({isLost: true, isStopped: false})
     expect(await after([...steps, {act: 'found'}, ...arrive(1)], {atOnce: true, endsWithLine})).toMatchObject({lost: null, isLost: false, isStopped: false, away: true, topOfFound: lost!.top})
   })
+  it('follows the end again when the place wasn’t found, because it was over by then', async () => {
+    const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'comeBack'}, {act: 'goOn'}, {act: 'newest'}, ...arrive(20)]
+    expect(await after(steps, {atOnce: true})).toMatchObject({lost: null, isStopped: false, below: 0, away: false})
+  })
   it('stays at that place too if it’s at the end of the new list', async () => {
     const steps: Step[] = [{act: 'leave'}, {act: 'startOver'}, {act: 'found'}, {act: 'comeBack'}]
     expect(await after([...steps.slice(0, 2), {act: 'remove', ids: Array.from({length: 38}, (_, i) => 1022 + i)}, ...steps.slice(2), ...arrive(20)], {atOnce: true})).toMatchObject({away: true, isStopped: true})
