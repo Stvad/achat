@@ -1,6 +1,6 @@
 import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
-import {changeThisFeature} from './changeThis'
+import {changeThisFeature, changeThisInMenus} from './changeThis'
 import {devicesFeature} from './devices'
 import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
@@ -95,4 +95,5 @@ export const features: AppExtension[] = [
   unsentFeature,
   verifyPersonFeature,
   voiceFeature,
+  changeThisInMenus, // last in here, and so in each menu
 ]

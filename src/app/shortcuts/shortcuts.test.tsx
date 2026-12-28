@@ -33,6 +33,7 @@ const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
   actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: ({message: {id}}) => done(`edit ${id}`)}),
+  actionsFacet.of({about: 'app', id: 'over', label: 'Over', keys: 'F2', overSheets: true, run: () => done('over')}),
   actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
   actionsFacet.of({about: 'openRoom', id: 'again', label: 'Again', keys: 'Mod+y', repeats: true, run: ({roomId}) => done(`again in ${roomId}`)}),
   actionsFacet.of({about: 'message', id: 'again-on', label: 'Again on a message', keys: 'Mod+y', repeats: true, run: ({message}) => done(`again on ${message.id}`)}),
@@ -351,6 +352,14 @@ it('Enter that’s held presses nothing that has the focus by then, and still ma
   expect(await press('Enter', {repeat: true})).toBe(true)
   box().focus()
   expect(await press('Enter', {repeat: true})).toBe(false)
+})
+
+it('does nothing under a sheet, except with keys that are for what’s in there, too, and then it stays open', async () => {
+  await render(true)
+  expect(await press('h', {ctrlKey: true})).toBe(false)
+  expect(await press('F2')).toBe(true)
+  expect(done.mock.calls).toEqual([['over']])
+  expect(document.querySelector('dialog')!.open).toBe(true)
 })
 
 it('leaves alone what something else took, and what AltGr writes', async () => {

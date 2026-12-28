@@ -1,17 +1,20 @@
-import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
-import {useChatData, useFacet, useIsOfPerson, useKept, useWholeChat} from '@/app/context'
-import {actionsFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {useChatData, useFacet, useIsOfPerson, useKept, useStill, useWholeChat} from '@/app/context'
+import {actionsFacet, backgroundFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
+import {showCombination, useKeysOf} from '@/app/shortcuts'
+import {keyboards} from '../keyboards'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {pointing} from './pointing'
+import {pointing, type Picked} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
-import {claudesRoom} from './room'
+import {notePresses, thing} from './thing'
+import {workshop, type Whereabouts} from './workshop'
 
 const EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
 
@@ -52,10 +55,6 @@ const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: ()
   return over
 }
 
-interface Picked {
-  place: string
-  page: string
-}
 interface Unsent {
   words: string
   whom: For
@@ -68,19 +67,43 @@ const CHOICES: readonly {whom: For; label: string; detail: string}[] = [
   {whom: 'everyone', label: 'For everyone', detail: 'Claude changes achat itself. It goes live once it’s approved.'},
 ]
 
+const useWhere = (): Whereabouts => useSyncExternalStore(workshop.subscribe, workshop.where)
+
+const WHY_NOT: Record<Exclude<Whereabouts, 'in'>, ReactNode> = {
+  out: 'Claude changes achat only for its owner and the people they invited to that, and this account isn’t one of them. If you’d like to be, ask whoever gave you achat.',
+  looking: 'Looking for where Claude takes requests…',
+  unreachable: 'achat couldn’t find out where Claude takes requests. Are you online?',
+}
+/** Why somebody can't ask, or not yet. It doesn't say more of a conversation that they may not be in. */
+const WhyNot = ({where}: {where: Exclude<Whereabouts, 'in'>}) => {
+  useEffect(() => workshop.askAgain(), []) // it can have changed since achat was opened
+  return (
+    <>
+      <p role="status">{WHY_NOT[where]}</p>
+      {where === 'unreachable' && <button className="chip" onClick={workshop.askAgain}>Try again</button>}
+    </>
+  )
+}
+
 const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
   const chat = useWholeChat()
-  const [roomId, setRoomId] = useState(() => claudesRoom.read(chat.people.me))
+  const where = useWhere()
+  const workshopId = useSyncExternalStore(workshop.subscribe, () => workshop.room()?.id ?? null)
+  /** Only for this request. */
+  const [otherId, setOtherId] = useState<string | null>(null)
+  const [isChoosing, setChoosing] = useState(false)
+  const roomId = otherId ?? workshopId
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId)), [chat, roomId])
   const [unsent, setUnsent] = useKept<Unsent>('change-this', 'words', isWritten)
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
-  if (!room) return (
+  if (where !== 'in') return <WhyNot where={where} />
+  if (isChoosing || !room) return (
     <>
-      <p className="pad">Where is Claude? Pick the conversation where you ask it for changes.</p>
+      <p className="pad">Which conversation should it go to?</p>
       <RoomPicker onPick={id => {
-        claudesRoom.save(chat.people.me, id)
-        setRoomId(id)
+        setOtherId(id)
+        setChoosing(false)
       }} />
     </>
   )
@@ -105,13 +128,13 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
         ))}
       </fieldset>
       <figure>
-        <figcaption><WhoReads room={room} isForClaude /></figcaption>
+        <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{request}</pre>
       </figure>
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
-          <button type="button" className="chip" onClick={() => setRoomId(null)}>Another conversation</button>
+          <button type="button" className="chip" onClick={() => setChoosing(true)}>Another conversation</button>
           <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
@@ -123,25 +146,29 @@ const stop = () => pointing.set('off')
 
 const ChangeThis = () => {
   const now = useSyncExternalStore(pointing.subscribe, pointing.read)
-  const [picked, setPicked] = useState<Picked | null>(null)
+  const where = useWhere()
   const [panels, screens, actions, plus] = [useFacet(panelsFacet), useFacet(screensFacet), useFacet(actionsFacet), useFacet(plusMenuFacet)]
   const isOfPerson = useIsOfPerson()
-  const pick = useCallback((element: Element) => {
+  const name = useCallback((element: Element): Picked => {
     // An extension's ids can say anything, such as whom it's about, and this goes into a chat.
     const [pages, known] = [[...panels, ...screens, {id: 'settings'}], [...actions, ...plus]].map(all => all.filter(one => !isOfPerson(one)))
-    setPicked({place: placeOf(element, ownNames(), new Set(known.flatMap(one => [one.id, keyOf(one)]))), page: pageOf(readRoute(location.hash), new Set(pages.map(({id}) => id)))})
-    stop()
+    return {place: placeOf(element, ownNames(), new Set(known.flatMap(one => [one.id, keyOf(one)]))), page: pageOf(readRoute(location.hash), new Set(pages.map(({id}) => id)))}
   }, [panels, screens, actions, plus, isOfPerson])
+  useEffect(() => pointing.pickWith(name), [name])
   useEffect(() => stop, []) // whoever signs in next didn't ask for it
   const settled = useSettled<HTMLDivElement>()
-  const over = usePick(now === 'pointing', pick, stop)
-  if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask" {...settled}><Ask picked={picked} onClose={close} /></div>}</Sheet>
+  const over = usePick(now === 'pointing' && where !== 'out', pointing.pick, stop)
   if (now === 'off') return null
+  if (typeof now === 'object' || where === 'out') return (
+    <Sheet label="Change this" wide onClose={stop}>{close => (
+      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where="out" />}</div>
+    )}</Sheet>
+  )
   return (
     <OverSheets>
       {over && <div className="change-this-frame" style={{left: over.left, top: over.top, width: over.width, height: over.height}} />}
       <aside className="change-this" role="status">
-        <span>{now === 'ready' ? 'Go to what you’d like to change.' : 'Now tap it.'}</span>
+        <span>{now === 'ready' ? 'Go to what you’d like to change.' : keyboards.matches ? 'Click what you’d like to change.' : 'Now tap it.'}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
         <button className="chip" onClick={event => {
           dropSecondTap(event)
@@ -152,17 +179,45 @@ const ChangeThis = () => {
   )
 }
 
-const Start = () => (
-  <SettingsSection title="Change achat">
-    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner and the people they invited.</p>
-    <button className="chip" onClick={() => {
-      pointing.set('ready')
-      location.hash = roomListHref
-    }}>Change something</button>
-  </SettingsSection>
-)
+const Start = () => {
+  const where = useStill(useWhere())
+  const keys = useKeysOf()('app', POINT)
+  return (
+    <SettingsSection title="Change achat">
+      <p>Tell Claude what should be different in achat, for you, for one conversation or for everyone.</p>
+      {where !== 'in' ? <WhyNot where={where} /> : (
+        <>
+          <p>Choose “{LABEL}” in the menu of a message, a conversation or a person. Or point at anything else{keyboards.matches && keys && `, with ${showCombination(keys)} from anywhere`}.</p>
+          <button className="chip" onClick={() => {
+            pointing.set('ready')
+            location.hash = roomListHref
+          }}>Change something</button>
+        </>
+      )}
+    </SettingsSection>
+  )
+}
+
+const LABEL = 'Change this…'
+const POINT = 'point-to-change'
+/** In a menu it's for those whom Claude listens to. The keys and Settings say to others what it takes. */
+const canAsk = () => workshop.where() === 'in'
+const inMenu = {id: 'change-this', label: LABEL, notIn: ['shortcuts', 'jump']} as const
 
 export const changeThisFeature = [
   overlaysFacet.of({id: 'change-this', Component: ChangeThis}),
   settingsFacet.of({id: 'change-this', Component: Start}, {precedence: 0.5}),
+  backgroundFacet.of({id: 'workshop', start: workshop.start}),
+  backgroundFacet.of({id: 'change-this-presses', start: notePresses}),
+  actionsFacet.of({
+    about: 'app', id: POINT, label: 'Point at something to change it', searchWords: 'change this claude customize', group: 'Getting around', keys: 'F2', overSheets: true,
+    applies: () => typeof pointing.read() === 'string', // not while they say what should be different
+    run: () => pointing.set(pointing.read() === 'pointing' ? 'off' : 'pointing'),
+  }),
+]
+/** Last of what's harmless, because it's for now and then. */
+export const changeThisInMenus = [
+  actionsFacet.of({...inMenu, about: 'message', applies: canAsk, run: at => pointing.pick(thing.message(at))}),
+  actionsFacet.of({...inMenu, about: 'room', applies: ({room}) => !room.invited && canAsk(), run: at => pointing.pick(thing.room(at))}),
+  actionsFacet.of({...inMenu, about: 'person', applies: canAsk, run: () => pointing.pick(thing.person())}),
 ]

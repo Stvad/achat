@@ -53,9 +53,10 @@ export const untilHeard = (client, what, check, ms) => {
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
 // `answers` has what to send for an address, or for a file of which it has part of the name: text, or a
 // function that gets the response to write to. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
-// `answerPush` stands in for it, and gets each path below /push/ with its body. `serveFrom` takes another folder than dist/.
+// `answerPush` stands in for it, and gets each path below /push/ with its body. `answerWorkshop` takes a function that gives the mark of the
+// conversation where Claude is (`markOfRoom`). `serveFrom` takes another folder than dist/.
 export const serveApp = async homeserver => {
-  let [refused, answerPush, folder] = [null, null, 'dist']
+  let [refused, answerPush, answerWorkshop, folder] = [null, null, null, 'dist']
   const answers = new Map()
   const headers = readFileSync('public/_headers', 'utf8')
   const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
@@ -67,6 +68,7 @@ export const serveApp = async homeserver => {
   const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
+    if (pathname === '/claude/workshop') return response.writeHead(200).end(JSON.stringify({room: await answerWorkshop?.() ?? null}))
     if (pathname.startsWith('/push/')) {
       const answer = await answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
       return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
@@ -84,7 +86,7 @@ export const serveApp = async homeserver => {
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, answerWorkshop: answer => { answerWorkshop = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -310,7 +312,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, newsForBob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
+  const {url: app, stop: stopApp, refuseOnce, answerPush, answerWorkshop, refusing, answers, serveFrom} = await serveApp(gate.url)
   const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const context = await openAgain()
   // Desktop WebKit plays through the speakers, even without a window.
@@ -358,7 +360,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, serveFrom, answerWorkshop, gate, context, page, problems, signIn, unlock,
     /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
     openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),

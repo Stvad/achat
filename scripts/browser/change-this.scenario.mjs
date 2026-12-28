@@ -1,5 +1,6 @@
 // "Change this": point at something, ask Claude, get an extension back, turn it on, and offer it to a conversation.
 import assert from 'node:assert/strict'
+import {markOfRoom} from '../../shared/workshop.ts'
 import {chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
 
 const CODE = `/**
@@ -11,9 +12,10 @@ export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'rea
 /** As worker/claude/words.ts quotes what a session says. */
 const quoted = text => text.replace(/^```(\w+)$/gm, '```\n$1').replace(/^/gm, '│ ')
 
-export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, alice, bob, signIn, unlock, answerWorkshop, step, shot}) => {
   const [{room_id: workshop}, {room_id: requests}] = await Promise.all(['Workshop', 'Requests'].map(name => bob.createRoom({name, invite: [alice.getUserId()]})))
   await Promise.all([workshop, requests].map(id => alice.joinRoom(id)))
+  answerWorkshop(() => markOfRoom(requests))
   const {event_id: event} = await bob.sendTextMessage(workshop, 'a secret plan')
   await bob.sendEvent(workshop, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: event, key: '👍'}})
   await page.goto(app)
@@ -28,7 +30,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await shot('pointing')
   await reactions.click()
   const sheet = page.getByRole('dialog', {name: 'Change this'})
-  await sheet.getByRole('button', {name: /Requests/}).click()
+  await sheet.getByText('This is sent to “Requests”').waitFor() // nobody had to say where Claude is
   await sheet.getByLabel('What should be different?').fill('hide these')
   const request = await sheet.locator('pre').innerText()
   assert.match(request, /^@Claude Please change this only for me\. Answer with an extension\.\n\nI pointed at `.*\.reactions.*` in a conversation, in version \S+ of achat\.\n\nhide these$/)
@@ -77,7 +79,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await chooseFiles(page, {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes')})
   const files = page.getByRole('dialog', {name: 'Send files'})
   await files.getByRole('button', {name: 'I’m there'}).click()
-  await files.getByText('Now tap it.').waitFor()
+  await files.getByText(/Now tap it|Click what/).waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.change-this').waitFor({state: 'detached'})
   await files.getByText('notes.txt').waitFor()

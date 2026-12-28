@@ -115,7 +115,7 @@ export const Shortcuts = () => {
       const here = hereFrom(document.activeElement)
       const action = pick(having, here)?.action
       if (!action) return typeAnywhere(event)
-      if (dialog) {
+      if (dialog && !(action.about === 'app' && action.overSheets)) {
         if (keyOf(action) !== sheets.shown()?.by?.id) return
         event.preventDefault()
         if (!event.repeat) dialog.close()
