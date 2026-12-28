@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {doesApply, runAction, useActions, useMeans} from '@/app/actions'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type NewChatRow} from '@/app/extensionPoints'
@@ -156,6 +156,9 @@ const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
 const Join = ({argument}: {argument: string | null}) => {
   const chat = useChat()
   const [asks, setAsks] = useState(argument === null)
+  const box = useRef<HTMLInputElement>(null)
+  // What had the focus may be gone, and what's typed then would go into the conversation. A phone would open its keyboard.
+  useEffect(() => { if (asks && document.activeElement === document.body && !matchMedia('(pointer: coarse)').matches) box.current!.focus() }, [asks])
   const [wanted, setWanted] = useState(argument)
   const address = useMemo(() => (wanted === null ? null : chat.joining.addressIn(wanted)), [chat, wanted])
   const [text, setText] = useState(address?.kind === 'person' ? address.id : '')
@@ -166,7 +169,7 @@ const Join = ({argument}: {argument: string | null}) => {
           event.preventDefault()
           setWanted(text)
         }}>
-          <input className="search" type="search" autoFocus={argument === null} placeholder="#room:server or a matrix.to link" aria-label="Address or link" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          <input className="search" type="search" ref={box} autoFocus={argument === null} placeholder="#room:server or a matrix.to link" aria-label="Address or link" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             value={text} onChange={e => setText(e.target.value)} />
           <button className="primary" disabled={!text.trim()}>Look</button>
         </form>

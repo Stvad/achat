@@ -1,7 +1,7 @@
 // Everything by keys, on a computer: going between conversations, writing, and what can be done with a message.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {inConversation, PASSWORD, until} from './fixture.mjs'
+import {inConversation, PASSWORD, post, until} from './fixture.mjs'
 
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
@@ -113,9 +113,11 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press(`${mod}+k`) // Escape would only empty the field in Chromium
   await jump.waitFor({state: 'detached'})
 
+  const stranger = `stranger-${bob.getUserIdLocalpart()}`
+  assert.ok((await post(`${bob.baseUrl}/_matrix/client/v3/register`, null, {username: stranger, password: PASSWORD, auth: {type: 'm.login.dummy'}})).ok)
   await keyboard.press(`${mod}+k`)
-  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
-  await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
+  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, `@${stranger}`))
+  await jump.getByRole('link', {name: /^Open @stranger/}).waitFor()
   await keyboard.down('Enter')
   const write = page.getByRole('region', {name: 'Join'}).getByRole('button', {name: 'Send a message'})
   await until('the focus on what would start a chat', () => write.evaluate(element => element === document.activeElement).catch(() => false))
@@ -126,6 +128,16 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await keyboard.press('Escape')
   await isIn('Boat')
   step('holding Enter goes to a person, and doesn’t start a chat with them')
+
+  await keyboard.press(`${mod}+k`)
+  await keyboard.type(alice.getUserId().replace(/^@[^:]*/, '@nobody'))
+  await jump.getByRole('link', {name: /^Open @nobody/}).waitFor()
+  await keyboard.press('Enter')
+  const address = page.getByRole('region', {name: 'Join'}).getByLabel('Address or link')
+  await until('the focus on the address, to correct it', () => address.evaluate(element => element === document.activeElement).catch(() => false))
+  await keyboard.press('Escape')
+  await isIn('Boat')
+  step('an address that nobody has can be corrected at once')
 
   await bob.sendTextMessage(canoe, 'are you there?')
   await page.locator('.rooms li.unread:first-child', {hasText: 'Canoe'}).waitFor() // it can be unread before it moves up
