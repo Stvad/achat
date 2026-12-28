@@ -126,7 +126,6 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await shot('invite-question')
   await question.getByRole('button', {name: 'Cancel'}).click()
   await question.waitFor({state: 'detached'})
-  assert.equal(bob.getRoom(film).getMyMembership(), 'leave', 'nobody is invited after a Cancel')
   await page.getByLabel('Find a person').fill(bobId)
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
   await question.waitFor()

@@ -12,13 +12,14 @@ const focusFirst = (button: HTMLButtonElement | null) => button?.setAttribute('a
 /** The person hears of an invitation at once, so it's asked first, with their address in view: anyone can have any name. */
 export const InviteQuestion = ({person: {id, name, picture}, readsHistory, onInvite, onClose}: {person: Person; readsHistory: boolean; onInvite: () => void; onClose: () => void}) => {
   const about = useId()
+  const question = `Invite ${plainName(name)}?`
   const settled = useSettled<HTMLDivElement>()
   return (
-    <Sheet label={`Invite ${plainName(name)}?`} describedBy={about} onClose={onClose}>{close => (
+    <Sheet label={question} describedBy={about} onClose={onClose}>{close => (
       <div className="invite-question" {...settled}>
         <div className="about">
           <Picture id={id} name={name} picture={picture} shape="person" size="large" />
-          <h3>Invite {plainName(name)}?<TrustSign personId={id} /></h3>
+          <h3><span>{question}</span><TrustSign personId={id} /></h3>
           <div id={about}>
             <p className="quiet">{id}</p>
             {readsHistory && <p>They can also read what was written here before.</p>}

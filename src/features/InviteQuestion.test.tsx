@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {startTapping} from '@/app/settled.testing'
-import type {Person} from '@/chat/api'
+import type {Person, RoomPerson} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Invite} from './people'
@@ -13,22 +13,28 @@ const invite = vi.fn<(roomId: string, id: string) => Promise<void>>()
 const readHistory = vi.fn<() => Promise<boolean>>()
 let page: HTMLElement
 let root: Root
+let open: (visit: string) => Promise<void>
+let arrive: (people: RoomPerson[]) => void
 let clock: ReturnType<typeof startTapping>
 beforeEach(async () => {
   clock = startTapping()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   invite.mockReset().mockResolvedValue()
   readHistory.mockReset().mockResolvedValue(false)
+  const {promise: there, resolve} = Promise.withResolvers<RoomPerson[]>()
+  arrive = resolve
   const chat = standIn({
     identities: {of: () => null}, joining: {addressIn: () => null}, roomSettings: {newcomersReadHistory: readHistory},
-    people: {inRoom: async () => [], known: async () => [person('ann'), person('bea')], met: async () => [], invite},
+    people: {inRoom: () => there, known: async () => [person('ann'), person('bea')], met: async () => [], invite},
   })
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite roomId="!r" /></AppProvider>))
+  open = visit => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite key={visit} roomId="!r" /></AppProvider>))
+  await open('first')
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  await clock.pass(5000) // or what waits for a second tap would still do so in the next test
   page.remove()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -69,14 +75,28 @@ it('doesn’t take the second half of a double tap on somebody for the answer', 
   expect(invite).toHaveBeenCalledOnce()
 })
 
-it('puts nobody else in the place of whoever is asked about', async () => {
-  const {promise, resolve} = Promise.withResolvers<boolean>()
-  readHistory.mockReturnValueOnce(promise)
+it.each(['Cancel', 'Invite'])('doesn’t ask about whoever lies under “%s” after a double tap on it', async words => {
   await pick('ann')
-  await pick('bea')
-  await act(async () => resolve(false))
-  expect(question()!.textContent).toContain('@bea:x')
-  expect(question()!.textContent).not.toContain('@ann:x')
+  await clock.tap(button(words))
+  await clock.pass(150)
+  await clock.tap(row('bea'))
+  expect(question()).toBeNull()
+})
+
+it('asks at once, however long the server takes to say who reads the history', async () => {
+  readHistory.mockReturnValue(new Promise(() => {}))
+  await open('second')
+  await pick('ann')
+  expect(question()!.textContent).toContain('can also read what was written here before')
+})
+
+it('doesn’t offer somebody again while they’re being invited, however late it’s known who is there', async () => {
+  invite.mockReturnValueOnce(new Promise(() => {}))
+  await pick('ann')
+  await press('Invite')
+  expect(row('ann')).toBeUndefined()
+  await act(async () => arrive([]))
+  expect(row('ann')).toBeUndefined()
 })
 
 it('says that newcomers can read the history, also when that isn’t known', async () => {
@@ -87,9 +107,12 @@ it('says that newcomers can read the history, also when that isn’t known', asy
     return words.includes('can also read what was written here before')
   }
   expect(await says()).toBe(false)
-  readHistory.mockResolvedValueOnce(true)
+  readHistory.mockResolvedValue(true)
   expect(await says()).toBe(true)
-  readHistory.mockRejectedValueOnce(new Error('offline'))
+  readHistory.mockResolvedValue(false)
+  await pick('ann')
+  await press('Cancel')
+  readHistory.mockRejectedValue(new Error('offline'))
   expect(await says()).toBe(true)
 })
 

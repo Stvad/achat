@@ -242,14 +242,16 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   const [there, setThere] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)
   useEffect(() => {
-    chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
+    chat.people.inRoom(roomId).then(people => setThere(now => [...now, ...people.map(({id}) => id)]), e => console.warn('Who is in the room isn’t known', e))
   }, [chat, roomId])
-  const [asked, setAsked] = useState<{person: Person; readsHistory: boolean} | null>(null)
-  const ask = async (person: Person) => {
-    // Unknown counts as yes.
-    const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
-    setAsked(now => now ?? {person, readsHistory}) // nobody else may take the place of whoever is asked about
-  }
+  const [asked, setAsked] = useState<Person | null>(null)
+  const [readsHistory, setReadsHistory] = useState(true) // unknown counts as yes, and nobody waits for the answer
+  useEffect(() => {
+    if (isSpace) return
+    let outdated = false
+    chat.roomSettings.newcomersReadHistory(roomId).catch(() => true).then(reads => { if (!outdated) setReadsHistory(reads) })
+    return () => { outdated = true }
+  }, [chat, roomId, isSpace, asked]) // again for each question: somebody may have changed it
   const invite = async (person: Person) => {
     setSaid({text: `Inviting ${plainName(person.name)}…`})
     setThere(now => [...now, person.id]) // at once, so that nobody is invited twice
@@ -264,8 +266,8 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   return (
     <div>
       {said && <p className={said.error ? 'error pad' : 'pad'} role={said.error ? 'alert' : 'status'}>{said.text}</p>}
-      <PersonSearch exclude={there} onPick={person => void ask(person)} />
-      {asked && <InviteQuestion {...asked} onInvite={() => void invite(asked.person)} onClose={() => setAsked(null)} />}
+      <PersonSearch exclude={there} onPick={setAsked} />
+      {asked && <InviteQuestion person={asked} readsHistory={!isSpace && readsHistory} onInvite={() => void invite(asked)} onClose={() => setAsked(null)} />}
     </div>
   )
 }
