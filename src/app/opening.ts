@@ -194,12 +194,13 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       else {
         const atLine = isAtLine(scroller.current!)
         setOpening(now => ({...now, searching: false, unreadFrom: id, line: lineFor(now), isCurrent: true,
+          missed: now.view !== 'theirs' || isStillMissing() ? now.missed : null, // or until the view has gone there
           view: now.view === 'theirs' ? 'theirs' : atLine && now.unreadFrom !== id && !now.wasAway ? 'onward' : 'ahead'}))
       }
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }
     // Also again if it isn't done when the news has come: it began with what had been read before.
-  }, [chat, roomId, scroller, atBottom, isStopped, searching, search, behind, change])
+  }, [chat, roomId, scroller, atBottom, isStopped, isStillMissing, searching, search, behind, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)

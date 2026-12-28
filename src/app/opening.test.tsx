@@ -813,6 +813,23 @@ describe('while somebody was away', () => {
         await find('$old')
         expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
       })
+      it('does so also when the rest comes in two parts, as it can in a thread', async () => {
+        await giveUp()
+        isBehind = true
+        await act(async () => {
+          missed!.resolve(true)
+          missed = Promise.withResolvers()
+        })
+        await draw()
+        await find('$old')
+        expect(opening.line).toBe('$new')
+        search = Promise.withResolvers()
+        isBehind = false
+        above = 500 // the line is out of sight, so it can change
+        await hearTheRest()
+        await find('$old')
+        expect(opening).toMatchObject({unreadFrom: '$old', line: '$new'})
+      })
       it('isn’t sure when they see that line, because there are unread ones above', async () => {
         await giveUp()
         ;[atBottom.current, above] = [true, -300]
@@ -834,6 +851,36 @@ describe('while somebody was away', () => {
         expect(opening).toMatchObject({line: '$new', sure: false})
       })
     })
+  })
+  it('goes by the last time they were away, also when they touched the chat after the one before', async () => {
+    await open()
+    atBottom.current = false
+    await leave()
+    say('$new')
+    await comeBack()
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    await act(async () => void dispatchEvent(new Event('pointerup')))
+    await find('$old')
+    expect(opening.line).toBe('$new')
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$newer')
+  })
+  it('goes by the first time when the view hasn’t gone there yet', async () => {
+    await open()
+    await leave()
+    say('$new')
+    await draw({isAllDrawn: false})
+    await pass(0)
+    await find('$old')
+    expect(goTo).not.toHaveBeenCalled()
+    await leave()
+    say('$newer')
+    await comeBack()
+    await find('$old')
+    expect(opening.line).toBe('$new')
   })
   it('waits for what isn’t drawn during a tap, or that would be followed to the end', async () => {
     await open()
