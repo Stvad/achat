@@ -473,8 +473,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return (decision && ownThere(roomId, decision)?.id) ?? idOf(roomId, extension)
       },
       /** The rooms where one of the person's own is on as the room's one too, which goes on once theirs is off. */
-      alsoIn: (id: string): readonly string[] =>
-        copy.extensions.filter(each => each.carried && mayRunHere(each) && ownThere(each.carried.roomId, each)?.id === id).map(({carried}) => carried!.roomId),
+      alsoIn: (id: string): readonly string[] => copy.extensions.filter(each => {
+        if (!each.carried || !mayRunHere(each)) return false
+        const {roomId, id: there, eventId} = each.carried
+        const isStillThere = carriedBy.get(roomId)?.some(one => one.id === there && one.eventId === eventId) ?? true // not known before it was opened
+        return isStillThere && ownThere(roomId, each)?.id === id
+      }).map(({carried}) => carried!.roomId),
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
