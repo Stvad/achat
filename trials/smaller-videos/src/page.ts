@@ -92,9 +92,19 @@ const keepScreenOn = async (run: Run) => {
   run.screenKeptOn ||= !!lock
 }
 
+const doing = (run: Run) => (run.started === null ? 'looked at the original' : run.ended === null ? 'made the video smaller' : 'looked at the result, which was made')
+/** What's told of a run if the browser closes the page now. */
+const remember = (run: Run) => localStorage.setItem(UNFINISHED, lines({
+  ...run, hidden: hiddenSince === null ? run.hidden : [...run.hidden, {from: hiddenSince, to: Date.now()}], ended: run.ended ?? Date.now(),
+  failed: `The browser closed the page${hiddenSince !== null && Date.now() - hiddenSince > 1000 ? ' in the background' : ''} while it ${doing(run)}.`,
+}).join('\n'))
+
 let hiddenSince: number | null = null
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hiddenSince = Date.now()
+  if (document.hidden) {
+    hiddenSince ??= Date.now() // browsers can say so again when they close the page
+    if (running) remember(running.run)
+  }
   else {
     if (running && hiddenSince !== null) running.run.hidden.push({from: hiddenSince, to: Date.now()})
     hiddenSince = null
@@ -118,7 +128,9 @@ const finish = (run: Run, failed: string | null = null) => {
 
 const QUIET_FOR = 15_000
 const showProgress = (run: Run) => {
-  if (running?.run !== run || run.started === null || run.ended !== null) return
+  if (running?.run !== run) return
+  remember(run)
+  if (run.started === null || run.ended !== null) return
   const done = doneAt(run.progress, Infinity)
   const quiet = Date.now() - Math.max(run.progress.at(-1)?.at ?? run.started, run.hidden.at(-1)?.to ?? 0)
   bar.value = done
@@ -126,7 +138,6 @@ const showProgress = (run: Run) => {
   now.textContent = `${Math.round(done * 100)} % after ${Math.round((Date.now() - run.started) / 1000)} s.`
     + (quiet > QUIET_FOR ? ` Nothing has happened for ${Math.round(quiet / 1000)} s. If that goes on, press Stop.` : '')
     + (behind ? ` In the background: ${behindWords(behind)}.` : '')
-  localStorage.setItem(UNFINISHED, [...lines(run), `FAILED: the browser closed the page at ${Math.round(done * 100)} %${hiddenSince === null ? '' : ', in the background'}.`].join('\n'))
 }
 
 start.addEventListener('click', () => {
@@ -137,6 +148,11 @@ start.addEventListener('click', () => {
   const run = newRun(step, way)
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
   running = {run, worker}
+  remember(run)
+  for (const video of [before, after]) { // or they'd go on playing, and be measured too
+    video.removeAttribute('src')
+    video.load()
+  }
   $('watch').hidden = true
   bar.value = 0
   now.className = ''
@@ -153,6 +169,7 @@ start.addEventListener('click', () => {
       case 'progress': return void run.progress.push({at: told.at, done: told.done})
       case 'done':
         Object.assign(run, {ended: told.at, plan: told.plan, soundCopied: told.soundCopied})
+        remember(run)
         now.textContent = 'Looking at the result…'
         showVideo(before, source)
         showVideo(after, told.blob)

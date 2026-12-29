@@ -41,16 +41,34 @@ export const speedBetween = (progress: Progress[], seconds: number, from: number
   return first && last && last.at - first.at >= 200 ? (last.done - first.done) * seconds / ((last.at - first.at) / 1000) : null
 }
 
-export type Behind = {seconds: number, done: number, wentOnFor: number}
-/** How long the page was out of sight during the work, how much of it was done in that time, and for how long that went on. */
-export const inBackground = ({progress, hidden, started, ended}: Pick<Run, 'progress' | 'hidden' | 'started' | 'ended'>): Behind | null => {
-  if (started === null) return null
+/** As long without a sign of work is a standstill. */
+const STILL = 3000
+
+/** When the page was out of sight during the work. */
+const behindDuring = ({progress, hidden, started, ended}: Run): Hidden[] => {
+  if (started === null) return []
   const until = ended ?? progress.at(-1)?.at ?? started
-  const during = hidden.map(({from, to}) => ({from: Math.max(from, started), to: Math.min(to, until)})).filter(({from, to}) => to > from)
+  return hidden.map(({from, to}) => ({from: Math.max(from, started), to: Math.min(to, until)})).filter(({from, to}) => to > from)
+}
+
+/** When it stood still there. The work can go on a moment before the page hears that it's in sight again, so what counts is
+ *  each gap, not when the last sign came. */
+const standstills = (run: Run): Hidden[] => behindDuring(run).flatMap(({from, to}) => {
+  const signs = [from, ...run.progress.map(({at}) => at).filter(at => at > from && at < to), to]
+  return signs.slice(1).map((sign, i) => ({from: signs[i], to: sign})).filter(gap => gap.to - gap.from > STILL)
+})
+
+const secondsOf = (times: Hidden[]) => times.reduce((sum, {from, to}) => sum + (to - from) / 1000, 0)
+
+export type Behind = {seconds: number, done: number, stoodStill: number}
+/** How long the page was out of sight during the work, how much of it was done in that time, and how long nothing happened. */
+export const inBackground = (run: Run): Behind | null => {
+  const during = behindDuring(run)
+  const doneBy = (at: number) => (at === run.ended && !run.failed ? 1 : doneAt(run.progress, at))
   return during.length ? {
-    seconds: during.reduce((sum, {from, to}) => sum + (to - from) / 1000, 0),
-    done: during.reduce((sum, {from, to}) => sum + (to === ended ? 1 : doneAt(progress, to)) - doneAt(progress, from), 0),
-    wentOnFor: during.reduce((sum, {from, to}) => sum + (Math.max(from, to === ended ? to : 0, ...progress.map(({at}) => at).filter(at => at > from && at <= to)) - from) / 1000, 0),
+    seconds: secondsOf(during),
+    done: during.reduce((sum, {from, to}) => sum + doneBy(to) - doneAt(run.progress, from), 0),
+    stoodStill: secondsOf(standstills(run)),
   } : null
 }
 
@@ -64,10 +82,10 @@ export const describeLine = ({bytes, seconds: long, container, video, sound}: De
   sound ? `sound ${sound.codec} ${sound.channels} ch ${Math.round(sound.bitsPerSecond / 1000)} kbit/s` : 'no sound',
 ].join(', ')
 
-/** Less than this between the last sign of work and coming back is no standstill. */
-const STILL = 3
-export const behindWords = ({seconds: long, done, wentOnFor}: Behind): string =>
-  wentOnFor < 0.1 ? 'It stood still' : `It went on${long - wentOnFor > STILL ? ` for ${seconds(wentOnFor)}` : ''} and did ${Math.round(done * 100)} %${long - wentOnFor > STILL ? ', then stood still' : ''}`
+export const behindWords = ({seconds: long, done, stoodStill}: Behind): string => {
+  if (long - stoodStill < 0.1) return 'It stood still'
+  return `It went on for ${seconds(long - stoodStill)} and did ${Math.round(done * 100)} %${stoodStill ? `, and stood still for ${seconds(stoodStill)}` : ''}`
+}
 
 const speed = (value: number | null) => (value === null ? '?' : `${value.toFixed(1)}×`)
 
@@ -81,12 +99,15 @@ export const lines = (run: Run): string[] => {
     all.push(`Size: ${megabytes(original.bytes)} → ${megabytes(result.bytes)} (${Math.round(result.bytes / original.bytes * 100)} %), ${result.bytes <= LIMIT ? 'fits' : 'does NOT fit'} the server’s 100 MiB`)
   }
   if (original && started !== null && ended !== null) {
-    const took = (ended - started) / 1000
-    all.push(`Time: ${seconds(took)}${run.failed ? '' : `, ${(took / original.seconds).toFixed(2)} s for each second of video`}; speed at first ${speed(speedBetween(progress, original.seconds, 0, 0.25))}, at the end ${speed(speedBetween(progress, original.seconds, 0.75, 1))}`)
+    const still = standstills(run)
+    const took = (ended - started) / 1000 - secondsOf(still)
+    // As if there had been no standstill.
+    const work = progress.map(({at, done}) => ({done, at: at - 1000 * secondsOf(still.filter(({to}) => to <= at))}))
+    all.push(`Time: ${seconds(took)}${still.length ? ` and a standstill of ${seconds(secondsOf(still))}` : ''}${run.failed ? '' : `, ${(took / original.seconds).toFixed(2)} s for each second of video`}; speed at first ${speed(speedBetween(work, original.seconds, 0, 0.25))}, at the end ${speed(speedBetween(work, original.seconds, 0.75, 1))}`)
   }
   const behind = inBackground(run)
   if (ended !== null) all.push(`In the background: ${behind ? `${seconds(behind.seconds)}. ${behindWords(behind)}` : 'not tried'}`)
-  if (!run.failed) all.push(`Chip for writing: ${run.hardware === null ? 'not told' : run.hardware ? 'yes' : 'no'}; memory at most: ${run.memory === null ? 'not told' : `${megabytes(run.memory)}, without pictures in work`}; screen kept on: ${run.screenKeptOn ? 'yes' : 'no'}`)
+  if (!run.failed) all.push(`Says it has a chip for writing this (not that it was used): ${run.hardware === null ? 'not told' : run.hardware ? 'yes' : 'no'}; memory at most: ${run.memory === null ? 'not told' : `${megabytes(run.memory)}, without pictures in work`}; screen kept on: ${run.screenKeptOn ? 'yes' : 'no'}`)
   if (run.failed) all.push(`FAILED at ${Math.round(doneAt(progress, Infinity) * 100)} %: ${run.failed}`)
   return all
 }

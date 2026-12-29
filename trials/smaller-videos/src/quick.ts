@@ -5,7 +5,7 @@ import type {Plan} from './plan'
  *  and doesn't say which version it is. */
 const codecFor = ({width, height}: Plan) => {
   const isSafari = !('chrome' in globalThis) && /AppleWebKit/.test(navigator.userAgent) && !/Chrom/.test(navigator.userAgent)
-  return `avc1.${isSafari ? '4240' : '6400'}${width * height <= 1280 * 720 ? '1f' : '28'}`
+  return `avc1.${isSafari ? '4240' : '6400'}${width * height <= 1280 * 720 ? '1f' : width * height <= 1920 * 1088 ? '28' : '32'}` // the last for tall screen recordings
 }
 
 const MOST_WAITING = 4

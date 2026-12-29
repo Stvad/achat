@@ -28,7 +28,7 @@ addEventListener('message', async ({data: {file, step, way}}: MessageEvent<Asked
     const {blob, plan, soundCopied} = await shrink(file, step, way, done => tell({kind: 'progress', at: Date.now(), done}))
     tell({kind: 'done', at: Date.now(), blob, plan, soundCopied})
     const result = await describe(blob)
-    tell({kind: 'result', result, place: await placeIn(new File([blob], 'smaller.mp4', {type: 'video/mp4'})), hardware: await inHardware(result.video.codec, plan)})
+    tell({kind: 'result', result, place: await placeIn(new File([blob], 'smaller.mp4', {type: 'video/mp4'})), hardware: await inHardware(result.video.codec, plan, result.video.turned)})
   } catch (error) {
     tell({kind: 'failed', at: Date.now(), why: error instanceof Error ? error.message || error.name : String(error)})
   }

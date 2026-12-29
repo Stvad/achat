@@ -134,9 +134,10 @@ export const shrink = async (file: Blob, step: Step, way: Way, onProgress: OnPro
 }
 
 /** Whether the browser has a chip for it, as far as it says. */
-export const inHardware = async (codec: string, {width, height, bitsPerSecond}: Plan): Promise<boolean | null> => {
+export const inHardware = async (codec: string, plan: Plan, turned: number): Promise<boolean | null> => {
+  const [width, height] = turned % 180 ? [plan.height, plan.width] : [plan.width, plan.height]
   try {
-    return !!(await VideoEncoder.isConfigSupported({codec, width, height, bitrate: bitsPerSecond, hardwareAcceleration: 'prefer-hardware'})).supported
+    return !!(await VideoEncoder.isConfigSupported({codec, width, height, bitrate: plan.bitsPerSecond, hardwareAcceleration: 'prefer-hardware'})).supported
   } catch {
     return null
   }
