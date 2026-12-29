@@ -13,16 +13,15 @@ class Channel {
 }
 const later = (ms, then) => new Promise(resolve => setTimeout(() => resolve(then?.()), ms))
 
-/** How the page in a window answers the question whether it's on the screen: at once, not at all because it's from before that question, or
- *  only a while after it came to the screen, because it was frozen. */
-const WAKES_MS = {answers: 0, old: Infinity, sleeps: 300}
 /** How long a new page needs before it can hear anything. */
 const STARTS_MS = 400
 
-/** Each window has `visibilityState`, `url`, `page` (as above) and what `focus` does there: `works`, `lies` (says so, and nothing comes up),
+/** Each window has `visibilityState`, `url`, `page` and what `focus` does there: `works`, `lies` (says so, and nothing comes up),
  *  `pretends` (nothing comes up, but it counts as visible from then on, as in Chrome on Android), `hangs` (and nothing comes up) or `gone`. `opens` is the same for a new window, and `silently` that one comes up and the promise stays open, as in
  *  Chrome with an installed app. With `reuses`, that one is the window that's there, if there is one, as Chrome 113 did on Android 14, and with `early` the promise comes before the window. With `isStrict`, a tap allows one call, as in Chrome, and otherwise any number.
- *  Either way only for so long: 10 seconds in Chrome, 2 in Safari, 5 in Firefox on Android and 1 elsewhere. */
+ *  `page` says how the page in it answers the question whether it's on the screen: `answers` at once, `old` not at all because it's from
+ *  before that question, or `sleeps`, and answers only `wakes` milliseconds after it came to the screen.
+ *  A tap's permission lasts only for so long: 10 seconds in Chrome, 2 in Safari, 5 in Firefox on Android and 1 elsewhere. */
 export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allowsFor = isStrict ? 10_000 : 2000, looks = 0, takes = 100, kept = new Map([['/show', '{}']]), agent = 'Browser/1', opensCache = true, hangs = false, locksHang = false} = {}) => {
   const [listeners, opened, told, focused] = [{}, [], [], []]
   /** Until when each tap allows something. */
@@ -33,8 +32,23 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
     if (isStrict) permits.shift()
     return true
   }
-  const there = windows.map(one => ({url: 'https://achat.example/', frameType: 'top-level', visibilityState: 'hidden', focus: 'works', page: 'answers', readyAt: 0, ...one}))
   const isSeen = one => one.visibilityState === 'visible' && !one.pretends
+  /** For each window, who waits until it's on the screen. The tests change it by hand, too. */
+  const waiting = new Map()
+  const windowOf = one => {
+    const mine = new Proxy(one, {set: (_, key, value) => {
+      one[key] = value
+      if (isSeen(one)) waiting.get(mine).splice(0).forEach(go => go())
+      return true
+    }})
+    waiting.set(mine, [])
+    return mine
+  }
+  const untilSeen = one => new Promise(resolve => {
+    if (isSeen(one)) resolve()
+    else waiting.get(one).push(resolve)
+  })
+  const there = windows.map(one => windowOf({url: 'https://achat.example/', frameType: 'top-level', visibilityState: 'hidden', focus: 'works', page: 'answers', wakes: 300, readyAt: 0, ...one}))
   const show = one => {
     there.forEach(other => { other.visibilityState = 'hidden' })
     Object.assign(one, {visibilityState: 'visible', pretends: false})
@@ -42,14 +56,15 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
   const isReady = one => one.page !== 'old' && Date.now() >= one.readyAt
   /** What the page does with the question (src/app/onScreen.ts). */
   const answer = async (one, port) => {
-    const until = async (is, end = Date.now() + 20_000) => {
-      while (!is() && Date.now() < end) await later(16)
-      return is()
+    if (one.page === 'old') return
+    if (!isReady(one)) await later(one.readyAt - Date.now())
+    if (one.page === 'sleeps') {
+      await untilSeen(one)
+      await later(one.wakes)
     }
-    if (one.page === 'old' || !await until(() => isReady(one) && (one.page !== 'sleeps' || isSeen(one)))) return
-    await later(WAKES_MS[one.page])
     port.postMessage('heard')
-    if (await until(() => isSeen(one))) port.postMessage('drawn')
+    await untilSeen(one)
+    port.postMessage('drawn')
   }
   const clientOf = one => ({
     url: one.url, frameType: one.frameType, visibilityState: one.visibilityState, focused: one.visibilityState === 'visible',
@@ -78,7 +93,7 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
         if (!allowed()) return refused()
         opened.push(address)
         if (['works', 'silently', 'reuses', 'early'].includes(opens)) {
-          const one = (opens === 'reuses' && there.find(({url}) => new URL(url).pathname === '/')) || {url: `https://achat.example${address}`, frameType: 'top-level', visibilityState: 'hidden', focus: 'works', page: 'answers', readyAt: Date.now() + takes + STARTS_MS}
+          const one = (opens === 'reuses' && there.find(({url}) => new URL(url).pathname === '/')) || windowOf({url: `https://achat.example${address}`, frameType: 'top-level', visibilityState: 'hidden', focus: 'works', page: 'answers', readyAt: Date.now() + takes + STARTS_MS})
           const up = later(takes, () => { if (!there.includes(one)) there.push(one); show(one) })
           return opens === 'early' ? Promise.resolve(clientOf(one)) : opens !== 'works' ? never() : up.then(() => clientOf(one))
         }

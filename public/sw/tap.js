@@ -29,26 +29,31 @@
     let haveDrawn
     const drawn = new Promise(resolve => { haveDrawn = resolve })
     const ask = client => {
-      if (asked.has(client.id)) return asked.get(client.id)
-      const {port1, port2} = new MessageChannel()
-      const said = {visible: Date.now() - at}
-      port1.onmessage = ({data}) => {
-        said[data === 'drawn' ? 'drawn' : 'heard'] = Date.now() - at
-        if (data === 'drawn') haveDrawn(client)
+      if (!asked.has(client.id)) {
+        const {port1, port2} = new MessageChannel()
+        const said = {}
+        port1.onmessage = ({data}) => {
+          said[data === 'drawn' ? 'drawn' : 'heard'] = Date.now() - at
+          if (data === 'drawn') haveDrawn(client)
+        }
+        client.postMessage({isSeen: true}, [port2])
+        asked.set(client.id, said)
+        pages.push(said)
       }
-      client.postMessage({isSeen: true}, [port2])
-      asked.set(client.id, said)
-      pages.push(said)
-      return said
+      if (isVisible(client)) asked.get(client.id).visible ??= Date.now() - at
     }
-    /** The one that the browser's word has to be enough for: an older page doesn't know the question, and one that's still starting can't hear it. */
-    const findOld = (windows, telling) => windows.filter(isVisible).find(client => {
-      const said = ask(client)
-      const hadTime = Date.now() - at - said.visible >= AGAIN_MS
-      if (hadTime && said.heard === undefined && telling < windows.length) said.mayBeOld = true
-      return said.mayBeOld
-    })
-    const look = async () => findOld(...await Promise.all([windowsOfAchat(), within(LOOK_MS, countTelling(), 0)]))
+    /** The one that the browser's word has to be enough for: an older page doesn't know the question, and one that's still starting can't
+     *  hear it. Not if a page that knows it is silent, too, because it could be that one. */
+    const look = async () => {
+      const [windows, telling] = await Promise.all([windowsOfAchat(), within(LOOK_MS, countTelling(), 0)])
+      windows.forEach(ask)
+      if (telling > pages.filter(({heard}) => heard !== undefined).length) return undefined
+      return windows.filter(isVisible).find(({id}) => {
+        const said = asked.get(id)
+        if (said.heard === undefined) said.mayBeOld = true
+        return said.mayBeOld
+      })
+    }
     /** The window that's on the screen, as soon as there is one. */
     const upBy = async end => {
       for (;;) {
@@ -118,19 +123,20 @@
       void attempt('focus', () => toFocus.focus())
       up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))
-      else if (failed?.browser && !inSight) setFailure(cache, null)
+      else if (failed?.browser && !(inSight && isFailing)) setFailure(cache, null)
     }
     if (!up) {
-      let [isRefused, end] = [false, Date.now() + UP_MS]
-      void attempt('open', () => self.clients.openWindow(address)).then(ended => {
-        isRefused = ended !== 'done'
-        if (isRefused) {
-          end = Date.now() + LATE_MS
-          settle()
-        }
-      })
+      let [isOver, end] = [false, Date.now() + UP_MS]
+      const giveUp = () => {
+        isOver = true
+        end = Date.now() + LATE_MS
+        settle()
+      }
+      // One that the browser calls visible may only be slow to draw. A second one would then take its place for nothing.
+      if (toFocus && pages.some(({visible}) => visible !== undefined)) giveUp()
+      else void attempt('open', () => self.clients.openWindow(address)).then(ended => { if (ended !== 'done') giveUp() })
       up = await upBy(() => end)
-      if (isRefused) {
+      if (isOver) {
         if (coming !== mine) up = undefined // a later tap did that
         if (up && toFocus) setFailure(cache, null) // it was only slow
       } else if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again

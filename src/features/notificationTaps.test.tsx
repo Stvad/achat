@@ -33,7 +33,7 @@ it('says of each tap whether achat came up, the newest first, and what was tried
 })
 
 it('doesn’t claim that achat was there when only the browser says so', async () => {
-  const page = await open([{...DEAD, windows: [{visible: true, focused: false, frozen: false}], up: true, ms: 3}])
+  const page = await open([{...DEAD, windows: [{visible: true, focused: false, frozen: false}], tried: DEAD.tried.slice(0, 1), up: true, ms: 3}])
   expect(page.querySelector('li')!.textContent).toMatch(/the browser said that achat was already on the screenWindows after 12 ms: visible\./)
 })
 
@@ -42,11 +42,13 @@ it('says what the page itself said, which can differ from what the browser says'
   const lines = [...(await open([
     {...DEAD, windows, tried: [], pages: [{visible: 3, heard: 5}]},
     {...DEAD, windows, tried: [], up: true, pages: [{visible: 3, heard: 5, drawn: 40}]},
-    {...DEAD, tried: [], pages: [{visible: 3}, {visible: 4, mayBeOld: true}]},
+    {...DEAD, tried: [], pages: [{}, {visible: 4, mayBeOld: true}]},
+    {...DEAD, windows, tried: [{did: 'open', ended: 'done', ms: 5}], up: true, ms: 300, pages: [{visible: 3, drawn: 290, heard: 280}]},
   ])).querySelectorAll('li')].map(({textContent}) => textContent)
   expect(lines).toEqual([
-    expect.stringMatching(/achat didn’t come up.*Visible for the browser after 3 ms, and the page didn’t answer\. Visible for the browser after 4 ms, and the page was an older one or still starting$/),
-    expect.stringMatching(/: achat was already on the screen.*and the page answered after 5 ms and had drawn after 40 ms$/),
+    expect.stringMatching(/: achat came up after 0\.3\u00A0s/),
+    expect.stringMatching(/achat didn’t come up.*Not visible for the browser, and the page didn’t answer\. Visible for the browser after 4 ms, and the page was an older one or still starting$/),
+    expect.stringMatching(/: achat was on the screen.*and the page answered after 5 ms and had drawn after 40 ms$/),
     expect.stringMatching(/: achat didn’t come up.*and the page answered after 5 ms and drew nothing$/),
   ])
 })
