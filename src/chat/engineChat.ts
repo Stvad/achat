@@ -57,6 +57,7 @@ import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createUnreadReactions} from './unreadReactions'
 import {createUnstarted} from './unstarted'
+import {createValues} from './values'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
@@ -177,7 +178,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow()})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
-    if (threadId === null) moderating.look(roomId)
+    if (threadId === null) {
+      moderating.look(roomId)
+      opened(roomId)
+    }
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
     const [oldest] = open.keys()
@@ -268,6 +272,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
+  const {opened, ...values} = createValues(core)
   const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
@@ -408,6 +413,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
+    values,
     search: createSearch(core),
     shared: createShared(core),
     spaces: createSpaces(core),

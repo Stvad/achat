@@ -14,7 +14,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 ]
 ```
 
-`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours, `arrows.js` words that are changed before they're sent, and `quiet-groups.js` notifications.
+`extensions/example.js` shows each way, `cheers.js` a number that everybody in the conversation shares, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours, `arrows.js` words that are changed before they're sent, and `quiet-groups.js` notifications.
 
 1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
 2. **For an action, say what it's `about`:** that decides what its functions get and who may use it ([the table](architecture.md#actions)). With `after: 'copy'` or `before: 'copy'` it stands right there in the menu.
@@ -29,6 +29,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 11. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way, and not if a message has several, because then nobody can tell which one is meant.
 12. **A new version of one keeps its `@name`,** and all of the code is in the message again. Under it, achat then offers to update the one that the person has, and shows what changed. So leave alone what doesn't have to change, also its order.
 13. **What goes on, such as a timer, belongs into an effect of a component or into `backgroundFacet`,** which end with the extension. What's started anywhere else goes on beside the next version until achat is opened again.
+14. **What everybody should share, such as a count or a vote, goes into `chat.values`:** `chat.values.of(roomId, 'short-name/count')` has a value for each person, as `{personId, value}`, or null while it isn't known. `chat.values.put(roomId, 'short-name/count', 3)` sets that of whoever uses it, only when they asked (7). So a shared count is the sum of everybody's own, and nothing is lost when two press at once, as in `cheers.js`. A value is a number, true, false or a text of at most 1000 characters. Anybody could have put anything there, so check it before use. It notifies nobody and shows as no message.
 
 An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets what `ACCESS` in there lists of `ChatApi` (`src/chat/api.ts`). If the person has it on for only some conversations, it gets only those, and what's about all of them, such as `chat.people.known` and `chat.spaces`, refuses.
 

@@ -3,7 +3,7 @@ import {handOut, isHandedOut, isKnownPicture} from './handedOut'
 
 /** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
  *  code works for a person's own extension, which has all of it. */
-export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'happenings' | 'sendText' | 'media'> & {
+export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'happenings' | 'sendText' | 'media' | 'values'> & {
   reactions: Pick<ChatApi['reactions'], 'canReact' | 'toggle'>
   people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
 }
@@ -27,8 +27,8 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   const all = onlyRooms(chat, [roomId])
   const known = roomChats.get(all)
   if (known) return known
-  const {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}} = all
-  const only: RoomChat = {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}}
+  const {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, values, reactions: {canReact, toggle}, people: {me, inRoom, watch}} = all
+  const only: RoomChat = {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, values, reactions: {canReact, toggle}, people: {me, inRoom, watch}}
   roomChats.set(all, only)
   wholes.set(only, chat)
   return only
@@ -79,6 +79,7 @@ export const ACCESS = {
   roomExtensions: 'closed', ownExtensions: 'closed',
   search: {messages: 'open', index: 'open'},
   shared: {list: 'open', trustIssue: 'message'},
+  values: {of: 'open', put: 'tap'},
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed', reactionNotifications: 'closed', arrivals: 'closed',
   answers: {sentBy: 'message', send: 'closed'},
@@ -169,6 +170,7 @@ export const SCOPE = {
   roomExtensions: 'never', ownExtensions: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
+  values: {of: {not: null}, put: 'later'},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
   notifications: 'never', reactionNotifications: 'never',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: ScopeOf<ChatApi[Part]>}
