@@ -41,11 +41,11 @@ const setUp = () => {
     return answer
   }
   /** As an engine does that can't use the answers: at once, until the time is over. */
-  const repeat = async (ms: number, position: string | number = 1, lastRoom?: number) => {
+  const repeat = async (ms: number, position: string | number = 1, lastRoom?: number, connection?: string) => {
     const end = Date.now() + ms
     const loop = async () => {
       while (Date.now() < end) {
-        await sync(position, undefined, undefined, lastRoom)
+        await sync(position, connection, undefined, lastRoom)
         await fails()
       }
     }
@@ -93,13 +93,13 @@ it('slows down an engine that asks the same again and again', async () => {
   expect(sent.length).toBeLessThan(15)
 })
 
-it('tries quickly again only once each time that there’s a connection again', async () => {
+it.each(['room-list', 'encryption'])('tries quickly again only once each time that there’s a connection again, for %s', async connection => {
   const {sent, server, repeat} = setUp()
   server.status = 502
   setTimeout(() => dispatchEvent(new Event('online')), 120_000)
   const counts: number[] = []
   for (const at of [60_000, 119_000, 180_000, 240_000]) setTimeout(() => counts.push(sent.splice(0).length), at)
-  await repeat(240_000)
+  await repeat(240_000, 1, undefined, connection)
   const [, before, after, later] = counts
   expect(before).toBeLessThanOrEqual(4) // one every 15 seconds
   expect(after - before).toBeGreaterThan(3)
