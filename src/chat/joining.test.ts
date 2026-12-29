@@ -447,13 +447,18 @@ describe('leaving', () => {
     kick?: () => Promise<null>
     /** Whether a sync says that it's gone. */
     isHeard?: boolean
+    /** Whether somebody asks this person back at once, as a bridge may. */
+    isAskedBack?: boolean
     predecessor?: () => Promise<unknown>
     eventsRaw?: () => Promise<object[]>
   }
-  const leave = async ({state = 'invited', kick = done, isHeard = false, predecessor = done, eventsRaw = async () => [{type: 'm.room.create'}]}: Given) => {
+  const leave = async ({state = 'invited', kick = done, isHeard = false, isAskedBack = false, predecessor = done, eventsRaw = async () => [{type: 'm.room.create'}]}: Given) => {
     let rooms = [{room_id: '!r:x', state}]
     if (isHeard) setTimeout(() => { rooms = [] }, 1000)
-    const [inEngine, atServer] = [vi.fn(done), vi.fn(kick)]
+    const [inEngine, atServer] = [vi.fn(done), vi.fn(async () => {
+      if (isAskedBack) rooms = [{room_id: '!r:x', state: 'invited'}]
+      return kick()
+    })]
     const rpc = {rooms: {leave: inEngine, open: async () => ({predecessor: await predecessor()})}, members: {kick: atServer}, room_state: {eventsRaw}}
     const leaving = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).leave('!r:x').then(() => 'done', () => 'failed')
     await vi.runAllTimersAsync()
@@ -483,5 +488,6 @@ describe('leaving', () => {
   it('never does that with a room this person is in', async () => {
     expect(await leave({state: 'joined'})).toEqual(['done', 'only at the server'])
     expect(await leave({state: 'joined', kick: refused})).toEqual(['failed', 'only at the server'])
+    expect(await leave({state: 'joined', isAskedBack: true})).toEqual(['done', 'only at the server'])
   })
 })
