@@ -7,6 +7,7 @@ const READERS = [
   [/^public\/_headers$/, ['src/engine/servers.test.ts']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
+  [/^\.github\/workflows\/fuzz-nightly\.yml$/, ['scripts/fuzz-issues.test.mjs']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^(scripts\/cloud-|worker\/claude\/task-prompt\.md$|docs\/asking-claude\.md$)/, ['scripts/cloud-hook.test.mjs', 'scripts/cloud-hook.fuzz.test.mjs']],
   [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],

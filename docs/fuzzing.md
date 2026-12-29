@@ -12,7 +12,7 @@ Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check
 
 ## When one fails
 
-The nightly run opens an issue with the test's name in its title and the label `fuzz`. If one is open for that test, it gets a comment instead. So reword a title as you like, but leave the name in its quotes “…” as it is, and close the issue once it's settled.
+The nightly run opens an issue with the test's name in its title and the label `fuzz`. If one is open for that test, it gets a comment instead. So reword a title as you like, but leave the name in its quotes “…” as it is, and close the issue once it's settled. After such a night the workflow also starts a Claude session in the cloud, which reads the open issues and offers a pull request. Its address and token are secrets of the environment `fuzz-triage`, which only `main` can use. Without them nothing is started.
 
 The report names a seed and a path. This runs that one case, and stops there:
 
