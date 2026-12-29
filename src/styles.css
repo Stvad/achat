@@ -94,7 +94,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
 /* No `container-type` here or anywhere around the messages: Safari then loses the end of a conversation that starts over (`opening`). */
 .timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
-.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; }
+/* Clipped, or one's own message widens it while it's swiped: it stands at the end already. */
+.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; overflow-x: clip; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
 /* Stays in sight while its messages are, or nobody could tell the day of anything in a long one. As wide as
    the conversation, so that each covers the one before. */
@@ -132,8 +133,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .message > .bubble { transition: transform .18s; }
 /* Only then: a transform keeps everything in it under the day's heading, the bar too. */
 .message[data-swipe] > .bubble { transform: translateX(var(--swipe, 0)); transition: none; }
-.message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: calc(var(--beside, 0px) + .4rem); top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
-.message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
+/* As wide as the gap that the bubble leaves, and in the middle of the bubble: a name or reactions make the row higher than that. */
+.swipe-icon { position: absolute; inset: 0 100% 0 auto; width: var(--swipe, 0); box-sizing: border-box; padding-left: .4rem; overflow: clip; display: grid; align-content: center; justify-content: start; color: var(--quiet); font-size: 1.3rem; line-height: 1; white-space: nowrap; }
+.message:not([data-swipe]) .swipe-icon { display: none; }
+.message[data-swipe=ready] .swipe-icon { color: var(--accent); font-weight: 700; }
+.swipe-icon svg { display: block; width: 24px; height: 24px; fill: currentColor; }
 .sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; text-decoration: none; }
 /* Only for screen readers. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

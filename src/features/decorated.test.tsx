@@ -95,7 +95,7 @@ it('with a swipe', async () => {
 it('with a swipe also if the menu doesn’t have it', async () => {
   const quiet = change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, notIn: ['menu'] as const}))
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, quiet])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
-  expect(row().dataset.swipeIcon).toBe('♥')
+  expect(row().querySelector('.swipe-icon')!.textContent).toBe('♥')
   expect(document.querySelector('[aria-label="Message options"]')).toBeNull()
 })
 

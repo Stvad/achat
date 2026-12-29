@@ -91,16 +91,18 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const asked = row('are you coming tonight?').locator('.bubble')
   const roll = dx => browserName === 'chromium' ? page.mouse.wheel(-dx, 0) : asked.dispatchEvent('wheel', {deltaX: -dx, bubbles: true, cancelable: true})
   // The way it looks on the way there lasts only while fingers move, so the page itself remembers it.
-  await asked.evaluate(bubble => new MutationObserver(() => { document.body.dataset.pulled ??= bubble.parentElement.dataset.swipe }).observe(bubble.parentElement, {attributeFilter: ['data-swipe']}))
+  await asked.evaluate(bubble => new MutationObserver(() => {
+    if (bubble.parentElement.dataset.swipe === 'ready') document.body.dataset.ready ??= document.querySelector('.mode') ? 'and answered already' : 'and waiting'
+  }).observe(bubble.parentElement, {attributeFilter: ['data-swipe']}))
   await page.evaluate(() => addEventListener('wheel', ({defaultPrevented}) => { if (!defaultPrevented) document.body.dataset.unprevented = '' }, {passive: true}))
   await page.getByText(/^Replying to/).waitFor({state: 'detached'})
   await until('the reply', async () => {
     await asked.hover()
     // Together, because after a pause it's another swipe.
     await Promise.all([30, 30, 30, 30].map(roll))
-    return page.getByText(/^Replying to bob/).isVisible()
+    return page.getByText(/^Replying to bob/).waitFor({timeout: 1000}).then(() => true, () => false)
   })
-  assert.equal(await page.evaluate(() => document.body.dataset.pulled), 'pulling', 'the message must follow the fingers')
+  assert.equal(await page.evaluate(() => document.body.dataset.ready), 'and waiting', 'it answers only once the fingers rest')
   await shot('swiped-on-touchpad')
   assert.equal(await page.evaluate(() => document.body.dataset.unprevented), undefined, 'or Safari may go back a page')
   await page.locator('.message[data-swipe]').waitFor({state: 'detached'})
