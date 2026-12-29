@@ -1,0 +1,131 @@
+import {afterEach, expect, it, vi} from 'vitest'
+import {readRoute, roomHref, threadHref} from './route'
+import {followNotificationTaps} from './taps'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.body.replaceChildren()
+})
+/** As RoomView draws it. */
+const show = (room: string, thread?: string) => document.body.replaceChildren(Object.assign(document.createElement('div'), {innerHTML: `<div data-room="${room}"${thread ? ` data-thread="${thread}"` : ''}></div>`}))
+
+const start = () => {
+  let [frames, visibilityState]: [(() => void)[], string] = [[], 'visible']
+  const worker = new EventTarget()
+  const request = vi.fn<(...given: unknown[]) => Promise<never>>(() => new Promise(() => {}))
+  vi.stubGlobal('navigator', {serviceWorker: worker, locks: {request}})
+  vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame))
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibilityState as DocumentVisibilityState)
+  followNotificationTaps()
+  const said: unknown[] = []
+  return {
+    said, request,
+    ask: (data: unknown = {isSeen: true}, ports: unknown[] = [{postMessage: (one: unknown) => said.push(one)}]) => worker.dispatchEvent(Object.assign(new Event('message'), {data, ports})),
+    draw: () => { const now = frames; frames = []; now.forEach(frame => frame()) },
+    tell: (data: unknown) => worker.dispatchEvent(new MessageEvent('message', {data})),
+    become: (to: string) => { visibilityState = to },
+  }
+}
+
+it('says that it heard at once, and that it’s on the screen only after a frame was drawn', () => {
+  const {ask, said, draw} = start()
+  ask()
+  expect(said).toEqual(['heard'])
+  draw()
+  expect(said, 'that one is only about to be drawn').toEqual(['heard'])
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
+})
+
+it('says so later if it draws in the background first', () => {
+  const {ask, said, draw, become} = start()
+  become('hidden')
+  ask()
+  for (let i = 0; i < 4; i++) draw()
+  expect(said).toEqual(['heard'])
+  become('visible')
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
+})
+
+it('lets the service worker know that it can say so, and leaves other messages alone', () => {
+  const {ask, said, request} = start()
+  expect(request).toHaveBeenCalledWith('achat-tells-if-seen', {mode: 'shared'}, expect.any(Function))
+  ask({openRoom: '!a:x'})
+  ask(null)
+  ask({isSeen: true}, [])
+  expect(said).toEqual([])
+})
+
+const to = {openRoom: '!a:x', arrived: '$e'}
+const roomNow = () => readRoute(location.hash).roomId
+it('says that it’s there once it shows that conversation, and not when only its address does', () => {
+  const {tell, ask, said, draw} = start()
+  tell(to)
+  ask({isSeen: true, mayGo: true, to})
+  for (let i = 0; i < 6; i++) draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay'])
+  show('!a:x')
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
+})
+
+it('goes there if it’s somewhere else, but only the window that the tap was for', () => {
+  for (const mayGo of [true, false]) {
+    const {ask, said, draw} = start()
+    location.hash = roomHref('!b:x')
+    ask({isSeen: true, mayGo, to})
+    draw()
+    expect(roomNow(), 'not before it’s on the screen').toBe('!b:x')
+    draw()
+    expect([roomNow(), said]).toEqual([mayGo ? '!a:x' : '!b:x', ['heard', 'drawn', 'elsewhere', ...(mayGo ? ['onWay'] : [])]])
+  }
+})
+
+it('goes only where the last of several taps leads', () => {
+  const {tell, ask, draw} = start()
+  ask({isSeen: true, mayGo: true, to})
+  tell({openRoom: '!c:x'})
+  draw()
+  draw()
+  expect(roomNow()).toBe('!c:x')
+  const steps = history.length
+  ask({isSeen: true, mayGo: true, to})
+  ask({isSeen: true, mayGo: true, to: {openRoom: '!d:x'}})
+  draw()
+  draw()
+  expect([roomNow(), history.length - steps], 'also when it only hears the question').toEqual(['!d:x', 1])
+})
+
+it('tells a thread from its room', () => {
+  const {ask, said, draw} = start()
+  location.hash = threadHref('!a:x', '$t')
+  show('!a:x')
+  ask({isSeen: true, to: {openRoom: '!a:x', inThread: '$t'}})
+  for (let i = 0; i < 4; i++) draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay'])
+  show('!a:x', '$t')
+  draw()
+  draw()
+  expect(said.at(-1)).toBe('there')
+})
+
+it('stops looking after a while', () => {
+  const {ask, said, draw} = start()
+  location.hash = roomHref('!b:x')
+  ask({isSeen: true, to})
+  draw()
+  draw()
+  vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000)
+  draw()
+  draw()
+  location.hash = roomHref('!a:x')
+  show('!a:x')
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'elsewhere'])
+})
