@@ -150,7 +150,10 @@ export const run = async world => {
       wakeUp = await sleep(world)
     }
     const before = auth.renewals
-    assert.equal((await read(await say('asleep, and nobody has turned it on'))).why, 'achat is open')
+    assert.equal((await read(await say('as if achat were closed'))).why, 'achat is open')
+    answers.set('/sw/fetching.json', '{"on": false}')
+    assert.equal((await read({...await say('while it’s switched off for everyone'), besideEngine: true})).why, 'switched off')
+    answers.delete('/sw/fetching.json')
     const {text, ...how} = await read({...await say('asleep'), besideEngine: true})
     assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
     auth.expireAll()
