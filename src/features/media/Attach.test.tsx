@@ -112,6 +112,18 @@ const pressIn = async (key: string, more: KeyboardEventInit = {}) => {
   return event.defaultPrevented
 }
 
+it('on a tablet, ⌘ and Enter send from the caption, and Enter alone doesn’t', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
+  const {send} = await open({keeps: true})
+  const press = (more: KeyboardEventInit = {}) => act(async () => void page.querySelector('dialog textarea')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...more})))
+  await press()
+  await pass(600)
+  expect(send).not.toHaveBeenCalled()
+  await press({metaKey: true})
+  await pass(600)
+  expect(send).toHaveBeenCalledOnce()
+})
+
 it('offers people in a caption, and Enter takes one instead of sending', async () => {
   const {chat, send} = await open({keeps: true, more: people})
   await write('look @')

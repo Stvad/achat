@@ -1,6 +1,6 @@
 import {backgroundFacet, composerSuggestersFacet, type ComposerSuggester} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
-import {keyboards} from '../keyboards'
+import {keyboards} from '@/app/shortcuts'
 import {loadEarly} from '../loadEarly'
 import {DEFAULTS} from '../reactions/quick'
 import {savedSkinTone, withTone} from '../reactions/skinTone'

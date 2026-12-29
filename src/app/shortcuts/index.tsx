@@ -7,6 +7,7 @@ import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
+import {noteKeyboard} from './keyboards'
 import {isComposing, isMac} from './keys'
 import {entryOf} from './menu'
 import {Missed} from './Missed'
@@ -17,6 +18,7 @@ import {noteInput, noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
+export {isToSend, keyboards} from './keyboards'
 export {isComposing, showCombination} from './keys'
 export {labelHere} from './place'
 export {askTogether} from '../extensions/guard'
@@ -131,6 +133,7 @@ export const Shortcuts = () => {
       if (!event.isTrusted) return
       noteKey(event, event.timeStamp)
       noteKeys(event)
+      noteKeyboard(event)
     }
     const onFocus = (event: Event) => {
       noteUse(event)

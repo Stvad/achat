@@ -10,6 +10,7 @@ import {routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
+import {isToSend} from './shortcuts/keyboards'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
 import {useSuggestions} from './useSuggestions'
@@ -114,8 +115,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       event.preventDefault() // or it would mean something else after that (`src/app/shortcuts`)
       return composers.finish(roomId)
     }
-    // On phones Enter makes a new line, as in every other phone chat app.
-    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
+    if (!isToSend(event)) return
     event.preventDefault()
     const {time, typed} = sent.current
     // The same with a key that is held down or pressed twice.

@@ -84,7 +84,13 @@ Since 2026-12-27, on a computer, as in Slack: after a click on a conversation or
 
 Only for what nothing else has a use for: not in a field, not with a menu or anything else open over the page, not into a conversation behind a page, and not when the page beside the conversation was clicked last. While one conversation makes way for another, a letter is lost rather than written into the wrong one, for the moment that this takes. On a fast Mac, none of 50 letters a second was lost. Nor when the focus was brought to where it is by keys, because then somebody is on their way through the list, until they open one with Enter. A click on a conversation leaves the focus on it, too, and there it's meant to happen, so achat notes which of the two it was (`src/app/shortcuts/typeAnywhere.ts`). The space bar scrolls and presses buttons, and stays that way.
 
-Opening a conversation doesn't move the focus by itself. A screen reader would lose its place in the list, and on a phone the keyboard would come up. A tablet with a keyboard counts as a phone here, because a page can't tell.
+Opening a conversation doesn't move the focus by itself. A screen reader would lose its place in the list, and on a phone the keyboard would come up. A tablet with a keyboard counts as a phone here, because a page can't tell until a key is pressed.
+
+## A tablet with a keyboard
+
+Since 2026-12-29. A page can't ask whether there's a keyboard, so on anything whose main pointer is a finger, Enter makes a new line. ⌘ or Ctrl with Enter sends there, also from the caption of a file: a phone's own keyboard has neither. Shift with Enter stays a new line.
+
+The keys beside the entries of a menu show wherever something can point without touching, such as a touchpad or a mouse, and otherwise from the first press of ⌘, Ctrl or Alt until achat is loaded again (`src/app/shortcuts/keyboards.ts`). The same decides about Settings' list of shortcuts and about emoji by their names. Tried only with browsers that pretend to be a phone, not on an iPad.
 
 ## What an extension may do with keys
 

@@ -105,4 +105,28 @@ export const run = async ({context, page, app, alice, bob, roomId, signIn, unloc
   await page.getByRole('link', {name: 'https://example.org/x'}).waitFor()
   await shot('plain')
   step('plain text keeps its lines and links')
+
+  // As on a tablet, where a finger is the main pointer. Whether there's a keyboard shows only once it's used.
+  const hint = page.getByRole('dialog').locator('[data-action=reply] kbd')
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state: 'detached'})
+  }
+  await menuOf(page, '🎉🎉')
+  await hint.waitFor({state: 'attached'})
+  if (!await page.evaluate(() => matchMedia('(any-hover: hover)').matches)) assert.equal(await hint.isVisible(), false, 'a phone has no keys')
+  await shot('menu-without-keyboard')
+  await close()
+  await box.pressSequentially('first')
+  await page.keyboard.press('Enter')
+  await box.pressSequentially('second')
+  assert.equal(await box.inputValue(), 'first\nsecond', 'Enter alone makes a new line')
+  await page.keyboard.press('Meta+Enter')
+  await received('first\nsecond')
+  assert.equal(await box.inputValue(), '')
+  await menuOf(page, '🎉🎉')
+  await hint.waitFor()
+  await shot('menu-with-keyboard')
+  await close()
+  step('with a keyboard at a tablet, ⌘ and Enter send, and the menu shows its keys')
 }

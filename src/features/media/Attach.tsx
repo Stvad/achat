@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {GoesAsTyped} from '@/app/Instead'
-import {isComposing} from '@/app/shortcuts'
+import {isComposing, isToSend} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {dropSecondTap, SECOND_TAP_MS, useSettled} from '@/app/settled'
 import {useSuggestions} from '@/app/useSuggestions'
@@ -168,7 +168,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
     const isSecond = event.timeStamp - tookAt.current < SECOND_TAP_MS
     const isTaken = suggestions.onKey(event)
     tookAt.current = isTaken ? event.timeStamp : -Infinity
-    if (isTaken || event.key !== 'Enter' || event.shiftKey || touch.matches) return
+    if (isTaken || !isToSend(event)) return
     event.preventDefault()
     if (!event.repeat && !isSecond) send() // it may have been pressed to choose the file
   }

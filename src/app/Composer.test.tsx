@@ -81,6 +81,19 @@ it('sends one message however long Enter is held down', async () => {
   expect(went).toEqual(['yes, to $2'])
 })
 
+it('where a finger is the main pointer, sends with ⌘ or Ctrl and Enter, and leaves Enter alone to new lines', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
+  const press = async (time: number, more: KeyboardEventInit = {}) => {
+    const event = at(time, new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...more}))
+    await act(async () => void box().dispatchEvent(event))
+    return event.defaultPrevented
+  }
+  expect([await press(1000), went]).toEqual([false, []])
+  expect([await press(3000, {metaKey: true}), went]).toEqual([true, ['yes, to $2']])
+  await press(6000, {ctrlKey: true})
+  expect(went).toEqual(['yes, to $2', 'no, to $1'])
+})
+
 it.each([['tapping', tap], ['pressing Enter', enter]])('sends what someone types quickly after sending, by %s', async (_, send) => {
   await send(1000)
   await act(async () => {
