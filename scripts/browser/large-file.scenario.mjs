@@ -1,0 +1,88 @@
+// A large file on its way: how far it is, that an upload which keeps breaking off is named, and that the rest goes once it's given up.
+import assert from 'node:assert/strict'
+import {chooseFiles, hold, openRoom, openSettings, signOut, until} from './fixture.mjs'
+
+export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+  const accept = dialog => dialog.accept()
+  page.on('dialog', accept) // giving something up asks first
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Secret plans/)
+  const staging = page.getByRole('dialog', {name: 'Send files'})
+  const line = page.locator('.unsent')
+  const contents = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent())
+  const sendFile = async (name, size) => {
+    await chooseFiles(page, [{name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(size, 1)}])
+    await staging.getByRole('button', {name: 'Send', exact: true}).click()
+    await staging.waitFor({state: 'hidden'})
+  }
+  const say = async text => {
+    await page.getByLabel('Message', {exact: true}).fill(text)
+    await page.getByRole('button', {name: 'Send', exact: true}).click()
+  }
+  const bar = page.getByRole('progressbar', {name: 'Uploading'})
+  const isUpload = ({method, path}) => method === 'POST' && /\/media\/.*upload/.test(path)
+
+  // The server takes only what fits on the way to it.
+  const letGo = hold(gate, 'uploadsHeld')
+  await sendFile('film.bin', 46e6)
+  await until('the bar to move', async () => {
+    const share = await bar.evaluate(({value}) => value)
+    return share > 0 && share < 1
+  })
+  await shot('going')
+  letGo()
+  await until('the film', () => contents().some(({body}) => body === 'film.bin'), 30_000)
+  await bar.waitFor({state: 'detached'})
+  step('the bar shows how much of a large file has gone out')
+
+  gate.meddle = asked => (isUpload(asked) ? 'cut' : null)
+  await sendFile('hike.bin', 46e6)
+  await say('did you get it?')
+  await line.getByText(/^“hike.bin” wasn’t sent yet: The upload broke off \d+ times.*What you wrote after it waits.$/).waitFor({timeout: 60_000})
+  assert.equal(contents().some(({body}) => body === 'did you get it?'), false)
+  await shot('stuck')
+  await line.getByRole('button', {name: 'Don’t send'}).click()
+  await line.waitFor({state: 'detached'})
+  await until('what waited', () => contents().some(({body}) => body === 'did you get it?'), 60_000)
+  assert.equal(contents().some(({body}) => body === 'hike.bin'), false)
+  step('an upload that keeps breaking off is named, and giving it up lets the rest go')
+
+  gate.meddle = null
+  const letGoAgain = hold(gate, 'uploadsHeld')
+  await sendFile('regret.bin', 46e6)
+  await until('it to begin', () => bar.evaluate(({value}) => value > 0))
+  await page.getByRole('button', {name: 'Cancel'}).click()
+  await page.locator('.message', {hasText: 'regret.bin'}).waitFor({state: 'detached'})
+  await say('and now?')
+  await until('the next message', () => contents().some(({body}) => body === 'and now?'), 30_000)
+  letGoAgain()
+  assert.equal(contents().some(({body}) => body === 'regret.bin'), false)
+  step('one that’s on its way can be cancelled, and holds nothing up')
+
+  // What a proxy says, not the Matrix server.
+  gate.meddle = asked => (isUpload(asked) ? {status: 413, json: 'too much'} : null)
+  await sendFile('huge.bin', 2e6)
+  await line.getByText('“huge.bin” wasn’t sent: It’s larger than the server takes.').waitFor({timeout: 30_000})
+  await line.getByRole('button', {name: 'Don’t send'}).click()
+  await line.waitFor({state: 'detached'})
+  gate.meddle = null
+  step('a proxy that finds a file too large is understood')
+
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openSettings(page)
+  const notes = page.locator('details', {hasText: 'Last uploads'})
+  await notes.locator('summary').click()
+  await notes.getByText(/46.0 MB, sent after 1 try/).waitFor()
+  await notes.getByText(/46.0 MB, cancelled after 1 try/).waitFor()
+  await notes.getByText(/2.0 MB, cancelled after 1 try/).waitFor()
+  await notes.getByText(/answer 413 after/).waitFor()
+  await notes.scrollIntoViewIfNeeded()
+  await shot('notes')
+  await page.goBack()
+  page.off('dialog', accept) // signing out answers its own
+  await signOut(page)
+  assert.equal(await page.evaluate(() => localStorage.getItem('achat.uploads')), null)
+  step('Settings lists the last uploads, and signing out forgets them')
+}

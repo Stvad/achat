@@ -101,7 +101,7 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }
 
-export const createAttachments = (core: ChatCore): Attachments => {
+export const createAttachments = (core: ChatCore, prepared: (size: number, ms: number) => void = () => {}): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
   // Asked again while it isn't known. The server refuses files that are too large anyway.
@@ -116,6 +116,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
+      const began = performance.now()
       const redrawn = await showable(chosen)
       // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
       const max = await uploadLimit()
@@ -136,6 +137,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
+      prepared(file.size, performance.now() - began)
     },
     preview: async message => {
       const {thumbnail} = message.content

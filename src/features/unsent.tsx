@@ -54,6 +54,8 @@ const useRun = () => {
   return {error, run}
 }
 
+const whereFrom = (here: string | null, {threadId}: Message) => threadId !== here && (threadId === null ? ' in the room' : ' in a thread')
+
 const NotSent = ({message, more, roomId}: {message: Message; more: number; roomId: string}) => {
   const {outbox, threads: {here}} = useChat()
   const at = usePlaceOf(message)
@@ -79,7 +81,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   }
   return (
     <aside className="unsent">
-      <p role="status">{refused && 'Your change '}“{shortened(calledBy(message))}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
+      <p role="status">{refused && 'Your change '}“{shortened(calledBy(message))}” wasn’t sent{whereFrom(here, message)}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
       {retry && <button className="chip" onClick={() => run(retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
       {canKeep && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
@@ -92,6 +94,25 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
 const FirstNotSent = ({roomId}: {roomId: string}) => {
   const [first, ...others] = useChatData(({outbox}) => outbox.failed(roomId), [roomId])
   return first && <NotSent key={first.id} message={first} more={others.length} roomId={roomId} />
+}
+
+/** The engine goes on trying by itself, and wouldn't ever say that it's in vain: a server that refuses a large file by cutting it
+ *  off looks like a bad connection. */
+const Stuck = ({message, failures, status, holdsUp}: NonNullable<ReturnType<ChatApi['uploads']['stuck']>>) => {
+  const {threads: {here}} = useChat()
+  const drop = useAction('message', 'drop', usePlaceOf(message))
+  const {error, run} = useRun()
+  return (
+    <aside className="unsent">
+      <p role="status">“{shortened(calledBy(message))}”{whereFrom(here, message)} wasn’t sent yet: {status === null ? `The upload broke off ${failures} times` : `The server failed ${failures} times (error ${status})`}. achat goes on trying while it’s open.{status === null && ' A better connection or a smaller file may help.'}{holdsUp && ' What you wrote after it waits.'}</p>
+      {drop && <button className="chip" onClick={() => run(drop)}>Don’t send</button>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </aside>
+  )
+}
+const FirstStuck = ({roomId}: {roomId: string}) => {
+  const stuck = useChatData(({uploads}) => uploads.stuck(roomId), [roomId])
+  return stuck && <Stuck key={stuck.message.id} {...stuck} />
 }
 
 /** It isn't lost, but nobody would know that they have to look there. */
@@ -119,6 +140,7 @@ const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(m
 
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
+  roomStatusFacet.of({id: 'not-through', Component: FirstStuck}),
   roomStatusFacet.of({id: 'sent-too-late', Component: FirstSentTooLate}),
   actionsFacet.of({
     about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),

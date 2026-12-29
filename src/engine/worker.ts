@@ -13,13 +13,14 @@ import {rescueRenewals} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
+import {followUploads} from './uploads'
 import {keepVerificationOrder} from './verificationOrder'
 
 const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-const renewals = rescueRenewals(self.fetch.bind(self), async refresh => (await session).before(refresh))
+const renewals = rescueRenewals(followUploads(self.fetch.bind(self), upload => send({upload})), async refresh => (await session).before(refresh))
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewals.fetch))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 

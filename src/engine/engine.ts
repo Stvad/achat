@@ -3,6 +3,7 @@ import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/pr
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {SyncState} from './syncBrake'
+import type {UploadNews} from './uploads'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -63,6 +64,8 @@ export interface Engine {
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back when an edit of a message is sent, and when the server has taken it, or won't ever. */
   onEditNews(listener: (news: EditNews) => void): () => void
+  /** Calls back when a file on its way to the server gets on, fails or is over. */
+  onUpload(listener: (news: UploadNews) => void): () => void
   /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
   onDeletionRefused(listener: (eventId: string) => void): () => void
   /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
@@ -103,6 +106,7 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
+  const uploadListeners = new Set<(news: UploadNews) => void>()
   const deletionListeners = new Set<(eventId: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
@@ -138,6 +142,7 @@ export const startEngine = (): Engine => {
       if (!editListeners.size) earlyNews.push(data.editNews)
       return editListeners.forEach(listener => listener(data.editNews))
     }
+    if ('upload' in data) return uploadListeners.forEach(listener => listener(data.upload))
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
@@ -183,6 +188,7 @@ export const startEngine = (): Engine => {
       earlyNews.splice(0).forEach(listener)
       return listen(editListeners, listener)
     },
+    onUpload: listener => listen(uploadListeners, listener),
     onDeletionRefused: listener => listen(deletionListeners, listener),
     onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),

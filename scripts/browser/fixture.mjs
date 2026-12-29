@@ -115,7 +115,7 @@ export const startGate = async homeserver => {
     /** Gets what a sync brings, to change in place before the page hears of it. */
     changeSync: null,
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
-     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that, and with `{token}`
+     *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
     meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
@@ -153,6 +153,7 @@ export const startGate = async homeserver => {
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
+    if (told === 'cut') return response.destroy()
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
