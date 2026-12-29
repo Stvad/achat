@@ -133,7 +133,13 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
     listeners.notificationclick({action, notification: {close, data}, waitUntil: promise => (done = promise)})
     await vi.advanceTimersByTimeAsync(wait)
     if (wait >= 20_000) { // the others may still go on
-      await done
+      // Usually it's over by now. The slowest takes longer: it waits for the tap before it, tries both ways, and then for the conversation.
+      let isOver = false
+      const over = Promise.resolve(done).finally(() => { isOver = true })
+      over.catch(() => {}) // looked at below
+      for (let more = 0; !isOver && more < 20; more++) await vi.advanceTimersByTimeAsync(1000)
+      if (!isOver) throw new Error('The tap never ends')
+      await over
       permits = []
     }
     return close.mock.calls.length > 0
