@@ -119,7 +119,9 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         },
       },
       fetch: async (input, {body, signal = input.signal} = {}) => {
+        if (me.isOver) return never
         if (String(input).endsWith('/auth_metadata')) return unlessOver(Response.json({token_endpoint: 'https://auth.x/token'}))
+        if (input.url?.startsWith('https://hs.x/')) return unlessOver(new Response(null, {status: server.use(input.headers.get('authorization').slice(7)) ? 200 : 401}))
         const token = new URLSearchParams(body ?? await input.text()).get('refresh_token')
         // The server gets it, whatever became of who sent it.
         const answer = later(thereMs()).then(() => server.renew(token)).then(async fresh => {
@@ -156,14 +158,16 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       const renewals = load(RENEWALS).rescueRenewals(fetch, refresh => session.before(refresh))
       const isMine = await replaceWorker(end)
       await untilLoginIsFree()
-      session = saved.createSavedSession(isMine, renewals.latest)
+      session = saved.createSavedSession(isMine, renewals)
       let tokens = tokensIn(await session.load())
       while (!me.isOver) {
-        if (server.use(tokens.access_token)) return void (achat.state = 'works')
+        const {ok} = await renewals.fetch(new Request('https://hs.x/sync', {headers: {authorization: `Bearer ${tokens.access_token}`}}))
         if (me.isOver) return
+        if (ok) return void (achat.state = 'works')
         const answer = await renewals.fetch(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})})).catch(() => null)
         if (answer?.status === 400) return void (achat.state = 'signed out')
-        if (answer) await session.save(stored(tokens = await answer.json())).catch(() => {})
+        // The engine goes on at once.
+        if (answer) void session.save(stored(tokens = await answer.json())).catch(() => {})
         else await later(1000)
       }
     })()

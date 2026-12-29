@@ -46,7 +46,7 @@ const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const session = place.then(async isMine => {
   await untilLoginIsFree()
-  return createSavedSession(isMine, renewals.latest)
+  return createSavedSession(isMine, renewals)
 })
 const engine = session.then(async saved => {
   await loading

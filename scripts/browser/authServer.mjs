@@ -13,12 +13,16 @@ const refusal = {status: 401, json: {errcode: 'M_UNKNOWN_TOKEN', error: 'Token i
 export const startAuthServer = ({gate, token: real}) => {
   const access = new Map()
   const refresh = new Map()
+  /** Each step, for a scenario that fails. Tokens by number, in the order in which they were given out. */
   const log = []
-  const server = {lastsMs: 300_000, log, hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
+  const names = new Map()
+  const note = (what, ...tokens) => log.push(`${new Date().toISOString().slice(17, 23)} ${what} ${tokens.map(token => names.get(token) ?? '?').join(' → ')}`)
+  const server = {lastsMs: 300_000, log, nameOf: token => names.get(token) ?? 'none', hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
     /** As after five minutes. */
     expireAll: () => access.forEach(one => { one.until = 0 })}
   const issue = () => {
     const [a, r] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`]
+    names.set(a, names.size / 2).set(r, names.get(a))
     access.set(a, {until: Date.now() + server.lastsMs, isUsed: false, isRevoked: false})
     refresh.set(r, {access: a, next: null, isRevoked: false})
     return {access_token: a, refresh_token: r, token_type: 'Bearer', expires_in: Math.ceil(server.lastsMs / 1000), scope: 'urn:matrix:client:api:*'}
@@ -43,6 +47,7 @@ export const startAuthServer = ({gate, token: real}) => {
     if (one.until < Date.now()) return false
     if (told.get(token) > Date.now()) return true
     if (one.isRevoked) return false
+    if (!one.isUsed) note('used', token)
     one.isUsed = true
     told.set(token, Date.now() + 120_000)
     return true
@@ -70,7 +75,8 @@ export const startAuthServer = ({gate, token: real}) => {
       const fresh = await renew(given)
       if (fresh) server.newest = fresh.refresh_token
       server[fresh ? 'renewals' : 'refusals']++
-      log.push(fresh ? 'renewed' : 'REFUSED')
+      if (fresh) note('renewed', given.get('refresh_token'), fresh.refresh_token)
+      else note('REFUSED', given.get('refresh_token'))
       await server.hold
       if (server.loseNext) {
         server.loseNext = false

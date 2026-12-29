@@ -2,7 +2,7 @@
 // key store, and the notification that says “New message” then says the text. In Chromium with real pushes and notifications.
 import assert from 'node:assert/strict'
 import {inConversation, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
-import {isKnown, keyStore, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+import {keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -22,7 +22,7 @@ export const run = async world => {
   await beside.goto(`${app}/icon-192.png`)
   const read = message => readClosed(beside, message)
   const text = async message => (await read(message)).text
-  const known = async message => until('the engine to know whose device it is', () => beside.evaluate(isKnown, message))
+  const known = message => untilKnown(beside, 'the engine to know whose device it is', message)
   await known(await say('the first'))
 
   await page.goto('about:blank')

@@ -2,7 +2,7 @@
 // delete the keys meanwhile.
 import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
-import {isKnown, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+import {readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** In the page: another login's key store beside achat's, with a position that's `by` later. */
 const leaveAnother = async by => {
@@ -51,7 +51,7 @@ export const run = async world => {
   await beside.goto(`${app}/icon-192.png`)
   const read = push => readClosed(beside, push)
   const first = await say('first')
-  await until('the engine to know whose device it is', () => beside.evaluate(isKnown, first))
+  await untilKnown(beside, 'the engine to know whose device it is', first)
   await page.goto('about:blank')
 
   const one = await say('one')

@@ -1,7 +1,7 @@
 // For the scenarios about keys that achat gets while it's closed (public/sw/fetchKey.js, public/sw/login.js): signs in as on matrix.org, asks
 // the real service worker without a push, which only Chromium lets a test make, and takes guards away to see the tests fail.
 import {readFileSync} from 'node:fs'
-import {PASSWORD, post, untilHeard} from './fixture.mjs'
+import {PASSWORD, post, untilHeard, untilKey} from './fixture.mjs'
 import {CLIENT, startAuthServer} from './authServer.mjs'
 
 const script = text => response => response.writeHead(200, {'content-type': 'text/javascript', 'cache-control': 'no-cache'}).end(text)
@@ -86,11 +86,11 @@ export const keyStore = async () => {
   database.close()
   return JSON.stringify([database.version, contents])
 }
-/** In the page, once achat is closed: whether the engine had found out whose device it was. It can take that a moment longer than the key. */
-export const isKnown = async message => {
-  await new Promise((resolve, reject) => {
+/** Until the engine has the key, and has found out whose device it came from. That can take it a moment longer. */
+export const untilKnown = async (beside, what, message) => {
+  await beside.evaluate(() => new Promise((resolve, reject) => {
     if (self.decryptMessage) return resolve()
     document.head.append(Object.assign(document.createElement('script'), {src: '/sw/decrypt.js', onload: resolve, onerror: reject}))
-  })
-  return !!await self.decryptMessage(message).catch(() => null)
+  }))
+  return untilKey(beside, what, message)
 }

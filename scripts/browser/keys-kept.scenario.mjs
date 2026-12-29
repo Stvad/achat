@@ -1,7 +1,7 @@
 // Keys come in messages from device to device. The homeserver deletes those before the position that it's asked from, so nothing may ask
 // from a position whose messages the engine hasn't stored (src/engine/onlineAsks.ts).
 import assert from 'node:assert/strict'
-import {until} from './fixture.mjs'
+import {until, untilKey} from './fixture.mjs'
 
 /** In the page: up to where the engine has stored what came, and whether it has a key that's surely its sender's. */
 const storedPosition = async () => {
@@ -16,7 +16,6 @@ const storedPosition = async () => {
   database.close()
   return position ? Number(JSON.parse(atob(position))) : 0
 }
-const hasKey = async message => !!await self.decryptMessage(message).catch(() => null)
 
 export const run = async ({page, context, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step}) => {
   const beside = await context.newPage()
@@ -60,7 +59,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await signIn()
   await unlock()
   const first = await say('the first')
-  await until('its key', () => beside.evaluate(hasKey, first))
+  await untilKey(beside, 'its key', first)
   await page.goto('about:blank')
   const message = await say('while achat was closed')
   const before = await waiting()
@@ -80,7 +79,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   assert.ok(after.length > before.length)
   isBroken = false
   await page.goto(app)
-  await until('the key', () => beside.evaluate(hasKey, message))
+  await untilKey(beside, 'the key', message)
   await Promise.all(checks)
   assert.ok(checks.length > 5, 'the engine asks from a position')
   assert.deepEqual(wrong, [])

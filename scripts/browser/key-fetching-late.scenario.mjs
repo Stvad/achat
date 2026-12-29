@@ -1,23 +1,23 @@
 // Renewals of the login that reach the login server late, and end a newer login (public/sw/login.js, src/engine/renewals.ts). Here the
-// service worker waits only a second, and tries again at once.
+// service worker waits only three seconds, and tries again at once.
 import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
-import {isKnown, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+import {readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
-  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 1000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
+  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()
   await beside.goto(`${app}/icon-192.png`)
   const read = message => readClosed(beside, message)
   const first = await say('first')
-  await until('the engine to know whose device it is', () => beside.evaluate(isKnown, first))
+  await untilKnown(beside, 'the engine to know whose device it is', first)
   const opens = async message => {
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await until('achat to have the key, and still be signed in', () => beside.evaluate(isKnown, message))
+    await untilKnown(beside, 'achat to have the key, and still be signed in', message)
     await page.goto('about:blank')
   }
   await page.goto('about:blank')

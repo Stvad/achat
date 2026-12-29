@@ -92,7 +92,8 @@ export interface SavedSession {
   settled(): Promise<void>
 }
 
-export const createSavedSession = (isMine: IsMine, latestBefore: () => Before | undefined = () => undefined): SavedSession => {
+/** `renewals` knows the one before, and hears what's on disk (renewals.ts). */
+export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before | undefined; isSaved(login: string): void}): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
   const change = <T>(act: Act<T>): Promise<void> => {
@@ -113,8 +114,8 @@ export const createSavedSession = (isMine: IsMine, latestBefore: () => Before | 
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
       const text = new TextDecoder().decode(copy)
       const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
-      const latest = latestBefore()
-      return change(store => {
+      const latest = renewals?.latest()
+      const told = change(store => {
         if (isOfThis(latest)) store.put(latest, BEFORE)
         else {
           // It could still be used, so it doesn't outlive its login.
@@ -123,6 +124,8 @@ export const createSavedSession = (isMine: IsMine, latestBefore: () => Before | 
         }
         return store.put(copy, KEY)
       })
+      saving.then(() => renewals?.isSaved(text), () => {}) // also when it takes longer than the engine waits
+      return told
     },
     clear: () => change(store => {
       store.delete(BEFORE)

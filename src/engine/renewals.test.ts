@@ -59,6 +59,34 @@ it('nor if the storage fails, because then nobody knows', async () => {
   await expect(rescueRenewals(server({}).send, async () => { throw new Error('no storage') }).fetch(renewal('B'))).rejects.toThrow('no storage')
 })
 
+it('uses a new login only once it’s on this device, and lets everything else go on meanwhile', async () => {
+  vi.useFakeTimers()
+  const {send} = server({A: [given('B')], B: [given('C')]})
+  const {fetch: renewed, isSaved} = rescueRenewals(send, nothing)
+  const using = (access: string) => {
+    const seen = {isOut: false}
+    void renewed(new Request('https://hs.example/sync', {headers: {authorization: `Bearer ${access}`}})).then(() => { seen.isOut = true })
+    return seen
+  }
+  await renewed(renewal('A'))
+  const [mine, old] = [using('access-B'), using('access-A')]
+  await vi.advanceTimersByTimeAsync(5000)
+  isSaved('…"refresh_token":"A"…')
+  await vi.advanceTimersByTimeAsync(0)
+  expect([mine.isOut, old.isOut]).toEqual([false, true])
+  isSaved('…"refresh_token":"B"…')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(mine.isOut).toBe(true)
+
+  await renewed(renewal('B'))
+  const never = using('access-C')
+  await vi.advanceTimersByTimeAsync(9900)
+  expect(never.isOut).toBe(false)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(never.isOut, 'a storage that doesn’t work must not keep achat from working').toBe(true)
+  vi.useRealTimers()
+})
+
 it('passes everything else on just as it is', async () => {
   const send = vi.fn<typeof fetch>(async () => refused())
   const before = vi.fn(async () => 'A')

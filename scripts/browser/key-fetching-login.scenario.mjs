@@ -2,8 +2,20 @@
 // middle, pushes come together, answers get lost or come late. Afterwards achat must still be signed in, and have every key.
 import assert from 'node:assert/strict'
 import {hold, inConversation, until} from './fixture.mjs'
-import {isKnown, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+import {readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
+/** In the page: the login that's saved, and the one before it. */
+const onDisk = async () => {
+  const answer = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const database = await answer(indexedDB.open('achat-session'))
+  const store = database.transaction('session').objectStore('session')
+  const [now, before] = await Promise.all([answer(store.get('current')), answer(store.get('before'))])
+  database.close()
+  return {now: /"refresh_token":"([^"]+)"/.exec(new TextDecoder().decode(now))?.[1], before}
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
@@ -25,7 +37,7 @@ export const run = async world => {
     return reading
   }
   await say('number 0')
-  await until('the engine to know whose device it is', () => beside.evaluate(isKnown, newest))
+  await untilKnown(beside, 'the engine to know whose device it is', newest)
   const devtools = browserName === 'chromium' ? await context.newCDPSession(beside) : null
   await devtools?.send('ServiceWorker.enable')
   const endWorker = () => devtools.send('ServiceWorker.stopAllWorkers')
@@ -33,8 +45,8 @@ export const run = async world => {
   /** Opens achat. It has to get the newest key by itself, still with the login it had. Not by what the list shows: that can miss a key (#721). */
   const opens = async () => {
     await page.goto(app)
-    await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await until('achat to have the newest key', () => beside.evaluate(isKnown, newest))
+    await page.getByRole('link', {name: /Secret plans/}).waitFor().catch(async error => { throw new Error(`${error.message}\n${auth.log.slice(-25).join('\n')}\nOn the device: ${await beside.evaluate(onDisk).then(({now, before}) => `${auth.nameOf(now)}, and ${auth.nameOf(before?.refresh_token)} before ${auth.nameOf(before?.of)}`)}`) })
+    await untilKnown(beside, 'achat to have the newest key', newest)
     assert.equal(auth.refusals, 0, 'a login that was already used was used again')
   }
   const closes = () => page.goto('about:blank')
