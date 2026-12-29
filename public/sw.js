@@ -528,9 +528,12 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
+/** Whether somebody has turned this on for this device (src/features/textsWhileAsleep.tsx). */
+const isOnTrial = async kept => (await self.notes.read(kept, '/texts-while-asleep').catch(() => null))?.on === true
 /** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, too, if it may use the login. */
 const openText = async ({fetching, look, from, kept}) => {
-  if (!canChangeQuietly()) return untilReadable(look, from, from + FOLLOW_MS, kept) // or the text couldn't be put in
+  // Where a notification can't change, the text couldn't be put in.
+  if (!canChangeQuietly() || !await isOnTrial(kept)) return untilReadable(look, from, from + FOLLOW_MS, kept)
   const soon = await untilReadable(look, from, from + PATIENT_MS, kept)
   if (soon.later !== null) return soon
   const looking = untilReadable(look, from, from + FOLLOW_MS, kept)

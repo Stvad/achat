@@ -76,6 +76,12 @@ describe('a key that achat gets itself while it’s closed', () => {
   const fetchKey = (result, ms = 900) => vi.fn(() => new Promise(resolve => setTimeout(resolve, ms, result)))
   const nothing = saying(undefined, 'no key')
   const closed = (over = {}) => device({isQuiet: true, decryptMessage: nothing, fetchKey: fetchKey(opened), ...over})
+  /** With achat open in the background, on a device where the trial is on. */
+  const asleep = (over = {}) => {
+    const phone = closed({windows: [background], ...over})
+    phone.kept['/texts-while-asleep'] = {on: true}
+    return phone
+  }
   const [NEW, SAID] = ['New message from Bob', 'Bob: Dinner at 7?']
 
   it('puts the text into the notification that’s there, without a sound', async () => {
@@ -127,7 +133,7 @@ describe('a key that achat gets itself while it’s closed', () => {
   })
 
   it('gets it also while achat is open, if that doesn’t get it in three seconds, because it may be asleep', async () => {
-    const phone = closed({windows: [background]})
+    const phone = asleep()
     await phone.push(encrypted, 1000)
     await vi.advanceTimersByTimeAsync(1900)
     expect(phone.self.fetchKey).not.toHaveBeenCalled()
@@ -138,19 +144,19 @@ describe('a key that achat gets itself while it’s closed', () => {
   })
 
   it('goes on looking for what the open achat gets, when it has found nothing itself', async () => {
-    const phone = closed({windows: [background], decryptMessage: after(20), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)})
+    const phone = asleep({decryptMessage: after(20), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)})
     await phone.push(encrypted, 1000)
     await vi.advanceTimersByTimeAsync(9000)
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(last(phone)).toMatchObject({isFilled: true, fetched: {why: 'achat is open'}})
-    const never = closed({windows: [background], fetchKey: fetchKey({why: 'not there', ms: 5, isRenewed: false}, 5)})
+    const never = asleep({fetchKey: fetchKey({why: 'not there', ms: 5, isRenewed: false}, 5)})
     await never.push(encrypted, 1000)
     await vi.advanceTimersByTimeAsync(12_000)
     expect(last(never)).toMatchObject({later: null, fetched: {why: 'not there'}})
   })
 
   it('goes on looking for what the open achat gets while the server takes its time', async () => {
-    const phone = closed({windows: [background], decryptMessage: after(17), fetchKey: fetchKey({why: 'too slow', ms: 20_000, isRenewed: false}, 20_000)})
+    const phone = asleep({decryptMessage: after(17), fetchKey: fetchKey({why: 'too slow', ms: 20_000, isRenewed: false}, 20_000)})
     await phone.push(encrypted, 1000)
     await vi.advanceTimersByTimeAsync(7000)
     expect(phone.now(SECRET)[1]).toBe(SAID)
@@ -159,11 +165,22 @@ describe('a key that achat gets itself while it’s closed', () => {
   it('leaves it alone while achat is open, where a notification can’t change, or once somebody has signed out or is back', async () => {
     for (const [over, act] of [[{isQuiet: false}, () => {}], [{}, phone => phone.signOut()], [{}, (_, windows) => { windows[0] = {...background, visibilityState: 'visible'} }]]) {
       const windows = [background]
-      const phone = closed({windows, ...over})
+      const phone = asleep({windows, ...over})
       await phone.push(encrypted, 1000)
       act(phone, windows)
       await vi.advanceTimersByTimeAsync(15_000)
       expect(phone.self.fetchKey).not.toHaveBeenCalled()
+    }
+  })
+
+  it('leaves it alone while achat is open, unless somebody has turned that on here', async () => {
+    for (const choice of [undefined, {}, {on: 'yes'}, {on: false}]) {
+      const phone = asleep()
+      phone.kept['/texts-while-asleep'] = choice
+      await phone.push(encrypted, 1000)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(phone.self.fetchKey, JSON.stringify(choice)).not.toHaveBeenCalled()
+      expect(last(phone)).toMatchObject({later: null})
     }
   })
 

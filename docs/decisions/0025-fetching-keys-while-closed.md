@@ -34,7 +34,11 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 The second half matters as much as the first. The login server takes a used refresh token again only as long as nobody has used what it gave out for it. So the first use of an access token ends the login before it for good, and the engine may still have that one: the service worker can have renewed the login just before achat opened, and saved it too late for achat to read it. After its first use, using it again changes nothing on the server, whoever has which login. So the rule goes by that, and not by who did what in which order.
 
-The engine says which one it has used with a lock that has the token's hash in its name (`src/engine/usedLogin.ts`). The browser takes that back when the engine ends. An older achat has no such lock, and beside it the service worker leaves the login alone, as before. In Safari it always does, because the text can't follow later there.
+The engine says which one it has used with a lock that has the token's hash in its name (`src/engine/usedLogin.ts`). The browser takes that back when the engine ends. If there's no lock for exactly the token that's on the device, the service worker leaves the login alone. That's so beside an older achat, before the engine's first answer, after a renewal until the next answer, and with a login that isn't the engine's. In Safari it always does, because the text can't follow later there.
+
+**On trial.** Reading and testing had found two ways to lose the login after we thought that there was none. So this is off, unless somebody turns it on for their device (Settings → Notifications, `src/features/textsWhileAsleep.tsx`). If that goes well for about a week, it's turned on for everybody, and the switch goes.
+
+**A closed achat can't come into the same case.** There the service worker uses a login only while it has `achat-login` and nobody has `achat-engine`, and it looks for an engine once more after saving a new one. An engine that comes later reads that new one. `scripts/login-orders.fuzz.test.mjs` tries it: at every moment of a renewal at which achat can open, with each side fast or slow, the service worker never makes the first use of a login while an achat has an older one. Without the look after saving, that test fails.
 
 That's as far as it goes. The login server gives an access token five minutes by default, and the engine gets a new one only when the last has run out. So when achat falls asleep, its token is good for between nothing and five more minutes. Of the messages that come one minute later, four of five can get their text this way, after two and a half minutes half, and after five minutes none.
 
@@ -44,7 +48,7 @@ That's as far as it goes. The login server gives an access token five minutes by
 |---|---|---|
 | The engine's worker (`src/engine/savedSession.ts`) | Whenever the engine says so: after a renewal, at the start, on signing in or out | That it still has the lock `achat-engine`. It asks right before it writes. If the browser doesn't say within a second, it counts as a yes. |
 | The service worker (`renewLogin` in `public/sw/login.js`) | After the server has refused the access token | That it has the lock `achat-login`, that nobody has `achat-engine`, and, in the same transaction, that the login there is still the one that it renewed. It asks for the engine before it renews, after that, and after saving. |
-| The page (`src/engine/device.ts`), which deletes the whole database | On signing out, and on erasing this device | That the engine has ended, and that this page still has the lock `achat-client`. |
+| The page (`src/engine/device.ts`), which deletes the whole database | On signing out, and on erasing this device | That somebody here has asked for it, by a note that stays until it's done. It ends the engine first, by force if that takes too long. |
 
 **Rejected: renewing it in the engine's place** ([pull request 781](https://github.com/Stvad/achat/pull/781)). It would bring nearly all texts. But then two that are alive renew and save one login. Reviews found four ways to lose the login that way, one after the other, each fixed and tested, and nobody could say that there's no fifth.
 
