@@ -69,6 +69,8 @@ const play = async ({messages, ends = [], isOpen, delays}) => {
     expect(said.reduce((sum, {count = 1}) => sum + count, 0)).toBe(ids.length)
     expect(texts.every(text => ids.includes(`$${text.slice(1, -1)}`))).toBe(true)
     expect(lines().filter(line => line.includes('<'))).toHaveLength(texts.length)
+    const sounds = phone.history.filter(({silent}) => !silent).map(({data}) => data.sounded).toSorted((one, other) => one - other)
+    expect(sounds.every((at, i) => !i || at - sounds[i - 1] >= 60_000), `sounds at ${sounds}`).toBe(true)
     return {handled, texts: texts.toSorted(), readable: Object.keys(keys).filter(id => keys[id] !== null).map(id => `<${id}>`).toSorted()}
   } finally {
     vi.useRealTimers()
@@ -78,7 +80,7 @@ const play = async ({messages, ends = [], isOpen, delays}) => {
 fuzz('a notification has every message in the end, with its text if there is one, however long the browser takes', 300, fc.asyncProperty(messages, fc.boolean(), taking(5, 300, 2500, 9000), async (messages, isOpen, delays) => {
   const {handled, texts, readable} = await play({messages, isOpen, delays})
   expect(handled).toHaveLength(messages.length)
-  // When the service worker gets a text beside an open achat is in missing-text.test.mjs.
+  // Beside an open achat it may not get one in time (missing-text.test.mjs).
   if (!isOpen) expect(texts).toEqual(readable)
 }))
 
@@ -116,6 +118,72 @@ it('corrects the number of the newest one, also while an older one that came lat
     void phone.tell(SECRET, ['$m1', '$m2', '$m3'], 1)
     await vi.advanceTimersByTimeAsync(5000)
     expect(phone.now(SECRET)).toEqual(['Plans', 'Bob: <m3>'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('puts a text into the newest one, not into an older one that has just got over it', () =>
+  play({messages: [{at: 0, key: 0}, {at: 9552, key: 0}], isOpen: false, delays: [0, 9000, 300]}).then(({texts, readable}) => expect(texts).toEqual(readable)))
+
+/** `slow` says how long the browser takes for each notification that it's given, in turn, and `answers` how long it's silent after one of them was there. */
+const slowPhone = ({slow, answers = 0, ...over}) => {
+  let shows = 0
+  return device({
+    decryptMessage: async ({content}) => ({type: 'm.room.message', content: {msgtype: 'm.text', body: `<${content.session_id}>`}}),
+    before: () => pause(slow[shows++] ?? 0), after: () => pause(answers), ...over,
+  })
+}
+
+it.each([
+  ['somebody signs out', phone => phone.signOut()], ['somebody chooses to see nothing', phone => phone.choose('nothing')],
+  ['an extension says to show nothing of that chat', phone => {
+    phone.kept['/rooms'][SECRET].look = {show: 'nothing'}
+    phone.shown.clear()
+  }],
+])('brings no text back once %s, however late one is there', async (_, act) => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    for (const at of [2500, 3005, 3050]) { // before the late one is there, while that's put right, and after
+      const phone = slowPhone({slow: [3000, 0, 100]})
+      for (const id of ['one', 'two']) void phone.push(encrypted(id))
+      await vi.advanceTimersByTimeAsync(at)
+      act(phone)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(JSON.stringify([...phone.shown.values()]), `after ${at} ms`).not.toMatch(/<|Bob|Plans/)
+      if (at < 3000) expect(phone.history.filter(({data}) => data.arrived === '$two'), 'not even for a moment').toHaveLength(1)
+    }
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('leaves none behind while achat is on the screen, however late one is there', async () => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    const phone = slowPhone({slow: [3000, 0, 100], windows: [{visibilityState: 'visible', focused: true}]})
+    for (const id of ['one', 'two']) void phone.push(encrypted(id))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect([...phone.shown.keys()]).toEqual([])
+    expect(phone.history.map(({data}) => data.arrived), 'none is repeated').toEqual(['$two', '$one'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each([['by itself', []], ['with the next message', [['three', 69_700]]]])('makes no second sound because an older one has just got over the one that made it, %s', async (_, more) => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    // The first one's text takes from 19 to 69 seconds to be there, and the browser's answer one more. The second message sounds at 63.
+    const phone = slowPhone({slow: [0, 50_000], answers: 1000, decryptMessage: async (_, say) => void say('no key'),
+      fetchKey: async () => {
+        await pause(19_000)
+        return {ms: 0, isRenewed: false, session: {type: 'm.room.message', content: {msgtype: 'm.text', body: '<text>'}}}
+      }})
+    ;[['one', 0], ['two', 61_000], ...more].forEach(([id, at]) => setTimeout(() => void phone.push(encrypted(id)), at))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(phone.history.filter(({silent}) => !silent).map(({data}) => data.arrived)).toEqual(['$one', '$two'])
+    expect(phone.now(SECRET)[0]).toBe(`Plans (${2 + more.length})`)
   } finally {
     vi.useRealTimers()
   }
