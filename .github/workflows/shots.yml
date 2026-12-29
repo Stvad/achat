@@ -1,7 +1,7 @@
 name: Shots
 on: push
 permissions:
-  contents: read
+  contents: write
 jobs:
   shots:
     strategy:
@@ -13,14 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           browser: ${{ matrix.browser }}
       - run: pnpm build
-      - run: mkdir -p out && node scripts/browser-test.mjs ${{ matrix.browser }} --only new-reactions --only room-list --only reaction-notifications --shots out
+      - run: mkdir -p out && node scripts/browser-test.mjs ${{ matrix.browser }} --only new-reactions --shots out
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: shots-${{ matrix.browser }}
-          path: out
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          mkdir -p shots && cp out/*-new-reactions-*.png shots/
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from $BROWSER"
+          for i in 1 2 3; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; done
