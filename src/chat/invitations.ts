@@ -1,25 +1,18 @@
-import {EngineError} from '@/engine/engine'
 import {serverOf} from './address'
 import type {ChatApi, RoomAddress, WaitingInvitation} from './api'
 import type {ChatCore} from './core'
 import {bridgedIn, invitationIn} from './invitationIn'
 import {createInvitationServers} from './invitationServers'
+import {AGAIN_MS, isTooOften, quietAfter} from './trying'
 import {within} from './until'
 
 const MINUTE_MS = 60_000
-/** Before each further try of one that failed. After the last, it waits for the person, or for achat's next start. */
-const AGAIN_MS = [1, 5, 30, 120].map(minutes => minutes * MINUTE_MS)
 /** The list of rooms can have one for a moment before the engine knows who sent it. */
 const SOON_MS = 1000
 /** Whoever is thrown out of a room and invited again and again is asked after that many times in an hour. */
 const [MOST_JOINS, HOUR_MS] = [3, 60 * MINUTE_MS]
 /** The server may have to ask others first. */
 const JOIN_MS = 2 * MINUTE_MS
-
-/** How long to leave the server alone after that. 0 if it's only about this room. */
-const quietAfter = (error: unknown): number =>
-  !(error instanceof EngineError) ? 0 : error.code === 'rate_limited' ? error.retryAfterMs ?? MINUTE_MS : error.isUnreachable ? MINUTE_MS : 0
-const isTooOften = (error: unknown) => error instanceof EngineError && error.code === 'rate_limited'
 
 /**
  * Accepts invitations without asking, those for which `accepts` says yes. One after the other, going by what the engine has of

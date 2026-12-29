@@ -125,6 +125,13 @@ describe('one that hangs', () => {
     expect(sending.abort).toHaveBeenCalledOnce()
   })
 
+  it('gives one of a few hundred KB as long, because on a slow connection its end can still be in the browser’s buffers', async () => {
+    const {sending} = await begin(undefined, 'x'.repeat(5e5))
+    sending.upload.onload!()
+    vi.advanceTimersByTime(MINUTE * 9)
+    expect(sending.abort).not.toHaveBeenCalled()
+  })
+
   it('doesn’t take a small one for sent that only left for the device’s buffers', async () => {
     const {sending} = await begin()
     sending.upload.onload!()

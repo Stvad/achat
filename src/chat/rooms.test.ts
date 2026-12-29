@@ -60,3 +60,16 @@ it('can turn notifications on where the account has them off', async () => {
   await inAccountWith('mute').notify('!r:x', 'on')
   expect(modes).toEqual([null, 'all'])
 })
+
+it('turns them on in a direct chat with a bridge’s helpers like in other direct chats', async () => {
+  const modes: unknown[] = []
+  const turnOn = (direct: string, is_direct = true, group = 'mentions') => createMarks({
+    rooms: () => [{room_id: '!r:x', is_direct, notification: {room: 'mute', default: group}}],
+    engine: {rpc: {notifications: {defaultModes: async () => ({direct, group}), setRoomNotificationMode: async ({mode}: {mode: unknown}) => modes.push(mode)}}},
+  } as unknown as ChatCore).notify('!r:x', 'on')
+  await turnOn('all')
+  await turnOn('mentions')
+  await turnOn('all', false)
+  await turnOn('mentions', true, 'all')
+  expect(modes).toEqual(['all', null, null, 'mentions'])
+})
