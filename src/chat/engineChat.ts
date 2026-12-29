@@ -10,6 +10,7 @@ import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
 import {createNewestEdits} from './newestEdits'
+import {createNewReactions} from './newReactions'
 import {remembered, type ChatCore} from './core'
 import {handOut} from './handedOut'
 import {createDevices} from './devices'
@@ -172,7 +173,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     const own = around !== null ? openAround(roomId, around, place) : openTimeline(engine, roomId, atOnce => {
       // Not one that was closed meanwhile.
-      if (threadId === null && open.get(place) === own) calls.follow(roomId, own)
+      if (threadId === null && open.get(place) === own) {
+        calls.follow(roomId, own)
+        newReactions.follow(roomId, own)
+      }
       return changed(place, atOnce)
     }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow()})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
@@ -187,6 +191,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       readers.delete(oldest)
       shown.delete(oldest)
       calls.forget(oldest)
+      newReactions.forget(oldest)
     }
     return timeline
   }
@@ -247,7 +252,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
   const replies = createReplies(core, {
-    isLoaded: (roomId, eventId) => openRoom(roomId).items.some(item => item.event_id === eventId),
+    isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
@@ -273,6 +278,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   /** With what this person did to it that the engine doesn't show yet. */
   const withOwn = (item: TimelineItemView) => ownReactions.shown(edits.shown(item))
   const calls = createCalls(core)
+  /** In a few words, also those that aren't loaded. */
+  const quotesOf = (roomId: string, ids: readonly string[]) => {
+    const wanted = new Set<string | null>(ids)
+    const loaded = new Map((open.get(roomId)?.items ?? []).filter(({event_id}) => wanted.has(event_id)).map(item => [item.event_id, edits.shown(item)]))
+    return ids.map(id => replies.quote(roomId, id, loaded))
+  }
+  const newReactions = createNewReactions(core, {quote: (roomId, eventId) => quotesOf(roomId, [eventId])[0], load: replies.load, changed: roomsChanged})
   /** `usual` is what the room has loaded up to the newest, where the replies are. */
   const threadsBegunIn = (roomId: string, items: readonly TimelineItemView[], usual: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
     const newsIn = (threadId: string) => news.of(roomId, threadId)
@@ -330,7 +342,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = lastSaid.addTo(room, unreadReactions.addTo(room, summary(room))) // first, because `messageOf` goes by it
+    const said = lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room)))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
@@ -365,14 +377,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts,
     replies: replies.api,
-    pins: createPins(core, {
-      quotesOf: (roomId, ids) => {
-        const wanted = new Set<string | null>(ids)
-        const loaded = new Map((open.get(roomId)?.items ?? []).filter(({event_id}) => wanted.has(event_id)).map(item => [item.event_id, edits.shown(item)]))
-        return ids.map(id => replies.quote(roomId, id, loaded))
-      },
-      lookAgain: replies.lookAgain,
-    }),
+    pins: createPins(core, {quotesOf, lookAgain: replies.lookAgain}),
     outbox: {
       ...outbox,
       drop: async message => {
@@ -412,6 +417,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shared: createShared(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
+    newReactions: newReactions.api,
     reactionNotifications: {...createReactionRule(core), isSettled: unreadReactions.isSettled},
   }
   const whole: ChatApi = {

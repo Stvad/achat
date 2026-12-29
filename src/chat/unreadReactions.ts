@@ -3,7 +3,7 @@ import {REACTS_TO} from '../../shared/reactions'
 import type {RoomSummary} from './api'
 import {NOTICES} from './calls'
 import {sentAt, type ChatCore} from './core'
-import {fieldsOf, type Raw} from './raw'
+import {fieldsOf, isRedacted, type Raw} from './raw'
 import {within} from './until'
 
 /** The newest ones. */
@@ -40,10 +40,10 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
   const rooms = new Map<string, {view: RoomListItemView; found: Found; isSettled: boolean}>()
   /** Somebody asked about these, and wasn't told for sure. */
   const awaited = new Set<string>()
-  const isThere = (event: unknown) => fieldsOf(event).sender !== userId && !fieldsOf(fieldsOf(event).unsigned).redacted_because
+  const isThere = (event: Raw) => event.sender !== userId && !isRedacted(event)
   /** The newest ones of others, as far as this device has them. */
   const eventsIn = async (roomId: string, type: string) =>
-    (await timeline.events({room_id: roomId, event_type: type, limit: MOST})).filter(isThere).map(fieldsOf)
+    (await timeline.events({room_id: roomId, event_type: type, limit: MOST})).map(fieldsOf).filter(isThere)
   const look = async (room: RoomListItemView): Promise<Found> => {
     const roomId = room.room_id
     const everyReaction = await eventsIn(roomId, 'm.reaction')

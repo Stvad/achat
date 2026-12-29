@@ -38,6 +38,15 @@ export interface RoomSummary {
   /** The server's ids of your messages with reactions that notified and that you haven't seen. No number has them. `reactionNotifications.isSettled`
    *  says whether that's sure. */
   unreadReactions: readonly string[]
+  /** The last reaction to one of your messages since you've been there, from whatever app (`ChatApi.newReactions`). No number has it. */
+  newReaction: {
+    who: string
+    /** The emoji. Empty for a picture of somebody's own. */
+    key: string
+    /** The beginning of your message. Empty while it isn't known, and if it can't be shown. */
+    text: string
+    at: number
+  } | null
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
@@ -72,6 +81,20 @@ export interface Reaction {
   mine: boolean
   /** User ids, in the order they reacted. */
   by: readonly string[]
+}
+
+/** Somebody else's reaction to one of your messages, which you haven't seen. */
+export interface NewReaction {
+  /** The server's id of the message. */
+  eventId: string
+  /** The thread that the message is in. */
+  threadId: string | null
+  key: string
+  /** The user id. */
+  by: string
+  at: number
+  /** It came a moment ago with its room on the screen, so it may well be seen already. */
+  isJustNow: boolean
 }
 
 /** Why shown content may not be what its sender wrote. A `sign` is a small mark that explains itself. */
@@ -1009,6 +1032,16 @@ export interface ChatApi {
     add(spaceId: string, roomId: string): Promise<void>
     /** Only from the list: the room and everyone in it stay as they are. */
     remove(spaceId: string, roomId: string): Promise<void>
+  }
+  /** Reactions to your messages that you haven't seen, whichever app they were sent with (src/chat/newReactions.ts). Until a room is opened, its
+   *  summary has the last one (`RoomSummary.newReaction`). */
+  newReactions: {
+    /** Those in a room and its threads whose message wasn't on the screen since, the newest first. */
+    unseen(roomId: string): readonly NewReaction[]
+    /** That message was on the screen, or somebody went there. */
+    seen(roomId: string, eventId: string): void
+    /** The room that's on the screen, or null. Its summary has none any more, nor does it get one while it's there. */
+    lookingAt(roomId: string | null): void
   }
   /** Notifications about reactions to your messages, for all of your devices. The server decides about them, so your other apps
    *  show them too. Only those that were sent with achat. */
