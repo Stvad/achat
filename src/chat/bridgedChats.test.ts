@@ -136,6 +136,18 @@ describe('what the person chose', () => {
     expect(isDone(there, '!a:x')).toEqual([false, null])
   })
 
+  it('stays if they choose it while an answer about it is late', async () => {
+    const there = world(['!a:x'])
+    there.direct = {[FRIEND]: ['!a:x']}
+    there.settingsTake = 90_000
+    device(there)
+    await pass(11 * MINUTE)
+    there.rules.set('!a:x', 'mute')
+    there.settingsTake = 0
+    await pass(HOUR)
+    expect([isDone(there, '!a:x'), [...there.marked]]).toEqual([[true, 'mute'], ['!a:x']])
+  })
+
   it('is for all their direct chats, if those don’t notify', async () => {
     const there = world(['!a:x'])
     there.usual.direct = 'mentions'

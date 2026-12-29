@@ -22,7 +22,7 @@ export const stateOf = ({server = SERVER, isGroup = false, request = false, more
 /** The account on its server, with these rooms just joined. */
 export const world = (ids: readonly string[]) => ({
   devices: new Set<() => void>(),
-  ids, isBridgeKnown: true, writers: new Map<string, string>(), closed: new Set<string>(), open: new Set<string>(), takes: 5, spaces: new Set<string>(), servers: [SERVER], state: new Map(ids.map(id => [id, stateOf()])), joinedAt: new Map(ids.map(id => [id, Date.now()])), gone: new Set<string>(),
+  ids, isBridgeKnown: true, writers: new Map<string, string>(), closed: new Set<string>(), open: new Set<string>(), takes: 5, settingsTake: 0, spaces: new Set<string>(), servers: [SERVER], state: new Map(ids.map(id => [id, stateOf()])), joinedAt: new Map(ids.map(id => [id, Date.now()])), gone: new Set<string>(),
   newest: new Map<string, string>(), kept: new Map<string, string>(), locked: new Map<string, string>(), said: 0,
   direct: {} as Record<string, string[]>, rules: new Map<string, NotificationModeView>(), usual: {direct: 'all' as NotificationModeView, group: 'mentions' as NotificationModeView},
   silent: [] as {rule_id: string; conditions: {value?: string}[]}[], marked: new Set<string>(), asked: [] as string[], ring: (() => {}) as (roomId: string) => void, writes: 0, now: 0, most: 0,
@@ -85,7 +85,11 @@ export const device = (there: World, {hearsAfter = 0} = {}) => {
     },
     notifications: {
       inbox: async () => ({items: [], has_more: false}),
-      settings: async ({room_id: id}: {room_id: string}) => ({room: there.rules.get(id) ?? null, default: there.usual.group}),
+      settings: async ({room_id: id}: {room_id: string}) => {
+        const answer = {room: there.rules.get(id) ?? null, default: there.usual.group}
+        await new Promise(resolve => { setTimeout(resolve, there.settingsTake) }) // eslint-disable-line tests/no-waiting -- as above
+        return answer
+      },
       defaultModes: async () => ({...there.usual, direct_rule: false}),
       addPushRule: ({rule}: {rule: {rule_id: string; conditions: {value?: string}[]}}) => write('silence', '', () => there.silent.unshift(rule)),
       setRoomNotificationMode: ({room_id: id, mode}: {room_id: string; mode: NotificationModeView}) => write('notify', id, () => there.rules.set(id, mode)),

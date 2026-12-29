@@ -91,7 +91,10 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
       checkIsCurrent()
       // The engine did this already, unless the chat was on the list before, also from a try that failed here.
       const {room, default: usual} = await notifications.settings({room_id: roomId})
-      if (room === null && usual !== 'all' && (await notifications.defaultModes()).direct === 'all') await notifications.setRoomNotificationMode({room_id: roomId, mode: 'all'})
+      const shouldNotify = room === null && usual !== 'all' && (await notifications.defaultModes()).direct === 'all'
+      checkIsCurrent()
+      if (shouldNotify) await notifications.setRoomNotificationMode({room_id: roomId, mode: 'all'})
+      checkIsCurrent()
       await rpc.room_state.setAccountData({room_id: roomId, event_type: DONE, content: {made_direct: true}})
     }
     const newestIn = (roomId: string) => rooms().find(room => room.room_id === roomId)?.latest_event?.event_id ?? null
