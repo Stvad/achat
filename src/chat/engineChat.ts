@@ -360,7 +360,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
-    attachments: createAttachments(core, uploads.prepared),
+    attachments: createAttachments(core, uploads.ready),
     places: createPlaces(core),
     drafts,
     replies: replies.api,

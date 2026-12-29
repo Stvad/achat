@@ -55,7 +55,7 @@ it('says how much has gone out, and gives the engine the answer as fetch would',
   expect(given).toMatchObject({ok: true, status: 200, url: URL_})
   expect(given.headers.get('x-odd')).toBe('a:b')
   expect(await given.json()).toEqual({content_uri: 'mxc://a/b'})
-  expect(news).toMatchObject([{size: 6, sent: 4, state: 'going'}, {sent: 6, state: 'going'}, {sent: 6, state: 'sent', status: 200, answerMs: expect.any(Number)}])
+  expect(news).toMatchObject([{size: 6, sent: 0, state: 'going'}, {size: 6, sent: 4, state: 'going'}, {sent: 6, state: 'going'}, {sent: 6, state: 'sent', status: 200, answerMs: expect.any(Number)}])
 })
 
 it('leaves everything else to fetch', async () => {

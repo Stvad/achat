@@ -80,6 +80,7 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
     sending.onloadend = () => request.signal.removeEventListener('abort', giveUp) // `request`, so that it's kept until then
     if (signal.aborted) return reject(new DOMException('The upload was cancelled', 'AbortError'))
     signal.addEventListener('abort', giveUp)
+    tell({size, sent, state: 'going'})
     sending.send(file)
   })
 }

@@ -8,8 +8,11 @@ export interface UploadNote {
   at: number
   agent: string
   size: number
-  /** From pressing Send until the engine had it. Null if that's not known, such as after a restart. */
-  prepareMs: number | null
+  /** From pressing Send until it was ready for the engine: looked through for a place, measured, with its cover picture.
+   *  Null if that's not known, such as after a restart. */
+  readyMs: number | null
+  /** From then until the first byte went out: stored on the device, encrypted, and whatever was sent before it. */
+  storedMs: number | null
   tries: number
   last: UploadTry[]
   end: 'sent' | 'cancelled' | null
@@ -39,14 +42,14 @@ const keep = (notes: readonly UploadNote[]) => {
 }
 
 /** Notes a try that has ended. */
-export const noteUpload = (news: Exclude<UploadNews, {state: 'going'}>, prepareMs: number | null) => {
+export const noteUpload = (news: Exclude<UploadNews, {state: 'going'}>, prepared: Pick<UploadNote, 'readyMs' | 'storedMs'>) => {
   const {size, state, sent, sendMs, answerMs, status} = news
   const notes = readUploadNotes()
   const isSame = notes.at(-1)?.size === size && notes.at(-1)?.end === null
   if (state === 'sent' && size < WORTH_NOTING && !isSame) return
-  const before = isSame ? notes.pop()! : {at: Date.now(), agent: navigator.userAgent, size, tries: 0, last: []}
+  const known = isSame ? notes.pop()! : {at: Date.now(), agent: navigator.userAgent, size, ...prepared, tries: 0, last: []}
   const note: UploadNote = {
-    ...before, prepareMs, tries: before.tries + 1, last: [...before.last, {sent, sendMs, answerMs, status}].slice(-MOST_TRIES),
+    ...known, tries: known.tries + 1, last: [...known.last, {sent, sendMs, answerMs, status}].slice(-MOST_TRIES),
     end: state === 'failed' ? null : state,
   }
   keep([...notes, note])

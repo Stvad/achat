@@ -21,16 +21,19 @@ interface Going {
 export const createUploads = (core: ChatCore, {itemsIn, read}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
-}): {api: ChatApi['uploads']; forget: (message: Message) => void; prepared: (size: number, ms: number) => void} => {
+}): {api: ChatApi['uploads']; forget: (message: Message) => void; ready: (size: number, ms: number) => void} => {
   const going = new Map<number, Going>()
-  /** How long it took until the engine had a file, by its size. */
-  const preparing = new Map<number, number>()
+  /** For the notes, by the size of the file. `at` is when the engine got it. */
+  const preparing = new Map<number, {at: number; readyMs: number; storedMs: number | null}>()
   core.onDispose(core.engine.onUpload(news => {
     const {size} = news
     const {failures, status} = going.get(size) ?? {failures: 0, status: null}
-    if (news.state === 'going') going.set(size, {sent: news.sent, failures, status})
-    else {
-      noteUpload(news, preparing.get(size) ?? null)
+    const prepared = preparing.get(size)
+    if (news.state === 'going') {
+      if (prepared) prepared.storedMs ??= performance.now() - prepared.at
+      going.set(size, {sent: news.sent, failures, status})
+    } else {
+      noteUpload(news, {readyMs: prepared?.readyMs ?? null, storedMs: prepared?.storedMs ?? null})
       if (news.state === 'failed') going.set(size, {sent: 0, failures: failures + Number(navigator.onLine), status: news.status})
       else {
         going.delete(size)
@@ -52,7 +55,7 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
         return known && known.failures >= TRIES ? {message: alone(message), failures: known.failures, status: known.status, holdsUp: others.length > 0} : null
       },
     },
-    prepared: (size, ms) => { preparing.set(size, ms) },
+    ready: (size, readyMs) => { preparing.set(size, {at: performance.now(), readyMs, storedMs: null}) },
     /** Someone gave it up. If they send it again, they begin anew. */
     forget: ({attachment}) => {
       const size = attachment?.size ?? 0
