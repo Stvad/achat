@@ -74,10 +74,11 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     letNextIn()
   }
   const start = () => {
-    const me = {isOver: false}
-    /** Whoever was ended hears of nothing any more. */
+    const me = {isOver: false, awake: Promise.resolve()}
+    /** Whoever was ended hears of nothing any more, and whoever sleeps only once it wakes up. */
     const unlessOver = async work => {
       const done = await work
+      await me.awake
       return me.isOver ? never : done
     }
     const request = (name, ...rest) => new Promise((resolve, reject) => {
@@ -85,12 +86,12 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       const enter = () => {
         const lock = {name, me, reject}
         held.push(lock)
-        void Promise.resolve().then(act).then(resolve, reject).finally(() => letGo(lock))
+        void me.awake.then(act).then(resolve, reject).finally(() => letGo(lock))
       }
       if (steal) {
         held.filter(lock => lock.name === name).forEach(lock => {
           held.splice(held.indexOf(lock), 1)
-          lock.reject(new DOMException('stolen', 'AbortError'))
+          void lock.me.awake.then(() => lock.reject(new DOMException('stolen', 'AbortError')))
         })
         return enter()
       }
@@ -110,8 +111,9 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
           const opening = {}
           void unlessOver(later(storageMs())).then(() => {
             const real = databases.open(...given)
-            real.onsuccess = () => {
+            real.onsuccess = async () => {
               opening.result = real.result
+              await me.awake
               if (!me.isOver) opening.onsuccess()
             }
           })
@@ -147,10 +149,11 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     return {load, end, unlessOver, fetch: browser.fetch, me}
   }
 
-  /** achat with its engine. `state` is 'signed out', or 'works'. */
+  /** achat with its engine. `state` is 'signed out', or 'works'. From then on it asks the server every now and then. */
   const openAchat = () => {
-    const {load, end, fetch, me} = start()
-    const achat = {end, state: undefined}
+    const {load, end, fetch, me, unlessOver} = start()
+    let wake = () => {}
+    const achat = {end, state: undefined, sleep: () => { me.awake = new Promise(resolve => { wake = resolve }) }, wake: () => wake()}
     const saved = load(SAVED_SESSION)
     void (async () => {
       const {replaceWorker, untilLoginIsFree} = load(SOLE_TAB)
@@ -163,7 +166,11 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       while (!me.isOver) {
         const {ok} = await renewals.fetch(new Request('https://hs.x/sync', {headers: {authorization: `Bearer ${tokens.access_token}`}}))
         if (me.isOver) return
-        if (ok) return void (achat.state = 'works')
+        if (ok) {
+          achat.state = 'works'
+          await unlessOver(later(30_000))
+          continue
+        }
         const answer = await renewals.fetch(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})})).catch(() => null)
         if (answer?.status === 400) return void (achat.state = 'signed out')
         // The engine goes on at once.
@@ -176,15 +183,20 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   const wakeWorker = () => {
     const {load, end, unlessOver} = start()
     const {borrowLogin, renewLogin} = load(LOGIN)
+    /** `hasRead` if it could ask the homeserver, and `hasRenewed` once it was given another login for that. */
+    const worker = {end, hasRead: false, hasRenewed: false}
     void (async () => {
       const {token, why} = await borrowLogin()
-      if (why || server.use(token)) return
+      if (why) return
+      worker.hasRead = server.use(token)
+      if (worker.hasRead) return
       await renewLogin(token, async ({token}) => {
+        worker.hasRenewed = true
         await unlessOver(later(thereMs()))
         return {status: server.use(token) ? undefined : 401}
       })
     })().catch(() => {}) // it ran out of time
-    return {end}
+    return worker
   }
   return {openAchat, wakeWorker, onDisk: () => new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
@@ -345,6 +357,25 @@ it('puts back the one before at once when the new login has been ended by its fi
   expect(await onDisk()).toBe(tokens.refresh_token)
 })
 
+it('reads beside an achat that sleeps, for as long as the server takes the login, and never renews it', async () => {
+  const server = loginServer()
+  const login = renewedOnce(server)
+  const renew = vi.fn(server.renew)
+  const {openAchat, wakeWorker, onDisk} = await device({...login, server: {...server, renew}})
+  const achat = openAchat()
+  await pass(1000)
+  achat.sleep()
+  const soon = wakeWorker()
+  await pass(300_000)
+  const later = wakeWorker()
+  await pass(10_000)
+  expect([soon.hasRead, later.hasRead, later.hasRenewed]).toEqual([true, false, false])
+  expect([renew.mock.calls.length, await onDisk()]).toEqual([0, login.tokens.refresh_token])
+  achat.wake()
+  await pass(35_000)
+  expect([achat.state, renew.mock.calls.length]).toEqual(['works', 1])
+})
+
 const mostly = (usual, often, rare) => fc.oneof({weight: 4, arbitrary: fc.nat(usual)}, {weight: often, arbitrary: fc.nat(rare)})
 const times = arbitrary => fc.infiniteStream(arbitrary).map(stream => () => stream.next().value)
 fuzz('nobody is signed out, whatever comes when', 60, fc.asyncProperty(
@@ -361,6 +392,36 @@ fuzz('nobody is signed out, whatever comes when', 60, fc.asyncProperty(
       expect(one.state).not.toBe('signed out')
       if (expires) await pass(300_000)
     }
+    const last = openAchat()
+    await pass(60_000)
+    expect(last.state).not.toBe('signed out')
+  },
+))
+
+fuzz('beside an achat that sleeps and wakes up, the service worker never renews the login, and nobody is signed out', 60, fc.asyncProperty(
+  times(mostly(40, 1, 5000)), times(mostly(200, 1, 20_000)), times(mostly(200, 1, 12_000)),
+  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'sleep', 'wake', 'restart', 'expire', 'stop'), ms: mostly(1500, 4, 14_000)}), {minLength: 1, maxLength: 12}),
+  async (storageMs, thereMs, backMs, steps) => {
+    const server = loginServer()
+    const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs})
+    let [achat, worker] = [openAchat()]
+    await pass(1000)
+    for (const {does, ms} of steps) {
+      if (does === 'push') worker = wakeWorker()
+      else if (does === 'stop') worker?.end()
+      else if (does === 'expire') await pass(300_000)
+      else if (does === 'restart') {
+        achat.end()
+        achat = openAchat() // at once, so that there always is one
+      } else achat[does]()
+      await pass(ms)
+      expect(achat.state).not.toBe('signed out')
+      expect(worker?.hasRenewed ?? false).toBe(false)
+    }
+    achat.wake()
+    await pass(60_000)
+    expect(achat.state).not.toBe('signed out')
+    achat.end()
     const last = openAchat()
     await pass(60_000)
     expect(last.state).not.toBe('signed out')

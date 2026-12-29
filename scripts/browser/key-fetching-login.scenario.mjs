@@ -16,6 +16,25 @@ const onDisk = async () => {
   database.close()
   return {now: /"refresh_token":"([^"]+)"/.exec(new TextDecoder().decode(now))?.[1], before}
 }
+/** Nothing goes on in the engine's worker until this is called, as when a phone has stopped its page. */
+const sleep = async ({page, answers}) => {
+  const {promise: awake, resolve: wakeUp} = Promise.withResolvers()
+  let isAsleep = false
+  answers.set('/asleep', async response => {
+    isAsleep = true
+    await awake
+    response.writeHead(200).end()
+  })
+  for (const worker of page.workers()) {
+    void worker.evaluate(() => {
+      const waiting = new XMLHttpRequest()
+      waiting.open('GET', '/asleep', false) // nothing else stops a whole worker
+      waiting.send()
+    }).catch(() => {}) // it can be closed meanwhile
+  }
+  await until('the engine to sleep', () => isAsleep)
+  return wakeUp
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
@@ -115,6 +134,16 @@ export const run = async world => {
     assert.equal(auth.renewals, before)
     await opens()
     step('while achat is open, the worker leaves the login alone')
+    const wakeUp = await sleep(world)
+    const {text, ...how} = await read(await say('asleep'))
+    assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before + 1], JSON.stringify(how))
+    auth.expireAll()
+    assert.equal((await read(await say('asleep for longer'))).why, 'achat is open')
+    assert.equal(auth.renewals, before + 1)
+    wakeUp()
+    await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})
+    await opens()
+    step('while achat sleeps, the worker reads for as long as the login is good, and achat has every key once it wakes up')
     await closes()
   }
 

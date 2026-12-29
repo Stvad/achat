@@ -524,8 +524,17 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
-  if (isRunning) return {...outcome, soon: inTime(untilReadable(look, from, kept))}
-  return {...outcome, isFetching: true, soon: inTime(lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content}).then(more => ({...found, looked, ...more})))}
+  const fetching = () => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content})
+  if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
+  return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
+}
+/** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, with the login that's there. */
+const openText = async ({fetching, look, from, kept}) => {
+  const isWanted = canChangeQuietly() // or the text couldn't be put in
+  const soon = await untilReadable(look, from, from + (isWanted ? PATIENT_MS : FOLLOW_MS), kept)
+  if (!isWanted || soon.later !== null) return soon
+  const more = await fetching()
+  return more.told ? more : {fetched: more.fetched, ...await untilReadable(look, from, from + FOLLOW_MS, kept)}
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
 const lateText = async ({read, why, look, from, roomId, sender, content}) => {
@@ -544,12 +553,14 @@ const toldOfEncrypted = async ({type, content}, {'m.relates_to': relation}) =>
   (type === 'm.room.member' ? {} : toldOf(type, {...content, 'm.relates_to': relation}))
 /** How long to go on looking in an open achat after the notification is there, and how often. */
 const [FOLLOW_MS, AGAIN_MS] = [10_000, 500]
+/** How long an open achat has to get a key itself. */
+const PATIENT_MS = 3000
 /** After that long nothing more comes of it: something hangs. */
 const GIVE_UP_MS = 30_000
-/** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not in all that time,
+/** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not until `end`,
  *  and nothing if nobody may look any more. */
-const untilReadable = async (look, from, kept) => {
-  while (Date.now() - from < FOLLOW_MS) {
+const untilReadable = async (look, from, end, kept) => {
+  while (Date.now() < end) {
     await pause(AGAIN_MS)
     if ((await self.notes.read(kept, '/show').catch(() => null))?.show !== 'message') return {} // signed out, or chose to see less
     // Also after an error, or while nobody knows yet whose key it is: that can come a moment after the key.

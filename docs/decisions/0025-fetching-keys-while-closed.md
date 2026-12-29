@@ -28,6 +28,21 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 **What's left.** An old version can still be signed out in one case: it's opened just while the service worker's own renewal is on its way, although this achat has renewed the login before. It doesn't wait for that, and then the server can end its login. That's very rare: old versions hardly open any more once this one has run, and it comes down to a fraction of a second. Where the storage takes more than ten seconds to save a new login, achat uses it all the same, and closing it just then can sign it out. A login server that never takes a used refresh token again would sign a device out whenever an answer is lost. matrix.org's isn't like that, and achat allows no other. Being signed out loses no keys: signing in again brings them back.
 
+## While achat is open, but asleep
+
+2026-12-29. A phone stops an achat that's in the background, and then its engine gets no keys. If it hasn't got one after three seconds, the service worker tries, too. **It only reads, with the access token that's on the device, and never renews the login beside an engine.** So it writes nothing, and the engine needn't know of it.
+
+That's as far as it goes. The login server gives an access token five minutes by default, and the engine gets a new one only when the last has run out. So when achat falls asleep, its token is good for between nothing and five more minutes. Of the messages that come one minute later, four of five can get their text this way, after two and a half minutes half, and after five minutes none.
+
+**Who may write the login** (`achat-session`), and what each has to know before:
+
+| Who | When | What it knows before |
+|---|---|---|
+| The engine's worker (`src/engine/savedSession.ts`) | Whenever the engine says so: after a renewal, at the start, on signing in or out | That it still has the lock `achat-engine`. It asks right before it writes. |
+| The service worker (`renewLogin` in `public/sw/login.js`) | After the server has refused the access token | That it has the lock `achat-login`, that nobody has `achat-engine`, and, in the same transaction, that the login there is still the one that it renewed. It asks for the engine before it renews, after that, and after saving. |
+
+**Rejected: renewing it in the engine's place** ([pull request 781](https://github.com/Stvad/achat/pull/781)). It would bring nearly all texts. But then two that are alive renew and save one login. Reviews found four ways to lose the login that way, one after the other, each fixed and tested, and nobody could say that there's no fifth.
+
 ## Switching it off
 
 `public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
@@ -40,4 +55,4 @@ Browsers deliver a push only once the one before is over. So the push ends as so
 
 The text can come up to 25 seconds after the notification. If its sender has deleted the message in that time, the text appears all the same. Asking the server about that would take another request with the login for each message.
 
-It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.
+It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is asleep in the background, once its access token has run out. Settings → "Notifications without the text" says which it was.

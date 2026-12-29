@@ -32,7 +32,7 @@ const WHY: Record<MissingText['why'], (text: MissingText) => string> = {
 }
 const FETCHED: Record<string, string> = {
   'not there': 'the server didn’t have it either', 'too many': 'too much was waiting on the server', 'not sure': 'it isn’t sure whose it is', 'no words': 'achat has no words for this kind of message',
-  'achat is open': 'achat had just opened', 'signed out': 'nobody is signed in', 'not renewed': 'the login couldn’t be renewed, and was left as it was', 'achat first': 'achat has to renew the login itself first, which it does when it’s open',
+  'achat is open': 'achat was open, and the login had to be renewed, which only achat itself does then', 'signed out': 'nobody is signed in', 'not renewed': 'the login couldn’t be renewed, and was left as it was', 'achat first': 'achat has to renew the login itself first, which it does when it’s open',
   'not these keys': 'the keys here are of another login',
   'switched off': 'it’s switched off for now', 'no connection': 'no connection', 'too slow': 'it took too long', server: 'the server refused',
 }
@@ -41,7 +41,7 @@ const fetchedText = ({why, ms, isRenewed}: NonNullable<MissingText['fetched']>) 
 const LATER = {found: (ms: number) => `Could be read after ${seconds(ms)}`, never: 'Still not readable 10 seconds later'}
 const detailsOf = ({windows, looked, ms, later, isFilled, fetched}: MissingText): string => [
   `Windows: ${windowsText(windows)}`, looked !== undefined && `Looked for the key after ${looked} ms`, `Shown after ${ms} ms`,
-  fetched && fetchedText(fetched), later === null ? LATER.never : later !== undefined && !isFilled && LATER.found(later),
+  fetched && fetchedText(fetched), later === null ? LATER.never : later !== undefined && !isFilled && `${LATER.found(later)}${isFilled === false ? ', when the notification was gone' : ''}`,
 ].filter(Boolean).join('. ')
 /** Another version of achat may have noted something that this one doesn't know. */
 const outcomeOf = (text: MissingText): string =>

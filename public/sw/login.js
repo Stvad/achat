@@ -122,16 +122,17 @@
     return NOT
   }
 
-  const alone = act => navigator.locks.request(LOGIN, () => {
+  const alone = (act, {isOnlyToRead = false} = {}) => navigator.locks.request(LOGIN, () => {
     const signal = AbortSignal.timeout(WITHIN_MS)
     return until(signal, (async () => {
-      if (await isEngineThere()) return OPEN
+      if (!isOnlyToRead && await isEngineThere()) return OPEN
       const login = await load(signal)
       return login?.tokens?.access_token ? act(signal, login) : GONE
     })())
   })
-  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. */
-  self.borrowLogin = () => alone(async (_, login) => known(login))
+  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. Also beside an engine, which may be asleep: asking with the access
+   *  token that's on the device changes nothing about the login. Once the server doesn't take that any more, only the engine may renew it. */
+  self.borrowLogin = () => alone(async (_, login) => known(login), {isOnlyToRead: true})
   /** For when the server doesn't take the borrowed `token` any more. Gives what `use` gives with a new login, which is that of its first
    *  request to the homeserver, with its `status`. Or `{why}` there's none. */
   self.renewLogin = (token, use) => alone((signal, login) => (login.tokens.access_token === token ? renewed(signal, login, use) : use(known(login), signal)))
