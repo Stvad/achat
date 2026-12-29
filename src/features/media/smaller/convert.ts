@@ -2,6 +2,7 @@
 import {BlobSource, BufferTarget, Conversion, Input, type InputAudioTrack, type InputVideoTrack, MP4, Mp4OutputFormat, Output, QTFF, Quality} from 'mediabunny'
 import {smallerPictures} from './pictures'
 import type {Looked, Plan, Source} from './plan'
+import {soon} from './safari'
 
 /** What sound becomes if it can't stay as it is. */
 const SOUND_BITS = 128_000
@@ -34,7 +35,7 @@ const placeIn = async (input: Input): Promise<string | null> => {
 
 /** Rejects if this browser can't read it. */
 export const look = (file: Blob): Promise<Looked> => open(file, async ({input, video, sound}) => {
-  if (!await video.canDecode()) throw new Error('This browser can’t read its pictures.')
+  if (!await soon(video.canDecode())) throw new Error('This browser can’t read its pictures.')
   if (sound && !await isAac(sound) && !(await sound.canDecode() && typeof AudioEncoder !== 'undefined')) throw new Error('This browser can’t change its sound.')
   return {
     width: await video.getDisplayWidth(), height: await video.getDisplayHeight(),
@@ -56,18 +57,19 @@ export const checkWhole = (video: Blob, original: Pick<Opened, 'video' | 'sound'
 })
 
 /** The smaller video, as MP4. It says where it was taken if `file` does. */
-export const shrink = (file: Blob, plan: Plan, source: Pick<Source, 'seconds' | 'picturesPerSecond'>, onProgress: (done: number) => void): Promise<Blob> => open(file, async ({input, video, sound}) => {
+export const shrink = (file: Blob, {plan, source, gentle}: {plan: Plan; source: Pick<Source, 'seconds' | 'picturesPerSecond'>; gentle: boolean}, signal: AbortSignal, onProgress: (done: number) => void): Promise<Blob> => open(file, async ({input, video, sound}) => {
   const target = new BufferTarget()
   const output = new Output({format: new Mp4OutputFormat({fastStart: false, metadataFormat: 'udta'}), target})
   const [place, {creationTime}] = [await placeIn(input), await input.getMetadataTags()]
   output.setMetadataTags({creationTime: creationTime ?? null, ...place && {raw: {'©xyz': place}}})
   let done = 0
-  const pictures = await smallerPictures(video, output, plan, source, now => onProgress(done = now))
+  const pictures = await smallerPictures(video, output, {...source, plan, gentle, signal}, now => onProgress(done = now))
   const conversion = sound && await Conversion.init({
     input, output, tracks: 'primary', showWarnings: false, composable: true, video: {discard: true}, trim: {start: 0}, // or late sound would come early
     audio: {codec: 'aac', ...!await isAac(sound) && {quality: new Quality({bitrate: SOUND_BITS})}},
   })
   if (conversion && conversion.discardedTracks.some(({track, reason}) => track === sound && reason !== 'discarded_by_user')) throw new Error('This browser can’t change its sound.')
+  signal.addEventListener('abort', () => void conversion?.cancel())
   if (conversion) conversion.onProgress = () => onProgress(done) // or it could seem to be stuck
   await output.start()
   await Promise.all([pictures(), conversion?.execute()])

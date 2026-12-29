@@ -3,7 +3,9 @@ import {isSafari} from './safari'
 import type {Asked, Told} from './smallerWorker'
 
 /** Longer than a slow phone takes for the first pictures of a large video. */
-export const STUCK_MS = 30_000
+export const STUCK_MS = 15_000
+/** What a worker has for closing what it holds, before it's ended. */
+export const CLOSE_MS = 1000
 /** In a row, and only those that nothing explains. */
 const TRIES = 2
 
@@ -35,7 +37,7 @@ const visible = (signal: AbortSignal) => new Promise<void>(resolve => {
   check()
 })
 
-/** One worker, for one thing. Its end frees all that it held, also when it's stuck. */
+/** One worker, for one thing. */
 const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted: Kind, signal: AbortSignal, onProgress?: (done: number) => void) => new Promise<Extract<Told, {kind: Kind}>>((resolve, reject) => {
   signal.throwIfAborted()
   const work = start()
@@ -44,17 +46,23 @@ const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted:
   const end = (finish: () => void) => {
     settled.abort()
     clearTimeout(timer)
-    work.terminate()
     finish()
   }
-  const fail = (why: string) => end(() => reject(new Error(why)))
+  // Safari has one line for the decoders of all pages, and what isn't closed can hold it up for good.
+  const giveUp = (error: Error) => end(() => {
+    work.onmessage = work.onerror = null
+    work.postMessage({stop: true} satisfies Asked)
+    setTimeout(() => work.terminate(), CLOSE_MS)
+    reject(error)
+  })
+  const fail = (why: string) => giveUp(new Error(why))
   // In the background a browser may let it stand still. Safari ends it there, and sometimes the whole page: less often if it holds little.
   const watch = () => {
     clearTimeout(timer)
     if (isHidden() && isSafari()) fail('achat isn’t in front.')
     else if (!isHidden()) timer = setTimeout(() => fail('It got stuck.'), STUCK_MS)
   }
-  signal.addEventListener('abort', () => end(() => reject(signal.reason as Error)), {signal: settled.signal})
+  signal.addEventListener('abort', () => giveUp(signal.reason as Error), {signal: settled.signal})
   document.addEventListener('visibilitychange', watch, {signal: settled.signal})
   watch()
   work.onerror = event => fail((event as ErrorEvent).message || 'It couldn’t be started.')
@@ -62,42 +70,49 @@ const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted:
     watch()
     if (told.kind === 'progress') onProgress?.(told.done)
     else if (told.kind === 'failed') fail(told.why)
-    else if (told.kind === wanted) end(() => resolve(told as Extract<Told, {kind: Kind}>))
+    else if (told.kind === wanted) end(() => {
+      work.terminate()
+      resolve(told as Extract<Told, {kind: Kind}>)
+    })
   }
   work.postMessage(asked)
 })
 
+/** Does it when somebody looks at achat, and again after what isn't its fault. The second try is `gentle`. */
+const persist = async <Result>(signal: AbortSignal, act: (gentle: boolean) => Promise<Result>): Promise<Result> => {
+  for (let failures = 0; ;) {
+    await visible(signal)
+    signal.throwIfAborted()
+    let wasHidden = false
+    const watched = new AbortController()
+    document.addEventListener('visibilitychange', () => { wasHidden ||= isHidden() }, {signal: watched.signal})
+    try {
+      return await act(failures > 0)
+    } catch (error) {
+      signal.throwIfAborted()
+      // Safari takes the decoder away when another tab is in front, sometimes before it says that this one is hidden. Then the
+      // failure before this one was that, too.
+      failures = wasHidden ? 0 : failures + 1
+      console.warn(`A video couldn’t be made smaller${failures < TRIES ? ' yet' : ''}`, error)
+      if (failures >= TRIES) throw error
+    } finally {
+      watched.abort()
+    }
+  }
+}
+
 /** `canWork` says whether this browser has what it takes. */
 export const createSmaller = (start: () => Work = startWorker, canWork = () => typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined'): Smaller => {
   let last: Promise<unknown> = Promise.resolve()
-  const makeNow = async (file: File, plan: Plan, source: Looked, signal: AbortSignal, onProgress: (done: number) => void): Promise<File> => {
-    for (let failures = 0; ;) {
-      await visible(signal)
-      signal.throwIfAborted()
-      onProgress(0)
-      let wasHidden = false
-      const watched = new AbortController()
-      document.addEventListener('visibilitychange', () => { wasHidden ||= isHidden() }, {signal: watched.signal})
-      try {
-        const {video} = await ask(start, {file, make: {plan, source}}, 'made', signal, onProgress)
-        return new File([video], `${file.name.replace(/\.\w+$/, '')}.mp4`, {type: 'video/mp4', lastModified: file.lastModified})
-      } catch (error) {
-        signal.throwIfAborted()
-        // Safari takes the decoder away when another tab is in front, sometimes before it says that this one is hidden. Then the
-        // failure before this one was that, too.
-        failures = wasHidden ? 0 : failures + 1
-        console.warn('A video couldn’t be made smaller', error)
-        if (failures >= TRIES) throw error
-      } finally {
-        watched.abort()
-      }
-    }
-  }
+  const makeNow = (file: File, plan: Plan, source: Looked, signal: AbortSignal, onProgress: (done: number) => void): Promise<File> => persist(signal, async gentle => {
+    onProgress(0)
+    const {video} = await ask(start, {file, make: {plan, source, gentle}}, 'made', signal, onProgress)
+    return new File([video], `${file.name.replace(/\.\w+$/, '')}.mp4`, {type: 'video/mp4', lastModified: file.lastModified})
+  })
   return {
     takes: file => isVideo(file) && canWork(),
-    look: (file, signal) => ask(start, {file}, 'looked', signal).then(({found}) => found, error => {
+    look: (file, signal) => persist(signal, () => ask(start, {file}, 'looked', signal)).then(({found}) => found, () => {
       signal.throwIfAborted()
-      console.warn('A video can’t be made smaller here', error)
       return null
     }),
     make: (...given) => {

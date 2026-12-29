@@ -1,6 +1,6 @@
 import {EncodedPacket, EncodedVideoPacketSource, type InputVideoTrack, type Output, VideoSampleSink} from 'mediabunny'
 import {thinner, type Plan} from './plan'
-import {isSafari} from './safari'
+import {isSafari, soon} from './safari'
 
 /** H.264, which everything plays. Safari 27.0 stops for good with a better profile than the simplest (WebKit bug 324827),
  *  and doesn't say which version it is. */
@@ -20,10 +20,13 @@ const SECONDS_BETWEEN_KEYS = 10
 /** Gives what makes the pictures of `track` those of `plan`. They go from the decoder to the encoder, which scales them: a canvas takes up
  *  to 17 times as long in WebKit. How they're turned is only written into the file, as phones do. HDR does go over a canvas, because
  *  encoders don't turn it into what other screens can show. */
-export const smallerPictures = async (track: InputVideoTrack, output: Output, plan: Plan, {seconds, picturesPerSecond}: {seconds: number; picturesPerSecond: number}, onProgress: (done: number) => void) => {
+export const smallerPictures = async (track: InputVideoTrack, output: Output, {plan, seconds, picturesPerSecond, gentle, signal}: {plan: Plan; seconds: number; picturesPerSecond: number; gentle: boolean; signal: AbortSignal}, onProgress: (done: number) => void) => {
   const rotation = await track.getRotation()
   const config = configFor(plan, rotation % 180 !== 0, Math.max(1, Math.round(plan.picturesPerSecond ?? picturesPerSecond)))
-  if (!(await VideoEncoder.isConfigSupported(config)).supported) throw new Error('This browser can’t write the format needed.')
+  const reading = await track.getDecoderConfig()
+  const canBe = (hardwareAcceleration: HardwareAcceleration) => soon(Promise.all([VideoEncoder.isConfigSupported({...config, hardwareAcceleration}), VideoDecoder.isConfigSupported({...reading!, hardwareAcceleration})])
+    .then(answers => answers.every(({supported}) => supported), () => false))
+  const hardwareAcceleration = gentle && await canBe('prefer-software') ? 'prefer-software' : 'no-preference'
   const source = new EncodedVideoPacketSource('avc')
   output.addVideoTrack(source, {rotation})
 
@@ -47,10 +50,17 @@ export const smallerPictures = async (track: InputVideoTrack, output: Output, pl
       },
       error: error => failures.push(error),
     })
-    encoder.configure(config)
+    encoder.configure({...config, hardwareAcceleration})
+    const pictures = new VideoSampleSink(track, {hardwareAcceleration}).samples(0) // without what somebody cut off, which is still in the file
+    const close = () => {
+      if (encoder.state !== 'closed') encoder.close()
+      void pictures.return()
+    }
+    signal.addEventListener('abort', close)
     const keeps = thinner(plan.picturesPerSecond)
     let lastKey = -Infinity
-    for await (using sample of new VideoSampleSink(track).samples(0)) { // without what somebody cut off, which is still in the file
+    for await (using sample of pictures) {
+      signal.throwIfAborted()
       if (!keeps(sample.timestamp)) continue
       while (encoder.encodeQueueSize >= MOST_WAITING && !failures.length) await new Promise(resolve => encoder.addEventListener('dequeue', resolve, {once: true}))
       if (failures.length) break

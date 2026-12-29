@@ -42,7 +42,7 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
   const isTooLarge = videos.some(({refused, video}) => refused && video.plan === null)
   return (
     <>
-      <label className="video-size">
+      <label className="staged-option video-size">
         <span aria-hidden>{words(size)} ▾</span>
         <select aria-label={videos.length > 1 ? 'Size of the videos' : 'Size of the video'} value={size} disabled={disabled} onChange={({target: {value}}) => staging.setSize(roomId, value as VideoSize)}>
           {SIZES.map(({id}) => <option key={id} value={id} disabled={id !== size && total(id) === null}>{words(id)}</option>)}

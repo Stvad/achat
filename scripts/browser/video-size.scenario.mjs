@@ -95,7 +95,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
 
   await work(() => { window.videoWork.isHeld = true })
   await pick()
-  await staging.getByRole('checkbox', {name: /Include where it was taken/}).check()
+  await staging.getByRole('checkbox', {name: /Include location/}).check()
   await staging.getByLabel('Caption').fill('from our walk')
   await send()
   await staging.waitFor({state: 'hidden'})

@@ -43,15 +43,16 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
   return (
     <>
       {(wasKept || items.some(({place}) => place === 'known')) && (
-        <label className="keep-place">
+        <label className="staged-option" title="Goes for this chat. Otherwise achat takes it out.">
           <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
             setKept(checked)
             setWasKept(was => was || checked)
             location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
           }} />
-          <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
+          Include location
         </label>
       )}
+      {unsaved && <p className="quiet" role="status">This couldn’t be saved, so it holds only until you close achat.</p>}
       {kept === false && unclear.length > 0 && (
         <label className="keep-place">
           <input type="checkbox" checked={unclear.every(({evenWithPlace}) => evenWithPlace)} disabled={disabled} onChange={({target: {checked}}) => stagingOf(chat).setEvenWithPlace(roomId, checked)} />
@@ -101,12 +102,15 @@ export const Attach = ({roomId}: {roomId: string}) => {
     text: caption, setText: text => staging.setCaption(roomId, text), mention: staging.mention, readOnly: sending,
   })
   const {leave} = suggestions
+  /** Send, the last time. */
+  const pressed = useRef<Parameters<typeof dropSecondTap>[0]>(null)
   /** When Enter or Tab took a suggestion, if no other key came since. */
   const tookAt = useRef(-Infinity)
   const open = items.length > 0 && !behind
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
     if (!open) {
+      if (dialog.current?.open && pressed.current) dropSecondTap(pressed.current) // the text box is there now
       dialog.current?.close()
       leave() // or the next caption would have the cursor of this one
     } else if (!dialog.current?.open) {
@@ -209,10 +213,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
           ))}
         </ul>
         {items.map(({id, refused}) => refused && <p key={id} className="error" role="alert">{refused}</p>)}
-        <VideoSizes roomId={roomId} items={items} size={size} disabled={underway} />
         <FilesNotKept items={items.filter(({refused}) => !refused)} />
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
+        <div className="staged-options">
+          <VideoSizes roomId={roomId} items={items} size={size} disabled={underway} />
+          {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
+        </div>
         <div className="staged-caption" onClick={event => {
           // Under what was offered are the files, with the buttons that take them out.
           if ((event.target as Element).closest('[role=option]')) dropSecondTap(event)
@@ -222,12 +229,12 @@ export const Attach = ({roomId}: {roomId: string}) => {
         </div>
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
         <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />
-        {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>
           {showsChecking && <small className="quiet" role="status">Checking…</small>}
           <button className="primary" ref={sendButton} disabled={sending} onClick={event => {
-            dropSecondTap(event) // the text box can be there at once
+            const {timeStamp, clientX, clientY} = event
+            pressed.current = {timeStamp, clientX, clientY}
             send()
           }}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>

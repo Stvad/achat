@@ -84,7 +84,7 @@ it('says nothing about checking, and can’t be cancelled, once the file goes ou
 })
 
 it('drops the second half of a double tap on Send, which would hit what was under the dialog', async () => {
-  const {send} = await open({keeps: true})
+  const {chat, send} = await open({keeps: true})
   const under = document.body.appendChild(document.createElement('button'))
   onTestFinished(() => under.remove())
   const tapped = vi.fn()
@@ -93,10 +93,13 @@ it('drops the second half of a double tap on Send, which would hit what was unde
   await tap(button('Send'), 1000)
   expect(send).toHaveBeenCalled()
   await tap(under, 1100)
-  expect(tapped).not.toHaveBeenCalled()
+  expect(tapped, 'while the dialog is there, it’s no second half of anything').toHaveBeenCalledTimes(1)
+  await act(async () => stagingOf(chat).clear('!r'))
+  await tap(under, 1100)
+  expect(tapped).toHaveBeenCalledTimes(1)
   await tap(under, 1100, 5100)
   await tap(under, 3000)
-  expect(tapped).toHaveBeenCalledTimes(2)
+  expect(tapped).toHaveBeenCalledTimes(3)
 })
 
 it('says at once that a file is too large, and nothing about keeping it', async () => {

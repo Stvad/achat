@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {Looked, Plan} from './plan'
-import {createSmaller, STUCK_MS} from './smaller'
+import {CLOSE_MS, createSmaller, STUCK_MS} from './smaller'
 import type {Asked, Told} from './smallerWorker'
 
 const [plan, source] = [{height: 720} as Plan, {seconds: 9} as Looked]
@@ -10,6 +10,11 @@ const failed: Told = {kind: 'failed', why: 'Decoder failure'}
 
 /** Not `vi.waitFor`, which moves the clock. */
 const turn = () => new Promise(resolve => setImmediate(resolve))
+
+const pass = async (ms: number) => {
+  vi.advanceTimersByTime(ms)
+  await turn()
+}
 
 let hidden = false
 const setHidden = (is: boolean) => {
@@ -29,11 +34,11 @@ afterEach(() => {
 })
 
 const setUp = () => {
-  const works: {asked: Asked[]; ended: boolean; tell: (told: Told) => void}[] = []
+  const works: {asked: Asked[]; closed: boolean; ended: boolean; tell: (told: Told) => void}[] = []
   const smaller = createSmaller(() => {
     const asked: Asked[] = []
-    const work = {postMessage: (one: Asked) => void asked.push(one), terminate: () => { mine.ended = true }, onmessage: null as Worker['onmessage'], onerror: null}
-    const mine = {asked, ended: false, tell: (told: Told) => work.onmessage!.call(work as never, {data: told} as MessageEvent)}
+    const work = {postMessage: (one: Asked) => 'stop' in one ? void (mine.closed = true) : void asked.push(one), terminate: () => { mine.ended = true }, onmessage: null as Worker['onmessage'], onerror: null as Worker['onerror']}
+    const mine = {asked, closed: false, ended: false, tell: (told: Told) => work.onmessage?.call(work as never, {data: told} as MessageEvent)}
     works.push(mine)
     return work
   }, () => true)
@@ -70,10 +75,12 @@ it('makes one after the other, also after one that failed or was stopped', async
   ;(await work(2)).tell(made)
   await second
   const last = await work(3)
-  expect(works.map(({ended}) => ended)).toEqual([true, true, false])
+  expect(works.map(({ended}) => ended)).toEqual([false, true, false])
+  await pass(CLOSE_MS)
+  expect(works[0].ended).toBe(true)
   stop.abort()
   await expect(third).rejects.toThrow()
-  expect(last.ended).toBe(true)
+  expect(last.closed).toBe(true)
 })
 
 it('gives one up at once, also while others are before it', async () => {
@@ -92,9 +99,12 @@ it('gives one up at once, also while others are before it', async () => {
 it('tries once more after a failure, and then says so', async () => {
   const {make, work} = setUp()
   const making = make()
-  ;(await work(1)).tell(failed)
-  ;(await work(2)).tell(failed)
+  const first = await work(1)
+  first.tell(failed)
+  const second = await work(2)
+  second.tell(failed)
   await expect(making).rejects.toThrow('Decoder failure')
+  expect([first, second].map(({asked: [one]}) => 'make' in one && one.make?.gentle)).toEqual([false, true])
 })
 
 it('starts again as often as it takes once somebody is back, also if the browser took the decoder away before it said that achat is hidden', async () => {
@@ -130,6 +140,8 @@ it('ends its work at once in Safari when achat isn’t in front, and begins agai
   const making = make()
   const first = await work(1)
   setHidden(true)
+  expect([first.closed, first.ended]).toEqual([true, false])
+  await pass(CLOSE_MS)
   expect(first.ended).toBe(true)
   await work(1)
   setHidden(false)
@@ -148,15 +160,15 @@ it('ends one that’s stuck, but not because it stood still in the background', 
   vi.advanceTimersByTime(10 * STUCK_MS)
   setHidden(false)
   vi.advanceTimersByTime(STUCK_MS - 1)
-  expect(first.ended).toBe(false)
+  expect(first.closed).toBe(false)
   vi.advanceTimersByTime(1)
-  expect(first.ended).toBe(true)
+  expect(first.closed).toBe(true)
   await work(2)
   vi.advanceTimersByTime(STUCK_MS)
   await work(3) // the first was hidden for a while
   vi.advanceTimersByTime(STUCK_MS)
   await expect(making).rejects.toThrow('It got stuck.')
-  expect(works.every(({ended}) => ended)).toBe(true)
+  expect(works.every(({closed}) => closed)).toBe(true)
 })
 
 it('looks only at videos that it can change', async () => {
@@ -169,5 +181,12 @@ it('looks only at videos that it can change', async () => {
   expect(await looking).toBe(source)
   const broken = smaller.look(file(), stop.signal)
   ;(await work(2)).tell(failed)
+  ;(await work(3)).tell(failed)
   expect(await broken).toBeNull()
+  const interrupted = smaller.look(file(), stop.signal)
+  setHidden(true)
+  ;(await work(4)).tell(failed)
+  setHidden(false)
+  ;(await work(5)).tell({kind: 'looked', found: source})
+  expect(await interrupted).toBe(source)
 })
