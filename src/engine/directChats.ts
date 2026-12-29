@@ -22,7 +22,8 @@ const together = (there: Lists, own: Lists): Lists =>
  * accepting the one before, would be gone, and those chats would be groups. So this reads the server's list right before, and
  * sends that with what the engine adds. One after the other, because the engine can write two at once. If it can't be read, nothing is written, and the engine hears why.
  *
- * So nothing can be taken out this way. achat never does that. Whoever wants to has to let it through here.
+ * So nothing can be taken out this way. The engine tries to when it forgets a room, and then the chat stays in the list. Whoever wants
+ * that has to let it through here.
  */
 export const addToDirectChats = (send: typeof fetch): typeof fetch => {
   const add = async (request: Request, limit: AbortSignal): Promise<Response> => {

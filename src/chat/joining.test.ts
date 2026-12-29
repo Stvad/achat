@@ -434,3 +434,60 @@ it('asks to verify somebody where they’ve invited this person, also before the
   expect(await asked).toBe('!theirs:x')
   expect(createDm).not.toHaveBeenCalled()
 })
+
+describe('leaving', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const done = async () => null
+  const broken = async () => { throw new Error('broken') }
+  const refused = async () => { throw refusal(403) }
+  interface Given {
+    state?: string
+    /** How the server answers. */
+    kick?: () => Promise<null>
+    /** Whether a sync says that it's gone. */
+    isHeard?: boolean
+    /** Whether somebody asks this person back at once, as a bridge may. */
+    isAskedBack?: boolean
+    predecessor?: () => Promise<unknown>
+    eventsRaw?: () => Promise<object[]>
+  }
+  const leave = async ({state = 'invited', kick = done, isHeard = false, isAskedBack = false, predecessor = done, eventsRaw = async () => [{type: 'm.room.create'}]}: Given) => {
+    let rooms = [{room_id: '!r:x', state}]
+    if (isHeard) setTimeout(() => { rooms = [] }, 1000)
+    const [inEngine, atServer] = [vi.fn(done), vi.fn(async () => {
+      if (isAskedBack) rooms = [{room_id: '!r:x', state: 'invited'}]
+      return kick()
+    })]
+    const rpc = {rooms: {leave: inEngine, open: async () => ({predecessor: await predecessor()})}, members: {kick: atServer}, room_state: {eventsRaw}}
+    const leaving = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).leave('!r:x').then(() => 'done', () => 'failed')
+    await vi.runAllTimersAsync()
+    expect(atServer).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', user_id: '@me:x'})
+    return [await leaving, inEngine.mock.calls.length ? 'also in the engine' : 'only at the server']
+  }
+
+  it('takes an invitation out of the engine if no sync does', async () => {
+    expect(await leave({})).toEqual(['done', 'also in the engine'])
+    expect(await leave({kick: refused}), 'gone already').toEqual(['done', 'also in the engine'])
+  })
+  it('leaves it to the sync otherwise, because the engine would forget the room as well', async () => {
+    expect(await leave({isHeard: true})).toEqual(['done', 'only at the server'])
+  })
+  it('says so if the server can’t be asked', async () => {
+    expect(await leave({kick: broken})).toEqual(['failed', 'only at the server'])
+  })
+  it.each<[string, Given]>([
+    ['it claims to replace another room', {predecessor: async () => ({room_id: '!other:x', via: []})}],
+    ['the engine can’t say', {predecessor: broken}],
+    ['the engine hasn’t heard yet', {eventsRaw: async () => []}],
+    ['its store can’t be read', {eventsRaw: broken}],
+  ])('leaves no other room if %s', async (_, given) => {
+    expect(await leave(given)).toEqual(['done', 'only at the server'])
+    expect(await leave({...given, kick: refused})).toEqual(['failed', 'only at the server'])
+  })
+  it('never does that with a room this person is in', async () => {
+    expect(await leave({state: 'joined'})).toEqual(['done', 'only at the server'])
+    expect(await leave({state: 'joined', kick: refused})).toEqual(['failed', 'only at the server'])
+    expect(await leave({state: 'joined', isAskedBack: true})).toEqual(['done', 'only at the server'])
+  })
+})

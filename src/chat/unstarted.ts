@@ -218,7 +218,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     if (ms > 0) return lookLater(roomId, ms)
     if (!rooms().includes(room)) return // it's looked at again, because something has happened
     left.add(roomId)
-    // As `joining.leave`.
+    // Not `rooms.leave`, for the reasons at `createLeave` (./joining.ts).
     await rpc.members.kick({room_id: roomId, user_id: userId}).catch((error: unknown) => {
       console.warn('A chat that wasn’t started couldn’t be left yet', error)
       left.delete(roomId)

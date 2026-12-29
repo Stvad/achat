@@ -34,6 +34,34 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await membership(roomId), 'join', 'declining must not leave the room the invitation claims to replace')
   step('an invitation says who sent it, and can be accepted or declined, which touches no other room')
 
+  // A device can miss that an invitation is gone, and then no sync says it again. For the last two the server first hears of the no here.
+  const [elsewhere, withdrawn, unheard] = [await invite('Declined on the laptop'), await invite('Withdrawn'), await invite('Never heard')]
+  // Whoever invites can say something else the second time. The engine still goes by the first, which claims to replace another room.
+  await bob.invite(spam, alice.getUserId())
+  const strip = ({type, content}) => { if (type === 'm.room.create') delete content.predecessor }
+  gate.changeSync = ({rooms = {}}) => rooms[spam]?.invite_state?.forEach(strip)
+  for (const name of [/Declined on the laptop/, /Withdrawn/, /Never heard/, /Not for me/]) await row(name).waitFor()
+  gate.changeSync = ({rooms = {}}) => [elsewhere, withdrawn, unheard, spam].forEach(id => delete rooms[id])
+  await alice.leave(elsewhere)
+  await bob.kick(withdrawn, alice.getUserId())
+  await until('the server to know', async () => await membership(elsewhere) === 'leave' && await membership(withdrawn) === 'leave')
+  const decline = async name => {
+    await row(name).click()
+    await page.getByRole('button', {name: 'Decline'}).click()
+    await row(/Lake house/).waitFor() // back in the list, where it goes once that has worked
+  }
+  for (const name of [/Declined on the laptop/, /Withdrawn/, /Never heard/]) {
+    await decline(name)
+    await row(name).waitFor({state: 'detached'})
+  }
+  await decline(/Not for me/)
+  assert.equal(await membership(roomId), 'join', 'nor may a second invitation that claims nothing any more')
+  await page.reload()
+  await row(/Not for me/).waitFor()
+  assert.equal(await page.getByText('You’re invited').count(), 1, 'the others stay away')
+  gate.changeSync = null
+  step('an invitation that’s gone already, without this device knowing, can be declined as well')
+
   await page.getByRole('link', {name: 'New chat'}).click()
   await page.getByRole('region', {name: 'New chat'}).waitFor()
   await shot('new-chat')
