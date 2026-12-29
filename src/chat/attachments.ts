@@ -1,6 +1,6 @@
 import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
-import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
+import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, Mention, Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
@@ -27,8 +27,6 @@ export interface Attachment {
   /** Set when its sender hid it, so that it shows only after a tap: why, or empty if they didn't say. */
   spoiler: string | null
   animated: boolean
-  /** Set while your own file is on its way. */
-  upload: {sent: number; total: number} | null
 }
 
 export interface OutgoingAttachment {
@@ -72,13 +70,12 @@ const positive = (value: unknown, max = Number.MAX_SAFE_INTEGER): number | null 
 
 const KINDS = ['image', 'video', 'audio', 'file', 'sticker'] as const
 
-export const toAttachment = (content: TimelineItemContentView, state: SendStateView | null): Attachment | null => {
+export const toAttachment = (content: TimelineItemContentView): Attachment | null => {
   if (!(KINDS as readonly string[]).includes(content.kind)) return null
   const given = content as Partial<Record<string, unknown>>
   const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
   const [width, height] = [positive(given.width, MAX_SIDE), positive(given.height, MAX_SIDE)]
   const blurhash = text(given.blurhash)
-  const progress = state?.status === 'sending' ? state.progress : null
   return {
     filename: text(given.filename) ?? text(given.body) ?? 'file',
     mime: text(given.mime),
@@ -91,7 +88,6 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
     blurhash: blurhash && isBlurhashValid(blurhash).result ? blurhash : null,
     spoiler: typeof given.spoiler === 'string' ? given.spoiler.trim() : null,
     animated: given.animated === true || given.mime === 'image/gif',
-    upload: progress && progress.total > 0 ? {sent: progress.current, total: progress.total} : null,
   }
 }
 
@@ -101,7 +97,7 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }
 
-export const createAttachments = (core: ChatCore): Attachments => {
+export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => void = () => {}): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
   // Asked again while it isn't known. The server refuses files that are too large anyway.
@@ -116,6 +112,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
+      const began = performance.now()
       const redrawn = await showable(chosen)
       // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
       const max = await uploadLimit()
@@ -132,6 +129,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
       refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
+      handingOver(roomId, file, thumbnail && thumbnail.file.size, performance.now() - began)
       await engine.sendAttachment({
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},

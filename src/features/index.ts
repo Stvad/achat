@@ -44,6 +44,7 @@ import {unreadElsewhereFeature} from './unreadElsewhere'
 import {unreadFromFeature} from './unreadFrom'
 import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
+import {uploadNotesFeature} from './uploadNotes'
 import {verifyPersonFeature} from './verifyPerson'
 import {voiceFeature} from './voice'
 
@@ -95,6 +96,7 @@ export const features: AppExtension[] = [
   unreadFromFeature,
   unreadInTitleFeature,
   unsentFeature,
+  uploadNotesFeature,
   verifyPersonFeature,
   voiceFeature,
 ]
