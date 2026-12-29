@@ -1,6 +1,6 @@
 {
   "repository": "https://git.sable.moe/SableClient/sable-next.git",
-  "commit": "a35a2d28dcdd30228be49d07fda507029725683f",
+  "commit": "43cded4e695b93ccaeb93c03f8e9bb992e0d1b56",
   "library": {
     "repository": "https://git.sable.moe/SableClient/matrix-rust-sdk",
     "commit": "f3aba2fc0711186c12a15b1ba64fafacff9eea44"
