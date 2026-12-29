@@ -13,8 +13,11 @@ export interface UploadEnd {
 }
 
 /** With so many looks in a row at which nothing more had gone out, the connection is dead, and only a new one helps. Counted, not
- *  measured, because in the background time goes on and nothing else does. After the last byte the server may take its time. */
+ *  measured, because in the background time goes on and nothing else does. */
 const [LOOK_EVERY_MS, MOST_LOOKS] = [10_000, 12]
+/** After the last byte the server may take its time to store a large file. A small one counts as out once the device has
+ *  it in its buffers, also with a dead connection. */
+const [LARGE, MOST_LOOKS_AFTER_LARGE] = [5_000_000, 60]
 /** WebKit says it thousands of times for one file. */
 const TELL_EVERY_MS = 100
 const HAS_NO_BODY = new Set([204, 205, 304])
@@ -59,7 +62,7 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
     let sent = 0
     let allOut: number | null = null
     let [looks, toldAt] = [0, -Infinity]
-    const looking = setInterval(() => { if (allOut === null && ++looks >= MOST_LOOKS) sending.abort() }, LOOK_EVERY_MS)
+    const looking = setInterval(() => { if (++looks >= (allOut !== null && size >= LARGE ? MOST_LOOKS_AFTER_LARGE : MOST_LOOKS)) sending.abort() }, LOOK_EVERY_MS)
     const end = (state: UploadEnd['state'], status: number | null = null) => {
       const now = performance.now()
       const out = allOut ?? now
@@ -76,7 +79,10 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
       toldAt = now
       tell({size, sent, state: 'going'})
     }
-    sending.upload.onload = () => { allOut = performance.now() }
+    sending.upload.onload = () => {
+      allOut = performance.now()
+      looks = 0
+    }
     sending.onload = () => {
       const {status, statusText} = sending
       try {

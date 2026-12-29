@@ -30,8 +30,8 @@ class Sending {
 }
 let news: UploadNews[]
 const direct = vi.fn<typeof fetch>()
-const begin = async (stop = new AbortController()) => {
-  const answer = followUploads(direct, one => news.push(one))(new Request(URL_, {method: 'POST', body: 'abcdef', headers: {authorization: 'Bearer t'}, signal: stop.signal}))
+const begin = async (stop = new AbortController(), body = 'abcdef') => {
+  const answer = followUploads(direct, one => news.push(one))(new Request(URL_, {method: 'POST', body, headers: {authorization: 'Bearer t'}, signal: stop.signal}))
   answer.catch(() => {})
   await vi.waitFor(() => expect(Sending.last?.body).toBeTruthy())
   return {answer, sending: Sending.last, stop}
@@ -115,11 +115,21 @@ describe('one that hangs', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('waits for the server once all of it is out, which would get the whole file again', async () => {
+  it('waits longer for the server once all of a large one is out, which would get the whole file again', async () => {
+    const {sending} = await begin(undefined, 'x'.repeat(5e6))
+    vi.advanceTimersByTime(MINUTE * 1.5)
+    sending.upload.onload!()
+    vi.advanceTimersByTime(MINUTE * 9)
+    expect(sending.abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(MINUTE)
+    expect(sending.abort).toHaveBeenCalledOnce()
+  })
+
+  it('doesn’t take a small one for sent that only left for the device’s buffers', async () => {
     const {sending} = await begin()
     sending.upload.onload!()
-    vi.advanceTimersByTime(MINUTE * 30)
-    expect(sending.abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(MINUTE * 2)
+    expect(sending.abort).toHaveBeenCalledOnce()
   })
 })
 

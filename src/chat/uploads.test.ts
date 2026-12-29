@@ -34,7 +34,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 it('says how much of a film has gone out, and begins anew with each try', () => {
   const {api, handOver, going, fail, arrive, changed, message} = start()
-  handOver('a', 100, 7, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, 7, 1)
   expect(api.share(message('a'))).toBe(0)
   going(7, 5)
   expect(api.share(message('a')), 'that’s only its cover').toBe(0)
@@ -46,13 +46,13 @@ it('says how much of a film has gone out, and begins anew with each try', () => 
   arrive(100)
   expect(api.share(message('a')), 'until its message has gone out').toBe(1)
   expect(changed).toHaveBeenCalledTimes(5)
-  handOver('a', 100, 7, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, 7, 1)
   expect(api.share(message('a')), 'the same film again').toBe(0)
 })
 
 it('names a film that keeps failing, with what the server said last', () => {
   const {api, handOver, fail} = start()
-  handOver('a', 100, null, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   fail(100, null, 2)
   expect(api.stuck('a')).toBeNull()
   fail(100, 502)
@@ -65,7 +65,7 @@ it('names a film that keeps failing, with what the server said last', () => {
 
 it('names it also when only its cover fails, which goes out first', () => {
   const {api, handOver, fail} = start()
-  handOver('a', 100, 7, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, 7, 1)
   fail(7, 502, 3)
   expect(api.stuck('a')).toMatchObject({message: {body: 'film.mp4'}, status: 502})
 })
@@ -73,11 +73,46 @@ it('names it also when only its cover fails, which goes out first', () => {
 it('keeps to the room that the file is for', () => {
   const {api, handOver, going, fail, message} = start()
   rooms.b = [film('other')]
-  handOver('a', 100, null, 1)
-  handOver('b', 200, null, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  handOver('b', {name: 'other.mp4', size: 200}, null, 1)
   going(200, 50)
   fail(100, null, 3)
   expect([api.stuck('a')?.message.body, api.stuck('b'), api.share(message('b'))]).toEqual(['film.mp4', null, 0.25])
+})
+
+it('doesn’t take a healthy file for another that fails elsewhere, or did here before', () => {
+  const {api, handOver, going, fail, givingUp, message} = start()
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  fail(100, null, 3)
+  givingUp(message('a'))()
+  rooms = {a: [film('small')], b: [film('film')]}
+  handOver('b', {name: 'film.mp4', size: 100}, null, 1)
+  handOver('a', {name: 'small.mp4', size: 10}, null, 1)
+  going(10, 5)
+  fail(100, null, 3)
+  expect([api.stuck('a'), api.share(message('a')), api.stuck('b')?.message.body]).toEqual([null, 0.5, 'film.mp4'])
+})
+
+it('tells two of the same name in one room apart by their order', () => {
+  const {api, handOver, going, arrive, message} = start()
+  rooms.a = [film('1'), film('2')].map(one => ({...one, content: {kind: 'video', filename: 'video.mp4'}}) as unknown as TimelineItemView)
+  handOver('a', {name: 'video.mp4', size: 100}, null, 1)
+  handOver('a', {name: 'video.mp4', size: 200}, null, 1)
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0.5)
+  arrive(100)
+  rooms.a = rooms.a.slice(1)
+  expect(api.share(message('a')), 'that was the one before').toBe(0)
+})
+
+it('doesn’t take a new file for one from before achat was started', () => {
+  const {api, handOver, fail} = start()
+  fail(300, null, 3)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  expect(api.stuck('a')).toBeNull()
+  rooms = {a: [], b: [film('old')]}
+  handOver('a', {name: 'x.mp4', size: 300}, null, 1)
+  expect(api.stuck('b'), 'nor the other way round').toBeNull()
 })
 
 it('goes by the first file that waits, for one from before achat was started', () => {
@@ -90,7 +125,7 @@ it('goes by the first file that waits, for one from before achat was started', (
 
 it('doesn’t count what fails without a connection, nor what the engine won’t try again', () => {
   const {api, handOver, fail} = start()
-  handOver('a', 100, null, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   fail(100, null, 5)
   online.mockReturnValue(true)
@@ -102,7 +137,7 @@ it('doesn’t count what fails without a connection, nor what the engine won’t
 
 it('counts anew for a file that was given up or has arrived, and notes the first once', () => {
   const {api, handOver, going, fail, cancelled, arrive, givingUp, message} = start()
-  handOver('a', 100, null, 1)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   fail(100, null, 3)
   givingUp(message('a'))()
   expect(api.stuck('a')).toBeNull()
@@ -122,7 +157,7 @@ it('counts anew for a file that was given up or has arrived, and notes the first
 it('notes the tries of each file together, on the device, and nothing about small ones that arrived', () => {
   const {handOver, going, fail, arrive} = start()
   arrive(10)
-  handOver('a', 100, null, 70)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 70)
   going(100)
   fail(100, 502)
   fail(200)

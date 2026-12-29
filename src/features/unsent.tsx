@@ -99,13 +99,16 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
 /** The engine goes on trying by itself, and wouldn't ever say that it's in vain: a server that refuses a large file by cutting it
  *  off looks like a bad connection. */
 const Stuck = ({message, status, holdsUp}: NonNullable<ReturnType<ChatApi['uploads']['stuck']>>) => {
-  const {threads: {here}} = useChat()
+  const chat = useChat()
+  const {here} = chat.threads
   const drop = useAction('message', 'drop', usePlaceOf(message))
   const {error, run} = useRun()
+  /** The action itself doesn't ask about what's just being sent. Here it's named by achat, not chosen by the person. */
+  const giveUp = async () => { if (message.status !== 'sending' || confirm(whatIsLost(message, chat))) await drop!() }
   return (
     <aside className="unsent">
       <p role="status">“{shortened(calledBy(message))}”{whereFrom(here, message)} wasn’t sent yet: {status === null ? 'The upload keeps breaking off' : `The server can’t take it right now (error ${status})`}. achat goes on trying while it’s open.{status === null && ' A better connection or a smaller file may help.'}{holdsUp && ' What you wrote after it waits.'}</p>
-      {drop && <button className="chip" onClick={() => run(drop)}>Don’t send</button>}
+      {drop && <button className="chip" onClick={() => run(giveUp)}>Don’t send</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
