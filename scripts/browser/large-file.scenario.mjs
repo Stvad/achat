@@ -15,7 +15,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const contents = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent())
   /** A film, because the engine doesn't say how large one is, and a picture of it goes out first. */
   const clip = readFileSync(new URL('clip.webm', import.meta.url))
-  /** What's after its end is an element that WebM has for filling up. With anything else, WebKit can't decode the film, and there's no picture. */
+  /** Filled up with an element that WebM has for that. With plain zeros, WebKit often can't take a picture of it. */
   const filmOf = size => {
     const head = Buffer.from([0xec, 0, 0, 0, 0, 0, 0, 0, 0])
     head.writeBigUInt64BE((1n << 56n) | BigInt(size - clip.length - head.length), 1)
