@@ -51,10 +51,16 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
   await toReaction.waitFor()
   await shot('button')
   const message = page.locator('.message', {hasText: 'See you at 8'})
-  const ring = message.locator('[data-new]').waitFor({state: 'attached'})
+  // Only the page itself can't miss it: what has the ring is over as soon as it's on the screen, and the rest is the ring fading.
+  await page.evaluate(() => {
+    window.ringed = new Set()
+    const look = () => document.querySelectorAll('.message [data-new]').forEach(chip => window.ringed.add(chip.textContent))
+    look()
+    new MutationObserver(look).observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-new']})
+  })
   await toReaction.click()
-  await ring
   await onScreen(message)
+  await until('a ring around the emoji', () => page.evaluate(() => window.ringed.has('❤️ 1')))
   await shot('there')
   await message.getByRole('button', {name: '❤️ 1'}).waitFor()
   await toReaction.waitFor({state: 'detached'})
