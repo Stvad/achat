@@ -34,12 +34,14 @@ const attribute = fc.oneof(
 ).map(([name, value]) => ` ${name}="${value.replaceAll('"', '&quot;')}"`)
 const tag = fc.constantFrom(...TAGS, 'script', 'style', 'svg', 'math', 'object', 'form', 'input', 'img', 'template', 'noscript', 'textarea', 'title', 'base', 'meta', 'link', 'mx-reply', 'x-y', 'foreignObject', 'mtext', 'plaintext', 'select', 'option', 'video')
 // Left out: happy-dom can't put html, head or body into a table, and tries to load iframes
-const {html: soup} = fc.letrec<{html: string; node: string}>(tie => ({
+const {html: pieces} = fc.letrec<{html: string; node: string}>(tie => ({
   html: fc.array(tie('node'), {maxLength: 5}).map(all => all.join('')),
   node: fc.oneof({depthSize: 'small'},
     fc.string({maxLength: 8}), fc.constantFrom('<!--', '-->', '<![CDATA[', ']]>', '</b>', '</p>', '</script>', '<', '&#x6A;', '&lt;script&gt;', '\0'),
     fc.tuple(tag, fc.array(attribute, {maxLength: 3}), tie('html'), fc.boolean()).map(([name, attributes, inside, closed]) => `<${name}${name === 'script' ? '' /* happy-dom reports each one it doesn't load */ : attributes.join('')}>${inside}${closed ? `</${name}>` : ''}`)),
 }))
+// happy-dom begins a tag at any `<`, and takes `<x:p>` for a `p`. Browsers want a letter first, and `x:p` is a name of its own.
+const soup = pieces.map(html => html.replace(/<(?![a-z/!?])|<(?=[a-z][^\s/>]*:)/gi, '&lt;'))
 
 fuzz('draws nothing of a stranger’s HTML but harmless formatting', 400, fc.property(soup, html => {
   checkSafe(draw(html))
