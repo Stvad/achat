@@ -6,7 +6,6 @@ const STORE = 'session'
 const KEY = 'current'
 /** Beside it, for when the server ends the newest (public/sw/login.js). */
 const BEFORE = 'before'
-interface Before { of: string; refresh_token: string }
 
 /** The engine can't refresh its login or save another while it waits for an answer. */
 const TELL_MS = 10_000
@@ -15,8 +14,6 @@ const FIRST_TRY_MS = 3000
 /** For saving, so that it's done soon after the storage works again. Reading has nothing to be in time for. */
 const LONGEST_TRY_MS = 15_000
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
-/** So often it's worth trying again to read the login from before. If that never works, a new login still has to be saved. */
-const READS = 4
 
 type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
 
@@ -86,6 +83,7 @@ export interface Whose { account: string; userId?: string; deviceId?: string }
 interface Account { account_id: string; session?: {credentials?: Tokens & {user?: Tokens}} }
 interface Stored { accounts?: Account[] }
 const tokensOf = (account?: Account): Tokens | undefined => account?.session?.credentials?.user ?? account?.session?.credentials
+const refreshTokensIn = ({accounts = []}: Stored) => accounts.map(account => tokensOf(account)?.refresh_token).join()
 const read = (bytes?: Uint8Array): Stored => (bytes ? JSON.parse(new TextDecoder().decode(bytes)) as Stored : {})
 
 export interface SavedSession {
@@ -124,17 +122,16 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
       if (refresh) given.set(refresh, {account: account.account_id, userId, deviceId})
     })
   }
-  /** What the engine has, with the tokens of what's `there`, unless its own are new. Null if somebody else has signed in there since. */
-  const withTokensOf = (bytes: Uint8Array, there?: Uint8Array, before?: Before): Stored | null => {
-    const [mine, theirs] = [read(bytes), read(there)]
+  /** What the engine has, with the tokens of what's `there`: each sign-in makes a device of its own, so for the same one those are never older.
+   *  Null if somebody has signed in there since. */
+  const withTokensOf = (bytes: Uint8Array, there: Stored): Stored | null => {
+    const mine = read(bytes)
     for (const account of mine.accounts ?? []) {
       const tokens = tokensOf(account)
-      const kept = tokensOf(theirs.accounts?.find(({account_id: id}) => id === account.account_id))
+      const kept = tokensOf(there.accounts?.find(({account_id: id}) => id === account.account_id))
       if (!tokens?.refresh_token || !kept?.refresh_token) continue
-      // Or new ones were on the device already, without the browser saying so, and somebody has renewed them since.
-      const isFromHere = given.has(tokens.refresh_token) || (before?.of === kept.refresh_token && before.refresh_token === tokens.refresh_token)
-      if (isFromHere && (kept.user_id !== tokens.user_id || kept.device_id !== tokens.device_id)) return null
-      if (isFromHere) Object.assign(tokens, {access_token: kept.access_token, refresh_token: kept.refresh_token})
+      if (kept.user_id === tokens.user_id && kept.device_id === tokens.device_id) Object.assign(tokens, {access_token: kept.access_token, refresh_token: kept.refresh_token})
+      else if (given.has(tokens.refresh_token)) return null
     }
     return mine
   }
@@ -146,29 +143,16 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
     } while (seen !== saving)
   }
   const save = (bytes: Uint8Array, isLost = false) => {
-    let reads = 0
     const told = change(store => {
-      const before = store.get(BEFORE) as IDBRequest<Before | undefined>
-      // Without it, the login still has to be saved.
-      before.onerror = event => {
-        event.preventDefault()
-        event.stopPropagation()
-      }
       const now = store.get(KEY) as IDBRequest<Uint8Array | undefined>
       now.onsuccess = () => {
         if (isLost && now.result) return
-        const kept = before.error ? undefined : before.result
-        const isNew = read(bytes).accounts?.some(account => {
-          const refresh = tokensOf(account)?.refresh_token
-          return refresh && !given.has(refresh)
-        })
-        // Or they aren't new, and somebody has renewed them since (`withTokensOf`).
-        if (before.error && isNew && now.result && ++reads < READS) return now.transaction!.abort()
-        const next = withTokensOf(bytes, now.result, kept)
+        const there = read(now.result)
+        const next = withTokensOf(bytes, there)
         if (!next) return
         store.put(new TextEncoder().encode(JSON.stringify(next)), KEY)
         // It could still be used, so it doesn't outlive its login.
-        if (kept && !next.accounts?.some(account => tokensOf(account)?.refresh_token === kept.of)) store.delete(BEFORE)
+        if (refreshTokensIn(next) !== refreshTokensIn(there)) store.delete(BEFORE)
       }
       return now
     })
