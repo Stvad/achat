@@ -1,5 +1,6 @@
 import {expect, it, vi} from 'vitest'
-import {rescueRenewals} from './renewals'
+import {rescueRenewals as rescue} from './renewals'
+import type {SavedSession, Tokens} from './savedSession'
 
 const ENDPOINT = 'https://auth.example/oauth2/token'
 const form = (fields: Record<string, string>) => new Request(ENDPOINT, {method: 'POST', body: new URLSearchParams(fields)})
@@ -18,6 +19,8 @@ const server = (answers: Record<string, (() => Response)[]>) => {
   return {send, asked}
 }
 const nothing = async () => undefined
+/** `newer` is what the service worker has saved meanwhile. */
+const rescueRenewals = (send: typeof fetch, before: SavedSession['before'], newer: SavedSession['newer'] = nothing, hold = async () => () => {}) => rescue(send, {before, newer}, hold)
 
 it('tries the token from before when the server has ended the newest', async () => {
   const {send, asked} = server({A: [given('B'), given('C')]})
@@ -104,4 +107,41 @@ it('passes everything else on just as it is', async () => {
   }
   expect(send).toHaveBeenCalledTimes(requests.length)
   expect(before).not.toHaveBeenCalled()
+})
+
+const FRESH: Tokens = {access_token: 'access-N', refresh_token: 'N'}
+it('takes the login that the service worker has saved meanwhile, and asks no server', async () => {
+  const {send, asked} = server({})
+  const answer = await rescueRenewals(send, nothing, async token => (token === 'A' ? FRESH : undefined)).fetch(renewal('A'))
+  expect([answer.url, await answer.json()]).toEqual([ENDPOINT, {...FRESH, token_type: 'Bearer'}])
+  expect(asked).toEqual([])
+})
+
+it('looks once more before a refusal counts, and that’s a failure if the storage doesn’t say', async () => {
+  const newer = vi.fn<SavedSession['newer']>().mockResolvedValueOnce(undefined).mockResolvedValueOnce(FRESH)
+  expect(await (await rescueRenewals(server({}).send, nothing, newer).fetch(renewal('A'))).json()).toMatchObject({refresh_token: 'N'})
+  const fails = async () => { throw new Error('no storage') }
+  await expect(rescueRenewals(server({}).send, nothing, fails).fetch(renewal('A'))).rejects.toThrow('no storage')
+  expect(await (await rescueRenewals(server({A: [given('B')]}).send, nothing, fails).fetch(renewal('A'))).json(), 'a login that works needs no storage').toMatchObject({refresh_token: 'B'})
+})
+
+it('holds the login until the new one is on the device, however long that takes, and otherwise only while it asks', async () => {
+  const letGo = vi.fn()
+  const hold = vi.fn(async () => letGo)
+  const {send} = server({A: [() => new Response(null, {status: 502}), given('B')], B: [given('C')]})
+  const {fetch: renew, isSaved} = rescueRenewals(async (...sent) => {
+    expect(letGo.mock.calls.length, 'not while it asks').toBe(hold.mock.calls.length - 1)
+    return send(...sent)
+  }, nothing, nothing, hold)
+  await renew(renewal('A'))
+  expect([hold.mock.calls.length, letGo.mock.calls.length]).toEqual([1, 1])
+  await renew(renewal('A'))
+  isSaved('…"refresh_token":"A"…')
+  expect(letGo).toHaveBeenCalledTimes(1)
+  await renew(renewal('B')) // it was never saved, and is still held
+  expect(hold).toHaveBeenCalledTimes(2)
+  isSaved('…"refresh_token":"B"…')
+  expect(letGo).toHaveBeenCalledTimes(1)
+  isSaved('…"refresh_token":"C"…')
+  expect(letGo).toHaveBeenCalledTimes(2)
 })

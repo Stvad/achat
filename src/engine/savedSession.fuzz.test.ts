@@ -75,6 +75,7 @@ const createDevice = () => {
   const begin = IDBDatabase.prototype.transaction
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...given: Parameters<typeof begin>) {
     const transaction = begin.apply(this, given)
+    if (given[1] === 'readwrite') written.set(transaction, asking.getStore()!)
     transaction.addEventListener('complete', () => {
       const change = written.get(transaction)
       if (change === undefined) return
@@ -97,13 +98,6 @@ const createDevice = () => {
     return transaction
   } as typeof begin)
   const read = IDBObjectStore.prototype.get
-  for (const kind of ['put', 'delete'] as const) {
-    const write = IDBObjectStore.prototype[kind] as (...given: unknown[]) => IDBRequest
-    vi.spyOn(IDBObjectStore.prototype, kind).mockImplementation(function (this: IDBObjectStore, ...given: unknown[]) {
-      written.set(this.transaction, asking.getStore()!)
-      return write.apply(this, given)
-    } as never)
-  }
 
   /** Whether another engine took the place of this one. */
   const place = {taken: false}

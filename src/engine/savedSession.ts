@@ -17,7 +17,23 @@ const FIRST_TRY_MS = 3000
 const LONGEST_TRY_MS = 15_000
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
 
+export interface Tokens { access_token: string; refresh_token: string }
+
 type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
+interface Account { account_id?: unknown; session?: {credentials?: {user?: Partial<Tokens>} & Partial<Tokens>} }
+interface Registry { active_account_id?: unknown; accounts?: Account[] }
+
+/** What's kept, as `PersistedSession` in the engine's session.rs has it. The service worker reads it, too (public/sw/login.js). */
+const registryIn = (bytes: Uint8Array | undefined): Registry => {
+  try {
+    return bytes ? JSON.parse(new TextDecoder().decode(bytes)) as Registry : {}
+  } catch {
+    return {} // the engine says so itself
+  }
+}
+const tokensOf = (account: Account | undefined) => account?.session?.credentials?.user ?? account?.session?.credentials
+const activeIn = ({active_account_id: id, accounts}: Registry) => accounts?.find(({account_id}) => account_id === id)
+const isWhole = (tokens: Partial<Tokens> | undefined): tokens is Tokens => typeof tokens?.access_token === 'string' && typeof tokens.refresh_token === 'string'
 
 const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   const request = indexedDB.open(DATABASE, 1)
@@ -74,6 +90,18 @@ const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, isMine: IsMi
   }
 }
 
+/** Goes on without it if it can't be read. That would otherwise end the transaction. */
+const readAnyway = <T>(store: IDBObjectStore, key: string, then: (kept: T | undefined) => void) => {
+  const reading = store.get(key) as IDBRequest<T | undefined>
+  reading.onerror = event => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (reading.error?.name !== 'AbortError') then(undefined) // the whole transaction is over
+  }
+  reading.onsuccess = () => then(reading.result)
+  return reading
+}
+
 const inTime = async <T>(work: Promise<T>): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The browser’s storage doesn’t work.')), TELL_MS) })
@@ -85,6 +113,9 @@ export interface SavedSession {
   load(): Promise<Uint8Array | null>
   /** The refresh token before this one, if there's one. Rejects if the storage doesn't say. */
   before(refresh: string): Promise<string | undefined>
+  /** The login on disk, if the service worker has renewed it there since this engine had `refresh` (public/sw/login.js). From then on
+   *  that's this engine's, too. Rejects if the storage doesn't say. */
+  newer(refresh: string): Promise<Tokens | undefined>
   /** Resolves once it's on disk. After a rejection it goes on trying, until there's a newer change. */
   save(bytes: Uint8Array): Promise<void>
   clear(): Promise<void>
@@ -96,6 +127,20 @@ export interface SavedSession {
 export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before | undefined; isSaved(login: string): void}): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
+  /** The refresh tokens that this engine has had. Another one on disk is from the service worker, because there's no other engine. */
+  const mine = new Set<unknown>()
+  /** Those of them that the service worker has renewed. */
+  const spent = new Set<unknown>()
+  const isNewer = (onDisk: Partial<Tokens> | undefined, than: unknown): onDisk is Tokens => isWhole(onDisk) && (!mine.has(onDisk.refresh_token) || spent.has(than))
+  /** With the service worker's newer login, if there's one. The engine can be about to save the one that it started with. */
+  const withNewest = (bytes: Uint8Array, onDisk: Uint8Array | undefined): Uint8Array => {
+    const [next, there] = [registryIn(bytes), activeIn(registryIn(onDisk))]
+    const tokens = tokensOf(next.accounts?.find(({account_id}) => account_id === there?.account_id))
+    const newest = tokensOf(there)
+    if (!isWhole(tokens) || !isNewer(newest, tokens.refresh_token)) return bytes
+    Object.assign(tokens, {access_token: newest.access_token, refresh_token: newest.refresh_token})
+    return new TextEncoder().encode(JSON.stringify(next))
+  }
   const change = <T>(act: Act<T>): Promise<void> => {
     // First, so that the one before can neither hold this one up nor come after it.
     newest.abort(new Error('There’s a newer one.'))
@@ -104,7 +149,20 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
     return inTime(saving)
   }
   return {
-    load: async () => await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal) ?? null,
+    load: async () => {
+      const bytes = await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal)
+      mine.add(tokensOf(activeIn(registryIn(bytes)))?.refresh_token)
+      return bytes ?? null
+    },
+    newer: async refresh => {
+      const over = new AbortController()
+      const bytes = await inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, over.signal)).finally(() => over.abort())
+      const onDisk = tokensOf(activeIn(registryIn(bytes)))
+      if (!isNewer(onDisk, refresh) || onDisk.refresh_token === refresh) return undefined
+      mine.add(onDisk.refresh_token)
+      spent.add(refresh)
+      return {access_token: onDisk.access_token, refresh_token: onDisk.refresh_token}
+    },
     before: async refresh => {
       const over = new AbortController()
       const before = await inTime(keepTrying<Before | undefined>('readonly', store => store.get(BEFORE), isMine, over.signal)).finally(() => over.abort())
@@ -112,24 +170,18 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
     },
     save: bytes => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
-      const text = new TextDecoder().decode(copy)
-      const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
       const latest = renewals?.latest()
-      const told = change(store => {
+      mine.add(tokensOf(activeIn(registryIn(copy)))?.refresh_token)
+      const put = (store: IDBObjectStore, next: Uint8Array) => {
+        const text = new TextDecoder().decode(next)
+        const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
         if (isOfThis(latest)) store.put(latest, BEFORE)
-        else {
-          // It could still be used, so it doesn't outlive its login.
-          const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
-          // Without it, the login still has to be saved.
-          kept.onerror = event => {
-            event.preventDefault()
-            event.stopPropagation()
-          }
-          kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
-        }
-        return store.put(copy, KEY)
-      })
-      saving.then(() => renewals?.isSaved(text), () => {}) // also when it takes longer than the engine waits
+        // It could still be used, so it doesn't outlive its login. Without it, the login still has to be saved.
+        else readAnyway<Before>(store, BEFORE, kept => { if (kept && !isOfThis(kept)) store.delete(BEFORE) })
+        store.put(next, KEY)
+      }
+      const told = change(store => readAnyway<Uint8Array>(store, KEY, onDisk => put(store, withNewest(copy, onDisk))))
+      saving.then(() => renewals?.isSaved(new TextDecoder().decode(copy)), () => {}) // also when it takes longer than the engine waits
       return told
     },
     clear: () => change(store => {

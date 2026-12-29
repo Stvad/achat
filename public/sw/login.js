@@ -3,6 +3,9 @@
 //
 // A refresh token works once. matrix.org's login server takes a used one again only as long as nobody has used what it gave out for it, and
 // then ends that. So:
+// - An engine that has the lock SHARES, too, may be asleep, and then this renews the login in its place. Such an engine holds LOGIN from before it
+//   asks until its new login is saved, and looks first whether this has saved another one (src/engine/renewals.ts). What follows about
+//   engines is about all others.
 // - One at a time: whoever has the lock LOGIN. An engine takes the lock ENGINE first, and then waits for LOGIN before it reads the login
 //   (`untilLoginIsFree` in src/engine/soleTab.ts). This takes LOGIN first, and then looks at ENGINE. So one of them sees the other.
 // - An engine from an older version doesn't wait, and others stop waiting in the end. So this looks for one again once the new login is
@@ -12,10 +15,12 @@
 //   works again. So that's kept beside the new one (BEFORE), here and for the engine (src/engine/renewals.ts).
 // - An achat from before this can't cope with that, and leaves nothing there. So a login that one of those saved last isn't renewed here.
 {
-  const [ENGINE, LOGIN] = ['achat-engine', 'achat-login']
+  const [ENGINE, LOGIN, SHARES] = ['achat-engine', 'achat-login', 'achat-shares-login']
   const [DATABASE, STORE, KEY, BEFORE] = ['achat-session', 'session', 'current', 'before']
   /** For all of it together. */
   const WITHIN_MS = 8000
+  /** An engine that has fallen asleep while it renews the login holds it until it wakes up. */
+  const WAITS_MS = 3000
 
   const answer = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
@@ -23,7 +28,12 @@
   })
   /** The browser's storage can hang for ever, and would keep the lock. */
   const until = (signal, work) => Promise.race([work, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))])
-  const isEngineThere = async () => (await navigator.locks.query()).held.some(({name}) => name === ENGINE)
+  /** Whether there's an engine that doesn't know that this may renew the login. Others may be asleep. */
+  const isEngineThere = async () => {
+    const {held} = await navigator.locks.query()
+    const engine = held.find(({name}) => name === ENGINE)
+    return !!engine && !held.some(({name, clientId}) => name === SHARES && clientId === engine.clientId)
+  }
 
   const withLogin = async (signal, use) => {
     if (!(await indexedDB.databases()).some(({name}) => name === DATABASE)) return null
@@ -122,7 +132,7 @@
     return NOT
   }
 
-  const alone = act => navigator.locks.request(LOGIN, () => {
+  const alone = act => navigator.locks.request(LOGIN, {signal: AbortSignal.timeout(WAITS_MS)}, () => {
     const signal = AbortSignal.timeout(WITHIN_MS)
     return until(signal, (async () => {
       if (await isEngineThere()) return OPEN

@@ -6,6 +6,7 @@
 const NAME = 'achat-client'
 const ENGINE = 'achat-engine'
 const LOGIN = 'achat-login'
+const SHARES = 'achat-shares-login'
 const [PLEASE, ALIVE] = ['hand over', 'alive']
 const ASK_AGAIN_MS = 1000
 /** Asked this often without an answer, the tab with the claim must be frozen. */
@@ -14,6 +15,8 @@ const UNANSWERED = 7
 const ENDS_WITHIN_MS = 30_000
 /** Usually it takes much less. Somebody waits for achat meanwhile, and both sides cope with an engine that doesn't wait (renewals.ts). */
 const RENEWS_WITHIN_MS = 3000
+/** More than the service worker may take (WITHIN_MS in public/sw/login.js). */
+const HELD_AT_MOST_MS = 9000
 /** Much less than it takes to be thought frozen. */
 const FRESH_MS = 2000
 /** After that long the browser doesn't say. */
@@ -131,5 +134,19 @@ export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boo
  *  use it a second time. For a worker that has the engine's place already: then no other renewal begins. */
 export const untilLoginIsFree = (): Promise<void> =>
   navigator.locks.request(LOGIN, {signal: AbortSignal.timeout(RENEWS_WITHIN_MS)}, async () => {}).catch(() => {})
+
+/** From then on the service worker may renew the login also while this engine is there, because it may be asleep. An engine that says so has
+ *  to hold the login while it renews it itself, and looks first whether there's a newer one (renewals.ts). */
+export const shareLogin = (): Promise<void> => new Promise(resolve => {
+  navigator.locks.request(SHARES, {mode: 'shared'}, () => {
+    resolve()
+    return new Promise<never>(() => {})
+  }).catch(() => resolve())
+})
+
+/** While this has it, nobody else renews the login. Resolves to what gives it back. If somebody else has it for too long, nobody waits. */
+export const holdLogin = (): Promise<() => void> => new Promise(held => {
+  navigator.locks.request(LOGIN, {signal: AbortSignal.timeout(HELD_AT_MOST_MS)}, () => new Promise<void>(held)).catch(() => held(() => {}))
+})
 
 export const isTabFree = async (): Promise<boolean> => (await holder(NAME)) === undefined

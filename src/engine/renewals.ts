@@ -1,4 +1,4 @@
-import type {Before} from './savedSession'
+import type {Before, SavedSession} from './savedSession'
 
 const isForm = (input: RequestInfo | URL): input is Request =>
   input instanceof Request && input.method === 'POST' && !!input.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')
@@ -19,15 +19,25 @@ const isRefusal = ({status}: Response, {error}: Said) => status === 400 && error
  * the server doesn't take any more once the new one was used. So requests with a new login wait until `isSaved` hears that it's on the
  * device, or until the storage has had its time.
  *
+ * While achat is asleep, the service worker renews the login, too. So this holds the login (`hold`, from soleTab.ts) from before it asks until
+ * the new one is on the device. The service worker keeps its hands off as long as that takes, also if this falls asleep in the middle. And
+ * what it has saved meanwhile (`newer`) is the answer, instead of one from the server.
+ *
  * `before` gives the token before this one from the storage, and rejects if that doesn't say. `latest` is for saving it together with the
  * login that it's of (savedSession.ts): apart from each other, achat could be closed between the two, and neither would help.
  */
 export interface Renewals { fetch: typeof fetch; latest(): Before | undefined; isSaved(login: string): void }
 /** As long as the engine waits to be told whether its login is saved. */
 const SAVES_WITHIN_MS = 10_000
-export const rescueRenewals = (send: typeof fetch, before: (refresh: string) => Promise<string | undefined>): Renewals => {
+export const rescueRenewals = (send: typeof fetch, {before, newer}: Pick<SavedSession, 'before' | 'newer'>, hold: () => Promise<() => void>): Renewals => {
   let latest: Before | undefined
   let unsaved: {authorization: string; refresh: string; saved: Promise<void>; end: () => void} | undefined
+  /** Gives the login back. `of` is the refresh token that has to be on the device before, if there's one. */
+  let held: {letGo: () => void; of?: string} | undefined
+  const letGo = () => {
+    held?.letGo()
+    held = undefined
+  }
   const waitToBeSaved = (access: string, refresh: string) => {
     unsaved?.end()
     const {promise: saved, resolve} = Promise.withResolvers<void>()
@@ -45,6 +55,7 @@ export const rescueRenewals = (send: typeof fetch, before: (refresh: string) => 
     const said = await saidIn(answer)
     if (answer.ok && typeof said.refresh_token === 'string') {
       latest = {of: said.refresh_token, refresh_token: token}
+      if (held) held.of = said.refresh_token
       if (typeof said.access_token === 'string') waitToBeSaved(said.access_token, said.refresh_token)
     }
     return {answer, isRefused: isRefusal(answer, said)}
@@ -70,15 +81,34 @@ export const rescueRenewals = (send: typeof fetch, before: (refresh: string) => 
       underway.delete(again)
     }
   }
+  const fromDevice = async (token: string, url: string) => {
+    const tokens = await newer(token)
+    return tokens && Object.defineProperty(Response.json({...tokens, token_type: 'Bearer'}), 'url', {value: url}) // the engine crashes without an address
+  }
+  const renewAlone = async (request: Request, given: URLSearchParams, token: string) => {
+    held ??= {letGo: await hold()}
+    try {
+      const known = await fromDevice(token, request.url).catch(() => undefined) // the storage may only not work now, and the login can still be good
+      if (known) return known
+      const answer = await renew(request, given, token)
+      // Before this counts as signed out, the device has to say that there's none.
+      return isRefusal(answer, await saidIn(answer)) ? await fromDevice(token, request.url) ?? answer : answer
+    } finally {
+      if (!held.of) letGo()
+    }
+  }
   return {
     latest: () => latest,
-    isSaved: login => { if (unsaved && login.includes(unsaved.refresh)) unsaved.end() },
+    isSaved: login => {
+      if (unsaved && login.includes(unsaved.refresh)) unsaved.end()
+      if (held?.of && login.includes(held.of)) letGo()
+    },
     fetch: async (input, init) => {
       if (unsaved && input instanceof Request && input.headers.get('authorization') === unsaved.authorization) await unsaved.saved
       if (!isForm(input)) return send(input, init)
       const given = new URLSearchParams(await input.clone().text())
       const token = given.get('refresh_token')
-      return given.get('grant_type') === 'refresh_token' && token ? renew(input, given, token) : send(input, init)
+      return given.get('grant_type') === 'refresh_token' && token ? renewAlone(input, given, token) : send(input, init)
     },
   }
 }

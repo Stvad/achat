@@ -16,6 +16,25 @@ const onDisk = async () => {
   database.close()
   return {now: /"refresh_token":"([^"]+)"/.exec(new TextDecoder().decode(now))?.[1], before}
 }
+/** Nothing goes on in the engine's worker until this is called, as when the browser has frozen its page. */
+const sleep = async ({page, answers}) => {
+  const {promise: awake, resolve: wakeUp} = Promise.withResolvers()
+  let isAsleep = false
+  answers.set('/asleep', async response => {
+    isAsleep = true
+    await awake
+    response.writeHead(200).end()
+  })
+  for (const worker of page.workers()) {
+    void worker.evaluate(() => {
+      const waiting = new XMLHttpRequest()
+      waiting.open('GET', '/asleep', false) // eslint-disable-line -- nothing else stops a whole worker
+      waiting.send()
+    }).catch(() => {}) // it can be closed meanwhile
+  }
+  await until('the engine to sleep', () => isAsleep)
+  return wakeUp
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
@@ -105,16 +124,32 @@ export const run = async world => {
     step('achat waits for a renewal before it reads the login')
   }
   {
-    // achat is open, and slow to notice that its login has run out.
+    // achat is open, and slow to notice that its login has run out. It may as well be asleep.
     const [goOn, before] = [hold(auth, 'holdOld'), auth.renewals]
     auth.expireAll()
     const push = await say('number 5')
     const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
-    setTimeout(goOn, 1500)
-    assert.equal((await reading).why, 'achat is open')
-    assert.equal(auth.renewals, before)
+    setTimeout(goOn, 1500) // for both, and either can be the first
+    assert.equal((await reading).why, 'not there')
+    await untilKnown(beside, 'the open achat to go on', await say('number 6'), {mayBeUnsure: true})
+    assert.deepEqual([auth.renewals, auth.refusals], [before + 1, 0], 'whoever is second takes the login that’s there')
+    auth.expireAll()
+    await untilKnown(beside, 'the open achat to renew that itself', await say('number 7'), {mayBeUnsure: true})
+    assert.equal(auth.refusals, 0)
     await opens()
-    step('while achat is open, the worker leaves the login alone')
+    step('while achat is open, it and the worker renew the login only once')
+    const wakeUp = await sleep(world)
+    for (const round of [1, 2]) { // the second time, achat's own login is two older
+      auth.expireAll()
+      const {text, ...how} = await read(await say(`asleep ${round}`))
+      assert.equal(text, `asleep ${round}`, JSON.stringify(how))
+    }
+    const asleep = auth.renewals
+    wakeUp()
+    await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})
+    assert.deepEqual([auth.refusals, auth.renewals], [0, asleep])
+    await opens()
+    step('while achat sleeps, the worker gets keys, and achat goes on with its login once it wakes up')
     await closes()
   }
 

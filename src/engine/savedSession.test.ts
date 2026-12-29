@@ -52,3 +52,57 @@ it('saves a login also when the one before it can’t be read', async () => {
   vi.restoreAllMocks()
   expect(await session.load()).toEqual(login('B'))
 })
+
+const persisted = (refresh: string, more = '', id = 'a1') => new TextEncoder().encode(JSON.stringify({active_account_id: id, accounts: [{account_id: id, session: {credentials: {user: {user_id: '@me:x', access_token: `access-${refresh}`, refresh_token: refresh}}}, more}]}))
+const tokens = (refresh: string) => ({access_token: `access-${refresh}`, refresh_token: refresh})
+/** As the service worker leaves it (public/sw/login.js). */
+const renewedElsewhere = (refresh: string, before: string) => new Promise<void>(resolve => {
+  const opening = indexedDB.open('achat-session', 1)
+  opening.onsuccess = () => {
+    const writing = opening.result.transaction('session', 'readwrite')
+    writing.objectStore('session').put(persisted(refresh), 'current')
+    writing.objectStore('session').put({of: refresh, ...tokens(before)}, 'before')
+    writing.oncomplete = () => {
+      opening.result.close()
+      resolve()
+    }
+  }
+})
+
+it('knows a login that this engine never had, and only gives that', async () => {
+  const first = createSavedSession(async () => true)
+  await first.save(persisted('A'))
+  const session = createSavedSession(async () => true)
+  await session.load()
+  expect(await session.newer('A')).toBeUndefined()
+  expect(await session.newer('B'), 'which couldn’t be saved').toBeUndefined()
+  await renewedElsewhere('B', 'A')
+  await renewedElsewhere('C', 'B')
+  expect(await session.newer('A')).toEqual(tokens('C'))
+  expect(await session.newer('A'), 'if the engine asks again').toEqual(tokens('C'))
+  expect(await session.newer('C')).toBeUndefined()
+})
+
+it('doesn’t save an older login over that one, but whatever else is new', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(persisted('A'))
+  await renewedElsewhere('B', 'A')
+  await session.save(persisted('A', 'new'))
+  expect(await session.load()).toEqual(persisted('B', 'new'))
+  expect(await session.before('B')).toBe('A')
+  await renewedElsewhere('C', 'B')
+  await session.newer('A')
+  await session.save(persisted('A', 'late'))
+  expect(await session.load(), 'also once the engine has heard of it').toEqual(persisted('C', 'late'))
+})
+
+it('saves another account’s login, or that there’s none, as it is', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(persisted('A'))
+  await renewedElsewhere('B', 'A')
+  await session.save(persisted('X', '', 'a2'))
+  expect(await session.load()).toEqual(persisted('X', '', 'a2'))
+  await renewedElsewhere('Y', 'X')
+  await session.save(login())
+  expect(await session.load()).toEqual(login())
+})

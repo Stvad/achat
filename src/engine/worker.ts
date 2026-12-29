@@ -8,7 +8,7 @@ import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
-import {replaceWorker, untilLoginIsFree} from './soleTab'
+import {holdLogin, replaceWorker, shareLogin, untilLoginIsFree} from './soleTab'
 import {rescueRenewals} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
@@ -20,7 +20,7 @@ const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-const renewals = rescueRenewals(followUploads(self.fetch.bind(self), upload => send({upload})), async refresh => (await session).before(refresh))
+const renewals = rescueRenewals(followUploads(self.fetch.bind(self), upload => send({upload})), {before: async refresh => (await session).before(refresh), newer: async refresh => (await session).newer(refresh)}, holdLogin)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewals.fetch))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
@@ -47,6 +47,7 @@ const place = replaceWorker(() => self.close())
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const session = place.then(async isMine => {
+  await shareLogin()
   await untilLoginIsFree()
   return createSavedSession(isMine, renewals)
 })
