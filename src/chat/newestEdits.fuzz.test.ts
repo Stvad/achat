@@ -115,8 +115,8 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       const answered = typed.find(({id}) => id === one.transactionId)!
       upTo(answered).forEach(edit => {
         edit.isHeard = true
-        // The server's yes to one that the engine takes back again leaves nobody with its words.
-        edit.isOver ||= one.fate === 'accepted' && (edit !== answered || edit.fate === 'accepted')
+        // Not the answered one itself: the engine may take it back again, and `fate` says so.
+        edit.isOver ||= one.fate === 'accepted' && edit !== answered
       })
     }
     const respond = (ok: boolean, goesOn: boolean) => {

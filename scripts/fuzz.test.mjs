@@ -22,6 +22,7 @@ it('says how to repeat each failure, and nothing about what passed', () => {
   const [{text: ofA}, {text: ofC}, {text: first}, ...ofFiles] = failures
   expect(ofA).toContain('FUZZ_SEED=-12 FUZZ_PATH="2:0:1" pnpm vitest run src/a.fuzz.test.ts -t "keeps \\"all\\" of it"')
   expect(ofA).toContain('Counterexample: [0]')
+  expect(ofA).toContain('In `src/a.fuzz.test.ts`.')
   expect(ofC).toContain('FUZZ_SEED=7 pnpm vitest run src/c.fuzz.test.ts -t "hangs"')
   expect(first).toContain('src/d.fuzz.test.ts -t "goes wrong first"')
   expect(ofFiles.map(({text}) => text)).toEqual([expect.stringContaining('Its process may have ended'), expect.stringContaining('Its process may have ended'), expect.stringContaining('It didn’t even load.')])

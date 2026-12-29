@@ -48,7 +48,7 @@ jobs:
           FUZZ_REPORT: report.json
       - if: failure()
         run: |
-          if [ "$OUTCOME" = skipped ]; then jq -n '[{name: "Nightly fuzz", text: "A part of it didn’t get as far as the tests. See the run’s page."}]' > report.json
+          if [ "$OUTCOME" = skipped ]; then jq -n --arg part "$PART" '[{name: "Nightly fuzz", text: "Part \($part) didn’t get as far as the tests. See the run’s page."}]' > report.json
           elif [ ! -s report.json ]; then jq -n --arg name "pnpm fuzz $WHAT" '[{name: $name, text: "It ended before it could say why. Either something hangs, or there are more rules than it has time for. The log shows which files finished."}]' > report.json; fi
           mv report.json "$RUNNER_TEMP/$PART.json"
         env:
