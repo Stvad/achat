@@ -133,6 +133,7 @@ it.each([
   ['the room, if it finds that it’s there', writeHref('!r', undefined, '$e'), null, roomHref('!r'), true],
   ['the room without the cursor, if it can’t find out: what’s written could be for a thread', writeHref('!r', undefined, '$e'), undefined, roomHref('!r'), false],
   ['where a message arrived, also without it', arrivedHref('!r', '$e'), '$t', threadHref('!r', '$t'), false],
+  ['the thread that’s known, without asking where the message is', `${threadHref('!r', '$t')}/arrived/%24e`, undefined, threadHref('!r', '$t'), false],
 ])('leads to %s', async (_, href, isIn, to, hasCursor) => {
   takeFocus()
   location.hash = href

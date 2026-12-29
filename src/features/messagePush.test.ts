@@ -51,3 +51,15 @@ it('keeps the notes about notifications for the same person, and not for the nex
   await rememberRooms(openKept(), '@you:x', async () => [])
   expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
 })
+
+it('has notifications carry their address on iPhones and iPads, also on one that says it’s a Mac', async () => {
+  const noted = async (userAgent: string, platform: string, maxTouchPoints: number) => {
+    vi.stubGlobal('navigator', {userAgent, platform, maxTouchPoints})
+    await rememberRooms(openKept(), '@me:x', async () => [])
+    return (await kept.get('/show')!.clone().json() as {opensAddress?: boolean}).opensAddress ?? false
+  }
+  expect(await noted('iPhone', 'iPhone', 5)).toBe(true)
+  expect(await noted('Macintosh', 'MacIntel', 5)).toBe(true)
+  expect(await noted('Macintosh', 'MacIntel', 0)).toBe(false)
+  expect(await noted('Linux; Android 16', 'Linux armv81', 5)).toBe(false)
+})

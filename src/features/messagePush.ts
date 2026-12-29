@@ -2,6 +2,7 @@
 import {
   askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
+import {isApple} from './pushTrouble'
 
 /** The part of the chat API this needs. */
 export interface Registrar {
@@ -154,7 +155,7 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
 /** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out
  *  would miss the old one. */
 const KEPT = 'achat-room-names-v1'
-const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications()}))
+const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications(), ...(isApple() && {opensAddress: true})}))
 
 /** Of `NotificationLook`, what the service worker goes by. */
 export interface KnownLook {
