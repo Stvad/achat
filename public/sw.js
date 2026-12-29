@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -372,8 +372,9 @@ self.addEventListener('fetch', event => {
 const REPORTS = 'achat-push-reports-v1'
 
 /** For every notification. Android draws `badge` small and in one colour, from its transparency alone, and
- *  shows a bell for an installed app without it. */
-const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
+ *  shows a bell for an installed app without it. Not by their addresses: Chrome shows a notification only once it has its pictures. On a
+ *  bad connection it waits 90 seconds for them, and keeps the pushes that come meanwhile only in its memory. */
+const LOOK = self.pictures
 
 /** The service worker can't send anything, because it mustn't use the login. So this opens the app. iPhones and iPads show no buttons. */
 const REPLY = {action: 'reply', title: 'Reply'}
@@ -700,20 +701,35 @@ const compose = (push, {room, told, show = 'nothing', last}) => {
   }
 }
 
-/** A newer one replaces the last with this tag. */
-const give = (tag, data, options) => {
-  given++
+/** By tag, how many are on their way at once, and the newest of them that's there already. */
+const races = new Map()
+/** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
+const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
+/** A newer one replaces the last with this tag, also if the browser is done with the older one later: that knows nothing of the messages since. */
+const give = async (tag, data, options) => {
+  const mine = ++given
   onItsWay.set(tag, data)
+  const race = races.get(tag) ?? {running: 0}
+  races.set(tag, race)
+  race.running++
   const {title, body} = sayingOf(data)
-  return self.registration.showNotification(title, {...options, body, tag, data})
-    .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
+  let newer
+  try {
+    await self.registration.showNotification(title, {...options, body, tag, data})
+    if (race.there?.number > mine) newer = race.there
+    else race.there = {number: mine, data, options}
+  } finally {
+    if (onItsWay.get(tag) === data) onItsWay.delete(tag)
+    if (!--race.running) races.delete(tag)
+  }
+  if (newer && !onItsWay.has(tag)) await give(tag, newer.data, {...newer.options, renotify: false, silent: true})
 }
 
 /** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`. */
 const miscounted = async (isSure, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
-    const {tag, data} = one
+    const [{tag}, data] = [one, newestOf(one)]
     if (!data?.had || done.has(tag) || coming.has(tag)) continue
     const {room: {counts}, show, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
@@ -736,7 +752,7 @@ const countAgain = ({isSure}) => inTurn(async () => {
     const [still] = await self.registration.getNotifications({tag})
     if (given !== before) continue // One that came later didn't wait for this any more.
     done.add(tag)
-    if (still?.data?.arrived !== data.arrived) continue // dismissed or read
+    if (newestOf(still)?.arrived !== data.arrived) continue // dismissed or read
     await give(tag, data, {...look, ...addressFor(data, {opensAddress}), renotify: false, silent: true, actions: (one.actions ?? []).map(({action, title}) => ({action, title}))})
     const {show} = await knownOf(data.roomId)
     if (SAYS.indexOf(show) < SAYS.indexOf(data.show)) (await self.registration.getNotifications({tag})).forEach(shown => shown.close()) // signed out meanwhile, or chose to see less
@@ -797,7 +813,7 @@ const fillAll = async (tag, {roomId}, texts) => {
     const coming = onItsWay.get(tag)
     const [there] = await self.registration.getNotifications({tag}).catch(() => [])
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-    let data = coming ?? there?.data // none once it was read, dismissed or taken down
+    let data = coming ?? newestOf(there) // none once it was read, dismissed or taken down
     const done = new Set()
     for (const [id, {text, isForMe}] of data?.show === show ? texts : []) {
       const filled = self.words.withText(data.lines ?? [], id, text)
@@ -845,7 +861,7 @@ const handleMessage = async push => {
       const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
-      const last = coming.get(tag) ?? there.find(one => one.tag === tag)?.data
+      const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told, show, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.

@@ -1,0 +1,122 @@
+// @vitest-environment node
+// Several messages in one chat, their keys late, and a service worker that the browser ends at any moment. The browser delivers a push only
+// once the one before is over, and none again whose service worker it ended.
+import fc from 'fast-check'
+import {expect, it, vi} from 'vitest'
+import {fuzz} from '../src/fuzz.testing.ts'
+import {device, SECRET} from './notificationDevice.mjs'
+
+/** Of a push, and of a picture that it waits for: then Chrome ends the service worker, or shows it without. */
+const GIVES_UP_MS = 90_000
+const encrypted = id => ({roomId: SECRET, eventId: `$${id}`, event: {type: 'm.room.encrypted', content: {algorithm: 'm.megolm.v1.aes-sha2', session_id: id, ciphertext: 'x'}}})
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** A phone to which pushes come, each when it's its turn. `keys` says after how many milliseconds a message's key is there, null for never. */
+const phoneWith = ({keys, isOpen, ...over}) => {
+  const phone = device({
+    windows: isOpen ? [{visibilityState: 'hidden', focused: false}] : [],
+    decryptMessage: async (_, say) => void say('no key'),
+    fetchKey: async ({sessionId}) => {
+      const ms = keys[sessionId]
+      await pause(ms ?? 500)
+      return {ms: 0, isRenewed: false, ...(ms === null ? {why: 'not there'} : {session: {type: 'm.room.message', content: {msgtype: 'm.text', body: `<${sessionId}>`}}})}
+    }, ...over,
+  })
+  let ended = Promise.withResolvers()
+  let queue = Promise.resolve()
+  /** Those whose push was over without the service worker being ended. */
+  const handled = []
+  const end = () => {
+    phone.start()
+    ended.resolve('ended')
+    ended = Promise.withResolvers()
+  }
+  const deliver = id => {
+    queue = queue.then(async () => {
+      const how = await Promise.race([phone.push(encrypted(id)).then(() => 'over'), ended.promise, pause(GIVES_UP_MS).then(() => 'too long')])
+      if (how === 'over') handled.push(id)
+      if (how === 'too long') end()
+    })
+  }
+  return {phone, handled, deliver, end, lines: () => phone.now(SECRET)?.[1].split('\n') ?? []}
+}
+
+const messages = fc.array(fc.record({at: fc.oneof(fc.nat(60_000), fc.nat(3000)), key: fc.oneof(fc.constant(null), fc.nat(3000), fc.nat(24_000))}), {minLength: 2, maxLength: 5})
+const ends = fc.array(fc.oneof(fc.nat(70_000), fc.nat(5000)), {minLength: 1, maxLength: 3})
+/** How long the browser takes for each thing that it's asked. */
+const taking = (...ms) => fc.array(fc.constantFrom(0, 0, ...ms), {minLength: 1, maxLength: 6})
+
+const play = async ({messages, ends = [], isOpen, delays}) => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    let taken = 0
+    const slowly = () => pause(delays[taken++ % delays.length])
+    let answered = Promise.resolve()
+    /** Chrome answers in the order in which they were there. How long each takes to get there is another matter: that depends on its pictures. */
+    const after = () => (answered = answered.then(slowly))
+    const keys = Object.fromEntries(messages.map(({key}, i) => [`m${i}`, key]))
+    const {phone, handled, deliver, end, lines} = phoneWith({keys, isOpen, slowly, before: slowly, after})
+    messages.forEach(({at}, i) => setTimeout(deliver, at, `m${i}`))
+    ends.forEach(at => setTimeout(end, at))
+    await vi.advanceTimersByTimeAsync(300_000)
+
+    const {ids: known = [], had, lines: said = []} = [...phone.shown.values()][0]?.data ?? {}
+    const ids = known.filter(id => id !== undefined)
+    expect(ids).toEqual(expect.arrayContaining(handled.map(id => `$${id}`)))
+    expect(new Set(ids).size, 'each once').toBe(ids.length)
+    expect(had ?? 0).toBe(ids.length)
+    const texts = said.flatMap(({text}) => text ?? [])
+    expect(said.reduce((sum, {count = 1}) => sum + count, 0)).toBe(ids.length)
+    expect(texts.every(text => ids.includes(`$${text.slice(1, -1)}`))).toBe(true)
+    expect(lines().filter(line => line.includes('<'))).toHaveLength(texts.length)
+    return {handled, texts: texts.toSorted(), readable: Object.keys(keys).filter(id => keys[id] !== null).map(id => `<${id}>`).toSorted()}
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+fuzz('a notification has every message in the end, with its text if there is one, however long the browser takes', 300, fc.asyncProperty(messages, fc.boolean(), taking(5, 300, 2500, 9000), async (messages, isOpen, delays) => {
+  const {handled, texts, readable} = await play({messages, isOpen, delays})
+  expect(handled).toHaveLength(messages.length)
+  // When the service worker gets a text beside an open achat is in missing-text.test.mjs.
+  if (!isOpen) expect(texts).toEqual(readable)
+}))
+
+// Not both at once: if it's ended right after a slow one has got over a newer one, nobody is left to put that right.
+fuzz('it has every message whose push was over, also if the browser ends the service worker', 300, fc.asyncProperty(messages, ends, fc.boolean(), taking(5, 100, 300), async (messages, ends, isOpen, delays) => {
+  await play({messages, ends, isOpen, delays})
+}))
+
+it('has all of four quick messages at once, also without any network', async () => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    const {handled, deliver, lines} = phoneWith({keys: {one: null, two: null, three: null, four: null}, network: () => pause(GIVES_UP_MS)})
+    for (const id of ['one', 'two', 'three', 'four']) deliver(id)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(handled).toEqual(['one', 'two', 'three', 'four'])
+    expect(lines()).toEqual(['4 new messages from Bob'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('corrects the number of the newest one, also while an older one that came late has got over it', async () => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    let shows = 0
+    const isSecond = () => shows === 2
+    // The second takes three seconds to be there, so the third doesn't wait for it. The browser's answer about it takes another one.
+    const phone = device({decryptMessage: async ({content}) => ({type: 'm.room.message', content: {msgtype: 'm.text', body: `<${content.session_id}>`}}),
+      before: () => (++shows, isSecond() ? pause(3000) : undefined), after: () => (phone.shown.get(`${SECRET} room`).data.arrived === '$m2' ? pause(1000) : undefined)})
+    for (const id of ['m1', 'm2', 'm3']) void phone.push(encrypted(id))
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: <m1>\n\u2002\u2002<m2>\n\u2002\u2002<m3>'])
+    await vi.advanceTimersByTimeAsync(700)
+    expect(phone.now(SECRET)[0], 'the late one').toBe('Plans (2)')
+    void phone.tell(SECRET, ['$m1', '$m2', '$m3'], 1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.now(SECRET)).toEqual(['Plans', 'Bob: <m3>'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
