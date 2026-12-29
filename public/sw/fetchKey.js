@@ -199,9 +199,9 @@
 
   /** The last answer, and when it was asked for. Several messages often come at once, and later ones mostly have the same key. */
   let last
-  const askAnew = async signal => {
+  const askAnew = async (signal, besideEngine) => {
     const at = Date.now()
-    const [isWanted, login] = await Promise.all([isOn(signal), self.borrowLogin()])
+    const [isWanted, login] = await Promise.all([isOn(signal), self.borrowLogin({besideEngine})])
     if (!isWanted) return refuse('switched off')
     if (login.why) return login
     /** With this login, which may be another one the second time. */
@@ -222,14 +222,14 @@
   const PASSING = ['server', 'not renewed', 'no connection', 'too slow']
   let failure = {why: undefined, until: 0}
   /** With `canWait` it tries again after each rest, as long as there's time for that. */
-  const askInTime = async (signal, ends, canWait) => {
+  const askInTime = async (signal, ends, {canWait, besideEngine}) => {
     for (;;) {
       const restsMs = failure.until - Date.now()
       if (restsMs > 0) {
         if (!canWait || Date.now() + restsMs + TAKES_MS >= ends) return refuse(failure.why)
         await new Promise(resolve => setTimeout(resolve, restsMs))
       }
-      const {why, isRenewed, restMs = 0} = await until(signal, askAnew(signal)).catch(error => ({why: error?.name === 'TypeError' ? 'no connection' : reasonOf(error)}))
+      const {why, isRenewed, restMs = 0} = await until(signal, askAnew(signal, besideEngine)).catch(error => ({why: error?.name === 'TypeError' ? 'no connection' : reasonOf(error)}))
       if (PASSING.includes(why)) failure = {why, until: Date.now() + Math.max(REST_MS, restMs)}
       if (!canWait || !PASSING.includes(why)) return {why, isRenewed}
     }
@@ -239,12 +239,12 @@
     if (last && (await placeOf(last.login).catch(() => undefined))?.since !== last.since) last = undefined
     return last ? findKey(signal, {...last.login, ...last}, wanted) : refuse('not there')
   }
-  const find = async ({canWait, ...wanted}, from) => {
+  const find = async ({canWait, besideEngine, ...wanted}, from) => {
     const ends = from + WITHIN_MS
     const signal = AbortSignal.timeout(Math.max(1, ends - Date.now()))
     const known = await until(signal, findInLast(signal, wanted))
     if (known.why !== 'not there' || last?.at >= from) return known
-    const {why, isRenewed} = await askInTime(signal, ends, canWait)
+    const {why, isRenewed} = await askInTime(signal, ends, {canWait, besideEngine})
     if (why) return {why, isRenewed}
     return {...await until(signal, findKey(signal, {...last.login, ...last}, wanted)), isRenewed}
   }
@@ -253,7 +253,8 @@
 
   let turn = Promise.resolve()
   /** The key of a message that has just come: `{session}`, or `why` there's none. Also `ms`, how long it took, and whether the login was
-   *  renewed. One after the other. With `canWait` it tries again after a failure. */
+   *  renewed. One after the other. With `canWait` it tries again after a failure, and with
+   *  `besideEngine` it asks also while achat is open. */
   self.fetchKey = wanted => {
     const from = Date.now()
     const mine = turn.then(() => find(wanted, from)).catch(error => refuse(reasonOf(error))).then(({session, why, isRenewed}) => ({session, why, isRenewed: !!isRenewed, ms: Date.now() - from}))

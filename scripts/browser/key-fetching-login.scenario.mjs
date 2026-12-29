@@ -143,16 +143,18 @@ export const run = async world => {
     assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
     step('while achat is open, the worker leaves the login alone')
+    await until('achat to have used its login', () => beside.evaluate(async () => (await navigator.locks.query()).held.some(({name}) => name.startsWith('achat-used:'))))
     let wakeUp = await sleep(world)
     while (!await beside.evaluate(canReadKeys)) {
       wakeUp()
       wakeUp = await sleep(world)
     }
     const before = auth.renewals
-    const {text, ...how} = await read(await say('asleep'))
+    assert.equal((await read(await say('asleep, and nobody has turned it on'))).why, 'achat is open')
+    const {text, ...how} = await read({...await say('asleep'), besideEngine: true})
     assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
     auth.expireAll()
-    assert.equal((await read(await say('asleep for longer'))).why, 'achat is open')
+    assert.equal((await read({...await say('asleep for longer'), besideEngine: true})).why, 'achat is open')
     assert.equal(auth.renewals, before)
     wakeUp()
     await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})

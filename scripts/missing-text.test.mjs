@@ -93,7 +93,7 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
     expect(phone.history[1].actions).toEqual(phone.history[0].actions)
-    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true})
+    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true, besideEngine: false})
     expect(last(phone)).toMatchObject({why: 'no key', later: 900, isFilled: true, fetched: {ms: 900, isRenewed: true}})
     expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
@@ -139,7 +139,7 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.self.fetchKey).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2000)
     expect(phone.now(SECRET)[1]).toBe(SAID)
-    expect(phone.self.fetchKey).toHaveBeenCalledOnce()
+    expect(phone.self.fetchKey).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({besideEngine: true}))
     expect(last(phone)).toMatchObject({why: 'no key', isFilled: true, fetched: {ms: 900, isRenewed: true}})
   })
 

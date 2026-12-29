@@ -524,7 +524,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
-  const fetching = () => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content})
+  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content, besideEngine})
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
@@ -539,7 +539,7 @@ const openText = async ({fetching, look, from, kept}) => {
   const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
   if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
   let fetched
-  const asking = fetching().then(more => {
+  const asking = fetching(true).then(more => {
     fetched = more.fetched
     return more
   })
@@ -551,12 +551,12 @@ const openText = async ({fetching, look, from, kept}) => {
   return Promise.any(withText).catch(async () => ({...await looking, fetched}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
-const lateText = async ({read, why, look, from, roomId, sender, content}) => {
+const lateText = async ({read, why, look, from, roomId, sender, content, besideEngine}) => {
   const {told, ...failure} = await read
   if (told?.text) return {told, later: Date.now() - from}
   // Only for a key that isn't here. Of one whose sender isn't sure, the server has nothing better.
   if (failure.why || why() !== 'no key') return failure
-  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly()})
+  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly(), besideEngine})
   const message = session && await self.openMessage(session, {roomId, ciphertext: content.ciphertext}).catch(() => undefined)
   // Without a key: achat may have opened meanwhile, and has it.
   const late = message ? await toldOfEncrypted(message, content) : session ? {} : await look().catch(() => undefined)

@@ -33,8 +33,8 @@ export const serveWorker = (answers, {without = [], changes = []} = {}) => {
   answers.set('/sw.js', script(`${readFileSync('public/sw.js', 'utf8')}
 self.addEventListener('message', event => {
   if (!event.data?.readWithKey) return
-  const {roomId, sender, content} = event.data.readWithKey
-  event.waitUntil(self.fetchKey({roomId, sessionId: content.session_id, sender}).then(async ({session, ...how}) => ({...how, text: session && (await self.openMessage(session, {roomId, ciphertext: content.ciphertext}))?.content.body})).then(read => event.ports[0].postMessage(read)))
+  const {roomId, sender, content, besideEngine = false} = event.data.readWithKey
+  event.waitUntil(self.fetchKey({roomId, sessionId: content.session_id, sender, besideEngine}).then(async ({session, ...how}) => ({...how, text: session && (await self.openMessage(session, {roomId, ciphertext: content.ciphertext}))?.content.body})).then(read => event.ports[0].postMessage(read)))
 })
 `))
 }

@@ -202,7 +202,8 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     })()
     return achat
   }
-  const wakeWorker = () => {
+  /** `isTrial` if it may go on beside an engine, as where somebody has turned that on (src/features/textsWhileAsleep.tsx). */
+  const wakeWorker = ({isTrial = true} = {}) => {
     const {load, end, unlessOver} = start('worker')
     const {borrowLogin, renewLogin} = load(LOGIN)
     /** The first use of a login ends the one before it. So nobody may still have that, whether or not achat was open when this began. */
@@ -218,7 +219,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     const before = engine()
     const isBeside = () => !!before && before === engine()
     void (async () => {
-      const {token, why} = await borrowLogin()
+      const {token, why} = await borrowLogin({besideEngine: isTrial})
       if (why) return
       if (isBeside() && !server.isUsed(token)) worker.wrong = 'used a login before the engine did'
       await unlessOver(later(asksMs()))
@@ -454,6 +455,16 @@ it('goes by the login that’s on the device, not by one that achat used before'
   const worker = wakeWorker()
   await pass(1000)
   expect([worker.hasRead, server.isUsed(next.access_token)]).toEqual([false, false])
+})
+
+it('uses no login beside achat where nobody has turned that on, not even one that achat has used', async () => {
+  const server = loginServer()
+  const {openAchat, wakeWorker} = await device({...renewedOnce(server), server})
+  openAchat()
+  await pass(1000)
+  const [off, on] = [wakeWorker({isTrial: false}), wakeWorker()]
+  await pass(1000)
+  expect([off.hasRead, on.hasRead]).toEqual([false, true])
 })
 
 it('reads beside an achat that sleeps, for as long as the server takes the login, and never renews it', async () => {

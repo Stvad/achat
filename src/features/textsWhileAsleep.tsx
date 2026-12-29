@@ -1,5 +1,8 @@
-// On trial, and off unless somebody turns it on for this device (docs/decisions/0025-fetching-keys-while-closed.md). To end the trial, take out
-// this file, where it's used in messageNotifications.tsx, and `isOnTrial` in public/sw.js.
+// On trial, and off unless somebody turns it on for this device (docs/decisions/0025-fetching-keys-while-closed.md).
+// If it goes well, take out this file with its test, its line in messageNotifications.tsx, its step in the browser test missing-texts, and
+// `isOnTrial` in public/sw.js. Then it's on for everybody.
+// If not, take out these, and with them `openText` and `besideEngine` in public/sw.js, `besideEngine` in public/sw/fetchKey.js and
+// public/sw/login.js, `isUsedByEngine` there, and src/engine/usedLogin.ts with its test and its place in worker.ts.
 import {useEffect, useState} from 'react'
 import {openKept} from './messagePush'
 import {useAttempt} from './useAttempt'

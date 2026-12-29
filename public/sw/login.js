@@ -130,17 +130,18 @@
     return NOT
   }
 
-  /** `mayUse` says whether that can go on beside an engine with a login. */
-  const alone = (act, mayUse = async () => false) => navigator.locks.request(LOGIN, () => {
+  const alone = (act, besideEngine = false) => navigator.locks.request(LOGIN, () => {
     const signal = AbortSignal.timeout(WITHIN_MS)
     return until(signal, (async () => {
+      const isThere = await isEngineThere()
+      if (isThere && !besideEngine) return OPEN
       const login = await load(signal)
       if (!login?.tokens?.access_token) return GONE
-      return await isEngineThere() && !await mayUse(login) ? OPEN : act(signal, login)
+      return isThere && !await isUsedByEngine(login.tokens.access_token) ? OPEN : act(signal, login)
     })())
   })
-  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. */
-  self.borrowLogin = () => alone(async (_, login) => known(login), ({tokens}) => isUsedByEngine(tokens.access_token))
+  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there, if that has used it. */
+  self.borrowLogin = ({besideEngine}) => alone(async (_, login) => known(login), besideEngine)
   /** For when the server doesn't take the borrowed `token` any more. Gives what `use` gives with a new login, which is that of its first
    *  request to the homeserver, with its `status`. Or `{why}` there's none. */
   self.renewLogin = (token, use) => alone((signal, login) => (login.tokens.access_token === token ? renewed(signal, login, use) : use(known(login), signal)))

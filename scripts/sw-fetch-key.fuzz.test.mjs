@@ -97,7 +97,7 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   }
   const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
   new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
-  return {wanted, asked, modes, server, stores, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+  return {wanted, asked, modes, server, stores, borrowLogin: self.borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
 
 /** Looks like one of Bob's, and nobody can read it. */
@@ -106,6 +106,14 @@ const forged = index => ({curve, ratchet}) => ({type: 'm.room.encrypted', sender
 
 const position = fc.record({isNewChain: fc.boolean(), stored: fc.nat(40), further: fc.nat(60), isFirst: fc.boolean()}).map(({stored, further, isNewChain, isFirst}) =>
   ({isNewChain, isFirst, stored: isNewChain ? 0 : stored, index: (isNewChain ? 0 : stored) + further}))
+it('says whether it may go on beside an open achat, and only if it was told so', async () => {
+  for (const besideEngine of [true, false, undefined]) {
+    const {read, borrowLogin} = await phone({isNewChain: true})
+    await read({besideEngine})
+    expect(borrowLogin).toHaveBeenCalledExactlyOnceWith({besideEngine})
+  }
+})
+
 const junk = fc.oneof(
   fc.constant(null), fc.constant('x'), fc.constant({}), fc.constant({type: 'm.room.encrypted', sender: BOB}), fc.record({type: fc.constant('m.dummy'), sender: fc.string(), content: fc.object()}),
   fc.record({type: fc.constant('m.room.encrypted'), sender: fc.constant(BOB), content: fc.record({algorithm: fc.constant('m.olm.v1.curve25519-aes-sha2'), sender_key: fc.oneof(fc.string(), fc.nat(), fc.constant(null)),
