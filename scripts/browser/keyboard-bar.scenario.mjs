@@ -10,6 +10,7 @@ export const prepare = context => context.addInitScript(() => {
   // As WebKit does now and then: at `resize`, the page still has the height from before.
   const {get} = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
   let [last, before] = [null, null]
+  addEventListener('load', () => { last ??= innerHeight })
   addEventListener('resize', () => {
     before = last
     requestAnimationFrame(() => { [last, before] = [innerHeight, null] })

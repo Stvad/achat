@@ -121,9 +121,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   // and for a moment the list is the one before. What another device pins is shown only once it was heard, with all that came before it.
   const heardAll = async () => {
     const now = await pinned()
-    for (const ids of [[key, ...now], now]) {
+    for (const ids of [[key, address, ...now], now]) { // so many never were before
       await setPins(ids)
-      await line.getByText(`All ${now.length + 1}`).waitFor({state: ids === now ? 'detached' : 'visible'})
+      await line.getByText(`All ${now.length + 2}`).waitFor({state: ids === now ? 'detached' : 'visible'})
     }
   }
   await page.getByLabel('Message', {exact: true}).focus()

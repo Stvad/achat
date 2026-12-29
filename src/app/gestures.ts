@@ -24,6 +24,7 @@ export const useHold = (onHold: (() => void) | null) => {
   useEffect(() => cancel, [])
   if (!onHold) return {}
   const hold = () => {
+    cancel()
     held.current = true
     onHold()
   }
@@ -51,7 +52,8 @@ export const useHold = (onHold: (() => void) | null) => {
       // The browser's own menu is more use there, or on selected text.
       if (isForControl(event) || getSelection()?.toString()) return
       event.preventDefault()
-      onHold()
+      if (press.current) hold() // a finger, before our own timer
+      else if (!held.current) onHold()
     },
   }
 }
