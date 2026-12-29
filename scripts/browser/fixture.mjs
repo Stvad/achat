@@ -357,6 +357,17 @@ const setUpPeople = async (homeserver, name) => {
   return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
+/** For the page. WebKit on Linux plays with GStreamer, and freezes for good if a video goes away while it's still being loaded: the page waits
+ *  for the player, and the player for the page (#201). Chosen videos have their preview (`preload="metadata"`) in a dialog that a test closes at
+ *  once, so there they aren't loaded. Safari has another player, and the tests on a Mac load them. */
+const leavePreviewsEmpty = () => {
+  const {setAttribute} = Element.prototype
+  HTMLVideoElement.prototype.setAttribute = function (name, value) {
+    if (name !== 'src') return setAttribute.call(this, name, value)
+    queueMicrotask(() => { if (this.preload !== 'metadata') setAttribute.call(this, name, value) }) // React sets `preload` after it
+  }
+}
+
 /**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
@@ -379,6 +390,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     }
     addEventListener('play', ({target}) => hush(target), true) // started by its own controls
   })
+  if (browserName === 'webkit' && process.platform === 'linux') await context.addInitScript(leavePreviewsEmpty)
   await prepare?.(context)
   context.setDefaultTimeout(10_000 * PATIENCE)
   const page = await context.newPage()
