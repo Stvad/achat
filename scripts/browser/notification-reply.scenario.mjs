@@ -44,6 +44,18 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await thread.locator('.message', {hasText: 'I do'}).waitFor()
   await shot('thread')
 
+  // On an iPhone or iPad, the system itself sends the open window to the notification's address.
+  await page.evaluate(() => { window.isSame = true })
+  const goTo = (...parts) => page.evaluate(href => { location.href = href }, `${app}/${address(...parts)}`)
+  await goTo('arrived', root)
+  await thread.waitFor({state: 'detached'})
+  await isAt()
+  await goTo('arrived', answer)
+  await thread.getByText('I do').waitFor()
+  await isAt('thread', root)
+  assert.equal(await page.evaluate(() => window.isSame), true, 'achat would start anew')
+  step('an address that the system opens leads there in the open app, without starting it anew')
+
   if (browserName !== 'chromium') return
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   const [worker] = context.serviceWorkers()

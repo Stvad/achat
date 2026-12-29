@@ -9,19 +9,20 @@ export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
 /** Runs the real files. */
-export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put} = {}) => {
-  const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
+export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put, opensAddress} = {}) => {
+  const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })})}
   const shown = new Map()
   const history = []
   const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
+    location: {origin: 'https://achat.example'},
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
-      showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
+      showNotification: async (title, {body, icon, tag, data, silent, renotify, actions, navigate}) => {
         await before(tag)
-        history.push({title, body, icon, silent, renotify, actions, data})
+        history.push({title, body, icon, silent, renotify, actions, data, navigate})
         const one = {tag, title, body, data, actions, close: () => shown.get(tag) === one && shown.delete(tag)}
         shown.set(tag, one)
         await after()

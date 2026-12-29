@@ -1093,3 +1093,21 @@ describe('how a person’s own extension wants a conversation’s notifications'
     expect(!!quiet.now(GROUP)).toBe(false)
   })
 })
+
+it('carries the address of its conversation or thread where the system opens that itself, and nowhere else', async () => {
+  const addresses = async (given, ...pushes) => {
+    const {push, history, tell} = device(given)
+    for (const each of pushes) await push({...text('Hi'), ...each})
+    return {tell, all: () => history.map(({navigate}) => navigate)}
+  }
+  const [room, thread] = [{eventId: '$a/1', threadId: null}, {eventId: '$b', threadId: '$t/1'}]
+  const base = 'https://achat.example/#/room/!group%3Ax'
+  const {tell, all} = await addresses({opensAddress: true}, room, {...room, eventId: '$c'}, thread)
+  expect(all()).toEqual([`${base}/arrived/%24a%2F1`, `${base}/arrived/%24c`, `${base}/thread/%24t%2F1`])
+  await tell(GROUP, ['$a/1', '$c'], 1, {threads: {'$t/1': {left: 1, heard: ['$b']}}})
+  expect(all().slice(3), 'shown again with another number').toEqual([`${base}/arrived/%24c`])
+  // Which thread it is isn't told, so the app looks for it.
+  expect((await addresses({opensAddress: true, show: 'name'}, {eventId: '$e'})).all()).toEqual([`${base}/arrived/%24e`])
+  expect((await addresses({opensAddress: false}, room)).all()).toEqual([undefined])
+  expect((await addresses({}, room)).all()).toEqual([undefined])
+})

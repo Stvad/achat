@@ -431,6 +431,11 @@ const lookIn = async roomId => {
   return typeof icon === 'string' && icon.startsWith('data:image/') ? {...LOOK, icon} : LOOK
 }
 
+/** For iPhones and iPads, as the app has noted: the address that a tap opens there. The system does that itself, and `notificationclick`
+ *  never comes. Without it, it often doesn't come either if achat was opened from its icon (https://bugs.webkit.org/show_bug.cgi?id=268797).
+ *  Older versions of the system don't know it, and go on as before. */
+const addressFor = async data => (data.roomId && await stored(KEPT, '/show', 'opensAddress') === true ? {navigate: self.location.origin + leadTo(data).address} : {})
+
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
@@ -438,7 +443,7 @@ const handleReminder = async ({id}) => {
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
   await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
-    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...await addressFor({roomId, eventId}),
   })
 }
 
@@ -643,7 +648,7 @@ const give = (tag, data, options) => {
   given++
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
-  return self.registration.showNotification(title, {...options, body, tag, data})
+  return addressFor(data).then(address => self.registration.showNotification(title, {...options, body, tag, data, ...address}))
     .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
 }
 
