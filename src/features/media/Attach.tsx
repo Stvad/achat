@@ -192,9 +192,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
         // Also with the focus elsewhere in here, or by a phone's own way back.
-        if (underway || suggestions.putAway()) return
-        if (sending && items.some(isBeingMade)) staging.setBehind(roomId, true)
-        else staging.clear(roomId)
+        if (suggestions.putAway()) return
+        if (sending && behind !== null) staging.setBehind(roomId, true)
+        else if (!underway) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         const {items, behind} = staging.of(roomId)
@@ -226,7 +226,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
         <div className="staging-actions">
           <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>
           {showsChecking && <small className="quiet" role="status">Checking…</small>}
-          <button className="primary" ref={sendButton} disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
+          <button className="primary" ref={sendButton} disabled={sending} onClick={event => {
+            dropSecondTap(event) // the text box can be there at once
+            send()
+          }}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>
       </dialog>
     </>

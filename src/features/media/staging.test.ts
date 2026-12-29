@@ -1,7 +1,9 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Message, OutgoingAttachment, PlaceIn} from '@/chat/api'
 import {mayInterrupt, unsentHere} from '@/app/stayOpen'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
+import {createThreads} from '@/chat/threads'
 import {hide, isHidden} from '../keptFile'
 import {saveVideoSize} from './smaller/setting'
 import type {Smaller} from './smaller/smaller'
@@ -538,7 +540,7 @@ describe('a video that can be smaller', () => {
   const LIMIT = 100 * MB
   /** 20 s of what a phone writes. */
   const film = (name = 'walk.mov', size = 40 * MB) => Object.defineProperty(new File([name], name, {type: 'video/quicktime'}), 'size', {value: size})
-  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, answered = (name: string): Promise<unknown> => Promise.resolve(name)} = {}) => {
+  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name)} = {}) => {
     const sent: [string, {replyTo?: unknown; caption?: string}][] = []
     /** One for each time that a video was begun. */
     const works: {name: string; height: number; signal: AbortSignal; on: (done: number) => void; make: (size?: number) => Promise<void>; fail: () => Promise<void>}[] = []
@@ -553,7 +555,7 @@ describe('a video that can be smaller', () => {
     }
     const looked: string[] = []
     const staging = createStaging({drafts: device.reopen(), attachments: {
-      limit: async () => LIMIT, refusal: async ({name, size}: File) => {
+      limit, refusal: async ({name, size}: File) => {
         await answered(name)
         return size > LIMIT ? `${name} is too large.` : null
       },
@@ -596,7 +598,7 @@ describe('a video that can be smaller', () => {
     await works[0].make()
     await sending
     expect(sent).toEqual([['1080.mp4', {replyTo: message, caption: 'look'}]])
-    expect(staging.of('!a')).toMatchObject({items: [], behind: false, sending: false})
+    expect(staging.of('!a')).toMatchObject({items: [], behind: null, sending: false})
   })
 
   it('is still the answer when it’s sent again after something went wrong', async () => {
@@ -692,6 +694,72 @@ describe('a video that can be smaller', () => {
     fails = false
     await staging.send('!a')
     expect(sent.map(([name, {replyTo}]) => [name, replyTo])).toEqual([['1080.mp4', undefined], ['two', undefined]])
+  })
+
+  it('is still that answer, or none, when the text box is about something else by then', async () => {
+    let fails = true
+    const {staging, sent, works} = setUp({answered: async name => { if (/sent$/.test(name) && fails) throw new Error('no connection') }})
+    const [first, second] = [{eventId: '$1'}, {eventId: '$2'}] as Message[]
+    for (const [i, to] of [first, undefined].entries()) {
+      fails = true
+      void staging.add('!a', [film()])
+      const sending = staging.send('!a', to)
+      await turn()
+      await works[i].make()
+      await sending
+      expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: true})
+      fails = false
+      const answered = vi.fn()
+      await staging.send('!a', second, answered)
+      expect(answered).not.toHaveBeenCalled()
+      expect(sent.at(-1)![1].replyTo).toBe(to)
+    }
+  })
+
+  it('takes no answer along to what was added after it, once it’s taken out', async () => {
+    const {staging, sent} = setUp()
+    const [first, second] = [{eventId: '$1'}, {eventId: '$2'}] as Message[]
+    void staging.add('!a', [film()])
+    const sending = staging.send('!a', first)
+    await turn()
+    void staging.add('!a', [file('later')])
+    staging.remove('!a', staging.of('!a').items[0].id)
+    await sending
+    await staging.send('!a', second)
+    expect(sent.map(([name, {replyTo}]) => [name, replyTo])).toEqual([['later', second]])
+  })
+
+  it('is planned again if it only turns out later what the server takes', async () => {
+    let limit: number | null = null
+    const {staging, works, sent} = setUp({limit: async () => limit})
+    void staging.add('!a', [Object.defineProperty(film('long.mov', 900 * MB), 'size', {value: 900 * MB})])
+    await turn()
+    limit = LIMIT
+    await works[0].make(150 * MB)
+    expect(works).toHaveLength(2)
+    await works[1].make(80 * MB)
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual([`${works[1].height}.mp4`])
+  })
+
+  it('in a thread is made there, and not by the whole chat as well', async () => {
+    const device = createDevice()
+    const inThread = () => ({reopen: () => createThreads(standIn({drafts: device.reopen()}), () => ({}) as never, {} as never).in('!a', '$t').drafts}) as typeof device
+    const short = () => new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})
+    const before = setUp({device: inThread()})
+    void before.staging.add('!a', [short()])
+    await turn()
+    expect(before.works).toHaveLength(1)
+    const whole = setUp({device})
+    await whole.staging.loaded
+    await turn()
+    expect(whole.staging.of('!a $t').items).toHaveLength(1)
+    expect(whole.works).toHaveLength(0)
+    const after = setUp({device: inThread()})
+    await after.staging.loaded
+    await turn()
+    expect(after.works).toHaveLength(1)
+    for (const {staging} of [before, after]) staging.clear('!a') // or it would go on in the next test
   })
 
   it('that’s too large is only refused as it is', async () => {

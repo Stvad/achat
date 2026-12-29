@@ -26,6 +26,9 @@ afterEach(async () => {
 
 const pass = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent, ariaLabel}) => [textContent, ariaLabel].includes(name))!
+let clicks = 0
+/** Each somewhere else, or it could be taken for the second half of a double tap. */
+const click = (what: Element) => what.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 100 * ++clicks}))
 const status = () => page.querySelector('dialog [role=status]')?.textContent
 const open = async ({refused = null, keeps = false, more = []}: {refused?: string | null; keeps?: boolean; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
   const send = vi.fn(() => new Promise<void>(() => {}))
@@ -61,10 +64,10 @@ it('says that it’s checking only once that takes a while, and until it’s don
 
 it.each(['the button', 'Escape'])('can be cancelled while it’s checking, also after Send (%s)', async how => {
   const {chat, send, found} = await open()
-  await act(async () => button('Send').click())
+  await act(async () => click(button('Send')))
   await pass(600)
   expect([status(), button('Sending…').disabled, button('Cancel').disabled]).toEqual(['Checking…', true, false])
-  await act(async () => how === 'Escape' ? void page.querySelector('dialog')!.dispatchEvent(new Event('cancel', {cancelable: true})) : button('Cancel').click())
+  await act(async () => how === 'Escape' ? void page.querySelector('dialog')!.dispatchEvent(new Event('cancel', {cancelable: true})) : click(button('Cancel')))
   await found('none')
   expect(send).not.toHaveBeenCalled()
   expect(stagingOf(chat).of('!r').items).toEqual([])
@@ -73,11 +76,27 @@ it.each(['the button', 'Escape'])('can be cancelled while it’s checking, also 
 it('says nothing about checking, and can’t be cancelled, once the file goes out', async () => {
   const {chat, send} = await open({keeps: true})
   await pass(600)
-  await act(async () => button('Send').click())
+  await act(async () => click(button('Send')))
   expect(send).toHaveBeenCalled()
   expect([status(), button('Cancel').disabled]).toEqual([undefined, true])
   await act(async () => void page.querySelector('dialog')!.dispatchEvent(new Event('cancel', {cancelable: true})))
   expect(stagingOf(chat).of('!r').items.length).toBe(1)
+})
+
+it('drops the second half of a double tap on Send, which would hit what was under the dialog', async () => {
+  const {send} = await open({keeps: true})
+  const under = document.body.appendChild(document.createElement('button'))
+  onTestFinished(() => under.remove())
+  const tapped = vi.fn()
+  under.onclick = tapped
+  const tap = (what: Element, timeStamp: number, clientX = 5000) => act(async () => void what.dispatchEvent(Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX}), 'timeStamp', {value: timeStamp})))
+  await tap(button('Send'), 1000)
+  expect(send).toHaveBeenCalled()
+  await tap(under, 1100)
+  expect(tapped).not.toHaveBeenCalled()
+  await tap(under, 1100, 5100)
+  await tap(under, 3000)
+  expect(tapped).toHaveBeenCalledTimes(2)
 })
 
 it('says at once that a file is too large, and nothing about keeping it', async () => {
@@ -199,15 +218,15 @@ it('offers nothing for the next files until someone goes to their caption', asyn
 
 it('a tap in the caption keeps no other from working', async () => {
   const {chat} = await open({more: people})
-  await act(async () => captionBox().click())
-  await act(async () => button('Cancel').click())
+  await act(async () => click(captionBox()))
+  await act(async () => click(button('Cancel')))
   expect(stagingOf(chat).of('!r').items).toEqual([])
 })
 
 it('offers nothing while the caption goes out, and Escape is for the files then', async () => {
   await open({more: people})
   await write('@')
-  await act(async () => button('Send').click())
+  await act(async () => click(button('Send')))
   expect(options()).toEqual([])
   expect(await pressIn('Escape')).toBe(false)
 })
@@ -216,7 +235,7 @@ it('leaves a caption that goes out as it is, also if something in it was about t
   const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: async () => [{id: 'party', label: 'Party', text: 'PARTY', atOnce: true}]})
   const {chat} = await open({more: party})
   await write('a :party:')
-  await act(async () => button('Send').click())
+  await act(async () => click(button('Send')))
   await pass(10)
   expect(stagingOf(chat).of('!r').caption).toBe('a :party:')
   await act(async () => stagingOf(chat).clear('!r'))

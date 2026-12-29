@@ -20,6 +20,7 @@ beforeEach(() => {
   hidden = false
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'))
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -75,6 +76,19 @@ it('makes one after the other, also after one that failed or was stopped', async
   expect(last.ended).toBe(true)
 })
 
+it('gives one up at once, also while others are before it', async () => {
+  const {make, smaller, progress, work} = setUp()
+  const first = make()
+  const {tell} = await work(1)
+  const own = new AbortController()
+  const waiting = smaller.make(file(), plan, source, own.signal, progress)
+  own.abort()
+  await expect(waiting).rejects.toThrow()
+  await expect(smaller.make(file(), plan, source, own.signal, progress)).rejects.toThrow()
+  tell(made)
+  await first
+})
+
 it('tries once more after a failure, and then says so', async () => {
   const {make, work} = setUp()
   const making = make()
@@ -108,6 +122,19 @@ it('waits with a video that was picked in the background, and gives up waiting w
   expect(works).toHaveLength(0)
   stop.abort()
   await expect(making).rejects.toThrow()
+})
+
+it('ends its work at once in Safari when achat isn’t in front, and begins again after that', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Safari/605.1.15')
+  const {make, work} = setUp()
+  const making = make()
+  const first = await work(1)
+  setHidden(true)
+  expect(first.ended).toBe(true)
+  await work(1)
+  setHidden(false)
+  ;(await work(2)).tell(made)
+  expect((await making).size).toBe(5)
 })
 
 it('ends one that’s stuck, but not because it stood still in the background', async () => {

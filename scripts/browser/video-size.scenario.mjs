@@ -47,7 +47,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
   const walk = readFileSync(new URL('walk.mov', import.meta.url))
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const line = page.locator('.unsent.behind')
-  const size = name => staging.getByRole('radio', {name: new RegExp(`^${name}`)})
+  const size = staging.getByRole('combobox', {name: 'Size of the video'})
   const bar = staging.getByRole('progressbar', {name: 'Making it smaller'})
   const contents = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent())
   const videos = () => contents().filter(({msgtype}) => msgtype === 'm.video')
@@ -65,7 +65,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
 
   await pick()
   // Browsers on Linux may have no encoder. Then all goes as before.
-  const canShrink = await until('the video to be looked at', async () => (await size('720p').count()) ? 'yes' : (await staging.getByText('Checking…').count()) ? null : page.evaluate(async () => {
+  const canShrink = await until('the video to be looked at', async () => (await size.count()) ? 'yes' : (await staging.getByText('Checking…').count()) ? null : page.evaluate(async () => {
     const config = {codec: 'avc1.42401f', width: 320, height: 180, bitrate: 300_000}
     return globalThis.VideoEncoder && (await VideoEncoder.isConfigSupported(config).catch(() => ({}))).supported ? null : 'no'
   }), 20_000)
@@ -74,8 +74,9 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
     assert.deepEqual([body, bytes.length], ['walk.mov', walk.length])
     return step(`where ${browserName} has no encoder, a video goes as it is`)
   }
-  assert.ok(await size('720p').isChecked())
+  assert.equal(await size.inputValue(), '720')
   await bar.waitFor({state: 'detached'})
+  await until('the picture', () => staging.locator('video').evaluate(video => video.readyState > 1 || !video.error && navigator.userAgent.includes('Version/')))
   await shot('sizes')
   const small = await next(send)
   await staging.waitFor({state: 'hidden'})
@@ -87,7 +88,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
   step('a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what')
 
   await pick()
-  await size('Original').click()
+  await size.selectOption('original')
   const whole = await next(send)
   assert.deepEqual([whole.body, whole.bytes.length, whole.bytes.includes(PLACE)], ['walk.mov', walk.length, false])
   step('it can go as it is, without the place')
@@ -144,8 +145,8 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
   await page.goBack()
   await openRoom(page, /Secret plans/)
   await pick()
-  await size('Original').waitFor()
-  assert.ok(await size('Original').isChecked())
+  await size.waitFor()
+  assert.equal(await size.inputValue(), 'original')
   await staging.getByRole('button', {name: 'Cancel'}).click()
   await (await menuOf(page, 'it’ll take a moment')).waitFor()
   step('what’s chosen in Settings counts for the next video')

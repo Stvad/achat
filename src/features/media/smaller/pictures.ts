@@ -1,11 +1,11 @@
 import {EncodedPacket, EncodedVideoPacketSource, type InputVideoTrack, type Output, VideoSampleSink} from 'mediabunny'
 import {thinner, type Plan} from './plan'
+import {isSafari} from './safari'
 
 /** H.264, which everything plays. Safari 27.0 stops for good with a better profile than the simplest (WebKit bug 324827),
  *  and doesn't say which version it is. */
 const codecFor = ({width, height}: Pick<Plan, 'width' | 'height'>) => {
-  const isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrom/.test(navigator.userAgent)
-  return `avc1.${isSafari ? '4240' : '6400'}${width * height <= 1280 * 720 ? '1f' : width * height <= 1920 * 1088 ? '28' : '32'}` // the last for tall screen recordings
+  return `avc1.${isSafari() ? '4240' : '6400'}${width * height <= 1280 * 720 ? '1f' : width * height <= 1920 * 1088 ? '28' : '32'}` // the last for tall screen recordings
 }
 const configFor = (plan: Plan, isTurned: boolean, framerate: number): VideoEncoderConfig => ({
   codec: codecFor(plan), ...(isTurned ? {width: plan.height, height: plan.width} : {width: plan.width, height: plan.height}),
@@ -50,7 +50,7 @@ export const smallerPictures = async (track: InputVideoTrack, output: Output, pl
     encoder.configure(config)
     const keeps = thinner(plan.picturesPerSecond)
     let lastKey = -Infinity
-    for await (using sample of new VideoSampleSink(track).samples()) {
+    for await (using sample of new VideoSampleSink(track).samples(0)) { // without what somebody cut off, which is still in the file
       if (!keeps(sample.timestamp)) continue
       while (encoder.encodeQueueSize >= MOST_WAITING && !failures.length) await new Promise(resolve => encoder.addEventListener('dequeue', resolve, {once: true}))
       if (failures.length) break

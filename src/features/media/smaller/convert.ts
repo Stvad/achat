@@ -61,12 +61,14 @@ export const shrink = (file: Blob, plan: Plan, source: Pick<Source, 'seconds' | 
   const output = new Output({format: new Mp4OutputFormat({fastStart: false, metadataFormat: 'udta'}), target})
   const [place, {creationTime}] = [await placeIn(input), await input.getMetadataTags()]
   output.setMetadataTags({creationTime: creationTime ?? null, ...place && {raw: {'©xyz': place}}})
-  const pictures = await smallerPictures(video, output, plan, source, onProgress)
+  let done = 0
+  const pictures = await smallerPictures(video, output, plan, source, now => onProgress(done = now))
   const conversion = sound && await Conversion.init({
     input, output, tracks: 'primary', showWarnings: false, composable: true, video: {discard: true}, trim: {start: 0}, // or late sound would come early
     audio: {codec: 'aac', ...!await isAac(sound) && {quality: new Quality({bitrate: SOUND_BITS})}},
   })
   if (conversion && conversion.discardedTracks.some(({track, reason}) => track === sound && reason !== 'discarded_by_user')) throw new Error('This browser can’t change its sound.')
+  if (conversion) conversion.onProgress = () => onProgress(done) // or it could seem to be stuck
   await output.start()
   await Promise.all([pictures(), conversion?.execute()])
   await output.finalize()

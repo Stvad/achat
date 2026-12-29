@@ -2,6 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {startTapping} from '@/app/settled.testing'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Attach} from './Attach'
@@ -14,11 +16,21 @@ const MB = 1_000_000
 let page: HTMLElement
 let root: Root
 let seconds = 20
+let isKept: () => Promise<boolean>
+let send: () => Promise<void>
+let hand: ReturnType<typeof startTapping>
+const tap = async (what: Element) => {
+  await hand.pass(SECOND_TAP_MS)
+  await hand.tap(what)
+}
 let make: {resolve: (file: File) => void; reject: (error: Error) => void}
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
   seconds = 20
+  hand = startTapping()
+  isKept = async () => false
+  send = () => new Promise(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(smaller, 'takes').mockReturnValue(true)
   vi.spyOn(smaller, 'look').mockImplementation(async ({size}) => ({width: 1920, height: 1080, picturesPerSecond: 30, seconds, size, soundBitsPerSecond: 0, saysPlace: false}))
@@ -32,6 +44,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   page.remove()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -39,23 +52,24 @@ afterEach(async () => {
 const open = async (size: number) => {
   const chat = standIn({
     roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []},
-    attachments: {limit: async () => 100 * MB, refusal: async file => (file.size > 100 * MB ? `${file.name} is too large.` : null), location: {look: async () => 'none' as const, isKept: async () => false}, send: () => new Promise<void>(() => {})},
+    attachments: {limit: async () => 100 * MB, refusal: async file => (file.size > 100 * MB ? `${file.name} is too large.` : null), location: {look: async () => 'none' as const, isKept: () => isKept()}, send: () => send()},
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="!r" /><Behind roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [Object.defineProperty(new File(['x'], 'walk.mov'), 'size', {value: size})]))
   return stagingOf(chat)
 }
 const dialog = () => page.querySelector('dialog')!
-const sizes = () => [...dialog().querySelectorAll('.video-sizes label')].map(label => [label.textContent, label.querySelector('input')!.checked, label.querySelector('input')!.disabled])
-const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+const sizes = () => [...dialog().querySelectorAll('option')].map(({textContent, selected, disabled}) => [textContent, selected, disabled])
+const press = (name: string) => tap([...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!)
 const paragraphs = () => [...dialog().querySelectorAll('p')].map(({textContent}) => textContent)
 
 it('shows what each size comes to, and how far it is', async () => {
   await open(40 * MB)
-  expect(sizes()).toEqual([['720pabout 6.3 MB', true, false], ['1080pabout 12.5 MB', false, false], ['Original40.0 MB', false, false]])
+  expect(sizes()).toEqual([['720p, about 6.3 MB', true, false], ['1080p, about 12.5 MB', false, false], ['Original, 40.0 MB', false, false]])
   expect(dialog().querySelector('progress')!.value).toBe(0)
   await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 5 * MB})))
-  expect(sizes()[0][0]).toBe('720p5.0 MB')
+  expect(sizes()[0][0]).toBe('720p, 5.0 MB')
+  expect(dialog().querySelector('.video-size span')!.textContent).toBe('720p, 5.0 MB ▾')
   expect(dialog().querySelector('progress')).toBeNull()
 })
 
@@ -66,10 +80,14 @@ it('offers no sizes where none would change much', async () => {
 
 it('offers a smaller one for what’s too large as it is', async () => {
   const staging = await open(200 * MB)
-  expect(sizes()[2]).toEqual(['Originaltoo large', false, true])
+  expect(sizes()[2]).toEqual(['Original, too large', false, true])
   await act(async () => staging.setSize('!r', 'original'))
   expect(paragraphs()).toEqual(['walk.mov is too large.', 'Choose 720p or 1080p, and achat makes it small enough.'])
-  await act(async () => dialog().querySelector<HTMLInputElement>('.video-sizes input')!.click())
+  await act(async () => {
+    const list = dialog().querySelector('select')!
+    list.value = '720'
+    list.dispatchEvent(new Event('change', {bubbles: true}))
+  })
   expect(paragraphs().join()).not.toContain('is too large.')
   await act(async () => make.reject(new Error('Decoder failure')))
   expect(paragraphs()).toEqual(['walk.mov is too large.', '“walk.mov” couldn’t be made smaller on this device.'])
@@ -95,6 +113,39 @@ it('goes out of the way after Send, and going back from it again does the same, 
   expect([dialog().open, staging.of('!r').items.length, page.querySelector('.behind')]).toEqual([false, 0, null])
 })
 
+it('goes out of the way again also when it’s only being looked through', async () => {
+  let answer = () => {}
+  isKept = () => new Promise(resolve => { answer = () => resolve(true) })
+  const staging = await open(40 * MB)
+  await press('Send')
+  await act(async () => make.resolve(new File(['x'], 'walk.mp4')))
+  await press('Show')
+  await act(async () => void dialog().dispatchEvent(new Event('cancel', {cancelable: true})))
+  expect([dialog().open, staging.of('!r').items.length]).toEqual([false, 1])
+  await act(async () => answer())
+  expect(staging.of('!r').checking).toBe(false)
+})
+
+it('names only what goes out, and then what was added since', async () => {
+  const staging = await open(40 * MB)
+  await press('Send')
+  vi.mocked(smaller.takes).mockReturnValue(false)
+  await act(async () => void staging.add('!r', [new File(['x'], 'later.txt')]))
+  expect(dialog().open).toBe(true)
+  await act(async () => void dialog().dispatchEvent(new Event('cancel', {cancelable: true})))
+  const words = () => page.querySelector('.behind p')!.textContent
+  expect(words()).toBe('Making “walk.mov” smaller, then achat sends it. Keep achat open.')
+  send = async () => {}
+  await act(async () => make.resolve(new File(['x'], 'walk.mp4')))
+  await vi.waitFor(() => expect(words()).toBe('“later.txt” wasn’t sent yet.'))
+})
+
+it('shows the size of the original where a smaller one isn’t worth it', async () => {
+  await open(40 * MB)
+  await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 39 * MB})))
+  expect(sizes()[0][0]).toBe('720p, 40.0 MB')
+})
+
 it('says above the text box that it wasn’t sent', async () => {
   await open(200 * MB)
   await press('Send')
@@ -107,10 +158,10 @@ it('says above the text box that it wasn’t sent', async () => {
 it('the setting is remembered, or says that it couldn’t be', async () => {
   await act(async () => root.render(<VideoSetting />))
   const [, second, third] = page.querySelectorAll('input')
-  await act(async () => second.click())
+  await tap(second)
   expect(readVideoSize()).toBe('1080')
   expect(page.querySelector('[role=alert]')).toBeNull()
   vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }})
-  await act(async () => third.click())
+  await tap(third)
   expect(page.querySelector('[role=alert]')!.textContent).toContain('couldn’t be saved')
 })

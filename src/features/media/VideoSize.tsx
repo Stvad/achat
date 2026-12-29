@@ -19,7 +19,7 @@ const planOf = ({video: {source, limit}}: Video, size: VideoSize) => planFor(sou
 /** How large it goes out, in bytes. Null if it can't. */
 const expected = (item: Video, size: VideoSize, isChosen: boolean): number | null => {
   const {file, video: {limit, smaller, failed}} = item
-  const plan = planOf(item, size)
+  const plan = isChosen ? item.video.plan : planOf(item, size)
   if (plan === 'too long') return null
   if (isChosen && smaller) return smaller.size
   return plan && !(isChosen && failed) ? plan.size : fits(file.size, limit) ? file.size : null
@@ -31,25 +31,23 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
   const staging = stagingOf(useChat())
   const videos = items.filter(hasVideo)
   if (!videos.some(item => planOf(item, '1080') || planOf(item, '720'))) return null
+  const total = (id: VideoSize) => videos.map(item => expected(item, id, id === size)).reduce<number | null>((sum, one) => (sum === null || one === null ? null : sum + one), 0)
+  const words = (id: VideoSize) => {
+    const bytes = total(id)
+    const isExact = id === 'original' || (id === size && videos.every(({video}) => video.done === null))
+    return `${SIZES.find(one => one.id === id)!.label}, ${bytes === null ? 'too large' : `${isExact ? '' : 'about '}${formatSize(bytes)}`}`
+  }
   const failed = videos.filter(({video}) => video.failed)
   const tooLong = videos.filter(({video}) => video.plan === 'too long')
   const isTooLarge = videos.some(({refused, video}) => refused && video.plan === null)
   return (
     <>
-      <fieldset className="video-sizes" disabled={disabled}>
-        <legend>{videos.length > 1 ? 'Size of the videos' : 'Size of the video'}</legend>
-        {SIZES.map(({id, label}) => {
-          const sizes = videos.map(item => expected(item, id, id === size))
-          const sum = sizes.reduce<number | null>((sum, one) => (sum === null || one === null ? null : sum + one), 0)
-          const isExact = id === 'original' || (id === size && videos.every(({video}) => video.done === null))
-          return (
-            <label key={id}>
-              <input type="radio" name={`video-size ${roomId}`} checked={id === size} disabled={sum === null && id !== size} onChange={() => staging.setSize(roomId, id)} />
-              <span>{label}<small className="quiet">{sum === null ? 'too large' : `${isExact ? '' : 'about '}${formatSize(sum)}`}</small></span>
-            </label>
-          )
-        })}
-      </fieldset>
+      <label className="video-size">
+        <span aria-hidden>{words(size)} <small>▾</small></span>
+        <select aria-label={videos.length > 1 ? 'Size of the videos' : 'Size of the video'} value={size} disabled={disabled} onChange={({target: {value}}) => staging.setSize(roomId, value as VideoSize)}>
+          {SIZES.map(({id}) => <option key={id} value={id} disabled={id !== size && total(id) === null}>{words(id)}</option>)}
+        </select>
+      </label>
       {isTooLarge && size === 'original' && <p className="quiet">Choose 720p or 1080p, and achat makes it small enough.</p>}
       {tooLong.length > 0 && <p className="quiet">{named(tooLong)} {tooLong.length > 1 ? 'are' : 'is'} too long to be made small enough.</p>}
       {failed.length > 0 && <p className="quiet" role="status">{named(failed)} couldn’t be made smaller on this device{failed.some(({refused}) => !refused) && (failed.length > 1 ? ', so they go as they are' : ', so it goes as it is')}.</p>}
@@ -68,12 +66,14 @@ const Making = ({items}: {items: readonly Staged[]}) => {
 /** Above the text box, for what goes on after Send was pressed. */
 export const Behind = ({roomId}: {roomId: string}) => {
   const staging = stagingOf(useChat())
-  const {items, behind, sending} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items: all, behind, sending, going, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   if (!behind) return null
+  // Others can have been added since.
+  const items = sending ? all.filter(({id}) => going.includes(id)) : all
   const names = named(items)
   return (
     <aside className="unsent behind">
-      <p role="status" className={sending ? 'quiet' : undefined}>{!sending ? `${names} ${items.length > 1 ? 'weren’t' : 'wasn’t'} sent.` : items.some(isBeingMade) ? `Making ${names} smaller, then achat sends ${items.length > 1 ? 'them' : 'it'}. Keep achat open.` : `Sending ${names}…`}</p>
+      <p role="status" className={error ? undefined : 'quiet'}>{!sending ? `${names} ${items.length > 1 ? 'weren’t' : 'wasn’t'} sent${error ? '' : ' yet'}.` : items.some(isBeingMade) ? `Making ${names} smaller, then achat sends ${items.length > 1 ? 'them' : 'it'}. Keep achat open.` : `Sending ${names}…`}</p>
       <Making items={items} />
       <button className="chip" onClick={() => staging.setBehind(roomId, false)}>Show</button>
     </aside>

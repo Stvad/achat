@@ -1,4 +1,5 @@
 import type {Looked, Plan} from './plan'
+import {isSafari} from './safari'
 import type {Asked, Told} from './smallerWorker'
 
 /** Longer than a slow phone takes for the first pictures of a large video. */
@@ -47,10 +48,11 @@ const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted:
     finish()
   }
   const fail = (why: string) => end(() => reject(new Error(why)))
-  // In the background a browser may let it stand still.
+  // In the background a browser may let it stand still. Safari ends it there, and sometimes the whole page: less often if it holds little.
   const watch = () => {
     clearTimeout(timer)
-    if (!isHidden()) timer = setTimeout(() => fail('It got stuck.'), STUCK_MS)
+    if (isHidden() && isSafari()) fail('achat isn’t in front.')
+    else if (!isHidden()) timer = setTimeout(() => fail('It got stuck.'), STUCK_MS)
   }
   signal.addEventListener('abort', () => end(() => reject(signal.reason as Error)), {signal: settled.signal})
   document.addEventListener('visibilitychange', watch, {signal: settled.signal})
@@ -101,7 +103,13 @@ export const createSmaller = (start: () => Work = startWorker, canWork = () => t
     make: (...given) => {
       const made = last.then(() => makeNow(...given))
       last = made.catch(() => {})
-      return made
+      const signal = given[3]
+      // Whoever gave it up needn't wait for its turn.
+      return Promise.race([made, new Promise<never>((_, reject) => {
+        const stop = () => reject(signal.reason as Error)
+        if (signal.aborted) stop()
+        else signal.addEventListener('abort', stop, {once: true})
+      })])
     },
   }
 }
