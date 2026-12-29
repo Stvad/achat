@@ -4,24 +4,25 @@
 
 Phones write 10 to 70 MB for ten seconds, and the server takes 100. So achat makes videos smaller on the device.
 
-**The owner chose:** 1080p by default, other sizes to choose from in Settings and before sending, the original for whoever wants it and if the server takes it, and an offer to make it smaller if it's too large. "It's cheap to experiment with things when we have settings."
+**The owner chose:** 720p by default, 1080p and the original to choose from in Settings and before sending, and an offer to make a video smaller if it's too large for the server. The default was to be 1080p, until it was measured that matrix.org takes files at about 3.5 Mbit/s, from a phone and a Mac alike: that's three quarters of a minute for each 20 MB. It's one line (`DEFAULT_SIZE` in `src/features/media/smaller/plan.ts`), and counts for everybody who hasn't chosen in Settings.
 
 | Choice | Bits for the picture | A minute |
 |---|---|---|
-| 1080p | 5 Mbit/s | about 40 MB |
 | 720p, which came out like WhatsApp's HD | 2.5 Mbit/s | about 20 MB |
+| 1080p | 5 Mbit/s | about 40 MB |
 | Original | | |
 
 - **Never larger, more pictures or more bits than there were,** and at most 30 pictures a second. What wouldn't get at least a fifth smaller goes as it is.
 - **A long one gets fewer bits, so that it fits.** Below 2 Mbit/s, 1080p becomes 720p, and below 1 Mbit/s 480p. That's after about six and eleven minutes. After about 25 there's no size that fits. These limits are reasoned, not tried.
 - **It begins when the video is picked,** so that it's often done before the caption is written. After Send, a long one goes on out of the way, with a line above the text box. What's written meanwhile goes out first. The alternative was to begin only with Send, which saves work for what's taken out again but has people wait.
 - **What can go wrong never holds back a video.** If the device can't do it, the original goes, as before. Only if that's too large is there an error. It counts as failed after two tries in a row, or when nothing moves for 30 seconds.
+- **Only a whole one goes out.** It has to be as long as the original, and to have sound if that had some. Otherwise it counts as failed.
 - **Safari takes the decoder away when another tab is in front.** achat waits until it's looked at again and begins anew. That doesn't count as a failure. Tried with a stand-in, not yet on an iPad.
 - **The original stays on the device until it's sent,** as any file does ([decision 12](0012-keeping-what-isnt-sent.md)). If achat closes, it begins again at the next start, but not a third time by itself: the video may be what ends achat.
 - **The place goes along into the smaller video, and is taken out as from any other file** ([decision 6](0006-voice-and-media.md)). So there's one place in the code that decides. Nothing else that the camera wrote goes along, except the date.
 - **MP4 and MOV only.** Phones write nothing else, and each more kind makes the library larger.
 
-**How:** [Mediabunny](https://github.com/Vanilagy/mediabunny) takes the file apart and puts it together, in a worker that loads only for a video and may reach no address (`src/features/media/smaller`). The browser's own decoder and encoder do the rest, mostly with the phone's video chip. The encoder scales the pictures: over a canvas, as the library does it, takes up to 17 times as long in WebKit. Sound stays as it is, unless it isn't AAC.
+**How:** [Mediabunny](https://github.com/Vanilagy/mediabunny) takes the file apart and puts it together, in a worker that loads only once somebody picks a video, from achat's own address, and may itself reach none (`src/features/media/smaller`). That's 110 KB compressed. It runs no other package's code, and its version is fixed. The browser's own decoder and encoder do the rest, mostly with the phone's video chip. The encoder scales the pictures: over a canvas, as the library does it, takes up to 17 times as long in WebKit. Sound stays as it is, unless it isn't AAC.
 
 **Rejected:** ffmpeg as wasm (about 12 MB, and it can't use the video chip), mp4box.js (its users write all workarounds for browsers themselves), and playing the video while recording it (takes as long as the video).
 
