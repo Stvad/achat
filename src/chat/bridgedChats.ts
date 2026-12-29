@@ -83,9 +83,9 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
       const state = await rpc.room_state.fullState({room_id: roomId}) as StateEvent[]
       const chat = bridgedChatIn(state)
       const friend = chat && friendIn(state, userId, chat.server)
-      const joinedAt = Number(state.find(({type, state_key: id}) => type === 'm.room.member' && id === userId)?.origin_server_ts ?? Infinity)
+      const joinedAt = state.find(({type, state_key: id}) => type === 'm.room.member' && id === userId)?.origin_server_ts
       // A group stays one.
-      const look = {chat, friend, joinedAt: Number.isNaN(joinedAt) ? Infinity : joinedAt, until: chat?.isOfTwo ? Date.now() + LATER_MS : Infinity}
+      const look = {chat, friend, joinedAt: typeof joinedAt === 'number' ? joinedAt : Infinity, until: chat?.isOfTwo ? Date.now() + LATER_MS : Infinity}
       looks.set(roomId, look)
       calm.look(roomId, await newestLocked(roomId))
       if (!isOurs(look) || friend === null || readyAt(roomId, look) > Date.now()) return

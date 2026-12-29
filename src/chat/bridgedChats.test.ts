@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {arrive, device, FRIEND, HOUR, MINUTE, SERVER, stateOf, world, type World} from './bridgedChats.testing'
+import {arrive, device, FRIEND, HOUR, ME, MINUTE, SERVER, stateOf, world, type World} from './bridgedChats.testing'
 import {offline, tooOften} from './engine.testing'
 
 beforeEach(() => {
@@ -246,4 +246,56 @@ it('leaves a chat alone that the person left meanwhile, and stops when told to',
   stop()
   await pass(HOUR)
   expect(there.direct).toEqual({})
+})
+
+it('leaves a chat alone that the person leaves while it’s looked at', async () => {
+  const there = world(['!a:x'])
+  device(there)
+  await pass(9 * MINUTE)
+  there.refuse = (_, id) => {
+    there.gone.add(id)
+    return null
+  }
+  await pass(HOUR)
+  expect([there.direct, there.asked.length]).toEqual([{}, 2])
+})
+
+it('asks nothing about spaces and rooms that were closed for a newer one', async () => {
+  const there = world(['!space:x', '!closed:x'])
+  there.spaces.add('!space:x')
+  there.closed.add('!closed:x')
+  device(there)
+  await pass(HOUR)
+  expect(there.asked).toEqual([])
+})
+
+it('goes on for as long as the server is only busy', async () => {
+  const there = world(['!a:x'])
+  there.refuse = what => (what === 'direct' ? tooOften(MINUTE) : null)
+  device(there)
+  await pass(HOUR)
+  there.refuse = () => null
+  await pass(2 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+it('goes on with a chat in which this person wrote last', async () => {
+  const there = world(['!a:x'])
+  there.isBridgeKnown = false
+  device(there)
+  arrive(there, '!a:x')
+  await pass(MINUTE)
+  arrive(there, '!a:x', {by: ME})
+  await pass(12 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+it('waits for the calm if nothing says when this person joined', async () => {
+  const there = world(['!a:x'])
+  there.joinedAt.set('!a:x', 'long ago' as never)
+  device(there)
+  await pass(5 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([false, null])
+  await pass(6 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
 })
