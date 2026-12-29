@@ -45,6 +45,9 @@ export const createInvitationServers = ({engine, userId, changed, onDispose}: Ch
   const {account} = engine.rpc
   let known: Kept | null = null
   const leftHere = createKeptIds(LEFT, userId)
+  /** The same, for a device with no room left. */
+  const leftNow = new Set<string>()
+  const unsaved = () => [...new Set([...leftHere.all(), ...leftNow])]
   let [asked, answered] = [0, 0]
   /** The first question whose answer has all that this device heard of. An older one may lack that a server was taken out. */
   let newsSince = 1
@@ -67,23 +70,27 @@ export const createInvitationServers = ({engine, userId, changed, onDispose}: Ch
   /** One after the other. `make` gets what the server has now, because another device may have changed it. Null changes nothing. */
   const change = (make: (now: Kept) => Partial<Kept> | null): Promise<void> => {
     const mine = last.then(async () => {
+      const before = newsSince
       const content = await read()
       const now = toKept(content)
       const made = make(now)
       if (!made) return
       const next = {...now, ...made}
       await within(ANSWER_MS, account.setData({event_type: TYPE, content: {...fieldsOf(content), ...next}}), 'The server doesn’t answer, so that may not be saved.')
-      learn(next, ++asked)
+      // Whatever was heard of meanwhile may have come after this.
+      if (newsSince === before) learn(next, ++asked)
+      else await read()
     })
     last = mine.catch(() => {})
     return mine
   }
   /** Only for who has such a server. For others there's nothing to keep. */
   const saveLeft = async () => {
-    const ids = leftHere.all()
+    const ids = unsaved()
     if (!ids.length) return
     await change(({servers, left}) => (servers.length && !ids.every(id => left.includes(id)) ? {left: [...left.filter(id => !ids.includes(id)), ...ids].slice(-MOST_LEFT)} : null))
     leftHere.remove(ids)
+    ids.forEach(id => leftNow.delete(id))
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -98,7 +105,7 @@ export const createInvitationServers = ({engine, userId, changed, onDispose}: Ch
       later()
     }
   }
-  const refreshIfNeeded = () => { if (!isSure() || leftHere.all().length) void refresh() }
+  const refreshIfNeeded = () => { if (!isSure() || unsaved().length) void refresh() }
   /** Rarer each time. With the next connection it's asked again anyway. */
   const later = () => {
     clearTimeout(timer)
@@ -126,10 +133,11 @@ export const createInvitationServers = ({engine, userId, changed, onDispose}: Ch
       await change(({servers}) => ({servers: [...new Set([...servers, server])]}))
     },
     remove: (server: string) => change(({servers}) => ({servers: servers.filter(each => each !== server)})),
-    hasLeft: (roomId: string) => leftHere.all().includes(roomId) || !!known?.left.includes(roomId),
+    hasLeft: (roomId: string) => unsaved().includes(roomId) || !!known?.left.includes(roomId),
     /** Counts at once, because a new invitation can come before it's saved, or achat be closed. */
     noteLeft: (roomId: string) => {
       if (known && (!known.servers.length || known.left.includes(roomId))) return
+      leftNow.add(roomId)
       leftHere.add(roomId)
       saveLeft().catch(later)
     },

@@ -158,3 +158,34 @@ it('saves a no at the next start if that didn’t work before, as when achat was
   await vi.waitFor(() => expect(server.content).toEqual({servers: ['bridge.example.org'], left: ['!left:x']}))
   await vi.waitFor(() => expect(localStorage.length).toBe(0))
 })
+
+it('believes another device whose change came while it was saving its own', async () => {
+  let content: unknown = {servers: ['one.example.org', 'two.example.org']}
+  const saving = Promise.withResolvers<null>()
+  const {engine, emit} = fakeEngine({account: {data: async () => structuredClone(content), setData: () => saving.promise}})
+  const {list, isSure, add} = createInvitationServers({engine, userId: '@me:x', changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
+  await vi.waitFor(() => expect(isSure()).toBe(true))
+  const added = add('three.example.org')
+  await new Promise(resolve => setImmediate(resolve))
+  content = {servers: ['two.example.org']}
+  emit({type: 'account_data_changed', event_type: TYPE})
+  saving.resolve(null)
+  await added
+  expect([list(), isSure()]).toEqual([['two.example.org'], true])
+})
+
+it('remembers a no also on a device with no room left', async () => {
+  vi.stubGlobal('localStorage', {getItem: () => null, removeItem: () => {}, setItem: () => { throw new Error('full') }})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {server, open} = account({servers: ['bridge.example.org']})
+  const device = open()
+  await known(device)
+  server.isDown = true
+  device.noteLeft('!left:x')
+  expect(device.hasLeft('!left:x')).toBe(true)
+  server.isDown = false
+  device.connect()
+  await vi.waitFor(() => expect(server.content).toEqual({servers: ['bridge.example.org'], left: ['!left:x']}))
+  vi.unstubAllGlobals()
+  warn.mockRestore()
+})
