@@ -15,7 +15,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
 | Photos and files that were picked, and their caption, which starts with what was in the text box | Yes, a moment later | Opening the room shows them, ready to send |
 | The smaller video that's made of one that was picked, and a size chosen only for these | No. The video itself is, as above | It's made again, in the size that Settings says |
-| That files are an answer, once they're out of the way because a video is still being made smaller | No | Answering again |
+| What files are an answer to, once they're out of the way because a video is still being made smaller | Yes | It goes along when the files are sent |
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
 | All of these in a room that was closed for a newer one | Yes | Opening the new room from there takes them along. The room list shows "Draft" for the old one until then |
 | What such a room refused, or got too late | Yes, by the engine or the server | "Keep as a draft" in that room puts words back in the text box and a file to those that wait, and lets go of it only once it's kept there |

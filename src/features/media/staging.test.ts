@@ -717,6 +717,38 @@ describe('a video that can be smaller', () => {
     }
   })
 
+  it('is still the answer after achat closed', async () => {
+    const device = createDevice()
+    const short = new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})
+    const [first, second] = [{roomId: '!a', eventId: '$1', senderId: '@b:x', content: {url: 'secret'}}, {roomId: '!a', eventId: '$2', senderId: '@b:x'}] as unknown as Message[]
+    const before = setUp({device})
+    await before.staging.add('!a', [short])
+    const answered = vi.fn(() => expect(JSON.stringify([...device.reopen().saved('files-answer')]), 'before the text box lets go').toContain('$1'))
+    void before.staging.send('!a', first, answered)
+    await turn()
+    expect(answered).toHaveBeenCalled()
+    expect(JSON.stringify([...device.reopen().saved('files-answer')])).not.toContain('secret')
+    const after = setUp({device})
+    await after.staging.loaded
+    await turn()
+    await after.works[0].make(1000)
+    await after.staging.send('!a', second)
+    expect(after.sent.map(([, {replyTo}]) => (replyTo as Message).eventId)).toEqual(['$1'])
+    expect(device.reopen().saved('files-answer').size).toBe(0)
+    before.staging.clear('!a')
+  })
+
+  it.each([[null], [{ids: 'x'}], [{ids: [1], to: {eventId: 5}}]])('makes nothing of an answer that can’t be read (%j)', async kept => {
+    const device = createDevice()
+    device.reopen().save('files-answer', '!a', kept)
+    const {staging, sent} = setUp({device})
+    await staging.loaded
+    void staging.add('!a', [file('one')])
+    await staging.send('!a')
+    expect(sent.map(([, {replyTo}]) => replyTo)).toEqual([undefined])
+    expect(device.reopen().saved('files-answer').size).toBe(0)
+  })
+
   it('takes no answer along to what was added after it, once it’s taken out', async () => {
     const {staging, sent} = setUp()
     const [first, second] = [{eventId: '$1'}, {eventId: '$2'}] as Message[]

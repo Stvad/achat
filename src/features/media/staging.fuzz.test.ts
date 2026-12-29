@@ -241,7 +241,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           }
           check(true)
         }
-        return {act, settle, close: device.close, stageAt, look: () => PLACES.forEach(stagingAt), isEmpty: async () => !(await createDrafts('@me:x').files.all('files')).length && !real.saved('caption').size && !real.saved('caption-mentions').size && !real.saved('video-tries').size}
+        return {act, settle, close: device.close, stageAt, look: () => PLACES.forEach(stagingAt), isEmpty: async () => !(await createDrafts('@me:x').files.all('files')).length && !real.saved('caption').size && !real.saved('caption-mentions').size && !real.saved('video-tries').size && !real.saved('files-answer').size}
       }
 
       let achat = await open(fails[0])

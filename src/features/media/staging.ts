@@ -86,14 +86,14 @@ export interface Staging {
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. With `replyTo` the first is the
    *  answer, so it has the caption, and `answered` is called once it's in line, or `behind`: then it stays an answer, also
-   *  if it's sent again. What can't be sent stays, and so does what was added meanwhile. Sends nothing while there's a file
+   *  if it's sent again or achat closes. What can't be sent stays, and so does what was added meanwhile. Sends nothing while there's a file
    *  to decide about (`setEvenWithPlace`). */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
 const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, going: [], behind: null, size: DEFAULT_SIZE, error: ''}
 export const CAPTION = 'caption'
-const [FILES, MENTIONS, TRIES] = ['files', 'caption-mentions', 'video-tries']
+const [FILES, MENTIONS, TRIES, ANSWER] = ['files', 'caption-mentions', 'video-tries', 'files-answer']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 /** How often achat may close while it makes a video smaller. After that, it may be what ends achat. */
@@ -107,6 +107,20 @@ export const isBeingMade = ({video}: Staged): boolean => video !== null && video
 
 const toMentions = (kept: unknown): Mention[] =>
   (Array.isArray(kept) ? kept : []).filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')
+
+interface Answering {
+  /** Of the files. */
+  ids: readonly number[]
+  to: Message | undefined
+}
+/** Without what isn't needed to send it, as the text box keeps it. The content of a file has its key. */
+const packAnswering = ({ids, to}: Answering) => ({ids, to: to ? {...to, content: {}} : null})
+const toAnswering = (kept: unknown): Answering | null => {
+  const {ids, to} = (kept ?? {}) as {ids?: unknown; to?: Partial<Message> | null}
+  if (!Array.isArray(ids)) return null
+  const isMessage = [to?.roomId, to?.eventId, to?.senderId].every(part => typeof part === 'string')
+  return to && !isMessage ? null : {ids, to: to ? to as Message : undefined}
+}
 
 /** One for each sign-in, so nothing of one account is left for the next. */
 const stagings = new WeakMap<ChatApi, Staging>()
@@ -250,6 +264,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       onlyHere.delete(id)
     })
     change(roomId, {error: '', items: items.filter(({id}) => !ids.includes(id))})
+    dropAnswering(roomId)
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
     const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, isStuck: false, video: null}))
@@ -290,8 +305,20 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** The newest sending of each room. An older one can have been cancelled. */
   const sendings = new Map<string, symbol>()
   /** What these files are an answer to, or that they're none, from when they went `behind`: from then on the text box may be
-   *  about something else. */
-  const answering = new Map<string, {ids: readonly number[]; to: Message | undefined}>()
+   *  about something else, or achat closed. */
+  const answering = new Map([...drafts.saved(ANSWER)].flatMap(([roomId, kept]) => {
+    const known = toAnswering(kept)
+    return known ? [[roomId, known]] : []
+  }))
+  const setAnswering = (roomId: string, now: Answering | null) => {
+    if (now) answering.set(roomId, now)
+    else answering.delete(roomId)
+    drafts.save(ANSWER, roomId, now && packAnswering(now))
+  }
+  /** Once none of its files is left. */
+  const dropAnswering = (roomId: string) => {
+    if (!of(roomId).items.some(({id}) => answering.get(roomId)?.ids.includes(id)) && answering.has(roomId)) setAnswering(roomId, null)
+  }
 
   const loaded = drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
@@ -303,6 +330,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     }), 'first'))
     // Those of files that couldn't be kept.
     drafts.saved(TRIES).forEach((_, roomId) => Object.keys(triesIn(roomId)).map(Number).filter(id => of(roomId).items.every(item => item.id !== id)).forEach(id => setTries(roomId, id, 0)))
+    drafts.saved(ANSWER).forEach((_, roomId) => (answering.has(roomId) ? dropAnswering(roomId) : setAnswering(roomId, null)))
     captions.forEach((_, roomId) => stages.set(roomId, {...of(roomId), ...withKept(roomId)}))
     captions.clear()
     listeners.forEach(listener => listener())
@@ -359,7 +387,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       try {
         await Promise.all(chosen.map(({id}) => plans.get(id)))
         if (left().some(isBeingMade)) {
-          answering.set(roomId, {ids, to: replyTo})
+          setAnswering(roomId, {ids, to: replyTo})
           show(roomId, {behind: true})
           letGo?.()
         }
@@ -384,7 +412,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
           const file = outgoing(item)
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) {
-            if (answering.has(roomId)) answering.set(roomId, {ids, to: undefined})
+            if (answering.has(roomId)) setAnswering(roomId, {ids, to: undefined})
             letGo?.()
           }
           if (i === captioned) {
