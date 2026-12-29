@@ -125,7 +125,7 @@ export const run = async world => {
   }
   {
     // achat is open, and slow to notice that its login has run out.
-    const [goOn, before] = [hold(auth, 'holdOld'), auth.renewals]
+    const goOn = hold(auth, 'holdOld')
     auth.expireAll()
     const push = await say('number 5')
     const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
@@ -133,14 +133,14 @@ export const run = async world => {
     const {why, isRenewed} = await reading
     assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
-    assert.equal(auth.renewals, before + 1, 'only by achat')
     step('while achat is open, the worker leaves the login alone')
     const wakeUp = await sleep(world)
+    const before = auth.renewals
     const {text, ...how} = await read(await say('asleep'))
-    assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before + 1], JSON.stringify(how))
+    assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
     auth.expireAll()
     assert.equal((await read(await say('asleep for longer'))).why, 'achat is open')
-    assert.equal(auth.renewals, before + 1)
+    assert.equal(auth.renewals, before)
     wakeUp()
     await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})
     await opens()

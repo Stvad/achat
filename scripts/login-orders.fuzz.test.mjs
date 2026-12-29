@@ -162,8 +162,13 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   /** achat with its engine. `state` is 'signed out', or 'works'. From then on it asks the server every now and then. */
   const openAchat = () => {
     const {load, end, fetch, me, unlessOver} = start('achat')
-    let wake = () => {}
-    const achat = {end: () => { opened.delete(achat); end() }, state: undefined, has: undefined, sleep: () => { me.awake = new Promise(resolve => { wake = resolve }) }, wake: () => wake()}
+    let wake = null
+    const achat = {end: () => { opened.delete(achat); end() }, state: undefined, has: undefined, sleep: () => {
+      if (!wake) me.awake = new Promise(resolve => { wake = resolve })
+    }, wake: () => {
+      wake?.()
+      wake = null
+    }}
     const saved = load(SAVED_SESSION)
     opened.add(achat)
     void (async () => {
